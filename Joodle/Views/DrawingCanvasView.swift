@@ -52,6 +52,8 @@ struct DrawingCanvasView: View {
   @State private var pathMetadata: [PathMetadata] = []
   @State private var currentPathIsDot = false
   @State private var showClearConfirmation = false
+  /// Photo offset when the current two-finger drag began; nil between drags.
+  @State private var backdropPanStartOffset: CGSize?
   /// Whether the eraser tool is toggled on. Auto-clears whenever the canvas
   /// empties (undo-to-empty, clear, dismiss) so it never persists as a mode
   /// across doodles.
@@ -188,18 +190,8 @@ struct DrawingCanvasView: View {
     containerMetrics.contentCornerRadius
   }
 
-  /// Side the canvas is displayed at: `CANVAS_SIZE` on phones, larger where
-  /// the spec allows (strokes stay in the 342pt space and scale for display).
   private var canvasDisplaySide: CGFloat {
-    layoutSpec.canvasDisplaySide(containerWidth: containerMetrics.expandedWidth)
-  }
-
-  /// The left/right gap between the displayed canvas square and the floating
-  /// container edge: the leftover centering slack, which varies per device.
-  /// Reused as the bottom inset so the canvas sits with equal
-  /// left/right/bottom padding inside the container.
-  private var canvasSideInset: CGFloat {
-    max((containerMetrics.expandedWidth - canvasDisplaySide) / 2, 0)
+    layoutSpec.canvasDisplaySide(in: containerMetrics)
   }
 
   /// Whether editing is allowed based on subscription status
@@ -287,6 +279,98 @@ struct DrawingCanvasView: View {
     return caps.minDisplayZoom...max(caps.minDisplayZoom, caps.maxDisplayZoom)
   }
 
+  /// `true` if the canvas's buttons are toolbar items in the Duo's sensor bar;
+  /// `false` when they sit in the row above the canvas.
+  private var controlsInBar: Bool {
+    // Tutorial steps highlight the row's buttons by their frames, which
+    // toolbar items don't expose.
+    layoutSpec.controlsInSensorBar && !isMockMode
+  }
+
+  @ToolbarContentBuilder
+  private var sensorBarToolbarItems: some ToolbarContent {
+    if controlsInBar && isShowing && topButtonsVisible {
+      if isCameraLive {
+        ToolbarItemGroup(placement: .topBarTrailing) {
+          Button(action: exitCamera) {
+            Label("Close camera", systemImage: "xmark")
+          }
+          .disabled(isShutterCycling || !canEditOrCreate)
+          .tint(.primary)
+
+          Button(action: flipCamera) {
+            Label("Flip camera", systemImage: "arrow.triangle.2.circlepath.camera")
+          }
+          .disabled(isShutterCycling || !canEditOrCreate)
+          .tint(.primary)
+
+          PhotosPicker(selection: $albumPickerItem, matching: .images, photoLibrary: .shared()) {
+            Label("Photo library", systemImage: "photo.on.rectangle")
+          }
+          .disabled(isShutterCycling || cameraIsCapturing || !canEditOrCreate)
+          .tint(.primary)
+        }
+      } else {
+        ToolbarItem(placement: .topBarTrailing) {
+          Button(action: runSaveFlow) {
+            if isSaving {
+              ProgressView()
+                .controlSize(.small)
+            } else {
+              Label("Done", systemImage: "checkmark")
+            }
+          }
+          .buttonStyle(.borderedProminent)
+          .disabled(isSaving || !canEditOrCreate)
+        }
+
+        ToolbarItemGroup(placement: .topBarTrailing) {
+          if canShowCameraButton {
+            Button(action: enterCamera) {
+              Label("Take a photo as reference", systemImage: "camera.fill")
+            }
+            .disabled(isShutterCycling)
+            .tint(.primary)
+          }
+
+          Button(action: rollInspirationPrompt) {
+            Label("Inspiration", systemImage: "lightbulb.max.fill")
+          }
+          .tint(.primary)
+
+          if !undoStack.isEmpty || !redoStack.isEmpty || undoHistoryPending {
+            Button(action: undoLastStroke) {
+              Label("Undo", systemImage: "arrow.uturn.backward")
+            }
+            .disabled(undoStack.isEmpty)
+            .tint(.primary)
+
+            Button(action: redoLastStroke) {
+              Label("Redo", systemImage: "arrow.uturn.forward")
+            }
+            .disabled(redoStack.isEmpty)
+            .tint(.primary)
+          }
+
+          if !paths.isEmpty || !currentPath.isEmpty {
+            Button(action: toggleEraser) {
+              Label("Eraser", systemImage: "eraser")
+            }
+            .tint(isEraserActive ? .appAccent : .primary)
+            .accessibilityAddTraits(isEraserActive ? .isSelected : [])
+
+            Button(role: .destructive) {
+              showClearConfirmation = true
+            } label: {
+              Label("Clear drawing", systemImage: "trash")
+            }
+            .tint(.red)
+          }
+        }
+      }
+    }
+  }
+
   private var canvasButtonsConfig: CanvasButtonsConfig {
     CanvasButtonsConfig(
       onClear: clearDrawing,
@@ -314,6 +398,19 @@ struct DrawingCanvasView: View {
         redoStack.removeAll()
       }
     )
+  }
+
+  /// Move the reference photo by `translation` from where the current
+  /// two-finger drag found it; `nil` ends the drag.
+  private func panBackdrop(by translation: CGSize?) {
+    guard let translation else {
+      backdropPanStartOffset = nil
+      return
+    }
+    let start = backdropPanStartOffset ?? cameraContext.backdropOffset
+    backdropPanStartOffset = start
+    cameraContext.setBackdropOffset(
+      CGSize(width: start.width + translation.width, height: start.height + translation.height))
   }
 
   private var canvasStack: some View {
@@ -347,7 +444,10 @@ struct DrawingCanvasView: View {
           cameraZoomFactor: cameraDisplayZoom,
           cameraZoomRange: cameraZoomRange,
           onSetCameraZoom: { cameraContext.setZoom($0) },
+          // Travel is zero while the photo exactly covers the canvas.
+          onBackdropPan: isCameraFeatureActive && cameraContext.backdropTranslationRange > 0 ? panBackdrop : nil,
           topButtonsVisible: topButtonsVisible,
+          showsButtonsRow: !controlsInBar,
           strokeRevealDate: strokeRevealDate,
           // The floating container paints an always-black backdrop behind this
           // row (it has to, so it blends into the Dynamic Island cutout), so the
@@ -409,11 +509,9 @@ struct DrawingCanvasView: View {
 
   private var decoratedCanvas: some View {
     canvasStack
-      .padding(.horizontal, 8)
+      .padding(.horizontal, layoutSpec.canvasContainerContentPadding)
       .padding(.top, 24)
-      // Match the bottom gap to the canvas's left/right centering slack so the
-      // canvas sits with equal L/R/bottom padding inside the floating container.
-      .padding(.bottom, canvasSideInset)
+      .padding(.bottom, layoutSpec.canvasBottomInset(in: containerMetrics))
     // No opaque backstop here: the floating container behind us paints the
     // black-to-clear glass gradient, and an opaque fill would cover its
     // refractive bottom edge. Any transient reveal during the camera-mode
@@ -545,6 +643,7 @@ struct DrawingCanvasView: View {
 
   var body: some View {
     decoratedCanvas
+      .toolbar { sensorBarToolbarItems }
       .confirmationDialog("Clear Drawing", isPresented: $showClearConfirmation) {
       Button("Clear", role: .destructive, action: clearDrawing).circularGlassButton()
       Button("Cancel", role: .cancel, action: {})
@@ -747,11 +846,23 @@ struct DrawingCanvasView: View {
     isCameraFeatureActive && cameraContext.isShutterCycling
   }
 
+  private func enterCamera() {
+    Haptic.play(with: .light)
+    Task { await cameraContext.enterLive() }
+  }
+
+  private func exitCamera() {
+    Haptic.play(with: .light)
+    cameraContext.cancelLive()
+  }
+
+  private func flipCamera() {
+    Haptic.play(with: .light)
+    cameraContext.flip()
+  }
+
   private var cameraReferenceButton: some View {
-    Button {
-      Haptic.play(with: .light)
-      Task { await cameraContext.enterLive() }
-    } label: {
+    Button(action: enterCamera) {
       Image(systemName: "camera.fill")
     }
     .circularGlassButton()
@@ -778,10 +889,7 @@ struct DrawingCanvasView: View {
   /// Top-left button in camera live mode — exits the camera back to the
   /// drawing canvas without capturing.
   private var exitCameraButton: some View {
-    Button {
-      Haptic.play(with: .light)
-      cameraContext.cancelLive()
-    } label: {
+    Button(action: exitCamera) {
       Image(systemName: "xmark")
     }
     .circularGlassButton()
@@ -789,10 +897,7 @@ struct DrawingCanvasView: View {
   }
 
   private var cameraFlipButton: some View {
-    Button {
-      Haptic.play(with: .light)
-      cameraContext.flip()
-    } label: {
+    Button(action: flipCamera) {
       Image(systemName: "arrow.triangle.2.circlepath.camera")
     }
     .circularGlassButton()

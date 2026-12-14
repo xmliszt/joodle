@@ -9,7 +9,8 @@ import SwiftUI
 
 /// Two panels with a draggable handle between them. The split runs along
 /// `LayoutSpec.splitAxis`: stacked (grid above the entry panel) on phones,
-/// side by side (grid leading, entry panel trailing) on wide shapes. The
+/// side by side (grid leading, entry panel trailing) on wide shapes, where
+/// `LayoutSpec.splitIsResizable` fixes the columns and drops the handle. The
 /// `top` / `bottom` labels name the panels' roles, not their placement.
 struct ResizableSplitView<Top: View, Bottom: View>: View {
   @State private var splitPosition: CGFloat = 1.0
@@ -53,8 +54,7 @@ struct ResizableSplitView<Top: View, Bottom: View>: View {
     self.allowHandleDrag = allowHandleDrag ?? !tutorialMode
   }
 
-  /// Thickness of the drag detection zone across the split axis.
-  private let handleThickness: CGFloat = 20
+  private var handleThickness: CGFloat { layoutSpec.splitHandleThickness }
   /// The furthest the grid panel can shrink
   @State private var MIN_SPLIT_POSITION: CGFloat = 0.0
   /// The furthest the grid panel can grow
@@ -73,15 +73,9 @@ struct ResizableSplitView<Top: View, Bottom: View>: View {
     GeometryReader { _geometry in
       // The two panels share what the handle leaves; distributing the full
       // extent pushed the second panel past the edge by the handle's thickness.
-      let total = (axis == .vertical ? _geometry.size.height : _geometry.size.width) - handleThickness
-      // Combine the committed split position with the live drag offset
-      let effectiveSplit = clamp(
-        value: splitPosition + (dragOffset / total),
-        min: MIN_SPLIT_POSITION,
-        max: MAX_SPLIT_POSITION
-      )
-      let primaryExtent = total * effectiveSplit
-      let secondaryExtent = total * (1 - effectiveSplit)
+      let full = axis == .vertical ? _geometry.size.height : _geometry.size.width
+      let primaryExtent = gridExtent(full: full, dragOffset: dragOffset)
+      let secondaryExtent = max(full - handleThickness - primaryExtent, 0)
       let primarySize = panelSize(extent: primaryExtent, in: _geometry.size)
       let secondarySize = panelSize(extent: secondaryExtent, in: _geometry.size)
       let layout = axis == .vertical
@@ -99,60 +93,14 @@ struct ResizableSplitView<Top: View, Bottom: View>: View {
             .frame(width: primarySize.width, height: primarySize.height, alignment: .topLeading)
             .clipShape(primaryClipShape(secondaryExtent: secondaryExtent))
 
-          // Resize Handle
-          Rectangle()
-            .fill(.clear)
-          // Still make the rectangle interactive while keeping background clear
-            .contentShape(Rectangle())
-            .frame(
-              width: axis == .horizontal ? handleThickness : nil,
-              height: axis == .vertical ? handleThickness : nil)
-            .overlay(
-              RoundedRectangle(cornerRadius: 2)
-                .fill(.appSurface.opacity(0.7))
-                .frame(
-                  width: axis == .vertical ? 60 : 4,
-                  height: axis == .vertical ? 4 : 60)
-                .tutorialHighlightAnchor(.centerHandle, cornerRadius: 2)
-            )
-          // Double-tap to navigate to today's date entry
-            .onTapGesture(count: 2) {
-              if tutorialMode {
-                // In tutorial mode, only notify tutorial system
-                NotificationCenter.default.post(
-                  name: .tutorialDoubleTapCompleted,
-                  object: nil
-                )
-              } else {
-                // In normal mode, navigate to today's date
-                let today = Date()
-                NotificationCenter.default.post(
-                  name: .navigateToDateFromShortcut,
-                  object: nil,
-                  userInfo: ["date": today]
-                )
-              }
-            }
-          // Drag gesture handling for resize handle area
-            .simultaneousGesture(
-              (!isDraggable || !allowHandleDrag)
-              ? nil
-              : DragGesture(minimumDistance: 0, coordinateSpace: .named("splitContainer"))
-                .updating($dragOffset) { value, state, transaction in
-                  state = axis == .vertical ? value.translation.height : value.translation.width
-                  transaction.animation = nil
-                }
-                .onEnded { value in
-                  let translation = axis == .vertical ? value.translation.height : value.translation.width
-                  let movement = translation / total
-                  let finalPos = clamp(
-                    value: splitPosition + movement,
-                    min: MIN_SPLIT_POSITION,
-                    max: MAX_SPLIT_POSITION
-                  )
-                  snapToPosition(finalPos, containerSize: _geometry.size)
-                }
-            )
+          if layoutSpec.splitIsResizable {
+            resizeHandle(full: full, containerSize: _geometry.size)
+          } else {
+            Color.clear
+              .frame(
+                width: axis == .horizontal ? handleThickness : nil,
+                height: axis == .vertical ? handleThickness : nil)
+          }
 
           // Entry panel - clipped along its edge facing the grid
           bottomView
@@ -208,6 +156,66 @@ struct ResizableSplitView<Top: View, Bottom: View>: View {
     }
   }
 
+  // MARK: - Handle
+
+  /// Return the bar between the panels that drags to resize the split and
+  /// double-taps to jump to today.
+  private func resizeHandle(full: CGFloat, containerSize: CGSize) -> some View {
+    Rectangle()
+      .fill(.clear)
+    // Still make the rectangle interactive while keeping background clear
+      .contentShape(Rectangle())
+      .frame(
+        width: axis == .horizontal ? handleThickness : nil,
+        height: axis == .vertical ? handleThickness : nil)
+      .overlay(
+        RoundedRectangle(cornerRadius: 2)
+          .fill(.appSurface.opacity(0.7))
+          .frame(
+            width: axis == .vertical ? 60 : 4,
+            height: axis == .vertical ? 4 : 60)
+          .tutorialHighlightAnchor(.centerHandle, cornerRadius: 2)
+      )
+    // Double-tap to navigate to today's date entry
+      .onTapGesture(count: 2) {
+        if tutorialMode {
+          // In tutorial mode, only notify tutorial system
+          NotificationCenter.default.post(
+            name: .tutorialDoubleTapCompleted,
+            object: nil
+          )
+        } else {
+          // In normal mode, navigate to today's date
+          let today = Date()
+          NotificationCenter.default.post(
+            name: .navigateToDateFromShortcut,
+            object: nil,
+            userInfo: ["date": today]
+          )
+        }
+      }
+    // Drag gesture handling for resize handle area
+      .simultaneousGesture(
+        (!isDraggable || !allowHandleDrag)
+        ? nil
+        : DragGesture(minimumDistance: 0, coordinateSpace: .named("splitContainer"))
+          .updating($dragOffset) { value, state, transaction in
+            state = axis == .vertical ? value.translation.height : value.translation.width
+            transaction.animation = nil
+          }
+          .onEnded { value in
+            let translation = axis == .vertical ? value.translation.height : value.translation.width
+            let movement = translation / full
+            let finalPos = clamp(
+              value: splitPosition + movement,
+              min: MIN_SPLIT_POSITION,
+              max: MAX_SPLIT_POSITION
+            )
+            snapToPosition(finalPos, containerSize: containerSize)
+          }
+      )
+  }
+
   // MARK: - Geometry
 
   private func panelSize(extent: CGFloat, in container: CGSize) -> CGSize {
@@ -216,9 +224,26 @@ struct ResizableSplitView<Top: View, Bottom: View>: View {
       : CGSize(width: extent, height: container.height)
   }
 
+  /// Return the grid panel's extent along the split axis of a container `full`
+  /// long: fixed on a split that doesn't resize, else the committed position
+  /// plus the live drag. At position 1 the grid fills `full` and pushes the
+  /// handle past the edge.
+  private func gridExtent(full: CGFloat, dragOffset: CGFloat = 0) -> CGFloat {
+    guard layoutSpec.splitIsResizable else {
+      return layoutSpec.fixedSplitGridWidth(sharedWidth: max(full - handleThickness, 0), in: layoutContext)
+    }
+    guard full > 0 else { return 0 }
+    let fraction = clamp(
+      value: splitPosition + (dragOffset / full),
+      min: MIN_SPLIT_POSITION,
+      max: MAX_SPLIT_POSITION
+    )
+    return full * fraction
+  }
+
   private func reportPrimarySize(in container: CGSize) {
-    let total = (axis == .vertical ? container.height : container.width) - handleThickness
-    onPrimarySizeChange?(panelSize(extent: total * splitPosition, in: container))
+    let full = axis == .vertical ? container.height : container.width
+    onPrimarySizeChange?(panelSize(extent: gridExtent(full: full), in: container))
   }
 
   /// Round the grid panel's edge facing the entry panel only while the entry

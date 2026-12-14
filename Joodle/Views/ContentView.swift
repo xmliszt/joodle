@@ -80,6 +80,9 @@ struct ContentView: View {
   @State private var entryHadDoodleOnCanvasOpen: Bool = false
 
   @State private var navigateToSettings = false
+  @State private var showingShareSheet = false
+  /// Index of the carousel page shown in the entry panel.
+  @State private var displayedDoodleIndex = 0
   @State private var navigateToNotePromptSetting = false
   @State private var hideDynamicIslandView = false
 
@@ -109,10 +112,22 @@ struct ContentView: View {
   @State private var tempZoomReveal: CGFloat = 0
   @State private var tempZoomCommitted: Bool = false
 
-  /// On-screen bottom edge (global Y) of the expanded floating canvas container,
-  /// published by `DynamicIslandExpandedView`. The photo-adjust console keeps at
-  /// least 24pt below it.
-  @State private var canvasContainerBottomY: CGFloat = 0
+  /// Global frame of the expanded floating canvas container, published by
+  /// `DynamicIslandExpandedView`; `.zero` while collapsed.
+  @State private var canvasContainerFrame: CGRect = .zero
+
+  /// Scene frame of the expanded canvas container, `.zero` while collapsed.
+  /// Placed from the layout metrics and sized by the measured height: the
+  /// published frame is measured mid-rotation against the old scene width.
+  private var canvasFrame: CGRect {
+    guard !canvasContainerFrame.isEmpty else { return .zero }
+    let metrics = layoutSpec.canvasContainer(in: layoutContext, dockedTo: entryPanelFrame)
+    let height = canvasContainerFrame.height
+    let midY = metrics.expandedCenterY ?? metrics.topOffset + height / 2
+    return CGRect(
+      x: metrics.expandedCenterX - metrics.expandedWidth / 2, y: midY - height / 2,
+      width: metrics.expandedWidth, height: height)
+  }
 
   /// Transient override for the auto-trace button's corner. `nil` follows the
   /// handedness preference; a press dragged across the screen flips it to the
@@ -121,6 +136,16 @@ struct ContentView: View {
   @State private var autoTraceCornerOverride: AutoTraceButton.Corner?
 
   private var headerHeight: CGFloat { layoutSpec.headerHeight }
+
+  /// Room each side-by-side panel keeps above its content for the status bar
+  /// it runs under.
+  private var splitPanelTopInset: CGFloat {
+    layoutSpec.splitAxis == .horizontal ? layoutContext.safeArea.top : 0
+  }
+
+  private var showsSensorBarControls: Bool {
+    layoutSpec.controlsInSensorBar && !showDrawingCanvas && !isMovingDrawing && !isNoteEditing
+  }
 
   // Hit testing optimization (O(1) lookup)
   @State private var hitTestingGrid: [[String?]] = []
@@ -251,9 +276,6 @@ struct ContentView: View {
             }
           }
         }
-      }
-      .onDisappear {
-        self.scrollProxy = nil
       }
       .scrollDisabled(isScrubbing || isPinching)
     }
@@ -447,6 +469,8 @@ struct ContentView: View {
 
                   // Full-screen scrollable year grid with time-passing backdrop
                   yearGridScrollView(geometry: gridGeometry)
+                    .clipped()
+                    .padding(.top, splitPanelTopInset)
                 }
               }
             },
@@ -479,8 +503,12 @@ struct ContentView: View {
                 },
                 onMoveDrawingRequested: { index in
                   enterMoveDrawingMode(doodleIndex: index)
-                }
+                },
+                onDisplayedDoodleChange: { displayedDoodleIndex = $0 },
+                showsSensorBarControls: showsSensorBarControls
               )
+              .padding(.top, splitPanelTopInset)
+              .background(Color.backgroundColor)
             }, hasBottomView: dataProvider.selectedDateItem != nil,
             onBottomDismissed: {
               // Delay clearing selection so the scroll-to-center animation can play out
@@ -498,7 +526,12 @@ struct ContentView: View {
             }
           )
           .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-          .ignoresSafeArea(.container, edges: .bottom)
+          // Side by side, both panels and the seam run to the top edge, under
+          // the status bar; the navigation bar kept for the sensor bar also
+          // adds a top inset to skip.
+          .ignoresSafeArea(
+            .container,
+            edges: layoutSpec.controlsInSensorBar || layoutSpec.splitAxis == .horizontal ? [.top, .bottom] : .bottom)
 
           // Floating header with blur backdrop
           HeaderView(
@@ -515,8 +548,9 @@ struct ContentView: View {
               UIApplication.shared.hideKeyboard()
               navigateToSettings = true
             },
+            onShareAction: openShareSheet,
             isInMoveMode: isMovingDrawing,
-            showsButtons: !layoutSpec.headerButtonsInTrailingRail
+            showsButtons: !layoutSpec.controlsInSensorBar
           )
           // On a side-by-side split the header belongs to the grid column, and
           // follows the column's rounded trailing corner so the panel reads
@@ -531,38 +565,30 @@ struct ContentView: View {
               style: .continuous))
           .frame(maxWidth: .infinity, alignment: .leading)
 
-          // Duo cover: the sensor bar's empty space below the status items
-          // takes the header buttons as a vertical rail.
-          if layoutSpec.headerButtonsInTrailingRail {
-            HeaderButtonsView(
-              viewMode: dataProvider.viewMode,
-              currentYear: dataProvider.selectedYear,
-              onToggleViewMode: { toggleViewMode(to: dataProvider.viewMode == .now ? .year : .now) },
-              onSettingsAction: {
-                UIApplication.shared.hideKeyboard()
-                navigateToSettings = true
-              },
-              isInMoveMode: isMovingDrawing,
-              axis: .vertical
-            )
-            .frame(width: layoutContext.safeArea.trailing)
-            // Centered on the camera hole, like the system's status items.
-            .offset(
-              x: layoutSpec.trailingRailCenterX(in: layoutContext)
-                - (layoutContext.size.width - layoutContext.safeArea.trailing / 2))
-            .padding(.top, layoutSpec.trailingRailTopInset)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-            .ignoresSafeArea()
-          }
         }
       }
       .ignoresSafeArea(.all, edges: .bottom)
       // Navigate to setting view
-      .navigationDestination(isPresented: $navigateToSettings) {
+      .navigationDestination(isPresented: settingsPresentation(split: false)) {
         SettingsView(navigateToNotePromptSetting: $navigateToNotePromptSetting)
       }
+      .fullScreenCover(isPresented: settingsPresentation(split: true)) {
+        SettingsSplitView(navigateToNotePromptSetting: $navigateToNotePromptSetting)
+      }
       .navigationTitle("Home")
-      .toolbar(.hidden, for: .navigationBar)
+      // On the Duo the system lays the navigation bar out down the sensor bar,
+      // so it stays visible there and carries the controls as toolbar items.
+      .toolbar(layoutSpec.controlsInSensorBar ? .visible : .hidden, for: .navigationBar)
+      .navigationBarTitleDisplayMode(.inline)
+      .removingNavigationBarTitle()
+      .toolbar { sensorBarToolbarItems }
+      .sheet(isPresented: $showingShareSheet) {
+        if let date = dataProvider.selectedDateItem?.date, let entry = shareableSelectedEntry {
+          ShareCardSelectorView(entry: entry.entryForSharingDoodle(at: displayedDoodleIndex), date: date)
+        } else {
+          ShareCardSelectorView(year: dataProvider.selectedYear)
+        }
+      }
       .onChange(of: navigateToSettings) { _, newValue in
         // If setting presented, hide dynamic island view
         if newValue == true {
@@ -575,6 +601,11 @@ struct ContentView: View {
           }
         }
       }
+      .onChange(of: layoutContext.supportsYearMode) { _, isYearModeAvailable in
+        if !isYearModeAvailable, dataProvider.viewMode == .year {
+          dataProvider.toggleViewMode(to: .now)
+        }
+      }
 
       // Floating drawing canvas — same component on every device. On DI
       // devices it tucks behind the cutout when collapsed; on notch / other
@@ -583,7 +614,7 @@ struct ContentView: View {
         // Whether a backdrop tap may close the canvas. It may only when the
         // backdrop really is empty: the moment a reference photo or the live
         // camera is up, the area around the container belongs to their own
-        // controls — the edge zoom ruler, the rotation dial and translation pad,
+        // controls — the edge zoom ruler, the rotation ring,
         // the shutter — and reaching for one of those with the canvas closing
         // under you is the worse failure. With a bare backdrop there's nothing
         // down there to reach for, so the shortcut costs nothing.
@@ -680,8 +711,11 @@ struct ContentView: View {
         }
         .disabled(cameraContext.isShutterCycling || cameraContext.isCapturing)
         .padding(.bottom, layoutSpec.shutterBottomInset)
+        // Under the canvas, which sits off the scene's middle on a fold or in a dock.
+        .offset(x: canvasFrame.isEmpty ? 0 : canvasFrame.midX - layoutContext.size.width / 2)
       }
-      .ignoresSafeArea(.container, edges: .bottom)
+      .frame(maxWidth: .infinity)
+      .ignoresSafeArea(.container, edges: [.bottom, .horizontal])
       // Hidden while the iPhone 16 Camera Control system overlay is up — the
       // system shows its own controls, so the app hides its on-screen UI.
       .opacity(cameraContext.mode == .live && !cameraContext.systemControlsActive ? 1 : 0)
@@ -839,55 +873,25 @@ struct ContentView: View {
       // Same emergence as the live-camera ruler above.
       .animation(.spring(response: 0.32, dampingFraction: 0.74), value: showPhotoAdjust)
 
-      // Native-Camera-style 2-axis translation pad wrapped by the rotation dial.
-      // The dial is a polaroid-style bezel that hugs the pad's perimeter and sits
-      // z-behind it, so only the ring around the pad is exposed for turning.
-      // Vertically it sits centered with the edge zoom ruler, but never within
-      // 24pt of the floating canvas's bottom — on a short device a tall canvas
-      // takes priority and pushes the console down out of that alignment.
-      GeometryReader { geo in
-        let consoleSide = PhotoTranslationPad.containerSide + PhotoRotationDial.defaultBandWidth * 2
-        // Zoom ruler is `tabHeight` tall, bottom-anchored above the edge.
-        let zoomCenterY =
-          geo.size.height - (layoutSpec.edgeControlBottomInset + CameraZoomSlider.tabHeight / 2)
-        // Floor: keep the whole console at least 24pt below the canvas container.
-        let minCenterY = canvasContainerBottomY + 24 + consoleSide / 2
-        let centerY = max(zoomCenterY, minCenterY)
-        ZStack {
-          PhotoRotationDial(
-            rotation: cameraContext.backdropRotation,
-            onRotationChange: { cameraContext.setBackdropRotation($0) },
-            innerSide: PhotoTranslationPad.containerSide
-          )
-          // Steps 3 and 4 (turn, then double-tap to level) both hang off this
-          // one anchor, so a touch on the belt retires only the bubble showing.
-          .featureTip(
-            FeatureTipDefinitions.AnchorID.photoRotationBelt,
-            isEnabled: showPhotoAdjust, resolution: .touch)
-          PhotoTranslationPad(
-            offset: cameraContext.backdropOffset,
-            translationRange: cameraContext.backdropTranslationRange,
-            onOffsetChange: { cameraContext.backdropOffset = $0 }
-          )
-          // Steps 5 and 6 (scrub, then double-tap to re-center), same pattern.
-          // Also gated on the pad having somewhere to go: travel is exactly zero
-          // at 1× (the photo already covers the canvas), so without this the tips
-          // teach a gesture that provably does nothing — the user can reach them
-          // by tapping through steps 1–4 without ever zooming (JOO-148 review).
-          // They surface as soon as zoom opens up travel.
-          .featureTip(
-            FeatureTipDefinitions.AnchorID.photoTranslationPad,
-            isEnabled: showPhotoAdjust && cameraContext.backdropTranslationRange > 0,
-            resolution: .touch)
-        }
-        // Lifts the panel off whatever it floats over — its black plate would
-        // otherwise merge into the dark backdrop behind the canvas.
-        .shadow(color: .black.opacity(0.35), radius: 20, y: 10)
-        .position(x: geo.size.width / 2, y: centerY)
-      }
+      // Rotation ring around the whole canvas container. Hollow, so the
+      // container inside it keeps every touch.
+      let ringRadius = layoutSpec.canvasContainer(in: layoutContext, dockedTo: entryPanelFrame)
+        .cornerRadii.maxRadius
+      PhotoRotationDial(
+        rotation: cameraContext.backdropRotation,
+        onRotationChange: { cameraContext.setBackdropRotation($0) },
+        onReset: { cameraContext.levelAndRecenterBackdrop() },
+        innerSize: canvasFrame.size,
+        innerCornerRadius: ringRadius
+      )
+      .featureTip(
+        FeatureTipDefinitions.AnchorID.photoRotationBelt,
+        isEnabled: showPhotoAdjust, resolution: .touch)
+      .position(x: canvasFrame.midX, y: canvasFrame.midY)
+      .frame(maxWidth: .infinity, maxHeight: .infinity)
       .ignoresSafeArea()
-      .opacity(showPhotoAdjust ? 1 : 0)
-      .allowsHitTesting(showPhotoAdjust)
+      .opacity(showPhotoAdjust && !canvasFrame.isEmpty ? 1 : 0)
+      .allowsHitTesting(showPhotoAdjust && !canvasFrame.isEmpty)
       .animation(.easeInOut(duration: 0.25), value: showPhotoAdjust)
 
       // Auto-trace: a standalone Liquid Glass button docked in the handedness
@@ -910,6 +914,7 @@ struct ContentView: View {
           ? layoutContext.safeRegionCornerRadii.bottomTrailing
           : layoutContext.safeRegionCornerRadii.bottomLeading
         let inset = max(huggedCornerRadius, layoutSpec.cornerButtonMinInset)
+        let safeTrailingX = geo.size.width - layoutContext.safeArea.trailing
         AutoTraceButton(
           corner: resolvedCorner,
           activeDetail: $cameraContext.autoTraceDetail,
@@ -940,7 +945,8 @@ struct ContentView: View {
           isEnabled: showPhotoAdjust && autoTraceButtonVisible,
           resolution: .none)
         .position(
-          x: resolvedCorner == .bottomTrailing ? geo.size.width - inset : inset,
+          x: resolvedCorner == .bottomTrailing
+            ? safeTrailingX - inset : layoutContext.safeArea.leading + inset,
           y: geo.size.height - inset
         )
         .animation(.spring(response: 0.42, dampingFraction: 0.78), value: resolvedCorner)
@@ -976,10 +982,8 @@ struct ContentView: View {
     .onChange(of: cameraContext.backdropImage) { _, _ in
       autoTraceCornerOverride = nil
     }
-    // Track the floating canvas's bottom edge so the photo-adjust console can
-    // stay clear of it.
     .onPreferenceChange(DIContainerFramePreferenceKey.self) { frame in
-      canvasContainerBottomY = frame.maxY
+      canvasContainerFrame = frame
     }
     .onPreferenceChange(SplitEntryPanelFramePreferenceKey.self) { frame in
       entryPanelFrame = frame
@@ -1132,6 +1136,21 @@ struct ContentView: View {
           showDrawingCanvas = true
         }
       }
+    }
+#if DEBUG
+    .onReceive(NotificationCenter.default.publisher(for: .loadReferencePhotoFromDebug)) { _ in
+      cameraContext.installDebugReferencePhoto()
+    }
+    .onReceive(NotificationCenter.default.publisher(for: .openSettingsFromDebug)) { _ in
+      navigateToSettings = true
+    }
+    .onReceive(NotificationCenter.default.publisher(for: .openNotePromptFromDebug)) { _ in
+      dateForNotePrompt = Date()
+      showNotePromptPopup = true
+    }
+#endif
+    .onReceive(NotificationCenter.default.publisher(for: .openShareSheetFromDebug)) { _ in
+      openShareSheet()
     }
     .onReceive(NotificationCenter.default.publisher(for: .openDrawingCanvasFromShortcut)) { _ in
       guard !isMovingDrawing else { return }
@@ -1349,12 +1368,23 @@ struct ContentView: View {
     // Don't create entry here - only create when user actually saves content
     // This prevents empty entries from being created just by selecting a date
     dataProvider.selectDateItem(item)
-    scrollToRelevantDate(itemId: item.id, scrollProxy: scrollProxy)
+    // A fixed split never resizes the grid, so the re-center that follows a
+    // resize never comes; center here instead.
+    scrollToRelevantDate(
+      itemId: item.id, scrollProxy: scrollProxy,
+      anchor: layoutSpec.splitIsResizable ? nil : .center)
 
+  }
+
+  /// `navigateToSettings` for the presentation this device uses: a split
+  /// view on iPad, a push everywhere else; a constant `false` for the other.
+  private func settingsPresentation(split: Bool) -> Binding<Bool> {
+    split == (layoutContext.idiom == .pad) ? $navigateToSettings : .constant(false)
   }
 
   /// Toggle the view mode to a specific mode
   private func toggleViewMode(to newViewMode: ViewMode) {
+    guard newViewMode == .now || layoutContext.supportsYearMode else { return }
     let previousMode = dataProvider.viewMode.rawValue
 
     // Use a spring animation for morphing effect
@@ -1364,6 +1394,56 @@ struct ContentView: View {
 
     // Track view mode change
     AnalyticsManager.shared.trackViewModeChanged(to: newViewMode.rawValue, from: previousMode)
+  }
+
+  /// The selected day's entry when it has something to share, else `nil`.
+  private var shareableSelectedEntry: DayEntry? {
+    guard let selectedEntry, !selectedEntry.body.isEmpty || selectedEntry.drawingData != nil else { return nil }
+    return selectedEntry
+  }
+
+  private func openShareSheet() {
+    if let entry = shareableSelectedEntry {
+      let hasDrawing = entry.drawingData.map { !$0.isEmpty } ?? false
+      AnalyticsManager.shared.trackShareCardOpened(hasDrawing: hasDrawing, hasText: !entry.body.isEmpty)
+    }
+    showingShareSheet = true
+  }
+
+  @ToolbarContentBuilder
+  private var sensorBarToolbarItems: some ToolbarContent {
+    if showsSensorBarControls {
+      ToolbarItemGroup(placement: .topBarTrailing) {
+        if layoutContext.supportsYearMode {
+          Button {
+            toggleViewMode(to: dataProvider.viewMode == .now ? .year : .now)
+          } label: {
+            Label(
+              "Change View Mode",
+              systemImage: dataProvider.viewMode == .now
+                ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+          }
+          .tint(.primary)
+        }
+
+        Button {
+          UIApplication.shared.hideKeyboard()
+          navigateToSettings = true
+        } label: {
+          Label("Settings", systemImage: "gearshape")
+        }
+        .tint(.primary)
+      }
+      if #available(iOS 26.0, *) {
+        ToolbarSpacer(.fixed, placement: .topBarTrailing)
+      }
+      ToolbarItem(placement: .topBarTrailing) {
+        Button(action: openShareSheet) {
+          Label("Share", systemImage: "square.and.arrow.up")
+        }
+        .tint(.primary)
+      }
+    }
   }
 
   // MARK: - Move Drawing Mode
@@ -1662,4 +1742,17 @@ struct ContentView: View {
     .modelContainer(for: DayEntry.self, inMemory: true)
     .environment(\.userPreferences, UserPreferences.shared)
     .preferredColorScheme(.light)
+}
+
+private extension View {
+  /// Remove the title from the navigation bar, keeping it as the back button's
+  /// label on pushed screens. Before iOS 18 the bar is never shown, so this
+  /// returns the view unchanged.
+  @ViewBuilder func removingNavigationBarTitle() -> some View {
+    if #available(iOS 18, *) {
+      toolbar(removing: .title)
+    } else {
+      self
+    }
+  }
 }

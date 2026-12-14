@@ -60,6 +60,7 @@ struct HandednessSetupView: View {
           viewModel.completeStep(.handednessSetup)
         }
       }
+      .readableContentWidth()
 
       // Live slider preview, pinned to the chosen edge and anchored to the bottom
       // with the same 80pt inset the real camera uses, so it sits where the user's

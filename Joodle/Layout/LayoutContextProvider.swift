@@ -22,6 +22,7 @@ private struct LayoutContextProviderModifier: ViewModifier {
   /// Seeded from the key window so the very first frame already has real
   /// geometry; `onGeometryChange` takes over from there.
   @State private var probe = LayoutProbe.fromKeyWindow()
+  @State private var hingePosture: DisplayHinge.Posture = .flat
 
   func body(content: Content) -> some View {
     let context = resolvedContext
@@ -42,15 +43,19 @@ private struct LayoutContextProviderModifier: ViewModifier {
         // change of shape: animate every dependent layout on the new class's
         // transition spring. A same-class resize (a multitasking drag) just
         // tracks the finger. The fold also moves the scene to a screen with a
-        // different orientation answer, so UIKit is asked again.
+        // different orientation answer, so UIKit is asked again. The class
+        // change is written on the next turn: written from inside this callback
+        // mid-rotation, SwiftUI kept rendering the old value.
         let previousClass = LayoutClass(size: probe.size)
         let newContext = LayoutContext.resolve(
           probe: newProbe, hardware: .current(),
           horizontalSizeClass: horizontalSizeClass, verticalSizeClass: verticalSizeClass)
         if newContext.layoutClass != previousClass {
-          LayoutOrientationPolicy.refresh()
-          withAnimation(spec(for: newContext).transitionAnimation) {
-            probe = newProbe
+          DispatchQueue.main.async {
+            withAnimation(spec(for: newContext).transitionAnimation) {
+              probe = newProbe
+            }
+            LayoutOrientationPolicy.refresh()
           }
         } else {
           probe = newProbe
@@ -64,6 +69,11 @@ private struct LayoutContextProviderModifier: ViewModifier {
             + " class .\(LayoutClass(size: newProbe.size).rawValue)"
             + " model \(UIDevice.normalizedModelName)")
 #endif
+      }
+      .observingHingePosture { newPosture in
+        withAnimation(spec(for: context).transitionAnimation) {
+          hingePosture = newPosture
+        }
       }
       .environment(\.layoutContext, context)
       .environment(\.layoutSpec, spec(for: context))
@@ -86,8 +96,25 @@ private struct LayoutContextProviderModifier: ViewModifier {
       probe: probe,
       hardware: .current(),
       horizontalSizeClass: horizontalSizeClass,
-      verticalSizeClass: verticalSizeClass
+      verticalSizeClass: verticalSizeClass,
+      hingePosture: hingePosture
     )
+  }
+}
+
+private extension View {
+  /// Call `action` with the posture of the device's hinge whenever it
+  /// changes. Before iOS 27.1 no device reports one, so this returns the
+  /// view unchanged.
+  @ViewBuilder func observingHingePosture(_ action: @escaping (DisplayHinge.Posture) -> Void) -> some View {
+    if #available(iOS 27.1, *) {
+      onHingeChange { _, newContext in
+        guard let hinge = newContext.hinge else { return }
+        action(hinge.status == .partiallyOpen ? .folded : .flat)
+      }
+    } else {
+      self
+    }
   }
 }
 

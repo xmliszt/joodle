@@ -54,29 +54,50 @@ struct LayoutSpec: Equatable {
 
   /// Positions the drag handle settles on; 1.0 is grid fullscreen.
   var splitSnapPositions: [CGFloat] { [splitExpandedPosition, splitDefaultPosition, 1.0] }
+  /// `true` if a drag handle resizes the split; `false` when the grid and the
+  /// entry panel keep fixed columns and the entry panel always shows.
+  var splitIsResizable = true
+  /// Width of the gap between the two panels, where the handle sits.
+  var splitHandleThickness: CGFloat = 20
+
+  /// Return the grid column's width on a fixed split, where the two panels
+  /// share `sharedWidth` after the gap. On a hinge the gap sits on the fold.
+  func fixedSplitGridWidth(sharedWidth: CGFloat, in context: LayoutContext) -> CGFloat {
+    guard let hinge = context.hinge, hinge.axis == .vertical else { return sharedWidth * splitDefaultPosition }
+    return min(max(hinge.position - context.safeArea.leading - splitHandleThickness / 2, 0), sharedWidth)
+  }
 
   /// How much smaller the split panels' corners are than the screen corners
   /// they echo, so they read as concentric.
   var splitPanelCornerCompensation: CGFloat = 5
 
-  /// Corner radii of the split panels, per corner of the safe region.
+  /// Corner radius of both panels where they meet a fixed split's seam.
+  var splitSeamCornerRadius: CGFloat = 28
+
+  /// Return the corner radii of the split panels: the safe region's corners
+  /// inset by `splitPanelCornerCompensation`, or `splitSeamCornerRadius` on
+  /// every corner when the split is not resizable.
   func splitPanelCornerRadii(in context: LayoutContext) -> RectangleCornerRadii {
-    context.safeRegionCornerRadii.inset(by: splitPanelCornerCompensation)
+    guard splitIsResizable else { return RectangleCornerRadii(uniform: splitSeamCornerRadius) }
+    return context.safeRegionCornerRadii.inset(by: splitPanelCornerCompensation)
   }
 
-  /// Whether the header's buttons leave the header for a vertical rail in the
-  /// trailing safe-area inset: the Duo cover's sensor bar has room below the
-  /// status items, and the grid gets the header's full width.
-  var headerButtonsInTrailingRail = false
-  /// Where the rail starts: clear of the status items' pill, which ends about
-  /// 112pt down the Duo cover's sensor bar.
-  var trailingRailTopInset: CGFloat = 165
+  /// `true` if icon buttons are toolbar items in the navigation bar; `false`
+  /// when they stay in the content.
+  var controlsInSensorBar = false
 
-  /// Horizontal center of the rail in scene coordinates: the column the
-  /// sensor bar's own items sit on, rather than the middle of the inset.
-  func trailingRailCenterX(in context: LayoutContext) -> CGFloat {
-    context.size.width - context.safeArea.trailing + ScreenHardware.Duo.sensorBarItemsCenterInset
+  /// Where the floating canvas container opens.
+  enum CanvasPlacement: Equatable {
+    /// Under the island or the top safe area, spanning the scene.
+    case top
+    /// Inside the entry panel of a side-by-side split.
+    case entryPanel
+    /// Over the middle of the scene, as large as its height allows.
+    case centered
+    /// In the half of the screen below a horizontal fold.
+    case belowFold
   }
+  var canvasPlacement: CanvasPlacement = .top
 
   /// Side inset of the floating canvas container on screens without an island
   /// (island devices derive it from the cutout frame instead).
@@ -95,26 +116,45 @@ struct LayoutSpec: Equatable {
   var canvasDisplayMaxSide: CGFloat = 0
   /// Smallest gap kept between the displayed canvas and the container edge.
   var canvasMinSideInset: CGFloat = 16
-  /// Smallest side the canvas is displayed at where it has to shrink to fit
-  /// a narrow column; only reachable when `canvasDisplayMaxSide` is set.
-  var canvasDisplayMinSide: CGFloat = 200
   /// Height of the container's chrome around the canvas (button row, top and
   /// bottom insets), used to keep a docked container inside its column.
   var canvasContainerChromeHeight: CGFloat = 100
+  private static let minimumCanvasToolbarContainerWidth: CGFloat = 300
   /// On a side-by-side split the container docks inside the entry column,
   /// this far from the column's edges.
   var canvasDockInset: CGFloat = 12
+  /// A `.centered` container stays this far inside the safe region, leaving
+  /// room for the rotation ring and the controls along the screen edges.
+  var canvasCenteredInsets = EdgeInsets(top: 12, leading: 12, bottom: 12, trailing: 12)
   /// Floor for the container's corner radius where the corners it echoes are
   /// too tight to stay concentric (iPads echo an 18pt screen, the Duo cover's
   /// hinge side 8pt).
   var canvasDockMinCornerRadius: CGFloat = 16
 
-  /// Side of the displayed canvas square inside a container of `containerWidth`.
-  /// Phones (no max side) keep the stroke space at 1:1; shapes that allow
-  /// scaling fill the container to its side inset, up or down.
+  var preferredCanvasSide: CGFloat {
+    canvasDisplayMaxSide > 0 ? canvasDisplayMaxSide : CANVAS_SIZE
+  }
+
   func canvasDisplaySide(containerWidth: CGFloat) -> CGFloat {
-    guard canvasDisplayMaxSide > CANVAS_SIZE else { return CANVAS_SIZE }
-    return min(canvasDisplayMaxSide, max(containerWidth - canvasMinSideInset * 2, canvasDisplayMinSide))
+    let inset = canvasDisplayMaxSide > CANVAS_SIZE
+      ? max(canvasMinSideInset, canvasContainerContentPadding) : canvasContainerContentPadding
+    return max(min(preferredCanvasSide, containerWidth - inset * 2), 0)
+  }
+
+  func canvasDisplaySide(in container: CanvasContainerMetrics) -> CGFloat {
+    min(canvasDisplaySide(containerWidth: container.expandedWidth), container.canvasHeightBudget)
+  }
+
+  func canvasBottomInset(in container: CanvasContainerMetrics) -> CGFloat {
+    let side = canvasDisplaySide(in: container)
+    let sideInset = (container.expandedWidth - side) / 2
+    return min(sideInset, container.canvasHeightBudget - side + canvasMinSideInset)
+  }
+
+  func onboardingCanvasSide(in size: CGSize, horizontalPadding: CGFloat) -> CGFloat {
+    let preferredSide = min(preferredCanvasSide, max(size.height - 420, CANVAS_SIZE))
+    let heightBudget = size.height - 230
+    return max(min(preferredSide, size.width - horizontalPadding * 2, heightBudget), 0)
   }
 
   /// Bottom inset of the edge-hugging camera and photo controls.
@@ -127,6 +167,9 @@ struct LayoutSpec: Equatable {
   /// any display radius, because touches that start near the home indicator
   /// are held back by the system and feel laggy.
   var cornerButtonMinInset: CGFloat = 80
+  /// Widest a column of text and controls grows on full-screen pages such as
+  /// onboarding; 0 lets it span the screen.
+  var readableContentMaxWidth: CGFloat = 0
 
   /// Spring every layout-class change rides: a fold, an unfold, a rotation
   /// into a different class. Same-class resizes (a multitasking drag) snap.
@@ -139,9 +182,9 @@ struct LayoutSpec: Equatable {
 
   static func resolve(_ context: LayoutContext) -> LayoutSpec {
     var spec = LayoutSpec()
-    // A trailing sensor bar wide enough to hold a button column takes the
-    // header's buttons, whatever the class.
-    spec.headerButtonsInTrailingRail = context.safeArea.trailing >= 60
+    // Only the Duo's sensor bar gives a trailing inset this wide; the system
+    // lays a navigation bar's items out down that bar.
+    spec.controlsInSensorBar = context.safeArea.trailing >= 60
     switch context.layoutClass {
     case .compact, .phone:
       // The shipped phone layout.
@@ -153,23 +196,57 @@ struct LayoutSpec: Equatable {
       spec.yearModeColumns = 24
       spec.canvasContainerMaxWidth = 480
       spec.canvasDisplayMaxSide = 448
+      spec.readableContentMaxWidth = 560
       spec.canvasContainerInsetWithoutIsland = 24
+      // Folded into a tabletop, the lower half lies on the table: the place
+      // to draw with a pencil.
+      if let hinge = context.hinge, hinge.axis == .horizontal, hinge.posture == .folded {
+        spec.canvasPlacement = .belowFold
+      } else if context.hinge == nil {
+        spec.centerCanvasOnUnfoldableScreen()
+      }
     case .wide:
-      // Grid leading, entry panel trailing.
+      // Grid leading, entry panel trailing, in fixed columns: the screen is
+      // already two panes, and on the Duo the fold divides them.
       spec.splitAxis = .horizontal
-      spec.splitExpandedPosition = 0.35
-      spec.splitDismissPosition = 0.75
+      spec.splitIsResizable = false
+      spec.splitHandleThickness = 8
+      spec.readableContentMaxWidth = 560
       spec.gridMaxWidth = 520
       spec.yearModeColumns = 24
       spec.canvasContainerMaxWidth = 480
       // Docked in the entry column, the canvas fills the container whatever
       // the column's width, so the cap is only a sanity bound.
       spec.canvasDisplayMaxSide = 720
+      // A flat Duo has room to open the canvas across the fold; folded like a
+      // book it stays in the entry column, with tighter padding so the
+      // canvas gains what it can.
+      if let hinge = context.hinge, hinge.axis == .vertical {
+        switch hinge.posture {
+        case .flat:
+          spec.canvasPlacement = .centered
+        case .folded:
+          spec.canvasPlacement = .entryPanel
+          spec.canvasDockInset = 6
+          spec.canvasMinSideInset = 8
+        }
+      } else {
+        spec.centerCanvasOnUnfoldableScreen()
+      }
       // With the status bar hidden behind the open canvas these screens have
       // no top inset, so the seat needs its own breathing room.
       spec.canvasContainerInsetWithoutIsland = 24
     }
     return spec
+  }
+
+  /// Open the canvas large over the middle of a screen that cannot fold. The
+  /// insets clear the rotation ring plus the zoom ruler at the sides and the
+  /// shutter and auto-trace button at the bottom.
+  private mutating func centerCanvasOnUnfoldableScreen() {
+    canvasPlacement = .centered
+    canvasDisplayMaxSide = 720
+    canvasCenteredInsets = EdgeInsets(top: 36, leading: 84, bottom: 120, trailing: 84)
   }
 }
 
@@ -197,18 +274,36 @@ struct CanvasContainerMetrics: Equatable {
   /// Horizontal center of the expanded container, in scene coordinates: the
   /// middle of the safe region, so a side sensor bar pushes it over.
   var expandedCenterX: CGFloat
+  /// Y the expanded container centers on whatever its drawn height, in scene
+  /// coordinates; nil when it hangs from `topOffset`.
+  var expandedCenterY: CGFloat? = nil
+  var canvasHeightBudget: CGFloat = .infinity
 
   var collapsedSize: CGSize { collapsedFrame?.size ?? .zero }
 }
 
 extension LayoutSpec {
-  /// Container geometry. `dock` is the entry panel's frame in scene
-  /// coordinates; on a side-by-side split the container lives inside it,
-  /// concentric with the panel's rounded leading corners, instead of
-  /// floating over the scene's center.
+  /// Container geometry for `canvasPlacement`. `dock` is the entry panel's
+  /// frame in scene coordinates; without it an `.entryPanel` container opens
+  /// at the top instead.
   func canvasContainer(in context: LayoutContext, dockedTo dock: CGRect? = nil) -> CanvasContainerMetrics {
-    if splitAxis == .horizontal, let dock, dock.width > canvasDockInset * 2 {
-      return dockedCanvasContainer(in: context, panel: dock)
+    switch canvasPlacement {
+    case .entryPanel:
+      if let dock, dock.width > canvasDockInset * 2 {
+        return dockedCanvasContainer(in: context, panel: dock)
+      }
+    case .belowFold:
+      if let hinge = context.hinge, hinge.axis == .horizontal {
+        let lowerHalf = CGRect(
+          x: context.safeArea.leading, y: hinge.position,
+          width: context.size.width - context.safeArea.leading - context.safeArea.trailing,
+          height: context.size.height - hinge.position)
+        return dockedCanvasContainer(in: context, panel: lowerHalf)
+      }
+    case .centered:
+      return centeredCanvasContainer(in: context)
+    case .top:
+      break
     }
     let island = context.cutout.dynamicIslandFrame
     let concealing = context.cutout.concealingFrame
@@ -225,17 +320,52 @@ extension LayoutSpec {
     let cornerRadii = isCapped
       ? RectangleCornerRadii(uniform: canvasContainerFloatingCornerRadius)
       : context.safeRegionCornerRadii.inset(by: edgeInset).floored(at: canvasDockMinCornerRadius)
+    let topOffset = island?.origin.y ?? max(context.safeArea.top, canvasContainerInsetWithoutIsland)
+    let topContentInset = island?.height ?? 0
     return CanvasContainerMetrics(
       horizontalInset: isCapped ? (safeWidth - expandedWidth) / 2 : edgeInset,
       // Below the island, else just under the top safe area; never flush with
       // the top edge on a screen whose status bar lives elsewhere.
-      topOffset: island?.origin.y ?? max(context.safeArea.top, canvasContainerInsetWithoutIsland),
-      topContentInset: island?.height ?? 0,
+      topOffset: topOffset,
+      topContentInset: topContentInset,
       collapsedFrame: concealing,
       cornerRadii: cornerRadii,
       contentCornerRadius: max(cornerRadii.maxRadius - canvasContainerContentPadding, 0),
       expandedWidth: expandedWidth,
-      expandedCenterX: safeCenterX
+      expandedCenterX: safeCenterX,
+      canvasHeightBudget: context.idiom == .pad
+        ? max(context.size.height - context.safeArea.bottom - topOffset - topContentInset - canvasContainerChromeHeight, 0)
+        : .infinity
+    )
+  }
+
+  private func centeredCanvasContainer(in context: LayoutContext) -> CanvasContainerMetrics {
+    let insets = canvasCenteredInsets
+    let minX = context.safeArea.leading + insets.leading
+    let maxX = context.size.width - context.safeArea.trailing - insets.trailing
+    let minY = context.safeArea.top + insets.top
+    let maxY = context.size.height - context.safeArea.bottom - insets.bottom
+    let heightBudget = maxY - minY - canvasContainerChromeHeight
+    // Centered on a vertical fold, else on the region; either way only as
+    // wide as the nearer edge allows.
+    let centerX = context.hinge.flatMap { $0.axis == .vertical ? $0.position : nil } ?? (minX + maxX) / 2
+    let halfSpan = min(centerX - minX, maxX - centerX)
+    let minimumWidth = context.idiom == .pad ? Self.minimumCanvasToolbarContainerWidth : 0
+    let expandedWidth = max(min(halfSpan * 2, max(heightBudget, minimumWidth)), 0)
+    let center = CGPoint(x: centerX, y: (minY + maxY) / 2)
+    let cornerRadii = RectangleCornerRadii(uniform: canvasContainerFloatingCornerRadius)
+    return CanvasContainerMetrics(
+      horizontalInset: centerX - context.safeArea.leading - expandedWidth / 2,
+      topOffset: center.y - (min(expandedWidth, max(heightBudget, 0)) + canvasContainerChromeHeight) / 2,
+      topContentInset: 0,
+      // Grows out of the middle of the screen.
+      collapsedFrame: CGRect(origin: center, size: .zero),
+      cornerRadii: cornerRadii,
+      contentCornerRadius: max(canvasContainerFloatingCornerRadius - canvasContainerContentPadding, 0),
+      expandedWidth: expandedWidth,
+      expandedCenterX: center.x,
+      expandedCenterY: center.y,
+      canvasHeightBudget: context.idiom == .pad ? max(heightBudget, 0) : .infinity
     )
   }
 

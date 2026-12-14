@@ -38,6 +38,22 @@ enum LayoutClass: String, CaseIterable {
   }
 }
 
+/// The fold across a foldable's inner display.
+struct DisplayHinge: Equatable {
+  enum Posture: Equatable {
+    case flat
+    /// Partly closed: a book held in landscape, a tabletop in portrait.
+    case folded
+  }
+
+  /// `.vertical` if the fold runs top to bottom; `.horizontal` when it runs
+  /// side to side.
+  var axis: Axis
+  /// X of a vertical fold or Y of a horizontal one, in scene coordinates.
+  var position: CGFloat
+  var posture: Posture
+}
+
 /// Raw measurement of the scene, before hardware facts are attached.
 struct LayoutProbe: Equatable {
   /// Full scene size, safe areas included.
@@ -56,10 +72,15 @@ struct LayoutContext: Equatable {
   var cutout: ScreenCutout
   var horizontalSizeClass: UserInterfaceSizeClass?
   var verticalSizeClass: UserInterfaceSizeClass?
+  var idiom: UIUserInterfaceIdiom
+  /// The fold the scene spans; nil on a screen without one.
+  var hinge: DisplayHinge? = nil
 
   var layoutClass: LayoutClass { LayoutClass(size: size) }
 
   var isLandscape: Bool { size.width > size.height }
+
+  var supportsYearMode: Bool { idiom != .pad }
 
   /// The largest corner radius, for surfaces that take one device-derived
   /// radius rather than hugging a specific corner.
@@ -86,7 +107,8 @@ struct LayoutContext: Equatable {
     probe: LayoutProbe,
     hardware: ScreenHardware.Snapshot,
     horizontalSizeClass: UserInterfaceSizeClass?,
-    verticalSizeClass: UserInterfaceSizeClass?
+    verticalSizeClass: UserInterfaceSizeClass?,
+    hingePosture: DisplayHinge.Posture = .flat
   ) -> LayoutContext {
     LayoutContext(
       size: probe.size,
@@ -96,7 +118,9 @@ struct LayoutContext: Equatable {
       cutout: ScreenHardware.cutout(
         topSafeAreaInset: probe.safeArea.top, sceneWidth: probe.size.width, snapshot: hardware),
       horizontalSizeClass: horizontalSizeClass,
-      verticalSizeClass: verticalSizeClass
+      verticalSizeClass: verticalSizeClass,
+      idiom: hardware.idiom,
+      hinge: ScreenHardware.hinge(sceneSize: probe.size, snapshot: hardware, posture: hingePosture)
     )
   }
 

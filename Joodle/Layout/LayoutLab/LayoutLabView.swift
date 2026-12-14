@@ -81,6 +81,7 @@ struct LayoutLabView: View {
             width: context.size.width - context.safeArea.leading - context.safeArea.trailing,
             height: context.size.height - context.safeArea.top - context.safeArea.bottom)
           .emulatedSafeArea(context.safeArea)
+          .ignoresSafeArea(.container, edges: .horizontal)
       }
     }
     .overlay {
@@ -139,31 +140,33 @@ struct LayoutLabView: View {
         .padding(.horizontal, 16)
       }
 
-      HStack(spacing: 4) {
-        labAction("Rotate", systemImage: "rotate.right", enabled: preset != nil) {
-          guard let current = preset else { return }
-          withAnimation(stageSpec.transitionAnimation) { preset = current.rotated() }
-        }
-        labAction(
-          preset == LayoutPreset.duoCover ? "Unfold" : "Fold",
-          systemImage: preset == LayoutPreset.duoCover
-            ? "rectangle.expand.vertical" : "rectangle.compress.vertical",
-          enabled: canFold
-        ) {
-          withAnimation(stageSpec.transitionAnimation) {
-            preset = preset == LayoutPreset.duoCover
-              ? LayoutPreset.duoInnerLandscape : LayoutPreset.duoCover
+      ScrollView(.horizontal, showsIndicators: false) {
+        HStack(spacing: 4) {
+          labAction("Rotate", systemImage: "rotate.right", enabled: preset != nil && preset != .splitViewThird) {
+            guard let current = preset else { return }
+            withAnimation(stageSpec.transitionAnimation) { preset = current.rotated() }
+          }
+          labAction(
+            preset == LayoutPreset.duoCover ? "Unfold" : "Fold",
+            systemImage: preset == LayoutPreset.duoCover
+              ? "rectangle.expand.vertical" : "rectangle.compress.vertical",
+            enabled: canFold
+          ) {
+            withAnimation(stageSpec.transitionAnimation) {
+              preset = preset == LayoutPreset.duoCover
+                ? LayoutPreset.duoInnerLandscape : LayoutPreset.duoCover
+            }
+          }
+          labToggle("Blueprint", systemImage: "ruler", isOn: $showBlueprint)
+          labToggle("Safe areas", systemImage: "rectangle.inset.filled", isOn: $showSafeAreas)
+          labAction("Overlay", systemImage: "rectangle.bottomhalf.inset.filled", enabled: true) {
+            tuning.overlayVisible = true
+            dismiss()
           }
         }
-        labToggle("Blueprint", systemImage: "ruler", isOn: $showBlueprint)
-        labToggle("Safe areas", systemImage: "rectangle.inset.filled", isOn: $showSafeAreas)
-        Spacer(minLength: 0)
-        labAction("Overlay", systemImage: "rectangle.bottomhalf.inset.filled", enabled: true) {
-          tuning.overlayVisible = true
-          dismiss()
-        }
+        .padding(.horizontal, 12)
       }
-      .padding(.horizontal, 12)
+      .scrollBounceBehavior(.basedOnSize)
     }
     .foregroundStyle(.white)
   }
@@ -342,7 +345,6 @@ struct LayoutTokenDrawer: View {
           .foregroundStyle(count == 0 ? .secondary : Color.appAccent)
       }
       .lineLimit(1)
-      .fixedSize()
 
       Spacer(minLength: 8)
 
@@ -389,7 +391,7 @@ struct LayoutTokenDrawer: View {
       Text(verbatim: "Candidates")
         .font(.caption)
         .foregroundStyle(.secondary)
-        .fixedSize()
+        .lineLimit(1)
       HStack(spacing: 4) {
         ForEach(LayoutTuning.candidateSlots, id: \.self) { slot in
           candidateSlot(slot)
@@ -572,12 +574,19 @@ struct LayoutBlueprintView: View {
       canvas.fill(Path(headerRect), with: .color(accent.opacity(0.18)))
       label("header \(LayoutToken.format(spec.headerHeight))", at: CGPoint(x: 8, y: headerTop + 4))
 
-      // Split snaps, along the split axis.
-      for (position, name) in [
+      // A fixed split draws its one divider; a resizable one its snaps.
+      let splitWidth = size.width - context.safeArea.leading - context.safeArea.trailing - spec.splitHandleThickness
+      let fixedGridWidth = spec.fixedSplitGridWidth(sharedWidth: splitWidth, in: context)
+      if !spec.splitIsResizable {
+        let x = context.safeArea.leading + fixedGridWidth + spec.splitHandleThickness / 2
+        vLine(x, color: accent.opacity(0.9))
+        label("fixed \(LayoutToken.format(fixedGridWidth))", at: CGPoint(x: x + 4, y: size.height - 8), anchor: .bottomLeading)
+      }
+      for (position, name) in spec.splitIsResizable ? [
         (spec.splitExpandedPosition, "expanded"),
         (spec.splitDefaultPosition, "default"),
         (spec.splitDismissPosition, "dismiss"),
-      ] {
+      ] : [] {
         let dash: [CGFloat] = name == "default" ? [] : [4, 4]
         let color = accent.opacity(name == "default" ? 0.9 : 0.6)
         let text = "\(name) \(LayoutToken.format(position))"
@@ -594,7 +603,9 @@ struct LayoutBlueprintView: View {
       }
 
       // Grid columns for the 7-day view, in the grid's own column.
-      let gridWidth = spec.splitAxis == .horizontal ? size.width * spec.splitDefaultPosition : size.width
+      let gridWidth = spec.splitAxis == .horizontal
+        ? (spec.splitIsResizable ? size.width * spec.splitDefaultPosition : fixedGridWidth)
+        : size.width
       let padding = spec.gridHorizontalPadding(forContainerWidth: gridWidth)
       let spacing = CalendarGridHelper.calculateSpacing(
         containerWidth: gridWidth, viewMode: .now, horizontalPadding: padding,
@@ -618,9 +629,13 @@ struct LayoutBlueprintView: View {
 
       // Floating canvas container.
       let container = spec.canvasContainer(in: context)
+      let side = spec.canvasDisplaySide(in: container)
+      let height = side + container.topContentInset + (spec.controlsInSensorBar ? 24 : 84)
+        + spec.canvasBottomInset(in: container)
       let containerRect = CGRect(
-        x: container.expandedCenterX - container.expandedWidth / 2, y: container.topOffset,
-        width: container.expandedWidth, height: CANVAS_SIZE + container.topContentInset + 96)
+        x: container.expandedCenterX - container.expandedWidth / 2,
+        y: container.expandedCenterY.map { $0 - height / 2 } ?? container.topOffset,
+        width: container.expandedWidth, height: height)
       canvas.stroke(
         UnevenRoundedRectangle(cornerRadii: container.cornerRadii, style: .continuous)
           .path(in: containerRect),

@@ -14,6 +14,7 @@ struct EntryEditingView: View {
   @Environment(\.modelContext) private var modelContext
   @Environment(\.locale) private var locale
   @Environment(\.layoutContext) private var layoutContext
+  @Environment(\.layoutSpec) private var layoutSpec
 
   private let date: Date?
   private let selectedEntry: DayEntry?
@@ -36,6 +37,11 @@ struct EntryEditingView: View {
   /// When true, tapping the drawing display does NOT open the drawing canvas.
   /// Used during the moveDrawing tutorial step so the user must use the context menu.
   private let disableDrawingTap: Bool
+  /// Called with the carousel page on screen whenever it changes.
+  private let onDisplayedDoodleChange: ((Int) -> Void)?
+  /// `true` if the header's toolbar items show in the Duo's sensor bar now;
+  /// `false` to hide them.
+  private let showsSensorBarControls: Bool
 
   init(
     date: Date?,
@@ -48,7 +54,9 @@ struct EntryEditingView: View {
     onNoteEditRequested: ((String, @escaping (String) -> Void) -> Void)? = nil,
     onNoteEditDismissed: (() -> Void)? = nil,
     onMoveDrawingRequested: ((Int) -> Void)? = nil,
-    disableDrawingTap: Bool = false
+    onDisplayedDoodleChange: ((Int) -> Void)? = nil,
+    disableDrawingTap: Bool = false,
+    showsSensorBarControls: Bool = true
   ) {
     self.date = date
     self.selectedEntry = entry
@@ -60,7 +68,9 @@ struct EntryEditingView: View {
     self.onNoteEditRequested = onNoteEditRequested
     self.onNoteEditDismissed = onNoteEditDismissed
     self.onMoveDrawingRequested = onMoveDrawingRequested
+    self.onDisplayedDoodleChange = onDisplayedDoodleChange
     self.disableDrawingTap = disableDrawingTap
+    self.showsSensorBarControls = showsSensorBarControls
     _textContent = State(initialValue: entry?.body ?? "")
     _entry = State(initialValue: entry)
   }
@@ -76,7 +86,6 @@ struct EntryEditingView: View {
   /// the trailing "+" placeholder page is showing.
   @State private var carouselIndex: Int = 0
   @State private var showButtons = true
-  @State private var showShareSheet = false
   @State private var _showReminderSheetInternal = false
   @StateObject private var reminderManager = ReminderManager.shared
 
@@ -168,6 +177,18 @@ struct EntryEditingView: View {
       return mockEntry?.hasContent ?? false
     }
     return entry != nil && (!entry!.body.isEmpty || entry!.drawingData != nil)
+  }
+
+  /// `true` if the header's buttons are toolbar items in the Duo's sensor bar;
+  /// `false` when they stay in the header.
+  private var controlsInBar: Bool {
+    // The tutorial highlights the header buttons by their frames, which
+    // toolbar items don't expose.
+    layoutSpec.controlsInSensorBar && !tutorialMode
+  }
+
+  private var showsHeaderButtons: Bool {
+    showButtons && !controlsInBar
   }
 
   private var isToday: Bool {
@@ -343,6 +364,28 @@ struct EntryEditingView: View {
   }
 
   var body: some View {
+    if date == nil && !layoutSpec.splitIsResizable {
+      emptyState
+    } else {
+      entryContent
+    }
+  }
+
+  private var emptyState: some View {
+    VStack(spacing: 10) {
+      Image(systemName: "calendar")
+        .font(.system(size: 28, weight: .light))
+      Text("Tap a day to add a doodle or a note")
+        .font(.appSubheadline())
+        .multilineTextAlignment(.center)
+    }
+    .foregroundColor(.secondaryTextColor)
+    .padding(20)
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .background(Color.backgroundColor)
+  }
+
+  private var entryContent: some View {
     ZStack {
       VStack(alignment: .leading, spacing: 0) {
         // Spacer for header
@@ -485,6 +528,9 @@ struct EntryEditingView: View {
         guard let date else { return }
         refreshEntryState(for: date, preserveUserInput: isEditingNote)
       }
+      .onChange(of: carouselIndex, initial: true) { _, index in
+        onDisplayedDoodleChange?(index)
+      }
       .onChange(of: entry) { _, _ in
         // Skip in mock mode
         guard !isMockMode else { return }
@@ -546,10 +592,7 @@ struct EntryEditingView: View {
       } message: { _ in
         Text("Delete this doodle? This cannot be undone.")
       }
-      .sheet(isPresented: $showShareSheet) {
-        // Share the doodle currently shown in the carousel, not always the first.
-        ShareCardSelectorView(entry: entry?.entryForSharingDoodle(at: carouselIndex), date: date ?? Date())
-      }
+      .toolbar { sensorBarToolbarItems }
       .sheet(isPresented: showReminderSheetBinding ?? $_showReminderSheetInternal) {
         if let date {
           ReminderSheet(
@@ -569,33 +612,17 @@ struct EntryEditingView: View {
           // shifts vertically when left/right buttons appear or disappear.
           Color.clear.frame(height: 44)
 
-          // Left side - Share button
+          // Left side - Reminder button
           HStack {
             if #available(iOS 26.0, *) {
               GlassEffectContainer(spacing: 8) {
                 HStack(spacing: 8) {
-                  // Share button
-                  // - only show when:
-                  //   - not in mock mode
-                  //   - and not editing
-                  //   - and should show buttons
-                  //   - and has entry content
-                  if !isMockMode && !isEditingNote && showButtons && hasEntryContent {
-                    Button {
-                      showShareSheet = true
-                    } label: {
-                      Image(systemName: "square.and.arrow.up")
-                    }
-                    .circularGlassButton()
-                    .transition(.opacity)
-                  }
-
                   // Reminder Button
                   // - only show when:
                   //   - entry is today or future
                   //   - and not editing
                   //   - and should show buttons
-                  if (isToday || isFuture) && !isEditingNote && showButtons {
+                  if (isToday || isFuture) && !isEditingNote && showsHeaderButtons {
                     Button {
                       setShowReminderSheet(true)
                     } label: {
@@ -621,32 +648,12 @@ struct EntryEditingView: View {
               .animation(.springFkingSatifying, value: hasEntryContent)
             } else {
               HStack(spacing: 8) {
-                // Share button
-                // - only show when:
-                //   - not in mock mode
-                //   - and not editing
-                //   - and should show buttons
-                //   - and has entry content
-                if !isMockMode && !isEditingNote && showButtons && hasEntryContent {
-                  Button {
-                    // Track share card opened
-                    let hasDrawing = displayDrawingData != nil && !displayDrawingData!.isEmpty
-                    let hasText = !textContent.isEmpty
-                    AnalyticsManager.shared.trackShareCardOpened(hasDrawing: hasDrawing, hasText: hasText)
-                    showShareSheet = true
-                  } label: {
-                    Image(systemName: "square.and.arrow.up")
-                  }
-                  .circularGlassButton()
-                  .transition(.opacity)
-                }
-
                 // Reminder Button
                 // - only show when:
                 //   - entry is today or future
                 //   - and not editing
                 //   - and should show buttons
-                if (isToday || isFuture) && !isEditingNote && showButtons {
+                if (isToday || isFuture) && !isEditingNote && showsHeaderButtons {
                   Button {
                     setShowReminderSheet(true)
                   } label: {
@@ -705,7 +712,7 @@ struct EntryEditingView: View {
             GlassEffectContainer(spacing: 8) {
               HStack(spacing: 8) {
                 // Delete entry button - only in real mode
-                if hasEntryContent && !isEditingNote && showButtons && !isMockMode {
+                if hasEntryContent && !isEditingNote && showsHeaderButtons && !isMockMode {
                   Button {
                     showDeleteConfirmation = true
                   } label: {
@@ -716,7 +723,7 @@ struct EntryEditingView: View {
                 }
 
                 // Drawing canvas button
-                if !isEditingNote && showButtons {
+                if !isEditingNote && showsHeaderButtons {
                   Button {
                     self.onOpenDrawingCanvas?(headerEditIndex)
                   } label: {
@@ -736,7 +743,7 @@ struct EntryEditingView: View {
             // Fallback on earlier versions
             HStack(spacing: 8) {
               // Delete entry button - only in real mode
-              if hasEntryContent && !isEditingNote && showButtons && !isMockMode {
+              if hasEntryContent && !isEditingNote && showsHeaderButtons && !isMockMode {
                 Button {
                   showDeleteConfirmation = true
                 } label: {
@@ -747,7 +754,7 @@ struct EntryEditingView: View {
               }
 
               // Drawing canvas button
-              if !isEditingNote && showButtons {
+              if !isEditingNote && showsHeaderButtons {
                 Button {
                   self.onOpenDrawingCanvas?(headerEditIndex)
                 } label: {
@@ -790,6 +797,41 @@ struct EntryEditingView: View {
     }
     .animation(.easeInOut(duration: 0.2), value: isEditingNote)
     .postHogScreenView("Entry Editing")
+  }
+
+  @ToolbarContentBuilder
+  private var sensorBarToolbarItems: some ToolbarContent {
+    if controlsInBar && showsSensorBarControls && !isEditingNote && showButtons {
+      if #available(iOS 26.0, *) {
+        ToolbarSpacer(.fixed, placement: .topBarTrailing)
+      }
+      ToolbarItemGroup(placement: .topBarTrailing) {
+        Button {
+          onOpenDrawingCanvas?(headerEditIndex)
+        } label: {
+          Label("Draw", systemImage: "scribble.variable")
+        }
+        .tint(.primary)
+
+        if isToday || isFuture {
+          Button {
+            setShowReminderSheet(true)
+          } label: {
+            Label("Reminder", systemImage: hasReminder ? "alarm.waves.left.and.right.fill" : "alarm")
+          }
+          .tint(hasReminder ? .appAccent : .primary)
+        }
+
+        if !isMockMode && hasEntryContent {
+          Button(role: .destructive) {
+            showDeleteConfirmation = true
+          } label: {
+            Label("Delete", systemImage: "trash")
+          }
+          .tint(.red)
+        }
+      }
+    }
   }
 
 // MARK: - Private Methods

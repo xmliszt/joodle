@@ -376,6 +376,30 @@ final class CameraReferenceContext: ObservableObject {
     clampBackdropOffset()
   }
 
+  /// Stores the reference-photo offset, clamped into the current translation bound.
+  func setBackdropOffset(_ offset: CGSize) {
+    backdropOffset = offset
+    clampBackdropOffset()
+  }
+
+  #if DEBUG
+  /// Install the simulator's placeholder photo as the reference, zoomed so it
+  /// can move; does nothing on a device.
+  func installDebugReferencePhoto() {
+    #if targetEnvironment(simulator)
+    resetBackdropTransform()
+    backdropImage = Self.makeSimulatorPlaceholderImage(zoom: 1)
+    setBackdropZoom(1.5)
+    #endif
+  }
+  #endif
+
+  /// Levels and recenters the reference photo, keeping its zoom.
+  func levelAndRecenterBackdrop() {
+    backdropRotation = .zero
+    backdropOffset = .zero
+  }
+
   /// Re-clamps the offset into the current translation bound. Zooming out or
   /// rotating shrinks the bound, so an offset set earlier could otherwise
   /// leave the photo revealing the white base past its edge.

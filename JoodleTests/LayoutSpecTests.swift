@@ -39,6 +39,21 @@ struct LayoutSpecTests {
     #expect(LayoutPreset.iPadPro13.rotated().context.layoutClass == .wide)
   }
 
+  @Test func iPadPresetsRotateAndReturnToTheirPortraitGeometry() {
+    for portrait in [LayoutPreset.iPadMini, .iPadPro11, .iPadPro13] {
+      let landscape = portrait.rotated()
+      #expect(landscape.size == CGSize(width: portrait.size.height, height: portrait.size.width))
+      #expect(landscape.safeArea == portrait.safeArea)
+      #expect(landscape.rotated() == portrait)
+      #expect(!landscape.verified)
+    }
+  }
+
+  @Test func aCompactIPadStillHidesTheMinimizedYearMode() {
+    #expect(!LayoutPreset.splitViewThird.context.supportsYearMode)
+    #expect(LayoutPreset.iPhoneSE.context.supportsYearMode)
+  }
+
   // MARK: - Hardware: cutout
 
   @Test func islandDevicesGetACenteredPillFromTheMetricsTable() throws {
@@ -120,20 +135,12 @@ struct LayoutSpecTests {
     #expect(radii == RectangleCornerRadii(uniform: 3))
   }
 
-  @Test func theRailCentersOnTheCameraHole() {
-    let cover = LayoutPreset.duoCover.context
-    let spec = LayoutSpec.resolve(cover)
-    // 466 - 84 + 36: the column the camera, clock and Wi-Fi share.
-    #expect(spec.trailingRailCenterX(in: cover) == 418)
-    #expect(abs(spec.trailingRailCenterX(in: cover) - ScreenHardware.Duo.coverCameraHole.midX) < 1)
-  }
-
-  @Test func onlyTheDuoSensorBarMovesTheHeaderButtonsToARail() {
+  @Test func onlyTheDuoSensorBarTakesTheControls() {
     // Both Duo displays carry the trailing sensor bar; nothing else does.
-    #expect(LayoutSpec.resolve(LayoutPreset.duoCover.context).headerButtonsInTrailingRail)
-    #expect(LayoutSpec.resolve(LayoutPreset.duoInnerLandscape.context).headerButtonsInTrailingRail)
-    for preset in [LayoutPreset.iPhone17, .iPhoneSE, .iPadPro11, .iPadMini] {
-      #expect(!LayoutSpec.resolve(preset.context).headerButtonsInTrailingRail, "\(preset.name)")
+    #expect(LayoutSpec.resolve(LayoutPreset.duoCover.context).controlsInSensorBar)
+    #expect(LayoutSpec.resolve(LayoutPreset.duoInnerLandscape.context).controlsInSensorBar)
+    for preset in [LayoutPreset.iPhone17, .iPhoneSE, .iPadPro11, .iPadMini, .duoInnerPortrait] {
+      #expect(!LayoutSpec.resolve(preset.context).controlsInSensorBar, "\(preset.name)")
     }
   }
 
@@ -149,12 +156,13 @@ struct LayoutSpecTests {
   @Test func phoneAndCompactKeepTheShippedLayout() {
     for preset in [LayoutPreset.iPhone17, .iPhone17ProMax, .iPhoneSE, .duoCover, .splitViewThird] {
       let spec = LayoutSpec.resolve(preset.context)
-      // The Duo cover alone moves the header buttons into its sensor bar.
+      // The Duo cover alone moves its controls into the sensor bar.
       var expected = LayoutSpec()
-      expected.headerButtonsInTrailingRail = preset == .duoCover
+      expected.controlsInSensorBar = preset == .duoCover
       #expect(spec == expected, "\(preset.name)")
       #expect(spec.splitAxis == .vertical, "\(preset.name)")
       #expect(spec.splitSnapPositions == [0.15, 0.5, 1.0], "\(preset.name)")
+      #expect(spec.splitIsResizable, "\(preset.name)")
       #expect(spec.gridMaxWidth == 0, "\(preset.name)")
       #expect(spec.canvasContainerMaxWidth == 0, "\(preset.name)")
     }
@@ -165,16 +173,37 @@ struct LayoutSpecTests {
     #expect(spec.splitAxis == .vertical)
     #expect(spec.gridMaxWidth == 520)
     #expect(spec.canvasContainerMaxWidth == 480)
-    #expect(LayoutSpec.resolve(LayoutPreset.iPadMini.context) == spec)
+    let iPad = LayoutSpec.resolve(LayoutPreset.iPadMini.context)
+    #expect(iPad.splitAxis == spec.splitAxis)
+    #expect(iPad.gridMaxWidth == spec.gridMaxWidth)
   }
 
-  @Test func wideSplitsSideBySide() {
+  @Test func wideSplitsSideBySideInFixedColumns() {
     let spec = LayoutSpec.resolve(LayoutPreset.duoInnerLandscape.context)
     #expect(spec.splitAxis == .horizontal)
-    #expect(spec.splitSnapPositions == [0.35, 0.5, 1.0])
-    #expect(spec.splitDismissPosition == 0.75)
+    #expect(!spec.splitIsResizable)
     #expect(spec.gridMaxWidth == 520)
-    #expect(LayoutSpec.resolve(LayoutPreset.iPadPro13.rotated().context).splitAxis == .horizontal)
+    let iPad = LayoutSpec.resolve(LayoutPreset.iPadPro13.rotated().context)
+    #expect(iPad.splitAxis == .horizontal)
+    #expect(!iPad.splitIsResizable)
+  }
+
+  @Test func theDuoFoldDividesTheFixedColumns() {
+    let context = LayoutPreset.duoInnerLandscape.context
+    #expect(context.hinge == DisplayHinge(axis: .vertical, position: 475.5, posture: .flat))
+    let spec = LayoutSpec.resolve(context)
+    let sharedWidth = 951 - 84 - spec.splitHandleThickness
+    let gridWidth = spec.fixedSplitGridWidth(sharedWidth: sharedWidth, in: context)
+    #expect(gridWidth + spec.splitHandleThickness / 2 == 475.5)
+  }
+
+  @Test func withoutAHingeTheFixedColumnsUseTheDefaultPosition() {
+    let context = LayoutPreset.iPadPro13.rotated().context
+    #expect(context.hinge == nil)
+    #expect(LayoutPreset.duoCover.context.hinge == nil)
+    #expect(LayoutPreset.duoInnerPortrait.context.hinge?.axis == .horizontal)
+    let spec = LayoutSpec.resolve(context)
+    #expect(spec.fixedSplitGridWidth(sharedWidth: 1000, in: context) == 500)
   }
 
   @Test func splitAxisValueMirrorsTheAxis() {
@@ -201,14 +230,53 @@ struct LayoutSpecTests {
     let spec = LayoutSpec.resolve(context)
     #expect(spec.columns(for: .now) == 7)  // a week is a week
     #expect(spec.columns(for: .year) == 24)
-    let metrics = spec.canvasContainer(in: context)
-    #expect(metrics.expandedWidth == 480)
-    #expect(spec.canvasDisplaySide(containerWidth: metrics.expandedWidth) == 448)
-    // Fills the container to its side inset, shrinking below the stroke space
-    // in a narrow column, never below the floor.
+    #expect(spec.canvasDisplaySide(containerWidth: 480) == 448)
     #expect(spec.canvasDisplaySide(containerWidth: 300) == 268)
     #expect(spec.canvasDisplaySide(containerWidth: 420) == 388)
-    #expect(spec.canvasDisplaySide(containerWidth: 100) == spec.canvasDisplayMinSide)
+    #expect(spec.canvasDisplaySide(containerWidth: 100) == 68)
+  }
+
+  @Test func theSplitViewThirdFitsTheEditorAndFirstRunCanvases() {
+    let context = LayoutPreset.splitViewThird.context
+    let spec = LayoutSpec.resolve(context)
+    let container = spec.canvasContainer(in: context)
+    #expect(container.expandedWidth == 300)
+    #expect(spec.canvasDisplaySide(in: container) == 284)
+    #expect(spec.onboardingCanvasSide(in: CGSize(width: 320, height: 1089), horizontalPadding: 24) == 272)
+  }
+
+  @Test func aShortIPadWindowLimitsCanvasHeightWithoutNarrowingTheEditor() {
+    var context = LayoutPreset.splitViewThird.context
+    context.size = CGSize(width: 500, height: 380)
+    let spec = LayoutSpec.resolve(context)
+    let container = spec.canvasContainer(in: context)
+    #expect(container.expandedWidth == 480)
+    #expect(spec.canvasDisplaySide(in: container) == 236)
+    #expect(spec.canvasBottomInset(in: container) == 16)
+    #expect(spec.onboardingCanvasSide(in: CGSize(width: 500, height: 336), horizontalPadding: 24) == 106)
+  }
+
+  @Test func aShortWideIPadWindowKeepsRoomForTheEditorToolbar() {
+    var context = LayoutPreset.iPadPro11.context
+    context.size.height = 400
+    let spec = LayoutSpec.resolve(context)
+    let container = spec.canvasContainer(in: context)
+    #expect(container.expandedWidth == 300)
+    #expect(container.expandedCenterY == 164)
+    #expect(spec.canvasDisplaySide(in: container) == 92)
+    #expect(spec.canvasBottomInset(in: container) == 16)
+  }
+
+  @Test func iPhoneCanvasesFitTheirWidthAndKeepTheStockSizeWhereItFits() {
+    let se = LayoutPreset.iPhoneSE.context
+    let seSpec = LayoutSpec.resolve(se)
+    #expect(seSpec.canvasDisplaySide(in: seSpec.canvasContainer(in: se)) == 339)
+    #expect(seSpec.onboardingCanvasSide(in: CGSize(width: 375, height: 647), horizontalPadding: 24) == 327)
+
+    let phone = LayoutPreset.iPhone17.context
+    let phoneSpec = LayoutSpec.resolve(phone)
+    #expect(phoneSpec.canvasDisplaySide(in: phoneSpec.canvasContainer(in: phone)) == CANVAS_SIZE)
+    #expect(phoneSpec.onboardingCanvasSide(in: CGSize(width: 402, height: 781), horizontalPadding: 24) == CANVAS_SIZE)
   }
 
   @Test func gridHelperHonorsTheColumnCount() {
@@ -295,41 +363,55 @@ struct LayoutSpecTests {
     #expect(metrics.expandedCenterX == 201)
   }
 
-  @Test func wideContainerFloatsCenteredAtTheCap() {
-    let context = LayoutPreset.duoInnerLandscape.context
+  @Test func iPadOpensTheCanvasLargeOverTheMiddleInEitherClass() {
+    #expect(LayoutSpec.resolve(LayoutPreset.iPadMini.context).canvasPlacement == .centered)
+    let context = LayoutPreset.iPadPro11.context
     let spec = LayoutSpec.resolve(context)
-    let metrics = spec.canvasContainer(in: context)
-    #expect(metrics.expandedWidth == 480)
-    #expect(metrics.horizontalInset == 193.5)  // (951 - 84 sensor bar - 480) / 2
-    #expect(metrics.expandedCenterX == 433.5)  // centered in the safe width, not the scene
-    #expect(metrics.cornerRadii == RectangleCornerRadii(uniform: spec.canvasContainerFloatingCornerRadius))
-    #expect(metrics.contentCornerRadius == spec.canvasContainerFloatingCornerRadius - 8)
-    // No top safe area on the inner display, so the container keeps the
-    // resolver's edge inset rather than sitting flush with the top.
-    #expect(metrics.topOffset == 24)
-    #expect(metrics.collapsedSize == .zero)
+    #expect(spec.canvasPlacement == .centered)
+    let panel = CGRect(x: 421, y: 0, width: 413, height: 1210)
+    let metrics = spec.canvasContainer(in: context, dockedTo: panel)
+    #expect(metrics.expandedWidth == 666)  // 834 - 2 × 84: the width decides
+    #expect(metrics.horizontalInset == 84)
+    #expect(metrics.expandedCenterX == 417)
+    #expect(metrics.topOffset == 186)  // 569 - (666 + 100) / 2
+    // Centered between 32 + 36 and 1210 - 20 - 120, above the shutter.
+    #expect(metrics.collapsedFrame == CGRect(x: 417, y: 569, width: 0, height: 0))
   }
 
-  @Test func sideBySideContainerDocksInsideTheEntryPanel() {
+  @Test func flatDuoOpensTheCanvasLargeOverTheMiddle() {
     let context = LayoutPreset.duoInnerLandscape.context
     let spec = LayoutSpec.resolve(context)
-    let panel = CGRect(x: 434, y: 0, width: 433, height: 669)  // trailing column at a 50 % split
+    #expect(spec.canvasPlacement == .centered)
+    let panel = CGRect(x: 479.5, y: 0, width: 387.5, height: 669)
     let metrics = spec.canvasContainer(in: context, dockedTo: panel)
-    #expect(metrics.expandedWidth == 409)  // 433 - 2 × 12: fills the column
+    #expect(metrics.expandedWidth == 511)  // 669 - 34 bottom - 2 × 12 - 100 chrome: the height decides
+    #expect(metrics.expandedCenterX == 475.5)  // on the fold
+    #expect(metrics.topOffset == 12)  // 317.5 - (511 + 100) / 2
+    #expect(metrics.collapsedFrame == CGRect(x: 475.5, y: 317.5, width: 0, height: 0))
+  }
+
+  @Test func bookFoldedDuoDocksInTheEntryPanelWithTighterPadding() {
+    let context = LayoutPreset.duoBook.context
+    let spec = LayoutSpec.resolve(context)
+    #expect(spec.canvasPlacement == .entryPanel)
+    let panel = CGRect(x: 479.5, y: 0, width: 387.5, height: 669)
+    let metrics = spec.canvasContainer(in: context, dockedTo: panel)
+    #expect(metrics.expandedWidth == 375.5)  // 387.5 - 2 × 6
     #expect(metrics.expandedCenterX == panel.midX)
-    #expect(metrics.topOffset == 12)
-    // Panel corners are 55 - 5 = 50; the container sits 12 inside → 38.
-    #expect(metrics.cornerRadii == RectangleCornerRadii(uniform: 38))
-    #expect(metrics.contentCornerRadius == 30)
+    #expect(metrics.topOffset == 6)
+    // Seam corners are 28; the container sits 6 inside → 22.
+    #expect(metrics.cornerRadii == RectangleCornerRadii(uniform: 22))
   }
 
-  @Test func dockedContainerFloorsItsRadiusOnNearlySquarePanels() {
-    let context = LayoutPreset.iPadPro11.rotated().context
+  @Test func tabletopDuoOpensTheCanvasBelowTheFold() {
+    let context = LayoutPreset.duoTabletop.context
     let spec = LayoutSpec.resolve(context)
-    let panel = CGRect(x: 615, y: 0, width: 595, height: 834)
-    let metrics = spec.canvasContainer(in: context, dockedTo: panel)
-    #expect(metrics.expandedWidth == 571)  // fills the column: 595 - 2 × 12
-    #expect(metrics.cornerRadii == RectangleCornerRadii(uniform: 16))  // 18 - 5 - 12 < floor
+    #expect(spec.canvasPlacement == .belowFold)
+    let metrics = spec.canvasContainer(in: context)
+    #expect(metrics.topOffset == 475.5 + 12)
+    #expect(metrics.expandedWidth == 331.5)  // 475.5 - 20 bottom - 2 × 12 - 100 chrome
+    #expect(metrics.expandedCenterX == 334.5)
+    #expect(LayoutSpec.resolve(LayoutPreset.duoInnerPortrait.context).canvasPlacement == .top)
   }
 
   @Test func dockedContainerNeverOutgrowsItsColumnHeight() {

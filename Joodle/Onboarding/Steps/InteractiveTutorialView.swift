@@ -14,6 +14,7 @@ struct InteractiveTutorialView: View {
     // Tutorial state
     @StateObject private var coordinator: TutorialCoordinator
     @StateObject private var mockStore: MockDataStore
+    @Environment(\.layoutContext) private var layoutContext
     @Environment(\.layoutSpec) private var layoutSpec
     /// Width of the grid panel as the split last reported it; sizes the header
     /// on a side-by-side split.
@@ -866,6 +867,14 @@ struct InteractiveTutorialView: View {
     /// state the incoming step depends on but doesn't set up itself.
     private func handleStepChange() {
         guard let step = coordinator.currentStep else { return }
+
+        // A split with fixed columns has no handle to double-tap, and iPad has
+        // no minimized view to switch to.
+        if (step.type == .quickSwitchToday && !layoutSpec.splitIsResizable)
+            || (step.type == .switchViewMode && !layoutContext.supportsYearMode) {
+            coordinator.advance()
+            return
+        }
 
         // The camera-reference "trace over your reference" step (Step D)
         // highlights the whole drawing canvas and advances when the canvas is

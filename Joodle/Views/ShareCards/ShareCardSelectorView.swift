@@ -16,13 +16,46 @@ enum ShareCardMode {
   case yearGrid(year: Int)
 }
 
+/// What a share card covers: one day, or a week, month or year of the grid.
+enum ShareCardScope: CaseIterable {
+  case day, week, month, year
+}
+
+/// Sizes of the share sheet's preview and controls for the space it is given.
+struct ShareSheetMetrics: Equatable {
+  static let margin: CGFloat = 24
+  static let bottomInset: CGFloat = 16
+  /// Largest side a preview is drawn at, so a tall iPad sheet doesn't blow it up.
+  static let maxPreviewWidth: CGFloat = 520
+  /// Height kept for the details and the action bar under a stacked preview.
+  static let stackedControlsHeight: CGFloat = 290
+
+  /// `true` if the controls sit in a column beside the preview; `false` when
+  /// they stack under it.
+  var isSideBySide: Bool
+  var previewWidth: CGFloat
+  var controlsWidth: CGFloat
+
+  /// Lay the sheet out whichever way draws the larger preview in `size`.
+  init(size: CGSize) {
+    let columnWidth = min(max(size.width * 0.4, 260), 360)
+    let besidePreview = min(size.height - Self.margin * 2, size.width - columnWidth - Self.margin * 3)
+    let stackedPreview = min(size.width - Self.margin * 2, size.height - Self.stackedControlsHeight)
+    isSideBySide = besidePreview > stackedPreview
+    controlsWidth = isSideBySide ? columnWidth : size.width
+    previewWidth = max(min(max(besidePreview, stackedPreview), Self.maxPreviewWidth), 160)
+  }
+}
+
 struct ShareCardSelectorView: View {
-  let mode: ShareCardMode
+  /// The entry and date to share as a card, or `nil` when no day is selected.
+  let day: (entry: DayEntry?, date: Date)?
+  let initialYear: Int
   @Environment(\.dismiss) private var dismiss
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.modelContext) private var modelContext
-  @Environment(\.layoutContext) private var layoutContext
 
+  @State private var scope: ShareCardScope = .year
   @State private var selectedStyle: ShareCardStyle = .minimal
   @State private var isSharing = false
   @State private var shareItem: ShareItem?
@@ -106,6 +139,17 @@ struct ShareCardSelectorView: View {
     selectedStyle.forcesWiggle && !isJoodlePro
   }
 
+  private var mode: ShareCardMode {
+    if scope == .day, let day {
+      return .entry(entry: day.entry, date: day.date)
+    }
+    return .yearGrid(year: selectedYear)
+  }
+
+  private var availableScopes: [ShareCardScope] {
+    ShareCardScope.available(hasDay: day != nil)
+  }
+
   /// Check if the entry has a drawing (required for animated styles)
   private var hasDrawing: Bool {
     switch mode {
@@ -117,26 +161,22 @@ struct ShareCardSelectorView: View {
   }
 
   private var availableStyles: [ShareCardStyle] {
-    switch mode {
-    case .entry(_, let date):
-      let isFuture = Calendar.current.startOfDay(for: date) > Calendar.current.startOfDay(for: Date())
+    guard scope == .day, let date = day?.date else { return scope.gridStyles }
+    let isFuture = Calendar.current.startOfDay(for: date) > Calendar.current.startOfDay(for: Date())
 
-      var styles: [ShareCardStyle]
-      if isFuture {
-        styles = ShareCardStyle.entryStyles
-      } else {
-        styles = ShareCardStyle.entryStyles.filter { $0 != .anniversary }
-      }
-
-      // Add animated styles only if entry has a drawing
-      if hasDrawing {
-        styles += ShareCardStyle.animatedStyles
-      }
-
-      return styles
-    case .yearGrid:
-      return ShareCardStyle.allGridStyles
+    var styles: [ShareCardStyle]
+    if isFuture {
+      styles = ShareCardStyle.entryStyles
+    } else {
+      styles = ShareCardStyle.entryStyles.filter { $0 != .anniversary }
     }
+
+    // Add animated styles only if entry has a drawing
+    if hasDrawing {
+      styles += ShareCardStyle.animatedStyles
+    }
+
+    return styles
   }
 
   private var navigationTitle: String {
@@ -178,162 +218,57 @@ struct ShareCardSelectorView: View {
 
   var body: some View {
     NavigationView {
-      VStack(spacing: 0) {
-        VStack {
-          // Card preview carousel
-          TabView(selection: $selectedStyle) {
-            ForEach(availableStyles) { style in
-              cardPreview(style: style)
-                .tag(style)
-            }
-          }
-          .tabViewStyle(.page(indexDisplayMode: .never))
-          .frame(maxWidth: .infinity, minHeight: 400)
-          .disabled(isSharing || isExportingAnimated)
-          .onChange(of: selectedStyle) { _, newStyle in
-            // Track style selection
-            AnalyticsManager.shared.trackShareCardStyleSelected(style: newStyle.rawValue)
-            // Load data when switching to week/month styles
-            if newStyle.isWeekStyle && weekEntries.isEmpty {
-              loadWeekData(for: selectedWeekStart)
-            } else if newStyle.isMonthStyle && monthEntries.isEmpty {
-              loadMonthData(for: currentModeYear, month: selectedMonth)
-            }
-            // Restart the indicator pill clock in step with the new preview.
-            pageProgressEpoch = Date()
-          }
-          .onAppear { pageProgressEpoch = Date() }
-
-          VStack(spacing: 24) {
-            // Style info
-            VStack(spacing: 8) {
-              HStack(spacing: 8) {
-                Text(selectedStyle.displayName)
-                  .font(.appFont(size: 16, weight: .bold))
-                  .foregroundColor(.textColor)
+      GeometryReader { geometry in
+        let metrics = ShareSheetMetrics(size: geometry.size)
+        Group {
+          if metrics.isSideBySide {
+            HStack(spacing: 0) {
+              previewColumn(previewWidth: metrics.previewWidth)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+              VStack(spacing: 0) {
+                Spacer(minLength: 16)
+                styleDetails
+                Spacer(minLength: 24)
+                actionBar
               }
-
-              Text(selectedStyle.description)
-                .font(.appFont(size: 14))
-                .foregroundColor(.secondaryTextColor)
+              .frame(width: metrics.controlsWidth)
+              .padding(.trailing, ShareSheetMetrics.margin)
+              .padding(.bottom, ShareSheetMetrics.bottomInset)
             }
-            .animation(.springFkingSatifying, value: selectedStyle)
-
-            // Style indicator. Video styles morph the active page into a progress
-            // pill whose fill tracks the exported video's playback; static-image
-            // styles keep the active page as a plain accent dot. Driven off a
-            // TimelineView clock (rather than a timer + withAnimation) so the fill
-            // matches playback time without drift or lag.
-            TimelineView(.animation) { timeline in
-              PageIndicatorView(
-                totalPages: availableStyles.count,
-                currentPage: availableStyles.firstIndex(of: selectedStyle) ?? 0,
-                progress: pageIndicatorProgress(at: timeline.date),
-                activeShowsProgress: selectedStyle.isVideoStyle
-              )
-            }
-
-            // Week/Month/Year navigation arrows
-            if selectedStyle.isWeekStyle {
-              weekNavigationView
-            } else if selectedStyle.isMonthStyle {
-              monthNavigationView
-            } else if selectedStyle.isYearGridStyle {
-              yearNavigationView
+          } else {
+            VStack(spacing: 0) {
+              previewColumn(previewWidth: metrics.previewWidth)
+                .frame(maxHeight: .infinity)
+              styleDetails
+                .padding(.top, 8)
+              actionBar
+                .padding(.top, 28)
+                .padding(.horizontal, ShareSheetMetrics.margin)
+                .padding(.bottom, ShareSheetMetrics.bottomInset)
             }
           }
         }
-
-        Spacer().frame(maxHeight: .infinity)
-
-        // Action buttons
-        if #available(iOS 26.0, *) {
-          GlassEffectContainer(spacing: 12) {
-            HStack(spacing: 12) {
-              themeToggleButton
-                .glassEffect(.regular.interactive())
-                .disabled(isSharing || isExportingAnimated)
-
-
-              Button {
-                shareCard()
-              } label: {
-                HStack(spacing: 12) {
-                  if isSharing || isExportingAnimated {
-                    Text(exportProgress, format: .percent.precision(.fractionLength(0)))
-                      .font(.appFont(size: 18, weight: .semibold))
-                      .contentTransition(.numericText())
-                      .animation(.springFkingSatifying, value: exportProgress)
-                  } else {
-                    if selectedStyleRequiresPro {
-                      Image(systemName: "lock.fill")
-                        .font(.appFont(size: 16, weight: .semibold))
-                    }
-                    Text(shareButtonText)
-                      .font(.appFont(size: 18, weight:.semibold))
-                  }
-                }
-                .foregroundColor(.appAccentContrast)
-                .frame(maxWidth: .infinity)
-                .frame(height: 56)
-                .background(.appAccent)
-                .clipShape(RoundedRectangle(cornerRadius: layoutContext.displayCornerRadius))
-              }
-              .glassEffect(.regular.interactive())
-              .disabled(isSharing || shareItem != nil || isExportingAnimated)
-
-              if showsInstagramButton {
-                instagramShareButton
-                  .glassEffect(.regular.interactive())
-                  .disabled(isSharing || isSharingToInstagram || isExportingAnimated)
-              }
-
-            }
-          }
-          .padding(.horizontal, layoutContext.displayCornerRadius / 2)
-        } else {
-          HStack(spacing: 12) {
-            themeToggleButton
-              .disabled(isSharing || isExportingAnimated)
-
-            Button {
-              shareCard()
-            } label: {
-              HStack(spacing: 12) {
-                if isSharing || isExportingAnimated {
-                  Text(exportProgress, format: .percent.precision(.fractionLength(0)))
-                    .font(.appFont(size: 18, weight: .semibold))
-                    .contentTransition(.numericText())
-                } else {
-                  if selectedStyleRequiresPro {
-                    Image(systemName: "lock.fill")
-                      .font(.appFont(size: 16, weight: .semibold))
-                  }
-                  Text(shareButtonText)
-                    .font(.appFont(size: 18, weight:.semibold))
-                }
-              }
-              .foregroundColor(.appAccentContrast)
-              .frame(maxWidth: .infinity)
-              .frame(height: 56)
-              .background(.appAccent)
-              .clipShape(RoundedRectangle(cornerRadius: layoutContext.displayCornerRadius))
-            }
-            .disabled(isSharing || shareItem != nil || isExportingAnimated)
-
-            if showsInstagramButton {
-              instagramShareButton
-                .disabled(isSharing || isSharingToInstagram || isExportingAnimated)
-            }
-
-          }
-          .padding(.horizontal, layoutContext.displayCornerRadius / 2)
-        }
+        .animation(.springFkingSatifying, value: metrics.isSideBySide)
       }
       .background(Color.backgroundColor)
       .navigationTitle(navigationTitle)
+      .onChange(of: scope) { _, _ in
+        if let first = availableStyles.first {
+          selectedStyle = first
+        }
+      }
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
+        ToolbarItem(placement: .principal) {
+          Picker(navigationTitle, selection: $scope) {
+            ForEach(availableScopes, id: \.self) { scope in
+              Text(scope.title).tag(scope)
+            }
+          }
+          .pickerStyle(.segmented)
+          .fixedSize()
+          .disabled(isSharing || isExportingAnimated)
+        }
         ToolbarItem(placement: .topBarTrailing) {
           Button {
             dismiss()
@@ -403,6 +338,141 @@ struct ShareCardSelectorView: View {
         FeatureTipOverlayView()
       }
     }
+    .pageSizedPresentation()
+  }
+
+  // MARK: - Layout
+
+  /// Return the swipeable card previews, each drawn `previewWidth` wide.
+  private func previewCarousel(previewWidth: CGFloat) -> some View {
+    TabView(selection: $selectedStyle) {
+      ForEach(availableStyles) { style in
+        cardPreview(style: style, width: previewWidth)
+          .tag(style)
+      }
+    }
+    .tabViewStyle(.page(indexDisplayMode: .never))
+    // Square, so the dots below sit against the card rather than the column's bottom.
+    .frame(height: previewWidth)
+    .disabled(isSharing || isExportingAnimated)
+    .onChange(of: selectedStyle) { _, newStyle in
+      AnalyticsManager.shared.trackShareCardStyleSelected(style: newStyle.rawValue)
+      if newStyle.isWeekStyle && weekEntries.isEmpty {
+        loadWeekData(for: selectedWeekStart)
+      } else if newStyle.isMonthStyle && monthEntries.isEmpty {
+        loadMonthData(for: currentModeYear, month: selectedMonth)
+      }
+      // Restart the indicator pill clock in step with the new preview.
+      pageProgressEpoch = Date()
+    }
+    .onAppear { pageProgressEpoch = Date() }
+  }
+
+  /// Return the carousel with its page dots under it.
+  private func previewColumn(previewWidth: CGFloat) -> some View {
+    VStack(spacing: 16) {
+      previewCarousel(previewWidth: previewWidth)
+      // Video styles morph the active page into a progress pill whose fill
+      // tracks the exported video's playback; driven off a TimelineView clock
+      // so the fill matches playback time without drift.
+      TimelineView(.animation) { timeline in
+        PageIndicatorView(
+          totalPages: availableStyles.count,
+          currentPage: availableStyles.firstIndex(of: selectedStyle) ?? 0,
+          progress: pageIndicatorProgress(at: timeline.date),
+          activeShowsProgress: selectedStyle.isVideoStyle
+        )
+      }
+    }
+  }
+
+  /// The style's name and description, and the period navigator.
+  private var styleDetails: some View {
+    VStack(spacing: 20) {
+      VStack(spacing: 6) {
+        Text(selectedStyle.displayName)
+          .font(.appFont(size: 17, weight: .bold))
+          .foregroundColor(.textColor)
+        Text(selectedStyle.description)
+          .font(.appFont(size: 15))
+          .foregroundColor(.secondaryTextColor)
+          .multilineTextAlignment(.center)
+      }
+      .padding(.horizontal, ShareSheetMetrics.margin)
+      .animation(.springFkingSatifying, value: selectedStyle)
+
+      Group {
+        if selectedStyle.isWeekStyle {
+          weekNavigationView
+        } else if selectedStyle.isMonthStyle {
+          monthNavigationView
+        } else if selectedStyle.isYearGridStyle {
+          yearNavigationView
+        }
+      }
+      .padding(.horizontal, 4)
+      .background(Color.secondaryTextColor.opacity(0.1), in: Capsule())
+    }
+  }
+
+  /// Theme toggle, Share and, when Instagram is installed, Instagram.
+  @ViewBuilder
+  private var actionBar: some View {
+    if #available(iOS 26.0, *) {
+      GlassEffectContainer(spacing: 12) {
+        HStack(spacing: 12) {
+          themeToggleButton
+            .glassEffect(.regular.interactive())
+            .disabled(isSharing || isExportingAnimated)
+          shareButton
+            .glassEffect(.regular.interactive())
+            .disabled(isSharing || shareItem != nil || isExportingAnimated)
+          if showsInstagramButton {
+            instagramShareButton
+              .glassEffect(.regular.interactive())
+              .disabled(isSharing || isSharingToInstagram || isExportingAnimated)
+          }
+        }
+      }
+    } else {
+      HStack(spacing: 12) {
+        themeToggleButton
+          .disabled(isSharing || isExportingAnimated)
+        shareButton
+          .disabled(isSharing || shareItem != nil || isExportingAnimated)
+        if showsInstagramButton {
+          instagramShareButton
+            .disabled(isSharing || isSharingToInstagram || isExportingAnimated)
+        }
+      }
+    }
+  }
+
+  private var shareButton: some View {
+    Button {
+      shareCard()
+    } label: {
+      HStack(spacing: 12) {
+        if isSharing || isExportingAnimated {
+          Text(exportProgress, format: .percent.precision(.fractionLength(0)))
+            .font(.appFont(size: 18, weight: .semibold))
+            .contentTransition(.numericText())
+            .animation(.springFkingSatifying, value: exportProgress)
+        } else {
+          if selectedStyleRequiresPro {
+            Image(systemName: "lock.fill")
+              .font(.appFont(size: 16, weight: .semibold))
+          }
+          Text(shareButtonText)
+            .font(.appFont(size: 18, weight: .semibold))
+        }
+      }
+      .foregroundColor(.appAccentContrast)
+      .frame(maxWidth: .infinity)
+      .frame(height: 56)
+      .background(.appAccent)
+      .clipShape(Capsule())
+    }
   }
 
   // MARK: - Theme Toggle Button
@@ -418,7 +488,7 @@ struct ShareCardSelectorView: View {
         .font(.appFont(size: 18, weight: .semibold))
         .foregroundColor(.textColor)
         .frame(width: 56, height: 56)
-        .contentShape(RoundedRectangle(cornerRadius: layoutContext.displayCornerRadius))
+        .contentShape(Circle())
     }
   }
 
@@ -444,7 +514,7 @@ struct ShareCardSelectorView: View {
       }
       .frame(width: 56, height: 56)
       .background(instagramGradient)
-      .clipShape(RoundedRectangle(cornerRadius: layoutContext.displayCornerRadius))
+      .clipShape(Circle())
     }
     .featureTip(FeatureTipDefinitions.AnchorID.instagramShare)
   }
@@ -479,28 +549,25 @@ struct ShareCardSelectorView: View {
     // Respect user preference; default to current system theme when set to follow system
     previewColorScheme = UserPreferences.shared.preferredColorScheme ?? colorScheme
 
-    // Set initial selected style based on mode
-    switch mode {
-    case .entry:
-      selectedStyle = .minimal
-    case .yearGrid(let year):
-      selectedStyle = .weekGrid
-      selectedYear = year
-      fetchEarliestYear()
-      loadYearData(for: year)
-      let currentYear = Calendar.current.component(.year, from: Date())
-      if year == currentYear {
-        selectedWeekStart = computeWeekStart(for: Date())
-        selectedMonth = Calendar.current.component(.month, from: Date())
-      } else {
-        let firstOfYear = Calendar.current.date(from: DateComponents(year: year, month: 1, day: 1)) ?? Date()
-        selectedWeekStart = computeWeekStart(for: firstOfYear)
-        selectedMonth = 1
-      }
-      // Pre-load week and month data
-      loadWeekData(for: selectedWeekStart)
-      loadMonthData(for: year, month: selectedMonth)
+    let year = initialYear
+    selectedYear = year
+    fetchEarliestYear()
+    loadYearData(for: year)
+    let currentYear = Calendar.current.component(.year, from: Date())
+    if let day {
+      selectedWeekStart = computeWeekStart(for: day.date)
+      selectedMonth = Calendar.current.component(.month, from: day.date)
+    } else if year == currentYear {
+      selectedWeekStart = computeWeekStart(for: Date())
+      selectedMonth = Calendar.current.component(.month, from: Date())
+    } else {
+      let firstOfYear = Calendar.current.date(from: DateComponents(year: year, month: 1, day: 1)) ?? Date()
+      selectedWeekStart = computeWeekStart(for: firstOfYear)
+      selectedMonth = 1
     }
+    // Pre-load week and month data
+    loadWeekData(for: selectedWeekStart)
+    loadMonthData(for: year, month: selectedMonth)
   }
 
   private func fetchEarliestYear() {
@@ -543,13 +610,15 @@ struct ShareCardSelectorView: View {
   // MARK: - Week/Month Navigation
 
   private var weekNavigationView: some View {
-    HStack(spacing: 16) {
+    HStack(spacing: 4) {
       Button {
         navigateWeek(by: -1)
       } label: {
         Image(systemName: "chevron.left")
           .font(.appFont(size: 16, weight: .semibold))
           .foregroundColor(canNavigateWeekBackward ? .textColor : .secondaryTextColor.opacity(0.3))
+          .frame(width: 44, height: 44)
+          .contentShape(Rectangle())
       }
       .disabled(!canNavigateWeekBackward)
 
@@ -573,6 +642,8 @@ struct ShareCardSelectorView: View {
         Image(systemName: "chevron.right")
           .font(.appFont(size: 16, weight: .semibold))
           .foregroundColor(canNavigateWeekForward ? .textColor : .secondaryTextColor.opacity(0.3))
+          .frame(width: 44, height: 44)
+          .contentShape(Rectangle())
       }
       .disabled(!canNavigateWeekForward)
     }
@@ -580,13 +651,15 @@ struct ShareCardSelectorView: View {
   }
 
   private var monthNavigationView: some View {
-    HStack(spacing: 16) {
+    HStack(spacing: 4) {
       Button {
         navigateMonth(by: -1)
       } label: {
         Image(systemName: "chevron.left")
           .font(.appFont(size: 16, weight: .semibold))
           .foregroundColor(canNavigateMonthBackward ? .textColor : .secondaryTextColor.opacity(0.3))
+          .frame(width: 44, height: 44)
+          .contentShape(Rectangle())
       }
       .disabled(!canNavigateMonthBackward)
 
@@ -610,6 +683,8 @@ struct ShareCardSelectorView: View {
         Image(systemName: "chevron.right")
           .font(.appFont(size: 16, weight: .semibold))
           .foregroundColor(canNavigateMonthForward ? .textColor : .secondaryTextColor.opacity(0.3))
+          .frame(width: 44, height: 44)
+          .contentShape(Rectangle())
       }
       .disabled(!canNavigateMonthForward)
     }
@@ -655,13 +730,15 @@ struct ShareCardSelectorView: View {
   }
 
   private var yearNavigationView: some View {
-    HStack(spacing: 16) {
+    HStack(spacing: 4) {
       Button {
         navigateYear(by: -1)
       } label: {
         Image(systemName: "chevron.left")
           .font(.appFont(size: 16, weight: .semibold))
           .foregroundColor(canNavigateYearBackward ? .textColor : .secondaryTextColor.opacity(0.3))
+          .frame(width: 44, height: 44)
+          .contentShape(Rectangle())
       }
       .disabled(!canNavigateYearBackward)
 
@@ -685,6 +762,8 @@ struct ShareCardSelectorView: View {
         Image(systemName: "chevron.right")
           .font(.appFont(size: 16, weight: .semibold))
           .foregroundColor(canNavigateYearForward ? .textColor : .secondaryTextColor.opacity(0.3))
+          .frame(width: 44, height: 44)
+          .contentShape(Rectangle())
       }
       .disabled(!canNavigateYearForward)
     }
@@ -716,7 +795,8 @@ struct ShareCardSelectorView: View {
   }
 
   @ViewBuilder
-  private func cardPreview(style: ShareCardStyle) -> some View {
+  private func cardPreview(style: ShareCardStyle, width: CGFloat) -> some View {
+    let scale = width / style.previewSize.width
     ZStack {
       if style.isAnimatedStyle {
         // Animated preview with DrawingDisplayView looping
@@ -726,6 +806,8 @@ struct ShareCardSelectorView: View {
         staticCardPreview(style: style)
       }
     }
+    .scaleEffect(scale)
+    .frame(width: width, height: style.previewSize.height * scale)
   }
 
   /// Matches the export pipeline padding/clipping/shadow while scaling to preview size
@@ -1294,14 +1376,51 @@ struct ShareCardSelectorView: View {
 // MARK: - Convenience initializers
 
 extension ShareCardSelectorView {
-  /// Initialize for sharing a single day entry
+  /// Create a selector for `entry` on `date`, with grids on `date`'s year.
   init(entry: DayEntry?, date: Date) {
-    self.mode = .entry(entry: entry, date: date)
+    self.day = (entry, date)
+    self.initialYear = Calendar.current.component(.year, from: date)
+    _scope = State(initialValue: .opening(hasDay: true))
+    _selectedStyle = State(initialValue: .minimal)
   }
 
-  /// Initialize for sharing year grid
+  /// Create a selector for `year`'s grids.
   init(year: Int) {
-    self.mode = .yearGrid(year: year)
+    self.day = nil
+    self.initialYear = year
+    _scope = State(initialValue: .opening(hasDay: false))
+    _selectedStyle = State(initialValue: ShareCardScope.year.gridStyles.first ?? .yearGridDots)
+  }
+}
+
+extension ShareCardScope {
+  /// Return the scopes the sheet offers: `.day` only when `hasDay`.
+  static func available(hasDay: Bool) -> [ShareCardScope] {
+    hasDay ? allCases : [.week, .month, .year]
+  }
+
+  /// Return the scope the sheet opens on: `.day` when `hasDay`, else `.year`.
+  static func opening(hasDay: Bool) -> ShareCardScope {
+    hasDay ? .day : .year
+  }
+
+  /// Grid card styles for this scope; empty for `.day`, whose styles depend on the entry.
+  var gridStyles: [ShareCardStyle] {
+    switch self {
+    case .day: return []
+    case .week: return ShareCardStyle.weekGridStyles
+    case .month: return ShareCardStyle.monthGridStyles
+    case .year: return ShareCardStyle.yearGridStyles
+    }
+  }
+
+  var title: LocalizedStringKey {
+    switch self {
+    case .day: return "Day"
+    case .week: return "Week"
+    case .month: return "Month"
+    case .year: return "Year"
+    }
   }
 }
 
@@ -1309,6 +1428,18 @@ extension ShareCardSelectorView {
 struct ShareItem: Identifiable {
   let id = UUID()
   let items: [Any]
+}
+
+private extension View {
+  /// Present as a page-sized sheet on iOS 18 and later; earlier systems keep the default size.
+  @ViewBuilder
+  func pageSizedPresentation() -> some View {
+    if #available(iOS 18.0, *) {
+      presentationSizing(.page)
+    } else {
+      self
+    }
+  }
 }
 
 // UIKit ShareSheet wrapper

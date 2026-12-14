@@ -45,6 +45,7 @@ struct OnboardingCompletionView: View {
             }
         }
         .padding(.horizontal)
+        .readableContentWidth()
         .navigationBarBackButtonHidden(true)
     }
 }

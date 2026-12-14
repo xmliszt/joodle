@@ -8,45 +8,43 @@
 import SwiftUI
 
 struct HeaderButtonsView: View {
+  @Environment(\.layoutContext) private var layoutContext
   // External bindings for integration with HeaderView
   let viewMode: ViewMode
-  let currentYear: Int
   let onToggleViewMode: () -> Void
   let onSettingsAction: () -> Void
+  let onShareAction: () -> Void
 
   /// When true, hides the view mode toggle button (move drawing mode)
   var isInMoveMode: Bool = false
   /// When true, adds tutorial highlight anchors to interactive elements
   var tutorialMode: Bool = false
-  /// Horizontal in the header; vertical when the buttons live in a side rail.
-  var axis: Axis = .horizontal
 
   @Namespace private var namespace
 
-  private var stack: AnyLayout {
-    axis == .horizontal
-      ? AnyLayout(HStackLayout(spacing: spacing))
-      : AnyLayout(VStackLayout(spacing: spacing))
-  }
-
-  @State private var showingShareSheet = false
-
   private let spacing: CGFloat = 8
+
+  /// Settings shares the header with the toggle only in year mode; without a
+  /// year mode it always shows.
+  private var showsSettings: Bool {
+    !isInMoveMode && (viewMode == .year || !layoutContext.supportsYearMode)
+  }
 
   var body: some View {
     if #available(iOS 26.0, *) {
       GlassEffectContainer(spacing: spacing) {
-        stack {
+        HStack(spacing: spacing) {
           // Settings Button (Left) - only visible when in year mode
-          if viewMode == .year && !isInMoveMode {
+          if showsSettings {
             Button(action: onSettingsAction) {
               Image(systemName: "gearshape")
             }
             .circularGlassButton()
             .glassEffectID("setting", in: namespace)
+          }
 
-            // Share Button - only visible when in year mode
-            Button(action: { showingShareSheet = true }) {
+          if !isInMoveMode {
+            Button(action: onShareAction) {
               Image(systemName: "square.and.arrow.up")
             }
             .circularGlassButton()
@@ -54,7 +52,7 @@ struct HeaderButtonsView: View {
           }
 
           // Main Toggle Button (Right) - hidden in move mode
-          if !isInMoveMode {
+          if !isInMoveMode && layoutContext.supportsYearMode {
             Button(action: onToggleViewMode) {
               Image(systemName: viewMode == .now ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
             }
@@ -68,21 +66,19 @@ struct HeaderButtonsView: View {
       }
       .animation(.springFkingSatifying, value: viewMode)
       .animation(.springFkingSatifying, value: isInMoveMode)
-      .sheet(isPresented: $showingShareSheet) {
-        ShareCardSelectorView(year: currentYear)
-      }
     } else {
-      stack {
+      HStack(spacing: spacing) {
         // Settings Button (Left) - only visible when in year mode
-        if viewMode == .year && !isInMoveMode {
+        if showsSettings {
           Button(action: onSettingsAction) {
             Image(systemName: "gearshape")
           }
           .circularGlassButton()
           .transition(.opacity.combined(with: .scale).animation(.springFkingSatifying))
+        }
 
-          // Share Button - only visible when in year mode
-          Button(action: { showingShareSheet = true }) {
+        if !isInMoveMode {
+          Button(action: onShareAction) {
             Image(systemName: "square.and.arrow.up")
           }
           .circularGlassButton()
@@ -90,7 +86,7 @@ struct HeaderButtonsView: View {
         }
 
         // Main Toggle Button (Right) - hidden in move mode
-        if !isInMoveMode {
+        if !isInMoveMode && layoutContext.supportsYearMode {
           Button(action: onToggleViewMode) {
             Image(systemName: viewMode == .now ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
           }
@@ -102,9 +98,6 @@ struct HeaderButtonsView: View {
       }
       .animation(.springFkingSatifying, value: viewMode)
       .animation(.springFkingSatifying, value: isInMoveMode)
-      .sheet(isPresented: $showingShareSheet) {
-        ShareCardSelectorView(year: currentYear)
-      }
     }
 
   }
@@ -116,13 +109,13 @@ struct HeaderButtonsView: View {
   VStack(spacing: 20) {
     HeaderButtonsView(
       viewMode: viewMode,
-      currentYear: 2025,
       onToggleViewMode: {
         viewMode = viewMode == .now ? .year : .now
       },
       onSettingsAction: {
         print("Settings tapped")
-      }
+      },
+      onShareAction: {}
     )
 
     Button("Toggle Mode") {
@@ -138,13 +131,13 @@ struct HeaderButtonsView: View {
   VStack(spacing: 20) {
     HeaderButtonsView(
       viewMode: viewMode,
-      currentYear: 2025,
       onToggleViewMode: {
         viewMode = viewMode == .now ? .year : .now
       },
       onSettingsAction: {
         print("Settings tapped")
       },
+      onShareAction: {},
       tutorialMode: true
     )
 

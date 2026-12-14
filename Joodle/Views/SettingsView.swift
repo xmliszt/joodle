@@ -177,6 +177,32 @@ struct MembershipBannerView: View {
   }
 }
 
+/// Settings laid out like iPad's Settings app: the top-level list in a
+/// sidebar, each page and the pages nested under it in the detail column.
+struct SettingsSplitView: View {
+  @Environment(\.dismiss) private var dismiss
+  @Binding var navigateToNotePromptSetting: Bool
+
+  var body: some View {
+    NavigationSplitView {
+      SettingsView(navigateToNotePromptSetting: $navigateToNotePromptSetting)
+        // The sidebar paints its selected row with the tint; a neutral fill
+        // keeps the row's own text and icon readable.
+        .tint(Color(.systemGray4))
+        .navigationSplitViewColumnWidth(min: 320, ideal: 375, max: 420)
+        .toolbar {
+          ToolbarItem(placement: .confirmationAction) {
+            Button("Done") { dismiss() }
+              .tint(.appAccent)
+          }
+        }
+    } detail: {
+      ContentUnavailableView("Settings", systemImage: "gearshape")
+    }
+    .navigationSplitViewStyle(.balanced)
+  }
+}
+
 struct SettingsView: View {
   @Environment(\.userPreferences) private var userPreferences
   @Environment(\.cloudSyncManager) private var cloudSyncManager
@@ -1292,6 +1318,7 @@ struct DailyReminderSettingsView: View {
 // MARK: - Customization Settings View
 
 struct CustomizationSettingsView: View {
+  @Environment(\.layoutContext) private var layoutContext
   @Environment(\.userPreferences) private var userPreferences
   @StateObject private var subscriptionManager = SubscriptionManager.shared
   @Binding var showPaywall: Bool
@@ -1457,58 +1484,60 @@ struct CustomizationSettingsView: View {
   var body: some View {
     ScrollViewReader { scrollProxy in
       Form {
-        // Default View Mode Section
-        Section {
-          VStack(spacing: 0) {
-            ZStack {
-              Image("Others/MinimizedView")
-                .resizable()
-                .scaledToFit()
-                .offset(y: userPreferences.defaultViewMode == .now ? 300 : 10)
+        if layoutContext.supportsYearMode {
+          // Default View Mode Section
+          Section {
+            VStack(spacing: 0) {
+              ZStack {
+                Image("Others/MinimizedView")
+                  .resizable()
+                  .scaledToFit()
+                  .offset(y: userPreferences.defaultViewMode == .now ? 300 : 10)
               
-              Image("Others/NormalView")
-                .resizable()
-                .scaledToFit()
-                .offset(y: userPreferences.defaultViewMode == .now ? 10 : 300)
-            }
-            .frame(maxWidth: .infinity)
-            .frame(height: 300)
-            .clipShape(RoundedRectangle(cornerRadius: 12))
-            .animation(.spring(response: 0.4, dampingFraction: 0.75), value: userPreferences.defaultViewMode)
+                Image("Others/NormalView")
+                  .resizable()
+                  .scaledToFit()
+                  .offset(y: userPreferences.defaultViewMode == .now ? 10 : 300)
+              }
+              .frame(maxWidth: .infinity)
+              .frame(height: 300)
+              .clipShape(RoundedRectangle(cornerRadius: 12))
+              .animation(.spring(response: 0.4, dampingFraction: 0.75), value: userPreferences.defaultViewMode)
             
-            if #available(iOS 26.0, *) {
-              Picker("View Mode", selection: viewModeBinding) {
-                ForEach(ViewMode.allCases, id: \.self) { mode in
-                  Text(mode.displayName).tag(mode)
+              if #available(iOS 26.0, *) {
+                Picker("View Mode", selection: viewModeBinding) {
+                  ForEach(ViewMode.allCases, id: \.self) { mode in
+                    Text(mode.displayName).tag(mode)
+                  }
                 }
-              }
-              .pickerStyle(.palette)
-              .glassEffect(.regular.interactive())
-            } else {
-              Picker("View Mode", selection: viewModeBinding) {
-                ForEach(ViewMode.allCases, id: \.self) { mode in
-                  Text(mode.displayName).tag(mode)
+                .pickerStyle(.palette)
+                .glassEffect(.regular.interactive())
+              } else {
+                Picker("View Mode", selection: viewModeBinding) {
+                  ForEach(ViewMode.allCases, id: \.self) { mode in
+                    Text(mode.displayName).tag(mode)
+                  }
                 }
+                .pickerStyle(.palette)
               }
-              .pickerStyle(.palette)
-            }
             
-            VStack {
-              if userPreferences.defaultViewMode == .now {
-                Text("\"Normal\" view mode gives you a more focused view with 7 days per row representing the 7 days of a week. Layout is shifted to match the weekday.")
-                  .font(.appCaption())
-                  .foregroundColor(.secondary)
-                  .frame(maxWidth: .infinity, alignment: .leading)
-              } else if userPreferences.defaultViewMode == .year {
-                Text("\"Minimized\" view mode gives you an overview of your entire year. Additional sharing is available in this view mode to share your entire year.")
-                  .font(.appCaption())
-                  .foregroundColor(.secondary)
-                  .frame(maxWidth: .infinity, alignment: .leading)
-              }
-            }.padding(.top, 12)
+              VStack {
+                if userPreferences.defaultViewMode == .now {
+                  Text("\"Normal\" view mode gives you a more focused view with 7 days per row representing the 7 days of a week. Layout is shifted to match the weekday.")
+                    .font(.appCaption())
+                    .foregroundColor(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                } else if userPreferences.defaultViewMode == .year {
+                  Text("\"Minimized\" view mode gives you an overview of your entire year. Additional sharing is available in this view mode to share your entire year.")
+                    .font(.appCaption())
+                    .foregroundColor(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+              }.padding(.top, 12)
+            }
+          } header: {
+            Text("Default View Mode")
           }
-        } header: {
-          Text("Default View Mode")
         }
         
         // Start of Week Section
@@ -2600,14 +2629,25 @@ struct AppStatsView: View {
 
 struct LearnCoreFeaturesView: View {
   @StateObject private var subscriptionManager = SubscriptionManager.shared
+  @Environment(\.layoutContext) private var layoutContext
+  @Environment(\.layoutSpec) private var layoutSpec
   @State private var selectedTutorialStep: TutorialStepType?
   @State private var showRevisitOnboardingConfirmation = false
   @AppStorage("hasCompletedOnboarding") private var hasCompletedOnboarding = true
+
+  /// `true` if this layout has the control the tutorial teaches.
+  private func isTutorialOffered(_ stepType: TutorialStepType) -> Bool {
+    switch stepType {
+    case .quickSwitchToday: return layoutSpec.splitIsResizable
+    case .switchViewMode: return layoutContext.supportsYearMode
+    default: return true
+    }
+  }
   
   var body: some View {
     List {
       Section {
-        ForEach(TutorialStepType.allCases) { stepType in
+        ForEach(TutorialStepType.allCases.filter { isTutorialOffered($0) }) { stepType in
           Button {
             selectedTutorialStep = stepType
           } label: {

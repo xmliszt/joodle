@@ -7,9 +7,8 @@
 
 import SwiftUI
 
-/// Global frame of the expanded floating container, published up the view tree so
-/// siblings (e.g. the photo-adjust console) can keep clear of its bottom edge.
-/// `.zero` while collapsed.
+/// Global frame of the expanded floating container, published up the view tree
+/// so siblings can line up with it. `.zero` while collapsed.
 struct DIContainerFramePreferenceKey: PreferenceKey {
   static var defaultValue: CGRect = .zero
   static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
@@ -164,6 +163,8 @@ struct DynamicIslandExpandedView<Content: View>: View {
   /// The view ignores safe areas, so it can sit above and left of the home
   /// screen's root; the difference is subtracted before docking.
   @State private var sceneOrigin: CGPoint = .zero
+  /// Height the container is drawn at, for placements centered on a point.
+  @State private var containerHeight: CGFloat = 0
 
   private var localDockFrame: CGRect? {
     canvasDockFrame?.offsetBy(dx: -sceneOrigin.x, dy: -sceneOrigin.y)
@@ -213,7 +214,10 @@ struct DynamicIslandExpandedView<Content: View>: View {
   /// Y of the container's top edge: the cutout's while collapsed, the
   /// expanded seat otherwise (the same value on island devices).
   private var containerYOffset: CGFloat {
-    if isExpanded { return metrics.topOffset }
+    if isExpanded {
+      guard let centerY = metrics.expandedCenterY, containerHeight > 0 else { return metrics.topOffset }
+      return centerY - containerHeight / 2
+    }
     return metrics.collapsedFrame?.minY ?? metrics.topOffset
   }
 
@@ -514,6 +518,7 @@ struct DynamicIslandExpandedView<Content: View>: View {
         // the canvas's own drawing gesture and buttons are unaffected.
         .contentShape(containerShape)
         .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { _ in })
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { containerHeight = $0 }
 
         // Spacer to push the actual visible content to the top
         Spacer()

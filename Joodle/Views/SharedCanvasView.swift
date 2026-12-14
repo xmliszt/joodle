@@ -170,6 +170,9 @@ struct SharedCanvasView<TrailingHeader: View>: View {
   var cameraZoomRange: ClosedRange<CGFloat> = 1...1
   /// Called with a new display zoom from the pinch gesture.
   var onSetCameraZoom: (CGFloat) -> Void = { _ in }
+  /// Called with the two-finger drag's translation in canvas points since it
+  /// began, then with `nil` when it ends.
+  var onBackdropPan: ((CGSize?) -> Void)? = nil
 
   /// Gates the top action-buttons row. The parent holds this false until the
   /// floating container has finished expanding, then flips it true so the row
@@ -180,6 +183,10 @@ struct SharedCanvasView<TrailingHeader: View>: View {
   /// Defaults to `true` so non-animated callers (previews, tutorial) are
   /// unaffected.
   var topButtonsVisible: Bool = true
+  /// `true` if the action-buttons row draws above the canvas; `false` when the
+  /// host shows those controls elsewhere. `buttonsConfig` still drives the
+  /// canvas either way.
+  var showsButtonsRow: Bool = true
 
   /// Set by the parent (to "now") once the container has finished expanding to
   /// play a one-shot stroke-trace replay: every committed path is drawn
@@ -214,6 +221,11 @@ struct SharedCanvasView<TrailingHeader: View>: View {
   /// touch indicator) and the tail of the drag would start drawing on the now-
   /// empty canvas.
   @State private var isErasingDrag = false
+  /// Start of the latest one-finger drag, so a two-finger drag can claim it.
+  @State private var lastDragStart: CGPoint?
+  /// Start of the one-finger drag a two-finger drag took over; its remaining
+  /// events neither draw nor erase.
+  @State private var claimedDragStart: CGPoint?
 
   /// Callback when a stroke is finished (finger lifted or moved out of bounds)
   var onCommitStroke: () -> Void
@@ -270,7 +282,9 @@ struct SharedCanvasView<TrailingHeader: View>: View {
     cameraZoomFactor: CGFloat = 1.0,
     cameraZoomRange: ClosedRange<CGFloat> = 1...1,
     onSetCameraZoom: @escaping (CGFloat) -> Void = { _ in },
+    onBackdropPan: ((CGSize?) -> Void)? = nil,
     topButtonsVisible: Bool = true,
+    showsButtonsRow: Bool = true,
     strokeRevealDate: Date? = nil,
     pinsDarkChrome: Bool = false,
     onCommitStroke: @escaping () -> Void,
@@ -304,11 +318,38 @@ struct SharedCanvasView<TrailingHeader: View>: View {
     self.cameraZoomFactor = cameraZoomFactor
     self.cameraZoomRange = cameraZoomRange
     self.onSetCameraZoom = onSetCameraZoom
+    self.onBackdropPan = onBackdropPan
     self.topButtonsVisible = topButtonsVisible
+    self.showsButtonsRow = showsButtonsRow
     self.strokeRevealDate = strokeRevealDate
     self.pinsDarkChrome = pinsDarkChrome
     self.onCommitStroke = onCommitStroke
     self.TrailingHeaderView = trailingHeader
+  }
+
+  /// `true` if a reference photo is in and the canvas is not showing the live camera.
+  private var adjustsBackdrop: Bool { backdropImage != nil && !isCameraLive }
+
+  /// Move the photo by a two-finger drag, abandoning the stroke or erase its
+  /// first finger had started.
+  private func handleBackdropPan(_ translation: CGSize?) {
+    guard let onBackdropPan else { return }
+    guard let translation else {
+      onBackdropPan(nil)
+      return
+    }
+    if claimedDragStart == nil {
+      claimedDragStart = lastDragStart
+      currentPath = Path()
+      currentPathIsDot = false
+      isDrawing = false
+      maxDistanceFromStart = 0
+      isErasingDrag = false
+      eraserTouchPoint = nil
+      eraseDidSnapshot = false
+      FeatureTipManager.shared.markSeen(anchorID: FeatureTipDefinitions.AnchorID.photoCanvasPan)
+    }
+    onBackdropPan(CGSize(width: translation.width / displayScale, height: translation.height / displayScale))
   }
 
   /// Whether committed strokes should boil with the experimental wiggle.
@@ -354,7 +395,7 @@ struct SharedCanvasView<TrailingHeader: View>: View {
   }
 
   private func actionButtonsRowContent(_ config: CanvasButtonsConfig) -> some View {
-    HStack {
+    CanvasActionButtonsLayout {
       // Clear button — mounted only when there's something to delete. Hidden
       // entirely in camera mode (hideStrokeButtons). Mount/unmount rather than
       // opacity: inside a `GlassEffectContainer` an opacity-0 child's Liquid
@@ -394,25 +435,7 @@ struct SharedCanvasView<TrailingHeader: View>: View {
       .opacity(isSaving ? 0.35 : 1.0)
       .disabled(isSaving)
 
-      Spacer()
-
-      // Trailing content: in camera mode, prefer a `trailingExtra` override
-      // (e.g. album picker button); otherwise show the normal trailing
-      // (e.g. Save button).
-      if config.hideStrokeButtons {
-        if let trailing = config.trailingExtra {
-          trailing
-        }
-      } else if !(TrailingHeaderView() is EmptyView) {
-        TrailingHeaderView()
-      }
-
-    }
-    .overlay {
-      // Center content absolutely centered, ignoring left/right widths.
-      // Dimmed + disabled while saving, matching the leading slot (the
-      // trailing Save button stays active as the spinner indicator).
-      Group {
+      ZStack {
         if !config.hideStrokeButtons,
           config.canUndo || config.canRedo || config.isUndoHistoryLoading
         {
@@ -443,6 +466,16 @@ struct SharedCanvasView<TrailingHeader: View>: View {
       }
       .opacity(isSaving ? 0.35 : 1.0)
       .disabled(isSaving)
+
+      ZStack {
+        if config.hideStrokeButtons {
+          if let trailing = config.trailingExtra {
+            trailing
+          }
+        } else {
+          TrailingHeaderView()
+        }
+      }
     }
   }
 
@@ -503,7 +536,7 @@ struct SharedCanvasView<TrailingHeader: View>: View {
   var body: some View {
     VStack(spacing: 16) {
       // Action Buttons Row
-      if let config = buttonsConfig {
+      if showsButtonsRow, let config = buttonsConfig {
         // Mounted only once `topButtonsVisible` flips true (after the floating
         // container finishes expanding). The reserved-height frame lives on the
         // wrapper so the layout is stable whether or not the row is mounted —
@@ -627,6 +660,11 @@ struct SharedCanvasView<TrailingHeader: View>: View {
         .gesture(
           DragGesture(minimumDistance: 0)
             .onChanged { value in
+              if let claimedDragStart {
+                if value.startLocation == claimedDragStart { return }
+                self.claimedDragStart = nil
+              }
+              lastDragStart = value.startLocation
               let point = value.location
 
               if isErasingDrag || buttonsConfig?.isEraserActive == true {
@@ -672,6 +710,10 @@ struct SharedCanvasView<TrailingHeader: View>: View {
               }
             }
             .onEnded { value in
+              if value.startLocation == claimedDragStart {
+                claimedDragStart = nil
+                return
+              }
               if isErasingDrag || buttonsConfig?.isEraserActive == true {
                 eraserTouchPoint = nil
                 eraseDidSnapshot = false
@@ -817,8 +859,13 @@ struct SharedCanvasView<TrailingHeader: View>: View {
       // Drawn in canvas points, shown at the display side. SwiftUI maps touch
       // locations back through the scale, so the stroke gesture keeps
       // receiving canvas-space points.
+      .backdropPan(isEnabled: adjustsBackdrop && onBackdropPan != nil, onChange: handleBackdropPan)
       .scaleEffect(displayScale)
       .frame(width: displaySide, height: displaySide)
+      .featureTip(
+        FeatureTipDefinitions.AnchorID.photoCanvasPan,
+        isEnabled: adjustsBackdrop && onBackdropPan != nil && BackdropPan.isSupported,
+        resolution: .none)
     }
     .onAppear {
       decodePlaceholder()
@@ -1025,6 +1072,29 @@ struct SharedCanvasView<TrailingHeader: View>: View {
   }
 }
 
+private struct CanvasActionButtonsLayout: Layout {
+  private let spacing: CGFloat = 8
+
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+    let idealWidth = sizes.reduce(spacing * 2) { $0 + $1.width }
+    let width = proposal.width ?? idealWidth
+    return CGSize(width: width.isFinite ? width : idealWidth, height: sizes.map(\.height).max() ?? 0)
+  }
+
+  func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    let leading = subviews[0].sizeThatFits(.unspecified)
+    let center = subviews[1].sizeThatFits(.unspecified)
+    let trailing = subviews[2].sizeThatFits(.unspecified)
+    let minCenterX = bounds.minX + leading.width + spacing + center.width / 2
+    let maxCenterX = bounds.maxX - trailing.width - spacing - center.width / 2
+    let centerX = min(max(bounds.midX, minCenterX), maxCenterX)
+    subviews[0].place(at: CGPoint(x: bounds.minX, y: bounds.midY), anchor: .leading, proposal: .unspecified)
+    subviews[1].place(at: CGPoint(x: centerX, y: bounds.midY), anchor: .center, proposal: .unspecified)
+    subviews[2].place(at: CGPoint(x: bounds.maxX, y: bounds.midY), anchor: .trailing, proposal: .unspecified)
+  }
+}
+
 // Extension to support initialization without trailing header
 extension SharedCanvasView where TrailingHeader == EmptyView {
   init(
@@ -1036,6 +1106,7 @@ extension SharedCanvasView where TrailingHeader == EmptyView {
     placeholderData: Data? = nil,
     buttonsConfig: CanvasButtonsConfig? = nil,
     canvasCornerRadius: CGFloat = 32,
+    displaySide: CGFloat = CANVAS_SIZE,
     onCommitStroke: @escaping () -> Void
   ) {
     self.init(
@@ -1047,6 +1118,7 @@ extension SharedCanvasView where TrailingHeader == EmptyView {
       placeholderData: placeholderData,
       buttonsConfig: buttonsConfig,
       canvasCornerRadius: canvasCornerRadius,
+      displaySide: displaySide,
       onCommitStroke: onCommitStroke,
       trailingHeader: { EmptyView() }
     )
@@ -1392,3 +1464,71 @@ private struct SimulatorCameraPlaceholder: View {
   }
 }
 #endif
+
+// MARK: - Two-finger pan
+
+/// A pan that needs exactly two fingers, reporting its translation in screen
+/// points and `nil` when it ends.
+@available(iOS 18.0, *)
+private struct BackdropPanGesture: UIGestureRecognizerRepresentable {
+  var isEnabled: Bool
+  var onChange: (CGSize?) -> Void
+
+  func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+  func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+    let recognizer = UIPanGestureRecognizer()
+    recognizer.minimumNumberOfTouches = 2
+    recognizer.maximumNumberOfTouches = 2
+    // Fingers only, so a resting palm finger plus the Pencil never pans.
+    recognizer.allowedTouchTypes = [UITouch.TouchType.direct.rawValue as NSNumber]
+    recognizer.delegate = context.coordinator
+    return recognizer
+  }
+
+  func updateUIGestureRecognizer(_ recognizer: UIPanGestureRecognizer, context: Context) {
+    recognizer.isEnabled = isEnabled
+  }
+
+  func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
+    switch recognizer.state {
+    case .began, .changed:
+      let translation = recognizer.translation(in: recognizer.view)
+      onChange(CGSize(width: translation.x, height: translation.y))
+    case .ended, .cancelled, .failed:
+      onChange(nil)
+    default:
+      break
+    }
+  }
+
+  /// Lets the pan start while the one-finger stroke drag is already tracking.
+  final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+    func gestureRecognizer(
+      _ gestureRecognizer: UIGestureRecognizer,
+      shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+    ) -> Bool {
+      true
+    }
+  }
+}
+
+private enum BackdropPan {
+  /// `true` if this system can recognize the two-finger pan.
+  static var isSupported: Bool {
+    if #available(iOS 18.0, *) { return true }
+    return false
+  }
+}
+
+private extension View {
+  /// Report two-finger drags while `isEnabled`; earlier systems than iOS 18 have none.
+  @ViewBuilder
+  func backdropPan(isEnabled: Bool, onChange: @escaping (CGSize?) -> Void) -> some View {
+    if #available(iOS 18.0, *) {
+      gesture(BackdropPanGesture(isEnabled: isEnabled, onChange: onChange))
+    } else {
+      self
+    }
+  }
+}

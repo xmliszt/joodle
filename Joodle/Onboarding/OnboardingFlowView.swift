@@ -9,29 +9,9 @@ struct OnboardingFlowView: View {
     var body: some View {
         NavigationStack(path: $viewModel.navigationPath) {
             // STARTING POINT
-            DrawingEntryView(viewModel: viewModel)
+            stepView(rootStep)
                 .navigationDestination(for: OnboardingStep.self) { step in
-                    switch step {
-                    case .drawingEntry:
-                        // Should not happen via navigation, but handled for safety
-                        DrawingEntryView(viewModel: viewModel)
-                    case .valueProposition:
-                        ValuePropView(viewModel: viewModel)
-                    case .yearGridDemo:
-                        InteractiveTutorialView(viewModel: viewModel)
-                    case .handednessSetup:
-                        HandednessSetupView(viewModel: viewModel)
-                    case .featureIntroWidgets:
-                        FeatureIntroWidgetsView(viewModel: viewModel)
-                    case .icloudConfig:
-                        iCloudConfigView(viewModel: viewModel)
-                    case .dailyReminder:
-                        DailyReminderConfigView(viewModel: viewModel)
-                    case .proPaywall:
-                        ProPaywallStepView(viewModel: viewModel)
-                    case .onboardingCompletion:
-                        OnboardingCompletionView(viewModel: viewModel)
-                    }
+                    stepView(step)
                 }
         }
         .tint(.primary) // Sets the back button color globally
@@ -44,6 +24,42 @@ struct OnboardingFlowView: View {
             }
         }
         .postHogScreenView("Onboarding")
+    }
+
+    /// The first step shown: the drawing entry, or in debug builds the step
+    /// whose index `JOODLE_ONBOARDING_STEP` names in the launch environment.
+    private var rootStep: OnboardingStep {
+#if DEBUG
+        if let value = ProcessInfo.processInfo.environment["JOODLE_ONBOARDING_STEP"],
+           let index = Int(value), OnboardingStep.allCases.indices.contains(index) {
+            return OnboardingStep.allCases[index]
+        }
+#endif
+        return .drawingEntry
+    }
+
+    @ViewBuilder
+    private func stepView(_ step: OnboardingStep) -> some View {
+        switch step {
+        case .drawingEntry:
+            DrawingEntryView(viewModel: viewModel)
+        case .valueProposition:
+            ValuePropView(viewModel: viewModel)
+        case .yearGridDemo:
+            InteractiveTutorialView(viewModel: viewModel)
+        case .handednessSetup:
+            HandednessSetupView(viewModel: viewModel)
+        case .featureIntroWidgets:
+            FeatureIntroWidgetsView(viewModel: viewModel)
+        case .icloudConfig:
+            iCloudConfigView(viewModel: viewModel)
+        case .dailyReminder:
+            DailyReminderConfigView(viewModel: viewModel)
+        case .proPaywall:
+            ProPaywallStepView(viewModel: viewModel)
+        case .onboardingCompletion:
+            OnboardingCompletionView(viewModel: viewModel)
+        }
     }
 }
 

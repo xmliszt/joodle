@@ -417,7 +417,7 @@ struct PaywallContentView: View {
             headerSection
             contextBody
           }
-          .frame(maxWidth: .infinity, alignment: .top)
+          .readableContentWidth()
           .padding(.bottom, 40)
         }
         .toolbar {
@@ -431,6 +431,7 @@ struct PaywallContentView: View {
             headerSection
             contextBody
           }
+          .readableContentWidth()
         }
       }
     }

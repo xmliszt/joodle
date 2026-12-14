@@ -20,6 +20,7 @@ struct LayoutPreset: Identifiable, Equatable {
   let idiom: UIUserInterfaceIdiom
   let reportedCornerRadius: CGFloat?
   let verified: Bool
+  var hingePosture: DisplayHinge.Posture = .flat
 
   var probe: LayoutProbe {
     LayoutProbe(size: size, safeArea: safeArea)
@@ -36,20 +37,20 @@ struct LayoutPreset: Identifiable, Equatable {
       probe: probe,
       hardware: hardware,
       horizontalSizeClass: size.width >= 600 ? .regular : .compact,
-      verticalSizeClass: size.height >= 600 ? .regular : .compact
+      verticalSizeClass: size.height >= 600 ? .regular : .compact,
+      hingePosture: hingePosture
     )
   }
 
-  /// The same screen turned a quarter turn. Safe areas swap edges the way
-  /// UIKit rotates them; the top inset moves to the sides on phones, which is
-  /// how a landscape phone reports its cutout.
   func rotated() -> LayoutPreset {
+    if idiom == .pad, id.hasSuffix(".rotated"),
+      let portrait = Self.all.first(where: { $0.id + ".rotated" == id }) {
+      return portrait
+    }
     let rotatedSafeArea = idiom == .phone
       ? EdgeInsets(
           top: 0, leading: safeArea.top, bottom: max(safeArea.bottom, 21), trailing: safeArea.top)
-      : EdgeInsets(
-          top: safeArea.leading, leading: safeArea.bottom, bottom: safeArea.trailing,
-          trailing: safeArea.top)
+      : safeArea
     return LayoutPreset(
       id: id + ".rotated",
       name: name + ", rotated",
@@ -112,6 +113,18 @@ struct LayoutPreset: Identifiable, Equatable {
     modelName: "iPhone Duo", idiom: .phone, reportedCornerRadius: 55,
     verified: false)
 
+  static let duoBook = LayoutPreset(
+    id: "duo-book", name: "iPhone Duo · inner, book",
+    size: duoInnerLandscape.size, safeArea: duoInnerLandscape.safeArea,
+    modelName: ScreenHardware.Duo.modelName, idiom: .phone, reportedCornerRadius: 55,
+    verified: false, hingePosture: .folded)
+
+  static let duoTabletop = LayoutPreset(
+    id: "duo-tabletop", name: "iPhone Duo · inner, tabletop",
+    size: duoInnerPortrait.size, safeArea: duoInnerPortrait.safeArea,
+    modelName: ScreenHardware.Duo.modelName, idiom: .phone, reportedCornerRadius: 55,
+    verified: false, hingePosture: .folded)
+
   /// Measured on the iOS 27 simulator: 32pt status bar, 20pt home indicator.
   static let iPadMini = LayoutPreset(
     id: "ipad-mini", name: "iPad mini",
@@ -145,7 +158,7 @@ struct LayoutPreset: Identifiable, Equatable {
 
   static let all: [LayoutPreset] = [
     iPhoneSE, iPhone17, iPhone17ProMax,
-    duoCover, duoInnerLandscape, duoInnerPortrait,
+    duoCover, duoInnerLandscape, duoBook, duoInnerPortrait, duoTabletop,
     iPadMini, iPadMini.rotated(),
     iPadPro11, iPadPro11.rotated(),
     iPadPro13, iPadPro13.rotated(),

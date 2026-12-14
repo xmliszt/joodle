@@ -34,12 +34,11 @@ enum FeatureTipDefinitions {
         /// bubble's copy names the edge the user has to drag from.
         static let photoEdgeZoomLeading = "featureTip.photoEdgeZoom.leading"
         static let photoEdgeZoomTrailing = "featureTip.photoEdgeZoom.trailing"
-        /// The rotation belt wrapping the translation pad. Hosts two tips — turn
-        /// it, then double-tap to level — off this one anchor.
+        /// The rotation ring around the drawing canvas while a reference photo is
+        /// in. Hosts two tips — turn it, then double-tap to reset — off this one anchor.
         static let photoRotationBelt = "featureTip.photoRotation.belt"
-        /// The 2-axis translation pad. Hosts two tips (scrub, then double-tap to
-        /// re-center) off one anchor.
-        static let photoTranslationPad = "featureTip.photoTranslation.pad"
+        /// The drawing canvas, for the two-finger drag that moves the reference photo.
+        static let photoCanvasPan = "featureTip.photoCanvasPan"
         /// The checkmark button in the drawing canvas's top row.
         static let canvasFinish = "featureTip.canvasFinish"
         /// The eraser half of the clear/erase pill in the drawing canvas's top row.
@@ -96,7 +95,7 @@ enum FeatureTipDefinitions {
 
     /// Distinct keys for the three auto-trace button stages, so working one
     /// gesture retires only that stage and lets the next surface — the same
-    /// per-stage-key pattern the rotation belt and translation pad use.
+    /// per-stage-key pattern the rotation ring uses.
     private static let autoTraceTapFeature = "autoTraceTap"
     private static let autoTraceDetailFeature = "autoTraceDetail"
     private static let autoTraceRelocateFeature = "autoTraceRelocate"
@@ -107,17 +106,12 @@ enum FeatureTipDefinitions {
     /// lands the beak on the ruler's solid body instead.
     private static let zoomRulerInset: CGFloat = 40
 
-    /// Points to pull a translation-pad tip's attach point down into the pad.
-    /// The pad is ringed by the rotation dial's 20pt band, whose indicator dot
-    /// sits at top center — right where an un-inset beak would point.
-    private static let translationPadInset: CGFloat = 24
-
-    // Priorities 12…21 are the camera / reference-photo gesture tips. Every
+    // Priorities 13…21 are the camera / reference-photo gesture tips. Every
     // reference-photo control is on screen at once, so priority alone decides
     // the order the bubbles walk the user through them: zoom (17), the pull-out
-    // ruler on the other edge (16), rotate (15), level (14), move (13),
-    // re-center (12). Each has its own `featureKey`, so working one control
-    // retires only that step and lets the next surface. The band sits above
+    // ruler on the other edge (16), rotate (15), reset (14), move (13). Each has
+    // its own `featureKey`, so working one control retires only that step and
+    // lets the next surface. The band sits above
     // every other tip so the sequence never interleaves with them.
 
     /// All defined tips. Order is irrelevant — `FeatureTipManager` selects by
@@ -231,7 +225,7 @@ enum FeatureTipDefinitions {
             priority: 16,
             showsAfterOnboarding: true
         ),
-        // Steps 3 and 4: the rotation belt — turning it, then levelling it.
+        // Steps 3 and 4: the rotation ring — turning it, then resetting it.
         FeatureTip(
             id: "featureTip.photoRotation.drag",
             anchorID: AnchorID.photoRotationBelt,
@@ -244,7 +238,7 @@ enum FeatureTipDefinitions {
             id: "featureTip.photoRotation.reset",
             anchorID: AnchorID.photoRotationBelt,
             featureKey: "photoRotationReset",
-            message: "Double-tap to reset rotation",
+            message: "Double-tap to straighten and re-center",
             priority: 14,
             showsAfterOnboarding: true
         ),
@@ -296,23 +290,13 @@ enum FeatureTipDefinitions {
             priority: 2,
             showsAfterOnboarding: true
         ),
-        // Steps 5 and 6: the translation pad — scrubbing it, then re-centering.
+        // Step 5: moving the photo with two fingers on the canvas.
         FeatureTip(
-            id: "featureTip.photoTranslation.drag",
-            anchorID: AnchorID.photoTranslationPad,
-            featureKey: "photoTranslationDrag",
-            message: "Drag the pad to move the photo",
-            targetInset: translationPadInset,
+            id: "featureTip.photoCanvasPan",
+            anchorID: AnchorID.photoCanvasPan,
+            featureKey: "photoTwoFingerPan",
+            message: "Drag with two fingers to move the photo",
             priority: 13,
-            showsAfterOnboarding: true
-        ),
-        FeatureTip(
-            id: "featureTip.photoTranslation.recenter",
-            anchorID: AnchorID.photoTranslationPad,
-            featureKey: "photoTranslationRecenter",
-            message: "Double-tap to re-center the photo",
-            targetInset: translationPadInset,
-            priority: 12,
             showsAfterOnboarding: true
         ),
         // Auto-trace button: a three-stage sequence off one anchor, resolved by

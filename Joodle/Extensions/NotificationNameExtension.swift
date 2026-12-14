@@ -15,4 +15,8 @@ extension Notification.Name {
   static let openDrawingCanvasFromShortcut = Notification.Name("openDrawingCanvasFromShortcut")
   static let dismissToRootAndNavigate = Notification.Name("dismissToRootAndNavigate")
   static let didChangeAppLanguage = Notification.Name("didChangeAppLanguage")
+  static let openShareSheetFromDebug = Notification.Name("openShareSheetFromDebug")
+  static let loadReferencePhotoFromDebug = Notification.Name("loadReferencePhotoFromDebug")
+  static let openSettingsFromDebug = Notification.Name("openSettingsFromDebug")
+  static let openNotePromptFromDebug = Notification.Name("openNotePromptFromDebug")
 }

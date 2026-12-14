@@ -82,12 +82,15 @@ struct ReminderSheet: View {
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 32) {
-                // Time picker
+            VStack(spacing: 16) {
+                // Time picker, taking whatever height the button leaves it:
+                // a floating sheet has no bottom safe area to absorb overflow.
                 DatePicker("Anniversary Alarm Time", selection: $selectedTime, displayedComponents: .hourAndMinute)
                     .datePickerStyle(.wheel)
                     .labelsHidden()
-                    .frame(height: 120)
+                    .frame(maxHeight: 120)
+                    .frame(maxHeight: .infinity)
+                    .clipped()
 
                 // Set/Update button
                 Button {
@@ -153,9 +156,9 @@ struct ReminderSheet: View {
                         .font(.appHeadline())
                 }
                 .reminderButtonStyle()
-                .padding(.horizontal)
+                .padding(.horizontal, 24)
             }
-            .padding(.top, 20)
+            .padding(.bottom, 16)
             .navigationTitle(CalendarDate(dateString: dateString)?.displayStringWithoutYear ?? dateString)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

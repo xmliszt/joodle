@@ -69,7 +69,7 @@ struct FeatureTip: Identifiable {
     /// beak points at the part of the control that actually reads as the control
     /// rather than at its outer bounds. Needed when a target's frame is padded
     /// with something visually empty (the zoom ruler's edge flare) or wrapped by
-    /// another control (the translation pad, ringed by the rotation dial's band).
+    /// another control.
     /// Clamped to half the frame's height at render time.
     let targetInset: CGFloat
 

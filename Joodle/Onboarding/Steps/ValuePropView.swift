@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ValuePropView: View {
   @ObservedObject var viewModel: OnboardingViewModel
+  @Environment(\.layoutContext) private var layoutContext
   @State private var animate = false
   @State private var pathsWithMetadata: [PathWithMetadata] = []
 
@@ -22,102 +23,110 @@ struct ValuePropView: View {
     !hasCompletedOnboarding && StoreKitManager.shared.hasActiveSubscription
   }
 
+  private var usesSystemBackButton: Bool { layoutContext.idiom == .pad }
+
   var body: some View {
     ZStack(alignment: .topLeading) {
-      VStack(spacing: 24) {
-        Spacer()
+      GeometryReader { geometry in
+        ScrollView {
+          content
+            .frame(minHeight: geometry.size.height)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .readableContentWidth()
+      }
 
-        VStack(spacing: 32) {
-          // Drawing preview
-          ZStack {
-            RoundedRectangle(cornerRadius: 32, style: .continuous)
-              .fill(Color(uiColor: .secondarySystemBackground))
-              .stroke(Color(uiColor: .separator), lineWidth: 1)
-              .frame(width: displaySize, height: displaySize)
+      if !usesSystemBackButton {
+        Button {
+          viewModel.goBack()
+        } label: {
+          Image(systemName: "arrow.left")
+        }
+        .circularGlassButton(tintColor: .primary)
+        .padding(.leading, 16)
+        .padding(.top, 8)
+      }
+    }
+    .navigationBarBackButtonHidden(!usesSystemBackButton)
+    .toolbar(usesSystemBackButton ? .visible : .automatic, for: .navigationBar)
+    .onAppear {
+      animate = true
+      loadDrawingData()
+    }
+  }
 
-            if !pathsWithMetadata.isEmpty {
-              Canvas { context, size in
-                let canvasScale = displaySize / CANVAS_SIZE
-                context.scaleBy(x: canvasScale, y: canvasScale)
+  private var content: some View {
+    VStack(spacing: 24) {
+      Spacer()
 
-                for pathWithMetadata in pathsWithMetadata {
-                  let path = pathWithMetadata.path
+      VStack(spacing: 32) {
+        drawingPreview
+          .padding(.horizontal, 16)
 
-                  if pathWithMetadata.metadata.isDot {
-                    context.fill(path, with: .color(.appAccent))
-                  } else {
-                    context.stroke(
-                      path,
-                      with: .color(.appAccent),
-                      style: StrokeStyle(
-                        lineWidth: DRAWING_LINE_WIDTH,
-                        lineCap: .round,
-                        lineJoin: .round
-                      )
-                    )
-                  }
-                }
-              }
-              .frame(width: displaySize, height: displaySize)
-            }
-
-            // Sparkles overlay
-            Image(systemName: hasActiveSubscription ? "checkmark.seal.fill" : "sparkles")
-              .resizable()
-              .scaledToFit()
-              .frame(width: 64, height: 64)
-              .foregroundColor(.appAccent)
-              .symbolEffect(.bounce.up.byLayer, options: .nonRepeating, value: animate)
-              .offset(x: displaySize / 2 - 10, y: -displaySize / 2 + 10)
-          }
-
-          VStack(spacing: 16) {
-            if isReturnUser {
-              // Combined messaging for returning subscribers
+        VStack(spacing: 16) {
+          if isReturnUser {
               Text("Welcome back!")
-                .font(.appTitle3(weight: .bold))
+              .font(.appTitle3(weight: .bold))
 
-              Text("Your memories are still here, quietly waiting for you. Rediscover the Joodles you once created, each carrying a piece of your story.")
-                .font(.appFont(size: 18))
-                .multilineTextAlignment(.center)
-                .foregroundColor(.appTextSecondary)
-                .lineSpacing(1)
-            } else {
-              // Standard messaging for new users
-              Text("You created your first Joodle!")
-                .font(.appTitle3(weight: .bold))
-
-              Text("Imagine seeing a year of your life in a single glance. Each Joodle carries a special piece of memory. Always private. Always yours.")
+            Text("Your memories are still here, quietly waiting for you. Rediscover the Joodles you once created, each carrying a piece of your story.")
               .font(.appFont(size: 18))
               .multilineTextAlignment(.center)
               .foregroundColor(.appTextSecondary)
               .lineSpacing(1)
-            }
-          }.padding(.horizontal)
+          } else {
+              Text("You created your first Joodle!")
+              .font(.appTitle3(weight: .bold))
 
+            Text("Imagine seeing a year of your life in a single glance. Each Joodle carries a special piece of memory. Always private. Always yours.")
+            .font(.appFont(size: 18))
+            .multilineTextAlignment(.center)
+            .foregroundColor(.appTextSecondary)
+            .lineSpacing(1)
+          }
         }
-
-        Spacer()
-
-        OnboardingButtonView(label: isReturnUser ? "Unlock my memories" : "How to use Joodle?") {
-          viewModel.completeStep(.valueProposition)
-        }
+        .padding(.horizontal)
       }
 
-      // Back button in top left corner
-      Button {
-        viewModel.goBack()
-      } label: {
-        Image(systemName: "arrow.left")
+      Spacer()
+
+      OnboardingButtonView(label: isReturnUser ? "Unlock my memories" : "How to use Joodle?") {
+        viewModel.completeStep(.valueProposition)
       }
-      .circularGlassButton(tintColor: .primary)
-      .padding(.leading, 16)
-      .padding(.top, 8)
     }
-    .navigationBarBackButtonHidden(true)
-    .onAppear {
-      animate = true
-      loadDrawingData()
+    .padding(.top, usesSystemBackButton ? 0 : 44)
+  }
+
+  private var drawingPreview: some View {
+    Canvas { context, size in
+      let canvasScale = size.width / CANVAS_SIZE
+      context.scaleBy(x: canvasScale, y: canvasScale)
+
+      for pathWithMetadata in pathsWithMetadata {
+        if pathWithMetadata.metadata.isDot {
+          context.fill(pathWithMetadata.path, with: .color(.appAccent))
+        } else {
+          context.stroke(
+            pathWithMetadata.path,
+            with: .color(.appAccent),
+            style: StrokeStyle(lineWidth: DRAWING_LINE_WIDTH, lineCap: .round, lineJoin: .round))
+        }
+      }
+    }
+    .aspectRatio(1, contentMode: .fit)
+    .frame(maxWidth: displaySize)
+    .background {
+      RoundedRectangle(cornerRadius: 32, style: .continuous)
+        .fill(Color(uiColor: .secondarySystemBackground))
+        .stroke(Color(uiColor: .separator), lineWidth: 1)
+    }
+    .overlay(alignment: .topTrailing) {
+      Image(systemName: hasActiveSubscription ? "checkmark.seal.fill" : "sparkles")
+        .resizable()
+        .scaledToFit()
+        .frame(width: 64, height: 64)
+        .foregroundColor(.appAccent)
+        .symbolEffect(.bounce.up.byLayer, options: .nonRepeating, value: animate)
+        .offset(x: 12, y: -12)
     }
   }
 

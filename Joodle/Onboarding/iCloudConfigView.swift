@@ -106,6 +106,7 @@ struct iCloudConfigView: View {
                 viewModel.completeStep(.icloudConfig)
             }
         }
+        .readableContentWidth()
 
             // Back button in top left corner
             Button {

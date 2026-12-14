@@ -22,8 +22,7 @@ struct FeatureTipCatalogueTests {
     "featureTip.photoEdgeZoom.trailing",
     "featureTip.photoRotation.drag",
     "featureTip.photoRotation.reset",
-    "featureTip.photoTranslation.drag",
-    "featureTip.photoTranslation.recenter",
+    "featureTip.photoCanvasPan",
   ]
 
   private func tip(_ id: String) -> FeatureTip? {
@@ -45,11 +44,11 @@ struct FeatureTipCatalogueTests {
 
   // MARK: - Ordering
 
-  /// Zoom → pull-out ruler → rotate → level → move → re-center. Both pull-out
-  /// wordings sit at the same rank because only one of them is ever anchored.
+  /// Zoom → pull-out ruler → rotate → reset → move. Both pull-out wordings sit
+  /// at the same rank because only one of them is ever anchored.
   @Test func photoTipsSurfaceInSpecifiedOrder() {
     let priorities = photoSequence.compactMap { tip($0)?.priority }
-    #expect(priorities == [17, 16, 16, 15, 14, 13, 12])
+    #expect(priorities == [17, 16, 16, 15, 14, 13])
   }
 
   @Test func gestureTipsOutrankEveryOtherTip() {
@@ -101,8 +100,7 @@ struct FeatureTipCatalogueTests {
   }
 
   /// Every tip whose target's frame is padded with something visually empty (the
-  /// ruler's edge flare) or wrapped by another control (the pad, ringed by the
-  /// rotation dial) needs its attach point pulled inside, or the beak points at
+  /// ruler's edge flare) needs its attach point pulled inside, or the beak points at
   /// the wrong thing.
   @Test func tipsOnPaddedTargetsInsetTheirAttachPoint() {
     let inset = [
@@ -110,13 +108,11 @@ struct FeatureTipCatalogueTests {
       "featureTip.photoZoom.ruler",
       "featureTip.photoEdgeZoom.leading",
       "featureTip.photoEdgeZoom.trailing",
-      "featureTip.photoTranslation.drag",
-      "featureTip.photoTranslation.recenter",
     ]
     for id in inset {
       #expect((tip(id)?.targetInset ?? 0) > 0, "\(id) points at its target's outer bounds")
     }
-    // The belt is the outermost control, so it attaches to its own edge.
+    // The ring is the outermost control, so it attaches to its own edge.
     #expect(tip("featureTip.photoRotation.drag")?.targetInset == 0)
     #expect(tip("featureTip.photoRotation.reset")?.targetInset == 0)
   }
@@ -191,17 +187,17 @@ struct FeatureTipCatalogueTests {
     }
   }
 
-  @Test func rotationBeltAndTranslationPadEachHostTwoTips() {
+  @Test func rotationRingHostsTwoTipsAndCanvasPanOne() {
     let belt = FeatureTipDefinitions.all.filter {
       $0.anchorID == FeatureTipDefinitions.AnchorID.photoRotationBelt
     }
-    let pad = FeatureTipDefinitions.all.filter {
-      $0.anchorID == FeatureTipDefinitions.AnchorID.photoTranslationPad
+    let canvasPan = FeatureTipDefinitions.all.filter {
+      $0.anchorID == FeatureTipDefinitions.AnchorID.photoCanvasPan
     }
     #expect(belt.count == 2)
-    #expect(pad.count == 2)
+    #expect(canvasPan.count == 1)
     // Rotation is taught before translation.
-    #expect(belt.map(\.priority).min() ?? 0 > pad.map(\.priority).max() ?? 0)
+    #expect(belt.map(\.priority).min() ?? 0 > canvasPan.map(\.priority).max() ?? 0)
   }
 
   // MARK: - Eligibility

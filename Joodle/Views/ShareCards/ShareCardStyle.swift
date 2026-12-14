@@ -183,11 +183,6 @@ enum ShareCardStyle: String, CaseIterable, Identifiable {
     [.monthGrid]
   }
 
-  /// All grid-based styles (week + month + year)
-  static var allGridStyles: [ShareCardStyle] {
-    weekGridStyles + monthGridStyles + yearGridStyles
-  }
-
   /// Animated styles for entry sharing
   static var animatedStyles: [ShareCardStyle] {
     [.animatedMinimalVideo, .animatedExcerptVideo, .animatedWigglyMinimalVideo, .animatedWigglyExcerptVideo]

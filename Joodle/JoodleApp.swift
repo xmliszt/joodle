@@ -506,7 +506,7 @@ struct JoodleApp: App {
         // rather than a flash of the bare window.
         Color.appBackground.ignoresSafeArea()
 
-        if !hasCompletedOnboarding {
+        if !showLaunchScreen && !hasCompletedOnboarding {
           OnboardingFlowView()
             .environment(\.userPreferences, UserPreferences.shared)
             .preferredColorScheme(colorScheme)
@@ -552,6 +552,13 @@ struct JoodleApp: App {
                   hasSetupObservers = true
                   // PostHog automatically tracks "Application Opened" event
                 }
+#if DEBUG
+                // Opening a URL from the CLI asks "Open in Joodle?", which
+                // simulators without touch tooling can't answer.
+                if let debugURL = ProcessInfo.processInfo.environment["JOODLE_DEBUG_URL"].flatMap(URL.init(string:)) {
+                  DispatchQueue.main.asyncAfter(deadline: .now() + 2) { handleWidgetURL(debugURL) }
+                }
+#endif
               }
               .onOpenURL { url in
                 handleWidgetURL(url)
@@ -797,6 +804,28 @@ struct JoodleApp: App {
       NotificationCenter.default.post(name: .navigateToDateFromShortcut, object: nil, userInfo: ["date": Date()])
       DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
         NotificationCenter.default.post(name: .openDrawingCanvasFromShortcut, object: nil)
+      }
+      return
+    }
+    if url.host == "debug", url.path == "/note-prompt" {
+      NotificationCenter.default.post(name: .openNotePromptFromDebug, object: nil)
+      return
+    }
+    if url.host == "debug", url.path == "/open-settings" {
+      NotificationCenter.default.post(name: .openSettingsFromDebug, object: nil)
+      return
+    }
+    if url.host == "debug", url.path == "/open-share" {
+      NotificationCenter.default.post(name: .openShareSheetFromDebug, object: nil)
+      return
+    }
+    if url.host == "debug", url.path == "/reference-photo" {
+      NotificationCenter.default.post(name: .navigateToDateFromShortcut, object: nil, userInfo: ["date": Date()])
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+        NotificationCenter.default.post(name: .openDrawingCanvasFromShortcut, object: nil)
+      }
+      DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) {
+        NotificationCenter.default.post(name: .loadReferencePhotoFromDebug, object: nil)
       }
       return
     }

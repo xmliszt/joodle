@@ -15,6 +15,7 @@ struct HeaderView: View {
   let viewMode: ViewMode
   let onToggleViewMode: () -> Void
   let onSettingsAction: () -> Void
+  let onShareAction: () -> Void
 
   /// When true, hides the view mode toggle button (move drawing mode)
   var isInMoveMode: Bool = false
@@ -93,9 +94,9 @@ struct HeaderView: View {
         if showsButtons {
           HeaderButtonsView(
             viewMode: viewMode,
-            currentYear: selectedYear,
             onToggleViewMode: onToggleViewMode,
             onSettingsAction: onSettingsAction,
+            onShareAction: onShareAction,
             isInMoveMode: isInMoveMode,
             tutorialMode: tutorialMode
           )
@@ -152,7 +153,8 @@ extension View {
       selectedYear: $selectedYear,
       viewMode: viewMode,
       onToggleViewMode: { viewMode = viewMode == .now ? .year : .now },
-      onSettingsAction: {}
+      onSettingsAction: {},
+      onShareAction: {}
     )
   }
   .frame(height: 200)
@@ -172,6 +174,7 @@ extension View {
       viewMode: viewMode,
       onToggleViewMode: { viewMode = viewMode == .now ? .year : .now },
       onSettingsAction: {},
+      onShareAction: {},
       tutorialMode: true
     )
   }

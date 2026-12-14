@@ -5,7 +5,7 @@
 //  Created by Li Yuxuan on 14/8/25.
 //
 
-import Foundation
+import UIKit
 
 enum ViewMode {
   case now

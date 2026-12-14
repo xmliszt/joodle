@@ -135,6 +135,7 @@ struct DailyReminderConfigView: View {
                 }
                 .disabled(isRequestingPermission)
             }
+            .readableContentWidth()
 
             // Back button in top left corner
             Button {

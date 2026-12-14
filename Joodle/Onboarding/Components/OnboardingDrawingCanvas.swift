@@ -3,6 +3,7 @@ import SwiftUI
 struct OnboardingDrawingCanvas: View {
   @Binding var drawingData: Data?
   var placeholderData: Data? = nil
+  var displaySide: CGFloat = CANVAS_SIZE
   
   @State private var currentPath = Path()
   @State private var paths: [Path] = []
@@ -32,6 +33,7 @@ struct OnboardingDrawingCanvas: View {
         canRedo: !redoStack.isEmpty,
         showClearConfirmation: $showClearConfirmation
       ),
+      displaySide: displaySide,
       onCommitStroke: commitCurrentStroke
     )
     .confirmationDialog("Clear Drawing", isPresented: $showClearConfirmation) {
