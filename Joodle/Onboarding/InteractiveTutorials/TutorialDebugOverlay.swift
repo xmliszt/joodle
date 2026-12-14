@@ -307,8 +307,6 @@ struct TutorialDebugOverlay: View {
             return "grid[\(offset)]"
         case .gesture(let type):
             switch type {
-            case .pinchOut: return "pinch↔"
-            case .pinchIn: return "pinch><"
             case .tapAndHold: return "tap+hold"
             case .swipe(let dir):
                 switch dir {
@@ -333,10 +331,6 @@ struct TutorialDebugOverlay: View {
             return "scrubEnded"
         case .viewDismissed(let id):
             return "dismiss:\(id)"
-        case .viewModeChanged(let mode):
-            return "mode→\(mode == .now ? "now" : "year")"
-        case .pinchGestureCompleted:
-            return "pinchDone"
         case .yearChanged:
             return "yearChanged"
         case .sheetDismissed:
@@ -364,8 +358,6 @@ struct TutorialDebugOverlay: View {
             return "addAnniv"
         case .openEntryEditingView:
             return "openEntry"
-        case .clearSelectionAndScroll:
-            return "clearSelection"
         case .navigateToToday:
             return "navToday"
         case .prepareForMoveDrawing:

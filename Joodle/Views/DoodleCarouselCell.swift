@@ -18,6 +18,7 @@ struct DoodleCarouselCell: View {
   let highlighted: Bool
   let scale: CGFloat
   var strokeMultiplier: CGFloat = 1.0
+  var skipAppearAnimation = false
 
   /// Seconds each doodle stays fully visible before cross-fading to the next.
   private static let cycleInterval: TimeInterval = 2.5
@@ -38,7 +39,8 @@ struct DoodleCarouselCell: View {
         highlighted: highlighted,
         scale: scale,
         useThumbnail: true,
-        strokeMultiplier: strokeMultiplier
+        strokeMultiplier: strokeMultiplier,
+        skipAppearAnimation: skipAppearAnimation
       )
     } else {
       // The clock lives inside this view and derives its index purely from the
@@ -59,7 +61,8 @@ struct DoodleCarouselCell: View {
               highlighted: highlighted,
               scale: scale,
               useThumbnail: true,
-              strokeMultiplier: strokeMultiplier
+              strokeMultiplier: strokeMultiplier,
+              skipAppearAnimation: skipAppearAnimation
             )
             .opacity(offset == index ? 1 : 0)
           }

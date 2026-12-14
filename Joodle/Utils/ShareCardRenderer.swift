@@ -474,7 +474,7 @@ class ShareCardRenderer {
 
     do {
       let dayEntries = try modelContext.fetch(descriptor)
-      return dayEntries.map { ShareCardDayEntry(from: $0) }
+      return DayEntry.entriesByDate(dayEntries).values.map { ShareCardDayEntry(from: $0) }
     } catch {
       print("ShareCardRenderer: Failed to load entries for year \(year): \(error)")
       return []
@@ -590,7 +590,7 @@ class ShareCardRenderer {
       let descriptor = FetchDescriptor<DayEntry>(predicate: predicate)
       do {
         let dayEntries = try modelContext.fetch(descriptor)
-        results.append(contentsOf: dayEntries)
+        if let entry = dayEntries.min(by: DayEntry.prefers) { results.append(entry) }
       } catch {
         print("ShareCardRenderer: Failed to load entry for \(dateString): \(error)")
       }
@@ -671,7 +671,7 @@ class ShareCardRenderer {
 
     do {
       let dayEntries = try modelContext.fetch(descriptor)
-      return dayEntries
+      return Array(DayEntry.entriesByDate(dayEntries).values)
     } catch {
       print("ShareCardRenderer: Failed to load entries for \(year)-\(monthStr): \(error)")
       return []

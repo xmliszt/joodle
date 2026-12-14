@@ -266,13 +266,6 @@ struct SettingsView: View {
   }()
   
   // MARK: - Computed Bindings
-  private var viewModeBinding: Binding<ViewMode> {
-    Binding(
-      get: { userPreferences.defaultViewMode },
-      set: { userPreferences.defaultViewMode = $0 }
-    )
-  }
-  
   private var colorSchemeBinding: Binding<ColorScheme?> {
     Binding(
       get: { userPreferences.preferredColorScheme },
@@ -1336,7 +1329,6 @@ struct DailyReminderSettingsView: View {
 // MARK: - Customization Settings View
 
 struct CustomizationSettingsView: View {
-  @Environment(\.layoutContext) private var layoutContext
   @Environment(\.userPreferences) private var userPreferences
   @StateObject private var subscriptionManager = SubscriptionManager.shared
   @Binding var showPaywall: Bool
@@ -1353,19 +1345,6 @@ struct CustomizationSettingsView: View {
     self._showPaywall = showPaywall
     self._paywallSource = paywallSource
     self.scrollToNotePromptSetting = scrollToNotePromptSetting
-  }
-  
-  private var viewModeBinding: Binding<ViewMode> {
-    Binding(
-      get: { userPreferences.defaultViewMode },
-      set: { newValue in
-        let previousValue = userPreferences.defaultViewMode
-        userPreferences.defaultViewMode = newValue
-        if newValue != previousValue {
-          AnalyticsManager.shared.trackSettingChanged(name: "default_view_mode", value: newValue.rawValue, previousValue: previousValue.rawValue)
-        }
-      }
-    )
   }
   
   private var startOfWeekBinding: Binding<String> {
@@ -1502,62 +1481,6 @@ struct CustomizationSettingsView: View {
   var body: some View {
     ScrollViewReader { scrollProxy in
       Form {
-        if layoutContext.supportsYearMode {
-          // Default View Mode Section
-          Section {
-            VStack(spacing: 0) {
-              ZStack {
-                Image("Others/MinimizedView")
-                  .resizable()
-                  .scaledToFit()
-                  .offset(y: userPreferences.defaultViewMode == .now ? 300 : 10)
-              
-                Image("Others/NormalView")
-                  .resizable()
-                  .scaledToFit()
-                  .offset(y: userPreferences.defaultViewMode == .now ? 10 : 300)
-              }
-              .frame(maxWidth: .infinity)
-              .frame(height: 300)
-              .clipShape(RoundedRectangle(cornerRadius: 12))
-              .animation(.spring(response: 0.4, dampingFraction: 0.75), value: userPreferences.defaultViewMode)
-            
-              if #available(iOS 26.0, *) {
-                Picker("View Mode", selection: viewModeBinding) {
-                  ForEach(ViewMode.allCases, id: \.self) { mode in
-                    Text(mode.displayName).tag(mode)
-                  }
-                }
-                .pickerStyle(.palette)
-                .glassEffect(.regular.interactive())
-              } else {
-                Picker("View Mode", selection: viewModeBinding) {
-                  ForEach(ViewMode.allCases, id: \.self) { mode in
-                    Text(mode.displayName).tag(mode)
-                  }
-                }
-                .pickerStyle(.palette)
-              }
-            
-              VStack {
-                if userPreferences.defaultViewMode == .now {
-                  Text("\"Normal\" view mode gives you a more focused view with 7 days per row representing the 7 days of a week. Layout is shifted to match the weekday.")
-                    .font(.appCaption())
-                    .foregroundColor(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                } else if userPreferences.defaultViewMode == .year {
-                  Text("\"Minimized\" view mode gives you an overview of your entire year. Additional sharing is available in this view mode to share your entire year.")
-                    .font(.appCaption())
-                    .foregroundColor(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-              }.padding(.top, 12)
-            }
-          } header: {
-            Text("Default View Mode")
-          }
-        }
-        
         // Start of Week Section
         Section {
           VStack(spacing: 12) {
@@ -1575,11 +1498,6 @@ struct CustomizationSettingsView: View {
               }
               .pickerStyle(.palette)
             }
-            
-            Text("Start of Week affects the layout in \"Normal\" view mode.")
-              .font(.appCaption())
-              .foregroundColor(.secondary)
-              .frame(maxWidth: .infinity, alignment: .leading)
           }
         } header: {
           Text("Start of Week")
@@ -2647,7 +2565,6 @@ struct AppStatsView: View {
 
 struct LearnCoreFeaturesView: View {
   @StateObject private var subscriptionManager = SubscriptionManager.shared
-  @Environment(\.layoutContext) private var layoutContext
   @Environment(\.layoutSpec) private var layoutSpec
   @State private var selectedTutorialStep: TutorialStepType?
   @State private var showRevisitOnboardingConfirmation = false
@@ -2657,7 +2574,6 @@ struct LearnCoreFeaturesView: View {
   private func isTutorialOffered(_ stepType: TutorialStepType) -> Bool {
     switch stepType {
     case .quickSwitchToday: return layoutSpec.splitIsResizable
-    case .switchViewMode: return layoutContext.supportsYearMode
     default: return true
     }
   }

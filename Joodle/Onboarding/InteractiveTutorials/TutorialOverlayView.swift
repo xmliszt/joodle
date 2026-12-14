@@ -409,43 +409,6 @@ struct HighlightRing: View {
     }
 }
 
-#Preview("Overlay - Gesture Hint") {
-    let coordinator = TutorialCoordinator(
-        steps: [
-            TutorialStepConfig(
-                type: .switchViewMode,
-                highlightAnchor: .gesture(type: .pinchOut),
-                tooltip: TutorialTooltip(
-                    message: "Pinch outward to zoom back to normal view",
-                    position: .auto
-                ),
-                endCondition: .pinchGestureCompleted
-            )
-        ],
-        singleStepMode: true,
-        onComplete: {}
-    )
-
-    return ZStack {
-        Color.backgroundColor.ignoresSafeArea()
-
-        // Mock minimized grid
-        LazyVGrid(
-            columns: Array(repeating: GridItem(.fixed(8), spacing: 4), count: 20),
-            spacing: 4
-        ) {
-            ForEach(0..<200, id: \.self) { _ in
-                Circle()
-                    .fill(Color.gray.opacity(0.3))
-                    .frame(width: 8, height: 8)
-            }
-        }
-        .padding()
-
-        TutorialOverlayView(coordinator: coordinator)
-    }
-}
-
 #Preview("Overlay - Inactive") {
     let coordinator = TutorialCoordinator(
         steps: TutorialSteps.onboarding,

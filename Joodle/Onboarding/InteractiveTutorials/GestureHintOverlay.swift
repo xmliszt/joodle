@@ -21,142 +21,12 @@ struct GestureHintOverlay: View {
     @ViewBuilder
     private var gestureAnimation: some View {
         switch gestureType {
-        case .pinchOut:
-            PinchGestureHint(direction: .out)
-        case .pinchIn:
-            PinchGestureHint(direction: .in)
         case .tapAndHold:
             TapAndHoldHint()
         case .swipe(let direction):
             SwipeHint(direction: direction)
         }
     }
-}
-
-// MARK: - Pinch Gesture Hint
-
-struct PinchGestureHint: View {
-    enum Direction { case `in`, out }
-
-    let direction: Direction
-
-    @State private var animationPhase: CGFloat = 0
-    @State private var arrowOpacity: Double = 0.8
-
-    private var startOffset: CGFloat { direction == .out ? 20 : 90 }
-    private var endOffset: CGFloat { direction == .out ? 90 : 20 }
-
-    private var currentOffset: CGFloat {
-        startOffset + (endOffset - startOffset) * animationPhase
-    }
-
-    // For outward arrows - animate them moving outward too
-    private var arrowOffset: CGFloat {
-        direction == .out ? 16 + (16 * animationPhase) : -32 + (16 * animationPhase)
-    }
-
-    var body: some View {
-        HStack(spacing: 0) {
-            // Left outward arrow (only for pinch out)
-            if direction == .out {
-                Image(systemName: "chevron.left")
-                    .font(.appFont(size: 24, weight: .bold))
-                    .foregroundColor(.white.opacity(arrowOpacity))
-                    .offset(x: -arrowOffset)
-                    .padding(.trailing, 8)
-            } else if direction == .in {
-              Image(systemName: "chevron.right")
-                  .font(.appFont(size: 24, weight: .bold))
-                  .foregroundColor(.white.opacity(arrowOpacity))
-                  .offset(x: arrowOffset)
-                  .padding(.trailing, 8)
-            }
-
-            // Left finger
-            FingerView()
-                .offset(x: -currentOffset / 2)
-
-            // Right finger
-            FingerView()
-                .offset(x: currentOffset / 2)
-
-            // Right outward arrow (only for pinch out)
-            if direction == .out {
-                Image(systemName: "chevron.right")
-                    .font(.appFont(size: 24, weight: .bold))
-                    .foregroundColor(.white.opacity(arrowOpacity))
-                    .offset(x: arrowOffset)
-                    .padding(.leading, 8)
-            }  else if direction == .in {
-              Image(systemName: "chevron.left")
-                  .font(.appFont(size: 24, weight: .bold))
-                  .foregroundColor(.white.opacity(arrowOpacity))
-                  .offset(x: -arrowOffset)
-                  .padding(.trailing, 8)
-            }
-        }
-        .onAppear {
-            // Use a spring animation that feels more like expanding outward
-            // Start at 0 and animate to 1 with a non-reversing loop for clearer outward feel
-          if direction == .out {
-            animateOutward()
-          } else if direction == .in {
-            animateInward()
-          }
-        }
-    }
-
-    private func animateOutward() {
-        // Reset to start
-        animationPhase = 0
-        arrowOpacity = 0.8
-
-        // Animate outward with spring for natural feel
-        withAnimation(
-            .spring(response: 0.8, dampingFraction: 0.6)
-        ) {
-            animationPhase = 1.0
-        }
-
-        // Fade out arrows at the end
-        withAnimation(
-            .easeOut(duration: 0.3)
-            .delay(0.6)
-        ) {
-            arrowOpacity = 0
-        }
-
-        // Loop the animation
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
-            animateOutward()
-        }
-    }
-  
-  private func animateInward() {
-      // Reset to start
-      animationPhase = 0
-      arrowOpacity = 0.8
-
-      // Animate outward with spring for natural feel
-      withAnimation(
-          .spring(response: 0.8, dampingFraction: 0.6)
-      ) {
-          animationPhase = 1.0
-      }
-
-      // Fade out arrows at the end
-      withAnimation(
-          .easeOut(duration: 0.3)
-          .delay(0.6)
-      ) {
-          arrowOpacity = 0
-      }
-
-      // Loop the animation
-      DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
-        animateInward()
-      }
-  }
 }
 
 // MARK: - Tap and Hold Hint
@@ -341,20 +211,6 @@ struct FingerView: View {
 
 // MARK: - Previews
 
-#Preview("Pinch Out") {
-    ZStack {
-        Color.black.opacity(0.7).ignoresSafeArea()
-        GestureHintOverlay(gestureType: .pinchOut)
-    }
-}
-
-#Preview("Pinch In") {
-    ZStack {
-        Color.black.opacity(0.7).ignoresSafeArea()
-        GestureHintOverlay(gestureType: .pinchIn)
-    }
-}
-
 #Preview("Tap and Hold") {
     ZStack {
         Color.black.opacity(0.7).ignoresSafeArea()
@@ -394,9 +250,7 @@ struct FingerView: View {
     ScrollView {
         VStack(spacing: 60) {
             ForEach([
-                GestureHintType.pinchOut,
-                .pinchIn,
-                .tapAndHold,
+                GestureHintType.tapAndHold,
                 .swipe(direction: .up),
                 .swipe(direction: .left)
             ], id: \.self) { gestureType in
@@ -418,10 +272,6 @@ struct FingerView: View {
 extension GestureHintType: Hashable {
     func hash(into hasher: inout Hasher) {
         switch self {
-        case .pinchOut:
-            hasher.combine("pinchOut")
-        case .pinchIn:
-            hasher.combine("pinchIn")
         case .tapAndHold:
             hasher.combine("tapAndHold")
         case .swipe(let direction):

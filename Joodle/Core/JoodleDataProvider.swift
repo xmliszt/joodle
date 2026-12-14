@@ -20,17 +20,11 @@ protocol JoodleDataProvider: AnyObject, ObservableObject {
   /// The currently selected year
   var selectedYear: Int { get set }
 
-  /// The current view mode (.now or .year)
-  var viewMode: ViewMode { get set }
-
   /// The currently selected date item (for entry editing)
   var selectedDateItem: DateItem? { get set }
 
   /// Items for the current selected year
   var itemsInYear: [DateItem] { get }
-
-  /// All entries as DayEntry (for YearGridView compatibility)
-  var entriesAsDayEntries: [DayEntry] { get }
 
   // MARK: - Required Methods
 
@@ -50,6 +44,13 @@ extension JoodleDataProvider {
   /// Get item from item ID (default implementation)
   func getItem(from itemId: String) -> DateItem? {
     itemsInYear.first { $0.id == itemId }
+  }
+
+  func gridRow(for itemId: String) -> Int? {
+    guard let index = itemsInYear.firstIndex(where: { $0.id == itemId }) else { return nil }
+    return CalendarGridHelper.gridPosition(
+      forItemIndex: index, columns: CalendarGridHelper.columns, year: selectedYear
+    ).row
   }
 }
 
@@ -71,22 +72,6 @@ extension MockDataStore: JoodleDataProvider {
 
 /// Wrapper class that adapts ContentView's data to JoodleDataProvider protocol.
 /// This allows ContentView to use the same JoodleGridInteractionView as the tutorial.
-///
-/// Usage in ContentView:
-/// ```swift
-/// @StateObject private var dataProvider = AppDataProvider()
-/// @Query private var entries: [DayEntry]
-///
-/// // Sync entries
-/// .onChange(of: entries) { dataProvider.updateEntries(entries) }
-///
-/// // Use in JoodleGridInteractionView
-/// JoodleGridInteractionView(
-///     dataProvider: dataProvider,
-///     additionalEntries: entries,  // Pass entries directly for immediate access
-///     ...
-/// )
-/// ```
 @MainActor
 class AppDataProvider: ObservableObject, JoodleDataProvider {
   // MARK: - Published State
@@ -100,14 +85,6 @@ class AppDataProvider: ObservableObject, JoodleDataProvider {
     }
   }
 
-  @Published var viewMode: ViewMode {
-    didSet {
-      if oldValue != viewMode {
-        onViewModeChanged?(viewMode)
-      }
-    }
-  }
-
   @Published var selectedDateItem: DateItem? {
     didSet {
       onSelectionChanged?(selectedDateItem)
@@ -116,19 +93,10 @@ class AppDataProvider: ObservableObject, JoodleDataProvider {
 
   // MARK: - Callbacks for Two-Way Binding
 
-  /// Called when year changes (for scroll reset, hit testing grid rebuild)
   var onYearChanged: ((Int) -> Void)?
-
-  /// Called when view mode changes (for animations, hit testing grid rebuild)
-  var onViewModeChanged: ((ViewMode) -> Void)?
 
   /// Called when selection changes (for scroll to item, UI updates)
   var onSelectionChanged: ((DateItem?) -> Void)?
-
-  // MARK: - External Data References
-
-  /// Reference to entries (from @Query in ContentView)
-  private var _entries: [DayEntry] = []
 
   /// Cached items for the year
   private var _cachedItemsInYear: [DateItem] = []
@@ -136,12 +104,8 @@ class AppDataProvider: ObservableObject, JoodleDataProvider {
 
   // MARK: - Init
 
-  init(
-    selectedYear: Int = Calendar.current.component(.year, from: Date()),
-    viewMode: ViewMode = .now
-  ) {
+  init(selectedYear: Int = Calendar.current.component(.year, from: Date())) {
     self.selectedYear = selectedYear
-    self.viewMode = viewMode
   }
 
   // MARK: - JoodleDataProvider
@@ -172,10 +136,6 @@ class AppDataProvider: ObservableObject, JoodleDataProvider {
     return _cachedItemsInYear
   }
 
-  var entriesAsDayEntries: [DayEntry] {
-    _entries
-  }
-
   func selectDate(_ date: Date) {
     let calendar = Calendar.current
     let startOfDay = calendar.startOfDay(for: date)
@@ -187,13 +147,6 @@ class AppDataProvider: ObservableObject, JoodleDataProvider {
 
   func clearSelection() {
     selectedDateItem = nil
-  }
-
-  // MARK: - Update Methods (called by ContentView)
-
-  /// Update entries from @Query results
-  func updateEntries(_ entries: [DayEntry]) {
-    _entries = entries
   }
 
   /// Invalidate cached items (call when year changes)
@@ -237,10 +190,5 @@ class AppDataProvider: ObservableObject, JoodleDataProvider {
   /// Select a date item and optionally trigger callback
   func selectDateItem(_ item: DateItem) {
     selectedDateItem = item
-  }
-
-  /// Toggle view mode with animation
-  func toggleViewMode(to newViewMode: ViewMode) {
-    viewMode = newViewMode
   }
 }

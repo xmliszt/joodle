@@ -12,12 +12,9 @@ struct HeaderView: View {
   let geometry: GeometryProxy
   let highlightedItem: DateItem?
   @Binding var selectedYear: Int
-  let viewMode: ViewMode
-  let onToggleViewMode: () -> Void
   let onSettingsAction: () -> Void
   let onShareAction: () -> Void
 
-  /// When true, hides the view mode toggle button (move drawing mode)
   var isInMoveMode: Bool = false
   /// When true, adds tutorial highlight anchors to interactive elements
   var tutorialMode: Bool = false
@@ -93,12 +90,9 @@ struct HeaderView: View {
         // buttons
         if showsButtons {
           HeaderButtonsView(
-            viewMode: viewMode,
-            onToggleViewMode: onToggleViewMode,
             onSettingsAction: onSettingsAction,
             onShareAction: onShareAction,
-            isInMoveMode: isInMoveMode,
-            tutorialMode: tutorialMode
+            isInMoveMode: isInMoveMode
           )
         }
       }
@@ -143,7 +137,6 @@ extension View {
 
 #Preview {
   @Previewable @State var selectedYear = 2024
-  @Previewable @State var viewMode: ViewMode = .now
 
   GeometryReader { geometry in
     HeaderView(
@@ -151,8 +144,6 @@ extension View {
       geometry: geometry,
       highlightedItem: DateItem(id: "test", date: Date()),
       selectedYear: $selectedYear,
-      viewMode: viewMode,
-      onToggleViewMode: { viewMode = viewMode == .now ? .year : .now },
       onSettingsAction: {},
       onShareAction: {}
     )
@@ -163,7 +154,6 @@ extension View {
 
 #Preview("Tutorial Mode") {
   @Previewable @State var selectedYear = 2024
-  @Previewable @State var viewMode: ViewMode = .now
 
   GeometryReader { geometry in
     HeaderView(
@@ -171,8 +161,6 @@ extension View {
       geometry: geometry,
       highlightedItem: DateItem(id: "test", date: Date()),
       selectedYear: $selectedYear,
-      viewMode: viewMode,
-      onToggleViewMode: { viewMode = viewMode == .now ? .year : .now },
       onSettingsAction: {},
       onShareAction: {},
       tutorialMode: true

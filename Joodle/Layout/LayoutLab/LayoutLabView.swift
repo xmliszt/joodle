@@ -606,12 +606,12 @@ struct LayoutBlueprintView: View {
         : size.width
       let padding = spec.gridHorizontalPadding(forContainerWidth: gridWidth)
       let spacing = CalendarGridHelper.calculateSpacing(
-        containerWidth: gridWidth, viewMode: .now, horizontalPadding: padding,
-        columns: spec.columns(for: .now))
-      let dotSize = ViewMode.now.dotSize
+        containerWidth: gridWidth, horizontalPadding: padding,
+        columns: CalendarGridHelper.columns)
+      let dotSize = CalendarGridHelper.dotSize
       let rowY = headerTop + spec.headerHeight + 24
       // Same placement as YearGridView: dots in a row with `spacing` between them.
-      for col in 0..<ViewMode.now.dotsPerRow {
+      for col in 0..<CalendarGridHelper.columns {
         let x = padding + dotSize / 2 + CGFloat(col) * (dotSize + spacing)
         let dot = CGRect(x: x - 4, y: rowY - 4, width: 8, height: 8)
         canvas.fill(Path(ellipseIn: dot), with: .color(ink.opacity(0.9)))

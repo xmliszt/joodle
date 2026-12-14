@@ -15,17 +15,6 @@ struct LayoutSpec: Equatable {
 
   /// Side padding of the year grid inside its container.
   var gridHorizontalPadding: CGFloat = 40
-  /// Dots per row in the minimized (year) view. The 7-day view is always a
-  /// calendar week. Stored as a number so the Layout Lab can drive it.
-  var yearModeColumns: CGFloat = 16
-
-  /// Dots per row for a view mode.
-  func columns(for viewMode: ViewMode) -> Int {
-    switch viewMode {
-    case .now: return ViewMode.now.dotsPerRow
-    case .year: return max(Int(yearModeColumns.rounded()), 1)
-    }
-  }
   /// Cap on the grid's width on wide containers; 0 means none. Leftover width
   /// becomes side margin, so seven weekday dots never spread across an iPad.
   var gridMaxWidth: CGFloat = 0
@@ -193,7 +182,6 @@ struct LayoutSpec: Equatable {
       // Stacked like a phone, but the grid stops spreading and the canvas
       // container floats instead of spanning the scene, with a larger canvas.
       spec.gridMaxWidth = 520
-      spec.yearModeColumns = 24
       spec.canvasContainerMaxWidth = 480
       spec.canvasDisplayMaxSide = 448
       spec.readableContentMaxWidth = 560
@@ -213,7 +201,6 @@ struct LayoutSpec: Equatable {
       spec.splitHandleThickness = 8
       spec.readableContentMaxWidth = 560
       spec.gridMaxWidth = 520
-      spec.yearModeColumns = 24
       spec.canvasContainerMaxWidth = 480
       // Docked in the entry column, the canvas fills the container whatever
       // the column's width, so the cap is only a sanity bound.

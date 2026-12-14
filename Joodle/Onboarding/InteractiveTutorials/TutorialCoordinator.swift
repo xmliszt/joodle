@@ -252,12 +252,6 @@ class TutorialCoordinator: ObservableObject {
         case (.viewDismissed(let expectedId), .viewDismissed(let actualId)):
             shouldAdvance = expectedId == actualId
 
-        case (.viewModeChanged(let expectedMode), .viewModeChanged(let actualMode)):
-            shouldAdvance = expectedMode == actualMode
-
-        case (.pinchGestureCompleted, .pinchGestureCompleted):
-            shouldAdvance = true
-
         case (.yearChanged, .yearChanged):
             shouldAdvance = true
 
@@ -311,8 +305,6 @@ enum TutorialEvent: Equatable {
     case scrubEnded
     case buttonTapped(id: TutorialButtonId)
     case viewDismissed(viewId: String)
-    case viewModeChanged(to: ViewMode)
-    case pinchGestureCompleted
     case yearChanged
     case sheetDismissed
     case doubleTapCompleted
@@ -376,7 +368,6 @@ enum PreviewMockFrames {
 
     static let standard: [String: CGRect] = [
         // Header buttons
-        TutorialButtonId.viewModeButton.rawValue: CGRect(x: 340, y: 70, width: 44, height: 44),
         TutorialButtonId.yearSelector.rawValue: CGRect(x: 60, y: 70, width: 80, height: 44),
 
         // Entry editing buttons
@@ -394,7 +385,6 @@ enum PreviewMockFrames {
 
     // iPhone SE (smaller screen)
     static let iPhoneSE: [String: CGRect] = [
-        TutorialButtonId.viewModeButton.rawValue: CGRect(x: 320, y: 60, width: 40, height: 40),
         TutorialButtonId.yearSelector.rawValue: CGRect(x: 50, y: 60, width: 70, height: 40),
         TutorialButtonId.paintButton.rawValue: CGRect(x: 320, y: 450, width: 40, height: 40),
         TutorialButtonId.bellIcon.rawValue: CGRect(x: 25, y: 450, width: 40, height: 40),
@@ -403,7 +393,6 @@ enum PreviewMockFrames {
 
     // iPad Pro 11"
     static let iPadPro11: [String: CGRect] = [
-        TutorialButtonId.viewModeButton.rawValue: CGRect(x: 780, y: 80, width: 50, height: 50),
         TutorialButtonId.yearSelector.rawValue: CGRect(x: 80, y: 80, width: 120, height: 50),
         TutorialButtonId.paintButton.rawValue: CGRect(x: 780, y: 700, width: 50, height: 50),
         TutorialButtonId.bellIcon.rawValue: CGRect(x: 40, y: 700, width: 50, height: 50),

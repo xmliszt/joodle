@@ -14,7 +14,6 @@ struct InteractiveTutorialView: View {
     // Tutorial state
     @StateObject private var coordinator: TutorialCoordinator
     @StateObject private var mockStore: MockDataStore
-    @Environment(\.layoutContext) private var layoutContext
     @Environment(\.layoutSpec) private var layoutSpec
     /// Width of the grid panel as the split last reported it; sizes the header
     /// on a side-by-side split.
@@ -289,9 +288,6 @@ struct InteractiveTutorialView: View {
         .onReceive(NotificationCenter.default.publisher(for: .tutorialDoubleTapCompleted)) { _ in
             handleDoubleTapCompleted()
         }
-        .onChange(of: mockStore.viewMode) { oldValue, newValue in
-            handleViewModeChange(from: oldValue, to: newValue)
-        }
         .onChange(of: mockStore.selectedYear) { oldValue, newValue in
             handleYearChange(from: oldValue, to: newValue)
         }
@@ -364,7 +360,7 @@ struct InteractiveTutorialView: View {
             case .cameraButton:
                 // Entering live mode fires the `.cameraLiveEntered` observer.
                 Task { await tutorialCameraContext.enterLive() }
-            case .shutterButton, .canvasSaveButton, .centerHandle, .viewModeButton, .yearSelector, .bellIcon:
+            case .shutterButton, .canvasSaveButton, .centerHandle, .yearSelector, .bellIcon:
                 // No straightforward simulation for these button taps — just
                 // advance. (None of them are currently used with the
                 // .buttonTapped end condition except .paintButton.)
@@ -382,19 +378,6 @@ struct InteractiveTutorialView: View {
                 // `showDrawingCanvas = false` again would be a no-op and fire
                 // no onChange — leaving the tutorial wedged. Advance directly.
                 coordinator.advance()
-            }
-
-        case .viewModeChanged(let mode):
-            // handleViewModeChange advances when the mode lands on `mode`.
-            withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) {
-                mockStore.viewMode = mode
-            }
-
-        case .pinchGestureCompleted:
-            // Pinch-out completes by going from .year → .now. The same handler
-            // also covers this transition.
-            withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) {
-                mockStore.viewMode = .now
             }
 
         case .yearChanged:
@@ -486,8 +469,7 @@ struct InteractiveTutorialView: View {
                     // side-by-side split its column is narrower than the scene.
                     GeometryReader { gridGeometry in
                     let itemsSpacing = calculateSpacing(
-                        containerWidth: gridGeometry.size.width,
-                        viewMode: mockStore.viewMode
+                        containerWidth: gridGeometry.size.width
                     )
                     // Year grid with ScrollViewReader for auto-scrolling
                     ScrollViewReader { proxy in
@@ -498,6 +480,7 @@ struct InteractiveTutorialView: View {
                                 // Use shared JoodleGridInteractionView for gesture handling
                                 JoodleGridInteractionView(
                                     dataProvider: mockStore,
+                                    entries: mockStore.entriesAsDayEntries,
                                     geometry: gridGeometry,
                                     isScrubbing: $isScrubbing,
                                     highlightedId: highlightedId,
@@ -603,13 +586,12 @@ struct InteractiveTutorialView: View {
     @ViewBuilder
     private func todayEntryAnchorOverlay(geometry: GeometryProxy, itemsSpacing: CGFloat) -> some View {
         let todayIndex = getTodayIndex()
-        let dotSize = mockStore.viewMode.dotSize
+        let dotSize = CalendarGridHelper.dotSize
 
         // Use CalendarGridHelper for grid position calculation (accounts for leading empty slots)
         let (row, col) = CalendarGridHelper.gridPosition(
             forItemIndex: todayIndex,
-            viewMode: mockStore.viewMode,
-            columns: layoutSpec.columns(for: mockStore.viewMode),
+            columns: CalendarGridHelper.columns,
             year: mockStore.selectedYear
         )
       let x = layoutSpec.gridHorizontalPadding(forContainerWidth: geometry.size.width)
@@ -658,10 +640,6 @@ struct InteractiveTutorialView: View {
             case .drawAndEdit:
                 // First sub-step needs EntryEditingView open to show paint button
                 mockStore.selectDate(Date())
-
-            case .switchViewMode:
-                // First sub-step needs viewModeButton visible (always in header)
-                break
 
             case .switchYear:
                 // Year selector is always visible in header
@@ -723,24 +701,22 @@ struct InteractiveTutorialView: View {
         guard !hasScrolledToEntry else { return }
         hasScrolledToEntry = true
 
-        // Scroll to today's actual item ID instead of using a separate anchor
-        // The anchor approach with offset doesn't work because .offset() only moves the view visually
-        // but doesn't change its position for scrolling purposes
         let calendar = Calendar.current
         let today = Date()
 
-        if let todayItem = mockStore.itemsInYear.first(where: { calendar.isDate($0.date, inSameDayAs: today) }) {
+        if let todayItem = mockStore.itemsInYear.first(where: { calendar.isDate($0.date, inSameDayAs: today) }),
+           let row = mockStore.gridRow(for: todayItem.id) {
             withAnimation(.easeInOut(duration: 0.6)) {
-                scrollProxy?.scrollTo(todayItem.id, anchor: .center)
+                scrollProxy?.scrollTo(row, anchor: .center)
             }
         }
     }
 
     /// Scroll to the currently selected entry (used when bottom view appears)
     private func scrollToSelectedEntry() {
-        guard let selectedItem = mockStore.selectedDateItem else { return }
+        guard let selectedItem = mockStore.selectedDateItem, let row = mockStore.gridRow(for: selectedItem.id) else { return }
         withAnimation(.easeInOut(duration: 0.4)) {
-            scrollProxy?.scrollTo(selectedItem.id, anchor: .center)
+            scrollProxy?.scrollTo(row, anchor: .center)
         }
     }
 
@@ -767,17 +743,6 @@ struct InteractiveTutorialView: View {
             // Entry should already be open from scrubbing step
             if mockStore.selectedDateItem == nil {
                 mockStore.selectDate(Date())
-            }
-
-        case .clearSelectionAndScroll:
-            // Deselect any selected entry to dismiss the bottom entry editing view
-            withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) {
-                mockStore.clearSelection()
-            }
-            // Reset scroll flag and scroll to today's entry again
-            hasScrolledToEntry = false
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                scrollToTodayEntry()
             }
 
         case .navigateToToday:
@@ -836,23 +801,6 @@ struct InteractiveTutorialView: View {
         showDrawingCanvas = true
     }
 
-    private func handleViewModeChange(from oldValue: ViewMode, to newValue: ViewMode) {
-        guard let step = coordinator.currentStep else { return }
-
-        if case .viewModeChanged(let targetMode) = step.endCondition {
-            if newValue == targetMode {
-                coordinator.advance()
-            }
-        }
-
-        // Check for pinch gesture completion (expanding from year to now)
-        if case .pinchGestureCompleted = step.endCondition {
-            if oldValue == .year && newValue == .now {
-                coordinator.advance()
-            }
-        }
-    }
-
     private func handleYearChange(from oldValue: Int, to newValue: Int) {
         guard let step = coordinator.currentStep else { return }
 
@@ -868,10 +816,7 @@ struct InteractiveTutorialView: View {
     private func handleStepChange() {
         guard let step = coordinator.currentStep else { return }
 
-        // A split with fixed columns has no handle to double-tap, and iPad has
-        // no minimized view to switch to.
-        if (step.type == .quickSwitchToday && !layoutSpec.splitIsResizable)
-            || (step.type == .switchViewMode && !layoutContext.supportsYearMode) {
+        if step.type == .quickSwitchToday && !layoutSpec.splitIsResizable {
             coordinator.advance()
             return
         }
@@ -929,9 +874,7 @@ struct InteractiveTutorialView: View {
     private func handleMoveDrawingRequested() {
         _ = coordinator.checkEndCondition(.moveContextMenuOptionTapped)
 
-        // Match real app: switch to now view and collapse bottom panel first
         withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) {
-            mockStore.viewMode = .now
             mockStore.clearSelection()
         }
 
@@ -1042,40 +985,17 @@ struct InteractiveTutorialView: View {
                 }
 
                 handleGridTap(at: location, geometry: geometry)
-            },
-            onPinchEnded: { value in
-                if mockStore.isInMoveMode { return }
-                handlePinchGesture(value: value)
             }
         )
     }
 
-    private func handlePinchGesture(value: MagnificationGesture.Value) {
-        let scaleThreshold: CGFloat = 0.9
-        let expandThreshold: CGFloat = 1.2
-
-        // Pinch in: switch from "now" to "year" mode
-        if value < scaleThreshold && mockStore.viewMode == .now {
-            withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) {
-                mockStore.viewMode = .year
-            }
-        }
-        // Pinch out: switch from "year" to "now" mode
-        else if value > expandThreshold && mockStore.viewMode == .year {
-            withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) {
-                mockStore.viewMode = .now
-            }
-        }
-    }
-
     // MARK: - Helper Methods
 
-    private func calculateSpacing(containerWidth: CGFloat, viewMode: ViewMode) -> CGFloat {
+    private func calculateSpacing(containerWidth: CGFloat) -> CGFloat {
         CalendarGridHelper.calculateSpacing(
             containerWidth: containerWidth,
-            viewMode: viewMode,
             horizontalPadding: layoutSpec.gridHorizontalPadding(forContainerWidth: containerWidth),
-            columns: layoutSpec.columns(for: viewMode)
+            columns: CalendarGridHelper.columns
         )
     }
 
@@ -1085,9 +1005,8 @@ struct InteractiveTutorialView: View {
         CalendarGridHelper.itemId(
             at: location,
             containerWidth: geometry.size.width,
-            viewMode: mockStore.viewMode,
             horizontalPadding: layoutSpec.gridHorizontalPadding(forContainerWidth: geometry.size.width),
-            columns: layoutSpec.columns(for: mockStore.viewMode),
+            columns: CalendarGridHelper.columns,
             year: mockStore.selectedYear,
             items: mockStore.itemsInYear,
             horizontalPaddingAdjustment: true
@@ -1226,21 +1145,6 @@ private struct TutorialHeaderView: View {
                 }
 
                 Spacer()
-
-                // View mode toggle button — hidden during move mode
-                if !mockStore.isInMoveMode {
-                    Button {
-                        withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) {
-                            mockStore.viewMode = mockStore.viewMode == .now ? .year : .now
-                        }
-                    } label: {
-                        Image(systemName: mockStore.viewMode == .now
-                              ? "arrow.down.right.and.arrow.up.left"
-                              : "arrow.up.left.and.arrow.down.right")
-                    }
-                    .circularGlassButton()
-                    .tutorialHighlightAnchor(.viewModeButton, cornerRadius: 22)
-                }
             }
             .padding(.horizontal, 20)
             .padding(.top, 20)
@@ -1291,15 +1195,6 @@ private struct TutorialHeaderView: View {
         viewModel: viewModel,
         singleStepMode: true,
         startingStepType: .drawAndEdit
-    )
-}
-
-#Preview("Single Step - View Mode") {
-    let viewModel = OnboardingViewModel()
-    return InteractiveTutorialView(
-        viewModel: viewModel,
-        singleStepMode: true,
-        startingStepType: .switchViewMode
     )
 }
 

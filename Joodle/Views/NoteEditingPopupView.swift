@@ -94,6 +94,7 @@ struct NoteEditingPopupView: View {
   }
 
   private func dismiss() {
+    guard isAnimating else { return }
     isFocused = false
     isAnimating = false
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {

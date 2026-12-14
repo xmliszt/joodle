@@ -25,14 +25,11 @@ struct YearGridView: View {
   // MARK: Params
   /// The year to display
   let year: Int
-  /// The mode to display the grid in
-  let viewMode: ViewMode
   /// The spacing between dots
   let dotsSpacing: CGFloat
   /// Side padding of the grid inside its container (`LayoutSpec.gridHorizontalPadding(forContainerWidth:)`)
   let horizontalPadding: CGFloat
-  /// Dots per row (`LayoutSpec.columns(for:)`)
-  let columns: Int
+  private let columns = CalendarGridHelper.columns
   /// The items to display in the grid
   let items: [DateItem]
   /// The entries to display in the grid
@@ -49,35 +46,10 @@ struct YearGridView: View {
   // MARK: Animation State
   /// Tracks whether the entry animation has completed
   @State private var hasAnimated = false
-  /// Animation trigger ID that changes when viewMode changes
-  @State private var animationTriggerID = UUID()
-
-  // MARK: Cached Computed Properties
-  /// Pre-computed layout metrics to avoid repeated calculations
-  private var layoutMetrics: LayoutMetrics {
-    let numberOfRows = (items.count + columns - 1) / columns
-    let totalContentHeight = CGFloat(numberOfRows) * (viewMode.dotSize + dotsSpacing)
-    return LayoutMetrics(
-      numberOfRows: numberOfRows,
-      totalContentHeight: totalContentHeight
-    )
-  }
-
-  private struct LayoutMetrics {
-    let numberOfRows: Int
-    let totalContentHeight: CGFloat
-  }
-
-  /// Pre-computed today's date for comparison
-  private var todayStart: Date {
-    Calendar.current.startOfDay(for: Date())
-  }
 
   /// Calculate the number of empty slots needed at the beginning of the grid
   /// to align the first day of the year with the correct weekday column
   private var leadingEmptySlots: Int {
-    // Only apply calendar alignment for .now mode (7 days per row = calendar week)
-    guard viewMode == .now else { return 0 }
     return CalendarGridHelper.leadingEmptySlots(for: year, startOfWeek: userPreferences.startOfWeek)
   }
 
@@ -96,7 +68,8 @@ struct YearGridView: View {
 
   // MARK: View
   var body: some View {
-    let entriesByDateKey = buildEntriesLookup()
+    let entriesByDateKey = DayEntry.entriesByDate(entries)
+    let today = Calendar.current.startOfDay(for: Date())
 
     // Find the index of the highlighted item for distance calculation
     let highlightedIndex = items.firstIndex { $0.id == highlightedItemId }
@@ -115,24 +88,21 @@ struct YearGridView: View {
 
     VStack(spacing: dotsSpacing) {
       ForEach(Array(rows.enumerated()), id: \.offset) { rowIndex, rowInfo in
-        HStack(alignment: .top, spacing: dotsSpacing) {
+        YearGridRow(spacing: dotsSpacing) {
           ForEach(0..<rowInfo.count, id: \.self) { colIndex in
             let virtualIndex = rowInfo.virtualStart + colIndex
             let isEmptySlot = virtualIndex < leadingOffset
             let itemIndex = isEmptySlot ? 0 : virtualIndex - leadingOffset
             let item: DateItem? = isEmptySlot ? nil : items[itemIndex]
 
-            // Use plain item ID for scroll targeting (ContentView uses this for scrollTo)
-            // Empty slots get a unique ID that won't be targeted by scroll
-            let scrollId = item?.id ?? "empty-\(virtualIndex)"
-
             if let item = item {
               // Pre-compute all cell state to pass to equatable cell view
-              let dotStyle = getDotStyle(for: item.date)
-              let entry = getEntryForDate(item.date, from: entriesByDateKey)
-              let hasEntry = entry != nil && entry!.body.isEmpty == false
-              let hasDrawing = entry?.drawingData != nil && !(entry?.drawingData?.isEmpty ?? true)
-              let doodleCount = entry?.doodleCount ?? 0
+              let calendarDate = CalendarDate.from(item.date)
+              let dateString = calendarDate.dateString
+              let dotStyle = getDotStyle(for: item.date, todayStart: today)
+              let entry = entriesByDateKey[dateString]
+              let hasEntry = entry?.body.isEmpty == false
+              let hasDrawing = entry?.drawingData?.isEmpty == false
               let isHighlighted = highlightedItemId == item.id
               let isSelected = selectedItemId == item.id
               let scale = calculateScale(
@@ -141,23 +111,18 @@ struct YearGridView: View {
                 dotsPerRow: columns,
                 isEmpty: entry == nil
               )
-              let hashValue = abs(item.id.hashValue)
+              let hashValue = item.id.hashValue.magnitude
               let animationDelay = Double(hashValue % 500) / 1000.0
-              let dateString = CalendarDate.from(item.date).dateString
               let isSourceDate = isInMoveMode && moveSourceDateString == dateString
-              // A day is a valid drop target as long as it can still hold another
-              // doodle (up to the per-day cap) — matches ContentView.handleMoveModeTap,
-              // so days that already have 1..4 doodles stay available (not just empty days).
-              let isAvailableForMove = isInMoveMode && doodleCount < DayEntry.maxDoodlesPerDay && !isSourceDate
-              let month = Calendar.current.component(.month, from: item.date)
+              let isAvailableForMove = isInMoveMode && !isSourceDate && (entry?.canAddDoodle ?? true)
+              let month = calendarDate.month
 
               YearGridDotCell(
-                viewMode: viewMode,
                 dotStyle: dotStyle,
                 hasEntry: hasEntry,
                 hasDrawing: hasDrawing,
-                doodleCount: doodleCount,
                 entry: entry,
+                entryID: entry.map(ObjectIdentifier.init),
                 isHighlighted: isHighlighted,
                 isSelected: isSelected,
                 scale: scale,
@@ -169,16 +134,15 @@ struct YearGridView: View {
                 month: month
               )
               .equatable()
-              .id(scrollId)
+              .id(item.id)
             } else {
               // Empty slot - render invisible spacer
               Color.clear
-                .frame(width: viewMode.dotSize, height: viewMode.dotSize)
-                .id(scrollId)
+                .frame(width: CalendarGridHelper.dotSize, height: CalendarGridHelper.dotSize)
             }
           }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .id(rowIndex)
       }
     }
     .padding(
@@ -189,26 +153,22 @@ struct YearGridView: View {
     )
     .frame(maxWidth: .infinity, alignment: .top)
     .overlay(alignment: .top) {
-      // Weekday labels row - only show in .now mode (7 days per row = calendar week)
-      // Positioned above the grid using negative offset so it doesn't affect layout
-      // Hidden by header space on top, revealed when user pulls down
-      if viewMode == .now {
-        HStack(alignment: .center, spacing: dotsSpacing) {
-          ForEach(0..<7, id: \.self) { index in
-            Color.clear
-              .frame(width: viewMode.dotSize, height: viewMode.dotSize)
-              .overlay {
-                Text(weekdayLabels[index])
-                  .font(.appFont(size: 10, weight: .medium))
-                  .foregroundStyle(.secondary)
-                  .fixedSize()
-              }
-          }
+      let labels = weekdayLabels
+      HStack(alignment: .center, spacing: dotsSpacing) {
+        ForEach(0..<columns, id: \.self) { index in
+          Color.clear
+            .frame(width: CalendarGridHelper.dotSize, height: CalendarGridHelper.dotSize)
+            .overlay {
+              Text(labels[index])
+                .font(.appFont(size: 10, weight: .medium))
+                .foregroundStyle(.secondary)
+                .fixedSize()
+            }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.leading, horizontalPadding)
-        .offset(y: -(dotsSpacing + 10)) // Position above the first row of dots
       }
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .padding(.leading, horizontalPadding)
+      .offset(y: -(dotsSpacing + 10))
     }
     .onAppear {
       // Trigger initial animation
@@ -216,83 +176,16 @@ struct YearGridView: View {
         hasAnimated = true
       }
     }
-    .onChange(of: viewMode) { _, _ in
-      // Reset and replay animation when view mode changes
-      hasAnimated = false
-      animationTriggerID = UUID()
-      DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-        hasAnimated = true
-      }
-    }
   }
 
   // MARK: Functions
-  /// Get the style of the dot for a given date (optimized)
-  private func getDotStyle(for date: Date) -> DotStyle {
+  private func getDotStyle(for date: Date, todayStart: Date) -> DotStyle {
     if date < todayStart {
       return .past
     } else if Calendar.current.isDate(date, inSameDayAs: todayStart) {
       return .present
     }
     return .future
-  }
-
-  /// Build a dictionary for O(1) entry lookups by date
-  /// When there are duplicate entries for the same date, prioritize entries with content
-  private func buildEntriesLookup() -> [String: DayEntry] {
-    var lookup: [String: DayEntry] = [:]
-    for entry in entries {
-      // Use the timezone-agnostic dateString directly as the key
-      let key = entry.dateString
-
-      // Check if we already have an entry for this date
-      if let existing = lookup[key] {
-        // Prioritize entry with drawing data
-        let existingHasDrawing = existing.drawingData != nil && !(existing.drawingData?.isEmpty ?? true)
-        let newHasDrawing = entry.drawingData != nil && !(entry.drawingData?.isEmpty ?? true)
-
-        if newHasDrawing && !existingHasDrawing {
-          // New entry has drawing, existing doesn't - use new
-          lookup[key] = entry
-        } else if !existingHasDrawing && !newHasDrawing {
-          // Neither has drawing - prioritize one with text
-          let existingHasText = !existing.body.isEmpty
-          let newHasText = !entry.body.isEmpty
-          if newHasText && !existingHasText {
-            lookup[key] = entry
-          }
-        }
-        // Otherwise keep existing (it already has drawing or both have same content type)
-      } else {
-        // No existing entry for this date
-        lookup[key] = entry
-      }
-    }
-    return lookup
-  }
-
-  /// Find the entry for a given date using pre-built lookup
-  private func getEntryForDate(_ date: Date, from lookup: [String: DayEntry]) -> DayEntry? {
-    // Use CalendarDate for timezone-agnostic date string
-    let key = CalendarDate.from(date).dateString
-    return lookup[key]
-  }
-
-  /// Find the entry for a given date (legacy method for backward compatibility)
-  private func entryForDate(_ date: Date) -> DayEntry? {
-    return entries.first { entry in
-      entry.matches(date: date)
-    }
-  }
-
-  /// Check if a given date is today's date (optimized)
-  private func isToday(for date: Date) -> Bool {
-    return Calendar.current.isDate(date, inSameDayAs: todayStart)
-  }
-
-  /// Check if a given date is in the past (before today) (optimized)
-  private func isPastDay(for date: Date) -> Bool {
-    return date < todayStart
   }
 
   /// Calculate scale for a dot based on its distance from the highlighted dot
@@ -343,18 +236,34 @@ struct YearGridView: View {
   }
 }
 
+private struct YearGridRow<Cells: View>: View {
+  let spacing: CGFloat
+  @ViewBuilder let cells: () -> Cells
+  @State private var isNearViewport = false
+
+  var body: some View {
+    Color.clear
+      .frame(height: CalendarGridHelper.dotSize)
+      .overlay(alignment: .leading) {
+        if isNearViewport {
+          HStack(alignment: .top, spacing: spacing, content: cells)
+        }
+      }
+      .onGeometryChange(for: Bool.self) { geometry in
+        guard let viewport = geometry.bounds(of: .scrollView) else { return true }
+        return CalendarGridHelper.isRowNearViewport(viewport, rowHeight: geometry.size.height, spacing: spacing)
+      } action: { isNearViewport = $0 }
+  }
+}
+
 // MARK: - Equatable Cell View
 
-/// Individual grid dot cell that conforms to Equatable to prevent unnecessary re-renders.
-/// When only `selectedItemId` changes (e.g. a tap), only the 2 affected cells (old and new selection)
-/// have their body re-evaluated; the other ~363 cells are skipped by SwiftUI's diffing.
 private struct YearGridDotCell: View, Equatable {
-  let viewMode: ViewMode
   let dotStyle: DotStyle
   let hasEntry: Bool
   let hasDrawing: Bool
-  let doodleCount: Int
   let entry: DayEntry?
+  let entryID: ObjectIdentifier?
   let isHighlighted: Bool
   let isSelected: Bool
   let scale: CGFloat
@@ -366,15 +275,14 @@ private struct YearGridDotCell: View, Equatable {
   let month: Int
 
   nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+    lhs.entryID == rhs.entryID &&
     lhs.isHighlighted == rhs.isHighlighted &&
     lhs.isSelected == rhs.isSelected &&
     lhs.scale == rhs.scale &&
     lhs.hasAnimated == rhs.hasAnimated &&
     lhs.hasEntry == rhs.hasEntry &&
     lhs.hasDrawing == rhs.hasDrawing &&
-    lhs.doodleCount == rhs.doodleCount &&
     lhs.dotStyle == rhs.dotStyle &&
-    lhs.viewMode == rhs.viewMode &&
     lhs.isInMoveMode == rhs.isInMoveMode &&
     lhs.isAvailableForMove == rhs.isAvailableForMove &&
     lhs.isSourceDate == rhs.isSourceDate &&
@@ -389,13 +297,14 @@ private struct YearGridDotCell: View, Equatable {
       DoodleCarouselCell(
         entry: entry,
         doodles: entry?.doodles ?? [],
-        displaySize: viewMode.drawingSize,
+        displaySize: CalendarGridHelper.drawingSize,
         dotStyle: isInMoveMode && !isSourceDate ? .past : dotStyle,
         accent: false,
         highlighted: isHighlighted || isSelected,
-        scale: scale
+        scale: scale,
+        skipAppearAnimation: hasAnimated
       )
-      .frame(width: viewMode.dotSize, height: viewMode.dotSize)
+      .frame(width: CalendarGridHelper.dotSize, height: CalendarGridHelper.dotSize)
       // Jelly bounce animation from bottom for drawings
       .offset(y: hasAnimated ? 0 : 50)
       .scaleEffect(
@@ -417,7 +326,7 @@ private struct YearGridDotCell: View, Equatable {
     } else {
       // Show regular dot
       DotView(
-        size: viewMode.dotSize,
+        size: CalendarGridHelper.dotSize,
         highlighted: isHighlighted || isSelected,
         withEntry: hasEntry,
         dotStyle: dotStyle,
@@ -425,7 +334,7 @@ private struct YearGridDotCell: View, Equatable {
         isAvailableForMove: isAvailableForMove,
         month: month
       )
-      .frame(width: viewMode.dotSize, height: viewMode.dotSize)
+      .frame(width: CalendarGridHelper.dotSize, height: CalendarGridHelper.dotSize)
     }
   }
 }
@@ -491,23 +400,8 @@ private struct YearGridDotCell: View, Equatable {
     VStack {
       YearGridView(
         year: currentYear,
-        viewMode: .now,
         dotsSpacing: 25,
         horizontalPadding: 40,
-        columns: 7,
-        items: sampleItems,
-        entries: sampleEntries,
-        highlightedItemId: nil,
-        selectedItemId: nil,
-        isInMoveMode: false,
-        moveSourceDateString: nil
-      )
-      YearGridView(
-        year: currentYear,
-        viewMode: .year,
-        dotsSpacing: 8,
-        horizontalPadding: 40,
-        columns: 16,
         items: sampleItems,
         entries: sampleEntries,
         highlightedItemId: nil,

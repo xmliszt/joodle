@@ -86,6 +86,9 @@ struct DrawingCanvasView: View {
   /// Guards save operations so a hidden canvas that was never loaded
   /// (e.g. DI device entry-switch) cannot overwrite another entry's doodle data.
   @State private var drawingStateLoaded = false
+  @State private var drawingSlot: DayEntry.DrawingSlot?
+  @State private var savedPaths: [Path] = []
+  @State private var needsThumbnails = false
 
   /// Monotonic token invalidating in-flight async drawing loads. Bumped when a
   /// new load starts and when the post-dismiss state clear runs, so a decode
@@ -215,8 +218,8 @@ struct DrawingCanvasView: View {
   /// of morphing camera→trash once the strokes land.
   private var slotHasDoodle: Bool {
     if isMockMode { return mockEntry?.drawingData != nil }
-    guard let entry else { return false }
-    return doodleIndex < entry.doodleCount
+    if let drawingSlot { return drawingSlot.data != nil }
+    return doodleIndex < (entry?.doodleCount ?? 0)
   }
 
   /// True while a persisted doodle is still being decoded and applied, so an
@@ -1066,6 +1069,7 @@ struct DrawingCanvasView: View {
     guard let pending = pendingStrokes else { return }
     pendingStrokes = nil
 
+    savedPaths = pending.paths
     paths = pending.paths + paths
     pathMetadata = pending.metadata + pathMetadata
     drawingStateLoaded = true
@@ -1199,8 +1203,13 @@ struct DrawingCanvasView: View {
 
     // Load the drawing for the requested slot. A new slot (index == count) or a
     // missing entry starts blank.
-    let slotDoodles = entry?.doodles ?? []
-    guard slotDoodles.indices.contains(doodleIndex) else {
+    let slot = DayEntry.DrawingSlot(date: .from(date), entry: entry, index: doodleIndex)
+    drawingSlot = slot
+    savedPaths = []
+    needsThumbnails = false
+    drawingStateLoaded = false
+    loadGeneration += 1
+    guard let bytes = slot.data else {
       // Initialize with empty state for new drawings. Nothing to decode, so
       // the canvas is authoritative — and saves allowed — immediately.
       drawingStateLoaded = true
@@ -1215,7 +1224,7 @@ struct DrawingCanvasView: View {
       return
     }
 
-    loadPathsFromData(slotDoodles[doodleIndex].drawingData)
+    loadPathsFromData(bytes)
   }
 
   private func loadMockDrawing() {
@@ -1399,6 +1408,8 @@ struct DrawingCanvasView: View {
     undoStack.removeAll()
     redoStack.removeAll()
     drawingStateLoaded = false
+    drawingSlot = nil
+    savedPaths = []
     isSaving = false
     isDismissing = false
     lastAutoTrace = nil
@@ -1452,93 +1463,44 @@ struct DrawingCanvasView: View {
     scheduleWidgetSync: Bool = true,
     thumbnailSaveDelay: TimeInterval = 0
   ) {
-    // If the canvas was never loaded (e.g. hidden DI canvas torn down on
-    // entry switch), skip saving to avoid overwriting another entry's doodle
-    // with empty paths.
-    guard drawingStateLoaded else { return }
-
-    // Defense-in-depth: if the entry was deleted (e.g. via EntryEditingView)
-    // but this view still holds a stale reference, bail out to avoid
-    // re-inserting it through findOrCreate.
-    if let entry, entry.isDeleted {
-      return
-    }
-
-    // If no paths and no existing entry, don't create an empty entry
-    if paths.isEmpty && entry == nil {
-      return
-    }
-
-    // If we have an existing entry but paths is empty, remove the doodle at this
-    // slot. A brand-new slot (index == count) with no strokes creates nothing.
-    // If the day becomes fully empty (no doodles, no text), delete it entirely.
-    if paths.isEmpty {
-      if let existingEntry = entry, existingEntry.doodles.indices.contains(doodleIndex) {
-        existingEntry.removeDoodle(at: doodleIndex)
-
-        // If entry is now empty (no doodles and no text), delete it
-        if existingEntry.doodleCount == 0 && existingEntry.body.isEmpty {
-          existingEntry.deleteAllForSameDate(in: modelContext)
-        } else {
-          try? modelContext.save()
+    guard drawingStateLoaded, var slot = drawingSlot else { return }
+    if paths != savedPaths {
+      do {
+        let pathsData = paths.enumerated().map { index, path in
+          let isDot = index < pathMetadata.count && pathMetadata[index].isDot
+          return PathData(points: path.extractPoints(), isDot: isDot)
         }
-
+        let bytes = pathsData.isEmpty ? nil : try JSONEncoder().encode(pathsData)
+        guard let saved = try slot.save(bytes, in: modelContext) else { return }
+        slot = saved
+        drawingSlot = saved
+        savedPaths = paths
+        needsThumbnails = saved.data != nil
         if scheduleWidgetSync {
           WidgetHelper.shared.scheduleWidgetDataUpdate(in: modelContext)
         }
+      } catch {
+        NSLog("Failed to save drawing: %@", error.localizedDescription)
+        return
       }
-      return
     }
 
-    // We have paths to save - use findOrCreate to get the single entry for this date
-    let entryToSave: DayEntry = entry ?? DayEntry.findOrCreate(for: date, in: modelContext)
-
-    // Convert paths to serializable data
-    let pathsData = paths.enumerated().map { (index, path) in
-      let isDot = index < pathMetadata.count ? pathMetadata[index].isDot : false
-      return PathData(points: path.extractPoints(), isDot: isDot)
-    }
-
-    do {
-      let data = try JSONEncoder().encode(pathsData)
-      entryToSave.updateDoodle(at: doodleIndex, drawingData: data, thumbnail20: nil, thumbnail200: nil)
-
-      // Save drawing data synchronously so it persists immediately.
-      try? modelContext.save()
-
-      if generateThumbnails {
-        // Generate thumbnails asynchronously. Rendering is off-main (safe even
-        // during a collapse), but the final SwiftData write is held for
-        // `thumbnailSaveDelay` so it lands after the dismiss animation rather
-        // than competing with it on the main thread.
-        thumbnailTask?.cancel()
-        thumbnailTask = Task {
-          let thumbnails = await DrawingThumbnailGenerator.shared.generateThumbnails(from: data)
-          guard !Task.isCancelled else { return }
-
-          if thumbnailSaveDelay > 0 {
-            try? await Task.sleep(nanoseconds: UInt64(thumbnailSaveDelay * 1_000_000_000))
-            guard !Task.isCancelled else { return }
-          }
-
-          await MainActor.run {
-            // Re-apply the same drawing bytes so the slot keeps its content
-            // while the freshly rendered thumbnails fill in.
-            entryToSave.updateDoodle(at: doodleIndex, drawingData: data, thumbnail20: thumbnails.0, thumbnail200: thumbnails.1)
-            try? modelContext.save()
-          }
+    guard generateThumbnails, needsThumbnails, let data = slot.data else { return }
+    needsThumbnails = false
+    thumbnailTask?.cancel()
+    thumbnailTask = Task { @MainActor [slot] in
+      let thumbnails = await DrawingThumbnailGenerator.shared.generateThumbnails(from: data)
+      if thumbnailSaveDelay > 0 {
+        try? await Task.sleep(nanoseconds: UInt64(thumbnailSaveDelay * 1_000_000_000))
+      }
+      guard !Task.isCancelled else { return }
+      do {
+        if try slot.applyThumbnails(thumbnails.0, thumbnails.1, in: modelContext) {
+          WidgetHelper.shared.scheduleWidgetDataUpdate(in: modelContext)
         }
-      } else {
-        // Avoid extra writes when app is transitioning to background.
-        thumbnailTask?.cancel()
+      } catch {
+        NSLog("Failed to save thumbnails: %@", error.localizedDescription)
       }
-    } catch {
-      print("Failed to save drawing data: \(error)")
-    }
-
-    if scheduleWidgetSync {
-      // Schedule a debounced widget update so rapid strokes don't overload WidgetCenter
-      WidgetHelper.shared.scheduleWidgetDataUpdate(in: modelContext)
     }
   }
 

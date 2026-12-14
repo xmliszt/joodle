@@ -35,7 +35,6 @@ final class AnalyticsManager {
         case onboardingDrawingCreated = "onboarding_drawing_created"
 
         // Navigation & UI
-        case viewModeChanged = "view_mode_changed"
         case calendarYearNavigated = "calendar_year_navigated"
 
         // Subscription
@@ -130,9 +129,6 @@ final class AnalyticsManager {
         case stepName = "step_name"
         case stepIndex = "step_index"
 
-        // View Mode
-        case viewMode = "view_mode"
-        case previousViewMode = "previous_view_mode"
         case year = "year"
         case previousYear = "previous_year"
 
@@ -255,13 +251,6 @@ final class AnalyticsManager {
     }
 
     // MARK: Navigation
-
-    func trackViewModeChanged(to newMode: String, from previousMode: String) {
-        track(.viewModeChanged, properties: [
-            .viewMode: newMode,
-            .previousViewMode: previousMode
-        ])
-    }
 
     func trackCalendarYearNavigated(to year: Int, from previousYear: Int) {
         track(.calendarYearNavigated, properties: [

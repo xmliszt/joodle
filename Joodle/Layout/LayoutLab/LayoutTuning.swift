@@ -15,7 +15,6 @@ enum LayoutToken: String, CaseIterable, Identifiable {
   case headerHeight
   case gridHorizontalPadding
   case gridMaxWidth
-  case yearModeColumns
   case splitAxis
   case splitDefaultPosition
   case splitExpandedPosition
@@ -68,7 +67,6 @@ enum LayoutToken: String, CaseIterable, Identifiable {
     case .headerHeight: \.headerHeight
     case .gridHorizontalPadding: \.gridHorizontalPadding
     case .gridMaxWidth: \.gridMaxWidth
-    case .yearModeColumns: \.yearModeColumns
     case .splitAxis: \.splitAxisValue
     case .splitDefaultPosition: \.splitDefaultPosition
     case .splitExpandedPosition: \.splitExpandedPosition
@@ -98,7 +96,6 @@ enum LayoutToken: String, CaseIterable, Identifiable {
     case .splitDismissPosition: Control(range: 0.4...0.95, step: 0.01, group: .split)
     case .gridHorizontalPadding: Control(range: 0...240, step: 2, group: .grid)
     case .gridMaxWidth: Control(range: 0...1200, step: 10, group: .grid)
-    case .yearModeColumns: Control(range: 8...40, step: 1, group: .grid)
     case .canvasContainerInsetWithoutIsland: Control(range: 0...60, step: 1, group: .canvas)
     case .canvasContainerContentPadding: Control(range: 0...32, step: 1, group: .canvas)
     case .canvasContainerMaxWidth: Control(range: 0...900, step: 10, group: .canvas)
@@ -118,7 +115,6 @@ enum LayoutToken: String, CaseIterable, Identifiable {
     case .headerHeight: "Header height"
     case .gridHorizontalPadding: "Grid side padding"
     case .gridMaxWidth: "Grid max width (0 = none)"
-    case .yearModeColumns: "Year-view columns"
     case .splitAxis: "Split axis"
     case .splitDefaultPosition: "Split default"
     case .splitExpandedPosition: "Split expanded"

@@ -62,17 +62,12 @@ class DuplicateEntryCleanup {
 
       // Process dates with duplicates
       for (dateString, entries) in entriesByDate {
-        guard entries.count > 1 else { continue }
+        guard entries.count > 1, DayEntry.canMerge(entries) else { continue }
 
         print("DuplicateEntryCleanup: Found \(entries.count) entries for \(dateString)")
 
         // Find the best entry to keep (prioritize one with content)
-        let sortedEntries = entries.sorted { entry1, entry2 in
-          // Priority: drawing > text > empty
-          let score1 = entryContentScore(entry1)
-          let score2 = entryContentScore(entry2)
-          return score1 > score2
-        }
+        let sortedEntries = entries.sorted(by: DayEntry.prefers)
 
         guard let primaryEntry = sortedEntries.first else { continue }
         let duplicates = Array(sortedEntries.dropFirst())
@@ -121,32 +116,6 @@ class DuplicateEntryCleanup {
     }
     // Derive from createdAt for legacy entries
     return DayEntry.dateToString(entry.createdAt)
-  }
-
-  /// Calculate a score for entry content priority
-  /// Higher score = more content = should be kept
-  private func entryContentScore(_ entry: DayEntry) -> Int {
-    var score = 0
-
-    // Drawing data is most valuable
-    if let drawingData = entry.drawingData, !drawingData.isEmpty {
-      score += 100
-    }
-
-    // Text content is also valuable
-    if !entry.body.isEmpty {
-      score += 50 + min(entry.body.count, 50) // Up to 100 points for text
-    }
-
-    // Having thumbnails indicates a valid drawing was saved
-    if entry.drawingThumbnail20 != nil {
-      score += 10
-    }
-    if entry.drawingThumbnail200 != nil {
-      score += 10
-    }
-
-    return score
   }
 
   /// Merge content from source entry into target entry

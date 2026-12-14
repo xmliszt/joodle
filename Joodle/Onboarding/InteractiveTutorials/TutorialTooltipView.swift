@@ -260,21 +260,6 @@ struct TooltipBubble: View {
     }
 }
 
-#Preview("Tooltip - Centered (No Highlight)") {
-    ZStack {
-        Color.black.opacity(0.7).ignoresSafeArea()
-
-        TutorialTooltipView(
-            tooltip: TutorialTooltip(
-                message: "Pinch outward to zoom back to normal view",
-                position: .auto
-            ),
-            highlightFrame: nil,
-            screenSize: CGSize(width: 393, height: 852)
-        )
-    }
-}
-
 #Preview("Tooltip - Edge Clamping") {
     ZStack {
         Color.backgroundColor.ignoresSafeArea()

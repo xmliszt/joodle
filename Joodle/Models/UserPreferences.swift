@@ -11,7 +11,6 @@ import SwiftUI
 
 enum Pref {
   // MARK: - Step 1: Register Pref key here.
-  static let defaultViewMode = Key(key: "default_view_mode", default: ViewMode.now)
   static let preferredColorScheme = Key<ColorScheme?>(key: "preferred_color_scheme", default: nil)
   static let enableHaptic = Key(key: "enable_haptic", default: true)
   static let isCloudSyncEnabled = Key(key: "is_cloud_sync_enabled", default: true)
@@ -77,7 +76,6 @@ enum Pref {
   // Auto-generated list of all keys for reset
   // MARK: - Step 2: Add your key here
   static let allKeys = [
-    defaultViewMode.key,
     preferredColorScheme.key,
     enableHaptic.key,
     isCloudSyncEnabled.key,
@@ -124,11 +122,6 @@ final class UserPreferences {
   }
 
   // MARK: - Step 3: Add your property here to be exposed to public
-  var defaultViewMode: ViewMode = Pref.defaultViewMode.defaultValue {
-    didSet {
-      _defaultViewModeWatcher = defaultViewMode
-    }
-  }
   var preferredColorScheme: ColorScheme? = Pref.preferredColorScheme.defaultValue {
     didSet {
       _preferredColorSchemeWatcher = preferredColorScheme
@@ -273,20 +266,6 @@ final class UserPreferences {
   }
 
   // MARK: - Step 4: Add private watchers that update UserDefaults when properties change
-  private var _defaultViewModeWatcher: ViewMode {
-    get {
-      if let rawValue = defaults.string(forKey: Pref.defaultViewMode.key),
-         let mode = ViewMode(rawValue: rawValue)
-      {
-        return mode
-      }
-      return Pref.defaultViewMode.defaultValue
-    }
-    set {
-      defaults.set(newValue.rawValue, forKey: Pref.defaultViewMode.key)
-    }
-  }
-
   private var _preferredColorSchemeWatcher: ColorScheme? {
     get {
       if let rawValue = defaults.string(forKey: Pref.preferredColorScheme.key) {
@@ -427,7 +406,6 @@ final class UserPreferences {
     Self.syncSystemLanguageOverrideIfNeeded()
 
     // Load initial values from UserDefaults
-    defaultViewMode = _defaultViewModeWatcher
     preferredColorScheme = _preferredColorSchemeWatcher
     enableHaptic = _enableHapticWatcher
     isCloudSyncEnabled = _isCloudSyncEnabledWatcher
@@ -495,7 +473,6 @@ final class UserPreferences {
     }
     // Reset all the properties
     // MARK: - Step 6: Add your property here to reset
-    defaultViewMode = Pref.defaultViewMode.defaultValue
     preferredColorScheme = Pref.preferredColorScheme.defaultValue
     enableHaptic = Pref.enableHaptic.defaultValue
     isCloudSyncEnabled = Pref.isCloudSyncEnabled.defaultValue

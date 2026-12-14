@@ -19,6 +19,18 @@ var START_OF_WEEK: String {
 // MARK: - Calendar Grid Helper
 
 enum CalendarGridHelper {
+  static let columns = 7
+  static let dotSize: CGFloat = 6
+  static let drawingSize: CGFloat = 48
+
+  static func initialScrollAnchor(for year: Int, today: Date = Date()) -> UnitPoint {
+    let calendar = Calendar.current
+    guard calendar.component(.year, from: today) == year,
+      let day = calendar.ordinality(of: .day, in: .year, for: today),
+      let days = calendar.range(of: .day, in: .year, for: today)?.count
+    else { return .top }
+    return UnitPoint(x: 0.5, y: CGFloat(day - 1) / CGFloat(days - 1))
+  }
 
   // MARK: - Calendar Week Alignment
 
@@ -60,28 +72,17 @@ enum CalendarGridHelper {
 
   // MARK: - Grid Spacing Calculation
 
-  /// Calculate the spacing between dots in the grid based on container width and view mode.
-  ///
-  /// - Parameters:
-  ///   - containerWidth: The total width of the container
-  ///   - viewMode: The current view mode (.now or .year)
-  ///   - horizontalPadding: Side padding of the grid inside the container (`LayoutSpec.gridHorizontalPadding(forContainerWidth:)`)
-  ///   - columns: Dots per row (`LayoutSpec.columns(for:)`)
-  /// - Returns: The calculated spacing between dots
   static func calculateSpacing(
     containerWidth: CGFloat,
-    viewMode: ViewMode,
     horizontalPadding: CGFloat,
     columns: Int
   ) -> CGFloat {
     let gridWidth = containerWidth - (2 * horizontalPadding)
-    let totalDotsWidth = viewMode.dotSize * CGFloat(columns)
+    let totalDotsWidth = dotSize * CGFloat(columns)
     let availableSpace = gridWidth - totalDotsWidth
     let spacing = availableSpace / CGFloat(max(columns - 1, 1))
 
-    // Apply minimum spacing based on view mode
-    let minimumSpacing: CGFloat = viewMode == .now ? 4 : 2
-    return max(minimumSpacing, spacing)
+    return max(4, spacing)
   }
 
   // MARK: - Grid Position Calculations
@@ -90,17 +91,15 @@ enum CalendarGridHelper {
   ///
   /// - Parameters:
   ///   - itemIndex: The index of the item in the items array (0-based)
-  ///   - viewMode: The current view mode
   ///   - columns: Dots per row
   ///   - year: The year being displayed (for calendar alignment calculation)
   /// - Returns: A tuple of (row, column) in the grid
   static func gridPosition(
     forItemIndex itemIndex: Int,
-    viewMode: ViewMode,
     columns: Int,
     year: Int
   ) -> (row: Int, col: Int) {
-    let leadingOffset = viewMode == .now ? leadingEmptySlots(for: year) : 0
+    let leadingOffset = leadingEmptySlots(for: year)
     let virtualIndex = itemIndex + leadingOffset
     let row = virtualIndex / columns
     let col = virtualIndex % columns
@@ -112,18 +111,16 @@ enum CalendarGridHelper {
   /// - Parameters:
   ///   - row: The row in the grid (0-based)
   ///   - col: The column in the grid (0-based)
-  ///   - viewMode: The current view mode
   ///   - columns: Dots per row
   ///   - year: The year being displayed (for calendar alignment calculation)
   /// - Returns: The item index, or nil if the position is in an empty leading slot
   static func itemIndex(
     forRow row: Int,
     col: Int,
-    viewMode: ViewMode,
     columns: Int,
     year: Int
   ) -> Int? {
-    let leadingOffset = viewMode == .now ? leadingEmptySlots(for: year) : 0
+    let leadingOffset = leadingEmptySlots(for: year)
     let virtualIndex = row * columns + col
 
     // Convert virtual index to actual item index
@@ -138,19 +135,22 @@ enum CalendarGridHelper {
   ///
   /// - Parameters:
   ///   - itemCount: The number of items in the grid
-  ///   - viewMode: The current view mode
   ///   - columns: Dots per row
   ///   - year: The year being displayed (for calendar alignment calculation)
   /// - Returns: The total number of rows
   static func totalRows(
     forItemCount itemCount: Int,
-    viewMode: ViewMode,
     columns: Int,
     year: Int
   ) -> Int {
-    let leadingOffset = viewMode == .now ? leadingEmptySlots(for: year) : 0
+    let leadingOffset = leadingEmptySlots(for: year)
     let totalVirtualItems = leadingOffset + itemCount
     return (totalVirtualItems + columns - 1) / columns
+  }
+
+  static func isRowNearViewport(_ viewport: CGRect, rowHeight: CGFloat, spacing: CGFloat) -> Bool {
+    let margin = 3 * (spacing + dotSize)
+    return viewport.minY <= rowHeight + margin && viewport.maxY >= -margin
   }
 
   // MARK: - Hit Testing
@@ -158,7 +158,6 @@ enum CalendarGridHelper {
   /// Parameters needed for hit testing calculations
   struct HitTestParameters {
     let containerWidth: CGFloat
-    let viewMode: ViewMode
     let horizontalPadding: CGFloat
     let columns: Int
     let year: Int
@@ -174,37 +173,17 @@ enum CalendarGridHelper {
   static func itemIndex(at params: HitTestParameters) -> Int? {
     let spacing = calculateSpacing(
       containerWidth: params.containerWidth,
-      viewMode: params.viewMode,
       horizontalPadding: params.horizontalPadding,
       columns: params.columns)
 
-    let gridWidth = params.containerWidth - (2 * params.horizontalPadding)
-    let totalSpacingWidth = CGFloat(params.columns - 1) * spacing
-    let totalDotWidth = gridWidth - totalSpacingWidth
-    let itemSpacing = totalDotWidth / CGFloat(params.columns)
-    let startX = itemSpacing / 2
-
-    let rowHeight = params.viewMode.dotSize + spacing
-    let row = max(0, Int(floor(params.adjustedLocation.y / rowHeight)))
-
-    // Find closest column by distance
-    var closestCol = 0
-    var minDistance = CGFloat.greatestFiniteMagnitude
-
-    for col in 0..<params.columns {
-      let xPos = startX + CGFloat(col) * (itemSpacing + spacing)
-      let distance = abs(params.adjustedLocation.x - xPos)
-      if distance < minDistance {
-        minDistance = distance
-        closestCol = col
-      }
-    }
-
-    let col = max(0, min(params.columns - 1, closestCol))
+    let pitch = dotSize + spacing
+    let row = Int(floor(params.adjustedLocation.y / pitch))
+    let col = Int(floor((params.adjustedLocation.x + spacing / 2) / pitch))
+    guard row >= 0, (0..<params.columns).contains(col) else { return nil }
 
     // Get item index accounting for leading empty slots
     guard let index = itemIndex(
-      forRow: row, col: col, viewMode: params.viewMode, columns: params.columns, year: params.year),
+      forRow: row, col: col, columns: params.columns, year: params.year),
           index < params.itemCount
     else {
       return nil
@@ -218,7 +197,6 @@ enum CalendarGridHelper {
   /// - Parameters:
   ///   - location: The original touch location
   ///   - containerWidth: The container width for spacing calculation
-  ///   - viewMode: The current view mode
   ///   - horizontalPadding: Side padding of the grid inside the container
   ///   - columns: Dots per row
   ///   - horizontalPaddingAdjustment: Whether to adjust for horizontal padding (depends on coordinate space)
@@ -226,18 +204,17 @@ enum CalendarGridHelper {
   static func adjustLocationForHitTesting(
     _ location: CGPoint,
     containerWidth: CGFloat,
-    viewMode: ViewMode,
     horizontalPadding: CGFloat,
     columns: Int,
     horizontalPaddingAdjustment: Bool = true
   ) -> CGPoint {
     let spacing = calculateSpacing(
-      containerWidth: containerWidth, viewMode: viewMode, horizontalPadding: horizontalPadding,
+      containerWidth: containerWidth, horizontalPadding: horizontalPadding,
       columns: columns)
 
     let adjustedX = horizontalPaddingAdjustment ? location.x - horizontalPadding : location.x
     // Account for dot centering: half spacing + half dot size
-    let adjustedY = location.y + (spacing / 2) + (viewMode.dotSize / 2)
+    let adjustedY = location.y + (spacing / 2) + (dotSize / 2)
 
     return CGPoint(x: adjustedX, y: adjustedY)
   }
@@ -249,7 +226,6 @@ enum CalendarGridHelper {
   /// - Parameters:
   ///   - location: The touch location (in grid coordinate space, before adjustment)
   ///   - containerWidth: The container width
-  ///   - viewMode: The current view mode
   ///   - horizontalPadding: Side padding of the grid inside the container
   ///   - columns: Dots per row
   ///   - year: The year being displayed
@@ -259,7 +235,6 @@ enum CalendarGridHelper {
   static func itemId(
     at location: CGPoint,
     containerWidth: CGFloat,
-    viewMode: ViewMode,
     horizontalPadding: CGFloat,
     columns: Int,
     year: Int,
@@ -269,7 +244,6 @@ enum CalendarGridHelper {
     let adjustedLocation = adjustLocationForHitTesting(
       location,
       containerWidth: containerWidth,
-      viewMode: viewMode,
       horizontalPadding: horizontalPadding,
       columns: columns,
       horizontalPaddingAdjustment: horizontalPaddingAdjustment
@@ -277,7 +251,6 @@ enum CalendarGridHelper {
 
     let params = HitTestParameters(
       containerWidth: containerWidth,
-      viewMode: viewMode,
       horizontalPadding: horizontalPadding,
       columns: columns,
       year: year,

@@ -27,7 +27,7 @@ final class DayEntry {
   var drawingData: Data?
 
   // Pre-rendered thumbnails for optimized display
-  var drawingThumbnail20: Data?   // 20px with thicker strokes for year grid minimized mode & widgets
+  var drawingThumbnail20: Data?
   var drawingThumbnail200: Data?  // 200px for grid and detail views
 
   /// Additional doodles beyond the first, JSON-encoded `[Doodle]`.
@@ -204,18 +204,34 @@ final class DayEntry {
         )
       )
     }
-    if let extra = extraDoodlesData, !extra.isEmpty,
-       let decoded = try? JSONDecoder().decode([Doodle].self, from: extra) {
-      result.append(contentsOf: decoded)
+    for var doodle in decodedExtras ?? [] {
+      if result.contains(where: { $0.id == doodle.id }) {
+        doodle.id = Self.primaryDoodleID(for: "\(dateString)-\(result.count)")
+      }
+      result.append(doodle)
     }
     return result
+  }
+
+  private var decodedExtras: [Doodle]? {
+    guard let data = extraDoodlesData, !data.isEmpty else { return [] }
+    return try? JSONDecoder().decode([Doodle].self, from: data)
+  }
+
+  var canEditDoodles: Bool {
+    guard let extras = decodedExtras else { return false }
+    return extras.count + (drawingData?.isEmpty == false ? 1 : 0) <= Self.maxDoodlesPerDay
+  }
+
+  var isEmpty: Bool {
+    body.isEmpty && drawingData?.isEmpty != false && extraDoodlesData?.isEmpty != false
   }
 
   /// Number of doodles on this day.
   var doodleCount: Int { doodles.count }
 
   /// Whether another doodle can be added to this day.
-  var canAddDoodle: Bool { doodleCount < Self.maxDoodlesPerDay }
+  var canAddDoodle: Bool { canEditDoodles && doodleCount < Self.maxDoodlesPerDay }
 
   /// An un-persisted `DayEntry` whose scalar drawing fields hold the doodle at
   /// `index`, so a share card renders that specific doodle instead of always the
@@ -240,6 +256,7 @@ final class DayEntry {
   /// the primary scalar fields and the rest into `extraDoodlesData`. Excess
   /// beyond `maxDoodlesPerDay` is dropped. Passing `[]` clears all drawing data.
   func setDoodles(_ newDoodles: [Doodle]) {
+    guard canEditDoodles else { return }
     let capped = Array(newDoodles.prefix(Self.maxDoodlesPerDay))
     if let primary = capped.first {
       drawingData = primary.drawingData
@@ -258,7 +275,7 @@ final class DayEntry {
   @discardableResult
   func appendDoodle(drawingData: Data, thumbnail20: Data?, thumbnail200: Data?) -> Bool {
     var current = doodles
-    guard current.count < Self.maxDoodlesPerDay else { return false }
+    guard canEditDoodles, current.count < Self.maxDoodlesPerDay else { return false }
     current.append(Doodle(drawingData: drawingData, thumbnail20: thumbnail20, thumbnail200: thumbnail200))
     setDoodles(current)
     return true
@@ -303,9 +320,10 @@ final class DayEntry {
     var existingKeys = Set(targetDoodles.map(\.drawingData))
     var didAdd = false
 
-    for doodle in sourceDoodles {
+    for var doodle in sourceDoodles {
       guard targetDoodles.count < maxDoodlesPerDay else { break }
       guard !existingKeys.contains(doodle.drawingData) else { continue }
+      if targetDoodles.contains(where: { $0.id == doodle.id }) { doodle.id = UUID() }
       targetDoodles.append(doodle)
       existingKeys.insert(doodle.drawingData)
       didAdd = true
@@ -339,7 +357,6 @@ final class DayEntry {
 
   /// Finds an existing entry for the given calendar date, or creates a new one if none exists.
   /// This is the preferred method to get/create entries to avoid duplicates.
-  /// If multiple entries exist for the same date, they will be merged and duplicates deleted.
   /// - Parameters:
   ///   - calendarDate: The calendar date to find or create an entry for
   ///   - modelContext: The SwiftData model context
@@ -379,7 +396,6 @@ final class DayEntry {
 
   /// Finds an existing entry for the given date, or creates a new one if none exists.
   /// This is the preferred method to get/create entries to avoid duplicates.
-  /// If multiple entries exist for the same date, they will be merged and duplicates deleted.
   /// - Parameters:
   ///   - date: The date to find or create an entry for (converted to CalendarDate using current timezone)
   ///   - modelContext: The SwiftData model context
@@ -396,14 +412,13 @@ final class DayEntry {
   /// - Returns: The merged primary entry
   private static func mergeAndCleanup(entries: [DayEntry], in modelContext: ModelContext) -> DayEntry {
     // Sort by content priority: drawing > text > empty
-    let sortedEntries = entries.sorted { entry1, entry2 in
-      contentScore(entry1) > contentScore(entry2)
-    }
+    let sortedEntries = entries.sorted(by: prefers)
 
     guard let primaryEntry = sortedEntries.first else {
       fatalError("mergeAndCleanup called with empty array")
     }
 
+    guard canMerge(entries) else { return primaryEntry }
     let duplicates = Array(sortedEntries.dropFirst())
 
     // Merge content from duplicates into primary entry
@@ -432,18 +447,64 @@ final class DayEntry {
     return primaryEntry
   }
 
-  /// Calculate content priority score for an entry
-  private static func contentScore(_ entry: DayEntry) -> Int {
-    var score = 0
-    if let drawingData = entry.drawingData, !drawingData.isEmpty {
-      score += 100
+  static func prefers(_ lhs: DayEntry, _ rhs: DayEntry) -> Bool {
+    let left = lhs.contentScore
+    let right = rhs.contentScore
+    return left == right ? lhs.persistentModelID < rhs.persistentModelID : left > right
+  }
+
+  private var contentScore: Int {
+    let drawingScore = drawingData?.isEmpty == false ? 200 : 0
+    let textScore = body.isEmpty ? 0 : 50 + min(body.count, 50)
+    return drawingScore + textScore + (drawingThumbnail20 == nil ? 0 : 1) + (drawingThumbnail200 == nil ? 0 : 1)
+  }
+
+  static func entriesByDate(_ entries: [DayEntry]) -> [String: DayEntry] {
+    var result: [String: DayEntry] = [:]
+    result.reserveCapacity(entries.count)
+    for entry in entries {
+      let key = entry.dateString
+      if let current = result[key], !prefers(entry, current) { continue }
+      result[key] = entry
     }
-    if !entry.body.isEmpty {
-      score += 50 + min(entry.body.count, 50)
+    return result
+  }
+
+  static func entries(for date: Date, in entries: [DayEntry]) -> [DayEntry] {
+    let key = CalendarDate.from(date).dateString
+    return entries.filter { $0.dateString == key }
+  }
+
+  static func preferredEntry(for date: Date, in entries: [DayEntry]) -> DayEntry? {
+    Self.entries(for: date, in: entries).min(by: prefers)
+  }
+
+  static func canMerge(_ entries: [DayEntry]) -> Bool {
+    var drawings = Set<Data>()
+    for entry in entries {
+      guard entry.canEditDoodles else { return false }
+      drawings.formUnion(entry.doodles.map(\.drawingData))
     }
-    if entry.drawingThumbnail20 != nil { score += 10 }
-    if entry.drawingThumbnail200 != nil { score += 10 }
-    return score
+    let existing = entries.min(by: prefers)?.doodles ?? []
+    drawings.subtract(existing.map(\.drawingData))
+    return existing.count + drawings.count <= maxDoodlesPerDay
+  }
+
+  @discardableResult
+  static func mergeSelectedDuplicates(_ entries: [DayEntry], in context: ModelContext) -> Bool {
+    guard entries.count > 1, let first = entries.first,
+      entries.allSatisfy({ $0.modelContext === context && !$0.isDeleted && $0.dateString == first.dateString }),
+      canMerge(entries)
+    else { return false }
+    _ = mergeAndCleanup(entries: entries, in: context)
+    return true
+  }
+
+  func saveOrDeleteIfEmpty(in context: ModelContext) {
+    if isEmpty {
+      context.delete(self)
+    }
+    try? context.save()
   }
 
   /// Deletes this entry and ALL other entries for the same date
@@ -468,6 +529,113 @@ final class DayEntry {
       // At minimum, delete this entry
       modelContext.delete(self)
       try? modelContext.save()
+    }
+  }
+}
+
+extension DayEntry {
+  static func duplicatesToMerge(_ matches: [DayEntry], editing: Bool) -> [DayEntry] {
+    editing || matches.count < 2 ? [] : matches
+  }
+
+  private static func records(on date: CalendarDate, in context: ModelContext) throws -> [DayEntry] {
+    let key = date.dateString
+    return try context.fetch(FetchDescriptor<DayEntry>(predicate: #Predicate { $0.dateString == key }))
+  }
+
+  struct NoteDraft {
+    let date: CalendarDate
+    let entryID: PersistentIdentifier?
+    let initialText: String
+
+    init(date: Date, entry: DayEntry?, initialText: String) {
+      self.date = CalendarDate.from(date)
+      self.entryID = entry?.persistentModelID
+      self.initialText = initialText
+    }
+
+    @discardableResult
+    func save(_ text: String, in context: ModelContext) throws -> Bool {
+      guard text != initialText else { return false }
+      let matches = try DayEntry.records(on: date, in: context)
+      if let entry = matches.first(where: { $0.persistentModelID == entryID }),
+        entry.body == initialText {
+        entry.body = text
+        if entry.isEmpty { context.delete(entry) }
+      } else {
+        guard !text.isEmpty, !matches.contains(where: { $0.body == text }) else { return false }
+        context.insert(DayEntry(body: text, calendarDate: date))
+      }
+      try context.save()
+      return true
+    }
+  }
+
+  struct DrawingSlot {
+    let date: CalendarDate
+    let entryID: PersistentIdentifier?
+    let index: Int
+    let doodleID: UUID?
+    let data: Data?
+
+    init(date: CalendarDate, entry: DayEntry?, index: Int) {
+      self.date = date
+      self.entryID = entry?.persistentModelID
+      self.index = index
+      let doodles = entry?.doodles ?? []
+      let doodle = doodles.indices.contains(index) ? doodles[index] : nil
+      doodleID = doodle?.id
+      data = doodle?.drawingData
+    }
+
+    private func matches(_ entry: DayEntry) -> Bool {
+      guard entry.persistentModelID == entryID, entry.canEditDoodles else { return false }
+      let doodles = entry.doodles
+      if data == nil { return index == doodles.count && index < DayEntry.maxDoodlesPerDay }
+      return doodles.indices.contains(index) && doodles[index].id == doodleID && doodles[index].drawingData == data
+    }
+
+    func moveSource(in context: ModelContext) throws -> DayEntry? {
+      guard data != nil, let source = try DayEntry.records(on: date, in: context).min(by: DayEntry.prefers),
+        matches(source)
+      else { return nil }
+      return source
+    }
+
+    func save(_ bytes: Data?, in context: ModelContext) throws -> DrawingSlot? {
+      guard bytes != data else { return nil }
+      let records = try DayEntry.records(on: date, in: context)
+      let target: DayEntry
+      let savedIndex: Int
+      if let current = records.first(where: matches) {
+        target = current
+        savedIndex = index
+        if let bytes {
+          current.updateDoodle(at: index, drawingData: bytes, thumbnail20: nil, thumbnail200: nil)
+        } else {
+          current.removeDoodle(at: index)
+          if current.isEmpty { context.delete(current) }
+        }
+      } else {
+        guard let bytes else { return nil }
+        target = DayEntry(body: "", calendarDate: date, drawingData: bytes)
+        context.insert(target)
+        savedIndex = 0
+      }
+      try context.save()
+      if bytes == nil {
+        return DrawingSlot(date: date, entry: nil, index: 0)
+      }
+      return DrawingSlot(date: date, entry: target, index: savedIndex)
+    }
+
+    @discardableResult
+    func applyThumbnails(_ small: Data?, _ large: Data?, in context: ModelContext) throws -> Bool {
+      guard let data, let entry = try DayEntry.records(on: date, in: context).first(where: matches)
+      else { return false }
+      entry.updateDoodle(at: index, drawingData: data, thumbnail20: small, thumbnail200: large)
+      try context.save()
+      return true
     }
   }
 }

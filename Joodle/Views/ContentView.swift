@@ -35,7 +35,6 @@ struct ContentView: View {
   // --- GESTURE STATE ---
   // Tracks what the user is currently doing
   @State private var isScrubbing = false
-  @State private var isPinching = false
   @State private var highlightedId: String?
   // --- END GESTURE STATE ---
 
@@ -46,12 +45,8 @@ struct ContentView: View {
   @State private var rippleTrigger: Int = 0
   /// Screen-space origin for the ripple (set to screen center when entering move mode)
   @State private var rippleOrigin: CGPoint = .zero
-  /// The source entry whose drawing is being moved (stored independently of selectedDateItem)
-  @State private var moveSourceEntry: DayEntry?
-  /// The source date for the drawing being moved
-  @State private var moveSourceDate: Date?
-  /// Index of the source doodle being moved within the source entry's doodle list
-  @State private var moveSourceDoodleIndex: Int = 0
+  @State private var moveSource: DayEntry.DrawingSlot?
+  private var moveSourceDate: Date? { moveSource?.date.displayDate }
   /// Target date selected by the user for the confirmation alert
   @State private var moveTargetDate: Date?
   /// Whether to show the move confirmation alert
@@ -148,22 +143,6 @@ struct ContentView: View {
     layoutSpec.controlsInSensorBar && !showDrawingCanvas && !isMovingDrawing && !isNoteEditing
   }
 
-  // Hit testing optimization (O(1) lookup)
-  @State private var hitTestingGrid: [[String?]] = []
-  @State private var gridMetrics: GridMetrics?
-
-  struct GridMetrics {
-    let rowHeight: CGFloat
-    let colWidth: CGFloat
-    let startX: CGFloat
-    let offsetX: CGFloat
-    let offsetY: CGFloat
-  }
-
-  // Gesture states
-  private let scaleThreshold: CGFloat = 0.9  // Threshold for detecting significant pinch
-  private let expandThreshold: CGFloat = 1.2  // Threshold for detecting significant expand
-
   // MARK: Computed
 
   private var currentHighlightedItem: DateItem? {
@@ -171,17 +150,17 @@ struct ContentView: View {
   }
 
   private var currentHighlightedEntry: DayEntry? {
-    if let itemDate = currentHighlightedItem?.date {
-      return entries.first(where: { $0.matches(date: itemDate) })
-    }
-    return nil
+    guard let date = currentHighlightedItem?.date else { return nil }
+    return DayEntry.preferredEntry(for: date, in: entries)
   }
 
-  /// Compute selectedEntry on-the-fly to avoid binding propagation issues
+  private var selectedDayEntries: [DayEntry] {
+    guard let date = dataProvider.selectedDateItem?.date else { return [] }
+    return DayEntry.entries(for: date, in: entries)
+  }
+
   private var selectedEntry: DayEntry? {
-    guard let date = dataProvider.selectedDateItem?.date else { return nil }
-    let candidates = entries.filter { $0.matches(date: date) }
-    return candidates.first(where: { ($0.drawingData?.isEmpty == false) || !$0.body.isEmpty }) ?? candidates.first
+    selectedDayEntries.min(by: DayEntry.prefers)
   }
 
   private var isBottomViewVisible: Bool {
@@ -198,10 +177,9 @@ struct ContentView: View {
           .frame(height: headerHeight)
           .id("topSpacer")
 
-        // Use shared JoodleGridInteractionView with optimized hit testing
         JoodleGridInteractionView(
           dataProvider: dataProvider,
-          additionalEntries: entries,
+          entries: entries,
           geometry: geometry,
           isScrubbing: $isScrubbing,
           highlightedId: highlightedId,
@@ -209,41 +187,19 @@ struct ContentView: View {
           minimumPressDuration: 0.3,
           allowsHitTesting: true,
           overlayContent: nil,
-          customHitTestFunction: { location in
-            getItemId(at: location, for: geometry)
-          },
           isInMoveMode: isMovingDrawing,
           moveSourceDateString: isMovingDrawing ? moveSourceDateString : nil
         )
-        .simultaneousGesture(
-          MagnificationGesture()
-            .onChanged { handlePinchChanged(value: $0) }
-            .onEnded { handlePinchEnded(value: $0) }
-        )
       }
-      // When view mode changes, rebuild hit testing grid
-      .onChange(of: dataProvider.viewMode) {
-        hitTestingGrid = []  // Clear grid to trigger rebuild
-        gridMetrics = nil
-
-        if let selectedDateItem = dataProvider.selectedDateItem {
-          // Delay scroll to allow grid animation to complete
-          DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-            scrollToRelevantDate(
-              itemId: selectedDateItem.id, scrollProxy: scrollProxy, anchor: .center)
-          }
-        } else {
-          // Delay scroll to allow grid animation to complete
-          DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-            scrollToTodayOrTop(scrollProxy: scrollProxy)
-          }
+      .initialGridPosition(for: dataProvider.selectedYear)
+      .onChange(of: DayEntry.duplicatesToMerge(
+        selectedDayEntries, editing: showDrawingCanvas || isNoteEditing || showNotePromptPopup
+      ), initial: true) { _, matches in
+        if DayEntry.mergeSelectedDuplicates(matches, in: modelContext) {
+          WidgetHelper.shared.scheduleWidgetDataUpdate(in: modelContext)
         }
       }
-      // When year changes, scroll to relevant date and rebuild hit testing grid
       .onChange(of: dataProvider.selectedYear) {
-        hitTestingGrid = []  // Clear grid to trigger rebuild
-        gridMetrics = nil
-
         // Don't clear selection in move mode — user is browsing years for a target
         if !isMovingDrawing {
           dataProvider.clearSelection()
@@ -253,32 +209,26 @@ struct ContentView: View {
           scrollToTodayOrTop(scrollProxy: scrollProxy)
         }
       }
-      // A resize (fold / unfold, rotation, multitasking) moves every dot; the
-      // cached hit-test grid would keep resolving taps against the old layout.
       .onChange(of: geometry.size) { _, newSize in
-        hitTestingGrid = []
-        gridMetrics = nil
         yearGridViewSize = newSize
       }
-      // Initial scroll to today's dot for both modes
       .onAppear {
         yearGridViewSize = geometry.size
         self.scrollProxy = scrollProxy
 
         DispatchQueue.main.async {
-          scrollToTodayOrTop(scrollProxy: scrollProxy)
-
-          // Auto-select today on launch
-          let currentYear = Calendar.current.component(.year, from: Date())
-          if dataProvider.selectedYear == currentYear {
+          if dataProvider.selectedYear == Calendar.current.component(.year, from: Date()) {
             let targetId = dataProvider.getRelevantDateId(for: Date())
-            if let item = dataProvider.getItem(from: targetId) {
-              selectDateItem(item: item, scrollProxy: scrollProxy)
+            if let item = dataProvider.getItem(from: targetId), let row = dataProvider.gridRow(for: targetId) {
+              dataProvider.selectDateItem(item)
+              scrollProxy.scrollTo(row, anchor: layoutSpec.splitIsResizable ? .center : selectedRowAnchor)
             }
+          } else {
+            scrollProxy.scrollTo("topSpacer", anchor: .top)
           }
         }
       }
-      .scrollDisabled(isScrubbing || isPinching)
+      .scrollDisabled(isScrubbing)
     }
   }
 
@@ -500,6 +450,7 @@ struct ContentView: View {
                   isNoteEditing = true
                 },
                 onNoteEditDismissed: {
+                  noteEditingSaveHandler = nil
                   isNoteEditing = false
                 },
                 onMoveDrawingRequested: { index in
@@ -543,8 +494,6 @@ struct ContentView: View {
               get: { dataProvider.selectedYear },
               set: { dataProvider.selectedYear = $0 }
             ),
-            viewMode: dataProvider.viewMode,
-            onToggleViewMode: { toggleViewMode(to: dataProvider.viewMode == .now ? .year : .now) },
             onSettingsAction: {
               UIApplication.shared.hideKeyboard()
               navigateToSettings = true
@@ -600,11 +549,6 @@ struct ContentView: View {
           DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
             hideDynamicIslandView = false
           }
-        }
-      }
-      .onChange(of: layoutContext.supportsYearMode) { _, isYearModeAvailable in
-        if !isYearModeAvailable, dataProvider.viewMode == .year {
-          dataProvider.toggleViewMode(to: .now)
         }
       }
 
@@ -688,7 +632,7 @@ struct ContentView: View {
             navigateToSettings = true
           },
           drawingData: dateForNotePrompt.flatMap { date in
-            entries.first(where: { $0.matches(date: date) })?.drawingData
+            DayEntry.preferredEntry(for: date, in: entries)?.drawingData
           }
         )
         .zIndex(100)
@@ -1233,137 +1177,14 @@ struct ContentView: View {
     )
   }
 
-  /// Calculate spacing between dots based on view mode
-  private func calculateSpacing(containerWidth: CGFloat, viewMode: ViewMode) -> CGFloat {
-    CalendarGridHelper.calculateSpacing(
-      containerWidth: containerWidth,
-      viewMode: viewMode,
-      horizontalPadding: layoutSpec.gridHorizontalPadding(forContainerWidth: containerWidth),
-      columns: layoutSpec.columns(for: viewMode))
-  }
-
-  // MARK: User interactions
-  private func handlePinchChanged(value: MagnificationGesture.Value) {
-    if isMovingDrawing { return }  // No view mode changes in move mode
-    if isPinching { return }
-
-    isPinching = true
-
-    // Clean up any ongoing drag gesture state when pinch begins
-    highlightedId = nil
-  }
-
-  private func handlePinchEnded(value: MagnificationGesture.Value) {
-    isPinching = false
-    highlightedId = nil
-
-    // Pinch in: switch from "now" to "year" mode
-    if value < scaleThreshold && dataProvider.viewMode == .now {
-      toggleViewMode(to: .year)
-    }
-    // Pinch out: switch from "year" to "now" mode
-    else if value > expandThreshold && dataProvider.viewMode == .year {
-      toggleViewMode(to: .now)
-    }
-  }
-
-  // MARK: - Hit Testing (O(1) Optimized)
-
-  /// Get the item id for a particular CGPoint location using pre-calculated hit testing grid
   private func getItemId(at location: CGPoint, for geometry: GeometryProxy) -> String? {
-    // Use fast O(1) lookup if grid is built
-    if let metrics = gridMetrics, !hitTestingGrid.isEmpty {
-      return getItemIdFromGrid(at: location, metrics: metrics)
-    }
-
-    // Fallback to original method and rebuild grid
-    buildHitTestingGrid(for: geometry)
-    if let metrics = gridMetrics {
-      return getItemIdFromGrid(at: location, metrics: metrics)
-    }
-
-    return getItemIdLegacy(at: location, for: geometry)
-  }
-
-  /// Fast O(1) hit testing using pre-built grid
-  private func getItemIdFromGrid(at location: CGPoint, metrics: GridMetrics) -> String? {
-    let adjustedLocation = adjustTouchLocationForGrid(location)
-    let adjustedX = adjustedLocation.x - metrics.offsetX
-    let adjustedY = adjustedLocation.y - metrics.offsetY
-
-    // Account for dot centering - dots are positioned with their centers, so we need to
-    // adjust hit testing to match. We need half spacing + half dot size + adjusted Y position
-    let spacing = calculateSpacing(containerWidth: yearGridViewSize.width, viewMode: dataProvider.viewMode)
-    let centeredY = adjustedY + (spacing / 2) + (dataProvider.viewMode.dotSize / 2)
-    let row = max(0, Int(floor(centeredY / metrics.rowHeight)))
-    let col = max(0, Int(floor(adjustedX / metrics.colWidth)))
-
-    guard row < hitTestingGrid.count,
-          col < hitTestingGrid[row].count
-    else { return nil }
-
-    return hitTestingGrid[row][col]
-  }
-
-  /// Build hit testing grid for fast lookups
-  private func buildHitTestingGrid(for geometry: GeometryProxy) {
-    let spacing = calculateSpacing(containerWidth: geometry.size.width, viewMode: dataProvider.viewMode)
-    let containerWidth =
-      geometry.size.width - (2 * layoutSpec.gridHorizontalPadding(forContainerWidth: geometry.size.width))
-    let columns = layoutSpec.columns(for: dataProvider.viewMode)
-    let totalSpacingWidth = CGFloat(columns - 1) * spacing
-    let totalDotWidth = containerWidth - totalSpacingWidth
-    let itemSpacing = totalDotWidth / CGFloat(columns)
-
-    let rowHeight = dataProvider.viewMode.dotSize + spacing
-    let colWidth = itemSpacing + spacing
-    let startX = itemSpacing / 2
-
-    // Store metrics for fast access
-    gridMetrics = GridMetrics(
-      rowHeight: rowHeight,
-      colWidth: colWidth,
-      startX: startX,
-      offsetX: startX - colWidth / 2,
-      offsetY: 0  // No additional Y offset needed since we account for header in adjustTouchLocationForGrid
-    )
-
-    // Build 2D grid accounting for leading empty slots
-    let numberOfRows = CalendarGridHelper.totalRows(
-      forItemCount: dataProvider.itemsInYear.count,
-      viewMode: dataProvider.viewMode,
-      columns: columns,
-      year: dataProvider.selectedYear
-    )
-    hitTestingGrid = Array(
-      repeating: Array(repeating: nil, count: columns), count: numberOfRows)
-
-    for (index, item) in dataProvider.itemsInYear.enumerated() {
-      // Use CalendarGridHelper for grid position (accounts for leading empty slots)
-      let (row, col) = CalendarGridHelper.gridPosition(
-        forItemIndex: index,
-        viewMode: dataProvider.viewMode,
-        columns: columns,
-        year: dataProvider.selectedYear
-      )
-      hitTestingGrid[row][col] = item.id
-    }
-  }
-
-  /// Legacy hit testing method (fallback)
-  private func getItemIdLegacy(at location: CGPoint, for geometry: GeometryProxy) -> String? {
-    let adjustedLocation = adjustTouchLocationForGrid(location)
-
-    // Use CalendarGridHelper for hit testing (handles all grid math and calendar alignment)
-    return CalendarGridHelper.itemId(
-      at: adjustedLocation,
+    CalendarGridHelper.itemId(
+      at: location,
       containerWidth: geometry.size.width,
-      viewMode: dataProvider.viewMode,
       horizontalPadding: layoutSpec.gridHorizontalPadding(forContainerWidth: geometry.size.width),
-      columns: layoutSpec.columns(for: dataProvider.viewMode),
+      columns: CalendarGridHelper.columns,
       year: dataProvider.selectedYear,
-      items: dataProvider.itemsInYear,
-      horizontalPaddingAdjustment: false  // Already adjusted by adjustTouchLocationForGrid
+      items: dataProvider.itemsInYear
     )
   }
 
@@ -1385,20 +1206,6 @@ struct ContentView: View {
     split == (layoutContext.idiom == .pad) ? $navigateToSettings : .constant(false)
   }
 
-  /// Toggle the view mode to a specific mode
-  private func toggleViewMode(to newViewMode: ViewMode) {
-    guard newViewMode == .now || layoutContext.supportsYearMode else { return }
-    let previousMode = dataProvider.viewMode.rawValue
-
-    // Use a spring animation for morphing effect
-    withAnimation(.springFkingSatifying) {
-      dataProvider.toggleViewMode(to: newViewMode)
-    }
-
-    // Track view mode change
-    AnalyticsManager.shared.trackViewModeChanged(to: newViewMode.rawValue, from: previousMode)
-  }
-
   /// The selected day's entry when it has something to share, else `nil`.
   private var shareableSelectedEntry: DayEntry? {
     guard let selectedEntry, !selectedEntry.body.isEmpty || selectedEntry.drawingData != nil else { return nil }
@@ -1417,18 +1224,6 @@ struct ContentView: View {
   private var sensorBarToolbarItems: some ToolbarContent {
     if showsSensorBarControls {
       ToolbarItemGroup(placement: .topBarTrailing) {
-        if layoutContext.supportsYearMode {
-          Button {
-            toggleViewMode(to: dataProvider.viewMode == .now ? .year : .now)
-          } label: {
-            Label(
-              "Change View Mode",
-              systemImage: dataProvider.viewMode == .now
-                ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
-          }
-          .tint(.primary)
-        }
-
         Button {
           UIApplication.shared.hideKeyboard()
           navigateToSettings = true
@@ -1458,16 +1253,7 @@ struct ContentView: View {
           let date = dataProvider.selectedDateItem?.date
     else { return }
 
-    moveSourceEntry = entry
-    moveSourceDate = date
-    moveSourceDoodleIndex = doodleIndex
-
-    // Switch to regular view if currently in minimized mode
-    if dataProvider.viewMode != .now {
-      withAnimation(.springFkingSatifying) {
-        dataProvider.toggleViewMode(to: .now)
-      }
-    }
+    moveSource = DayEntry.DrawingSlot(date: .from(date), entry: entry, index: doodleIndex)
 
     // Collapse bottom panel by clearing selection
     dataProvider.clearSelection()
@@ -1499,17 +1285,15 @@ struct ContentView: View {
       }
     }
 
-    moveSourceEntry = nil
-    moveSourceDate = nil
+    self.moveSource = nil
     moveTargetDate = nil
-    moveSourceDoodleIndex = 0
   }
 
   /// Handle a tap in move drawing mode — check if target is valid and show confirmation
   private func handleMoveModeTap(item: DateItem) {
     // A day can receive the moved doodle as long as it isn't already at the
     // per-day doodle cap.
-    let targetEntry = entries.first(where: { $0.matches(date: item.date) })
+    let targetEntry = DayEntry.preferredEntry(for: item.date, in: entries)
     if let targetEntry, !targetEntry.canAddDoodle { return }
 
     // Ignore taps on the source date itself
@@ -1530,37 +1314,30 @@ struct ContentView: View {
           let sourceDate = moveSourceDate
     else { return }
 
-    // Re-fetch source entry to ensure it's fresh
-    let freshSourceEntry = DayEntry.findOrCreate(for: sourceDate, in: modelContext)
-    let sourceIndex = moveSourceDoodleIndex
-    guard freshSourceEntry.doodles.indices.contains(sourceIndex) else {
-      // Doodle was somehow removed — exit move mode
-      exitMoveDrawingMode(reselectSource: false)
+    guard let moveSource, let freshSourceEntry = try? moveSource.moveSource(in: modelContext) else {
+      exitMoveDrawingMode(reselectSource: true)
       return
     }
+    let sourceIndex = moveSource.index
     let sourceDoodle = freshSourceEntry.doodles[sourceIndex]
 
     // 1. Get or create the target entry
     let targetEntry = DayEntry.findOrCreate(for: targetDate, in: modelContext)
-    guard targetEntry.canAddDoodle else {
-      // Target filled to the cap in the meantime — abort the move
-      exitMoveDrawingMode(reselectSource: true)
-      return
-    }
-
-    // 2. Append the doodle to the target
-    targetEntry.appendDoodle(
+    guard targetEntry.appendDoodle(
       drawingData: sourceDoodle.drawingData,
       thumbnail20: sourceDoodle.thumbnail20,
       thumbnail200: sourceDoodle.thumbnail200
-    )
+    ) else {
+      exitMoveDrawingMode(reselectSource: true)
+      return
+    }
 
     // 3. Remove the doodle from the source
     freshSourceEntry.removeDoodle(at: sourceIndex)
 
     // 4. If source entry is now empty (no doodles, no text), delete it
-    if freshSourceEntry.doodleCount == 0 && freshSourceEntry.body.isEmpty {
-      freshSourceEntry.deleteAllForSameDate(in: modelContext)
+    if freshSourceEntry.isEmpty {
+      modelContext.delete(freshSourceEntry)
     }
 
     // 5. Save
@@ -1585,10 +1362,8 @@ struct ContentView: View {
     withAnimation(.springFkingSatifying) {
       isMovingDrawing = false
     }
-    moveSourceEntry = nil
-    moveSourceDate = nil
+    self.moveSource = nil
     moveTargetDate = nil
-    moveSourceDoodleIndex = 0
 
     // Select the target date to show the moved drawing
     if let scrollProxy {
@@ -1620,15 +1395,16 @@ struct ContentView: View {
     // When centering with bottom view visible, offset downward to account for the header overlay
     // so the item lands at the true visual center of the unobscured area.
     // Only apply when the top view is compressed (bottom view shown), not at fullscreen.
-    let effectiveAnchor: UnitPoint?
-    if anchor == .center, isBottomViewVisible, yearGridViewSize.height > 0 {
-      effectiveAnchor = UnitPoint(x: 0.5, y: 0.5 + (headerHeight - 40) / (2 * yearGridViewSize.height) )
-    } else {
-      effectiveAnchor = anchor
-    }
+    guard let row = dataProvider.gridRow(for: itemId) else { return }
+    let effectiveAnchor = anchor == .center && isBottomViewVisible ? selectedRowAnchor : anchor
     withAnimation(.springFkingSatifying) {
-      scrollProxy.scrollTo(itemId, anchor: effectiveAnchor)
+      scrollProxy.scrollTo(row, anchor: effectiveAnchor)
     }
+  }
+
+  private var selectedRowAnchor: UnitPoint {
+    guard yearGridViewSize.height > 0 else { return .center }
+    return UnitPoint(x: 0.5, y: 0.5 + (headerHeight - 40) / (2 * yearGridViewSize.height))
   }
 
   /// Scrolls to today's date or first day of year
@@ -1641,7 +1417,9 @@ struct ContentView: View {
         scrollProxy.scrollTo("topSpacer", anchor: .top)
       } else {
         let targetId = dataProvider.getRelevantDateId(for: Date())
-        scrollProxy.scrollTo(targetId, anchor: .center)
+        if let row = dataProvider.gridRow(for: targetId) {
+          scrollProxy.scrollTo(row, anchor: .center)
+        }
       }
     }
   }
@@ -1687,7 +1465,7 @@ struct ContentView: View {
     else { return }
 
     // Get the entry for this date
-    let entry = entries.first(where: { $0.matches(date: date) })
+    let entry = DayEntry.preferredEntry(for: date, in: entries)
 
     // Check if the entry now has drawing data (user actually saved something new)
     let entryHasDrawingNow = entry?.drawingData != nil
@@ -1714,29 +1492,17 @@ struct ContentView: View {
   private func saveNoteForEntry(note: String) {
     guard let date = dateForNotePrompt else { return }
 
-    // Find or create entry for this date
-    let entryToUpdate = DayEntry.findOrCreate(for: date, in: modelContext)
-    entryToUpdate.body = note
-
-    try? modelContext.save()
-
-    // Sync note to widgets
-    WidgetHelper.shared.scheduleWidgetDataUpdate(in: modelContext)
+    let draft = DayEntry.NoteDraft(
+      date: date, entry: DayEntry.preferredEntry(for: date, in: entries), initialText: "")
+    if (try? draft.save(note, in: modelContext)) == true {
+      WidgetHelper.shared.scheduleWidgetDataUpdate(in: modelContext)
+    }
 
     // Defer clearing until after the popup's dismiss animation completes,
     // so the doodle preview keeps its drawing data while the dialog animates out.
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
       dateForNotePrompt = nil
     }
-  }
-
-  /// Adjusts the touch location from the parent coordinate system to the grid's coordinate system
-  private func adjustTouchLocationForGrid(_ location: CGPoint) -> CGPoint {
-    // Adjust for the header height and horizontal padding
-    return CGPoint(
-      x: location.x - layoutSpec.gridHorizontalPadding(forContainerWidth: yearGridViewSize.width),
-      y: location.y
-    )
   }
 }
 
@@ -1748,6 +1514,14 @@ struct ContentView: View {
 }
 
 private extension View {
+  @ViewBuilder func initialGridPosition(for year: Int) -> some View {
+    if #available(iOS 18, *) {
+      defaultScrollAnchor(CalendarGridHelper.initialScrollAnchor(for: year), for: .initialOffset)
+    } else {
+      self
+    }
+  }
+
   /// Remove the title from the navigation bar, keeping it as the back button's
   /// label on pushed screens. Before iOS 18 the bar is never shown, so this
   /// returns the view unchanged.

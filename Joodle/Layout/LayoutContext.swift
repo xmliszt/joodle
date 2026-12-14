@@ -80,8 +80,6 @@ struct LayoutContext: Equatable {
 
   var isLandscape: Bool { size.width > size.height }
 
-  var supportsYearMode: Bool { idiom != .pad }
-
   /// The largest corner radius, for surfaces that take one device-derived
   /// radius rather than hugging a specific corner.
   var displayCornerRadius: CGFloat { cornerRadii.maxRadius }

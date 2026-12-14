@@ -15,7 +15,6 @@ enum TutorialStepType: String, CaseIterable, Identifiable {
     case quickSwitchToday  // Double-tap center handle to navigate to today
     case drawAndEdit       // Combined: open canvas + draw/edit (replaces openCanvas + drawOnCanvas)
     case cameraReference   // Use camera as a tracing reference
-    case switchViewMode
     case switchYear
     case addReminder
     case moveDrawing       // Move a doodle to a different date
@@ -28,7 +27,6 @@ enum TutorialStepType: String, CaseIterable, Identifiable {
         case .quickSwitchToday: return "Quick Travel to Today"
         case .drawAndEdit: return "Draw and Edit Joodle"
         case .cameraReference: return "Trace Doodle From Camera"
-        case .switchViewMode: return "Change View Mode"
         case .switchYear: return "Navigate Years"
         case .addReminder: return "Set an Anniversary Alarm"
         case .moveDrawing: return "Move a Doodle"
@@ -41,7 +39,6 @@ enum TutorialStepType: String, CaseIterable, Identifiable {
         case .quickSwitchToday: return "hand.tap"
         case .drawAndEdit: return "paintbrush.pointed"
         case .cameraReference: return "camera"
-        case .switchViewMode: return "rectangle.compress.vertical"
         case .switchYear: return "calendar"
         case .addReminder: return "alarm"
         case .moveDrawing: return "arrow.up.right.square"
@@ -90,7 +87,6 @@ enum TutorialHighlightAnchor: Equatable {
 /// Identifiers for buttons that can be highlighted
 enum TutorialButtonId: String {
     case paintButton = "tutorial.paintButton"
-    case viewModeButton = "tutorial.viewModeButton"
     case yearSelector = "tutorial.yearSelector"
     case bellIcon = "tutorial.bellIcon"
     case centerHandle = "tutorial.centerHandle"
@@ -106,8 +102,6 @@ enum TutorialEndCondition: Equatable {
     case scrubEnded
     case buttonTapped(id: TutorialButtonId)   // When a specific button is tapped
     case viewDismissed(viewId: String)
-    case viewModeChanged(to: ViewMode)
-    case pinchGestureCompleted
     case yearChanged
     case sheetDismissed
     case doubleTapCompleted                   // When double-tap gesture completes
@@ -124,7 +118,6 @@ enum TutorialPrerequisite {
     case ensureFutureYear
     case populateAnniversaryEntry
     case openEntryEditingView
-    case clearSelectionAndScroll  // Deselect entry and scroll grid
     case navigateToToday          // Scroll to today and select it (simulates double-tap effect)
     case prepareForMoveDrawing    // Return to current year with today's drawing, then enter move mode
     case prepareForCameraReference // Select today's empty entry so canvas opens without an existing drawing
@@ -162,8 +155,6 @@ enum TooltipPosition {
 
 /// Types of gesture hints that can be displayed
 enum GestureHintType: Equatable {
-    case pinchOut
-    case pinchIn
     case tapAndHold
     case swipe(direction: SwipeDirection)
 

@@ -49,11 +49,6 @@ struct LayoutSpecTests {
     }
   }
 
-  @Test func aCompactIPadStillHidesTheMinimizedYearMode() {
-    #expect(!LayoutPreset.splitViewThird.context.supportsYearMode)
-    #expect(LayoutPreset.iPhoneSE.context.supportsYearMode)
-  }
-
   // MARK: - Hardware: cutout
 
   @Test func islandDevicesGetACenteredPillFromTheMetricsTable() throws {
@@ -215,21 +210,15 @@ struct LayoutSpecTests {
     #expect(spec.splitAxis == .vertical)
   }
 
-  // MARK: - Columns and canvas display side
-
-  @Test func phonesKeepSixteenYearColumnsAndTheStockCanvas() {
+  @Test func phonesKeepTheStockCanvas() {
     let spec = LayoutSpec.resolve(LayoutPreset.iPhone17.context)
-    #expect(spec.columns(for: .now) == 7)
-    #expect(spec.columns(for: .year) == 16)
     #expect(spec.canvasDisplaySide(containerWidth: 374) == CANVAS_SIZE)
     #expect(spec.canvasDisplaySide(containerWidth: 900) == CANVAS_SIZE)
   }
 
-  @Test func wideShapesGetMoreYearColumnsAndALargerCanvas() {
+  @Test func wideShapesGetALargerCanvas() {
     let context = LayoutPreset.duoInnerLandscape.context
     let spec = LayoutSpec.resolve(context)
-    #expect(spec.columns(for: .now) == 7)  // a week is a week
-    #expect(spec.columns(for: .year) == 24)
     #expect(spec.canvasDisplaySide(containerWidth: 480) == 448)
     #expect(spec.canvasDisplaySide(containerWidth: 300) == 268)
     #expect(spec.canvasDisplaySide(containerWidth: 420) == 388)
@@ -279,12 +268,19 @@ struct LayoutSpecTests {
     #expect(phoneSpec.onboardingCanvasSide(in: CGSize(width: 402, height: 781), horizontalPadding: 24) == CANVAS_SIZE)
   }
 
-  @Test func gridHelperHonorsTheColumnCount() {
-    let position = CalendarGridHelper.gridPosition(forItemIndex: 30, viewMode: .year, columns: 24, year: 2026)
-    #expect(position.row == 1)
-    #expect(position.col == 6)
-    #expect(CalendarGridHelper.totalRows(forItemCount: 365, viewMode: .year, columns: 24, year: 2026) == 16)
-    #expect(CalendarGridHelper.itemIndex(forRow: 1, col: 6, viewMode: .year, columns: 24, year: 2026) == 30)
+  @Test func calendarRowsCoverEveryDay() {
+    let columns = CalendarGridHelper.columns
+    #expect(columns == 7)
+    for (year, count) in [(2026, 365), (2028, 366)] {
+      let rows = CalendarGridHelper.totalRows(forItemCount: count, columns: columns, year: year)
+      for index in 0..<count {
+        let position = CalendarGridHelper.gridPosition(forItemIndex: index, columns: columns, year: year)
+        #expect(position.row < rows)
+        #expect(CalendarGridHelper.itemIndex(
+          forRow: position.row, col: position.col, columns: columns, year: year
+        ) == index)
+      }
+    }
   }
 
   // MARK: - Motion

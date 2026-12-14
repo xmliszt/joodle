@@ -98,21 +98,15 @@ enum TutorialDefinitions {
     isPremiumFeature: false
   )
   
-  /// Tutorial for viewing weekday in "Normal" view mode
   static let weekdayLabelView = TutorialData(
     id: "weekday-label-view",
     title: "Quick Peek at Weekday Labels",
     icon: "w.square",
-    shortDescription: "Learn how to get a quick peek at the weekday labels in \"Normal\" view mode",
+    shortDescription: "Learn how to get a quick peek at the weekday labels",
     screenshots: [
-      ScreenshotItem(urlString: "https://joodle.liyuxuan.dev/tutorials/QuickPeekWeekdayLabel1.png", dots: [TapDot(x: 520, y: 163)]),
-      ScreenshotItem(urlString: "https://joodle.liyuxuan.dev/tutorials/QuickPeekWeekdayLabel2.png"),
-      ScreenshotItem(urlString: "https://joodle.liyuxuan.dev/tutorials/QuickPeekWeekdayLabel3.png"),
-      ScreenshotItem(urlString: "https://joodle.liyuxuan.dev/tutorials/QuickPeekWeekdayLabel4.png", dots: [TapDot(x: 376, y: 163)]),
-      ScreenshotItem(urlString: "https://joodle.liyuxuan.dev/tutorials/QuickPeekWeekdayLabel5.png", dots: [TapDot(x: 408, y: 613)]),
-      ScreenshotItem(urlString: "https://joodle.liyuxuan.dev/tutorials/QuickPeekWeekdayLabel6.png", dots: [TapDot(x: 405, y: 697)])
+      ScreenshotItem(urlString: "https://joodle.liyuxuan.dev/tutorials/QuickPeekWeekdayLabel5.png", dots: [TapDot(x: 408, y: 613)])
     ],
-    description: "Swtich to \"Normal\" view mode, then scroll to the top of the grid, continue to scroll and you should see the weekday labels. To change the Start of Week, go to \"Settings\" > \"General\" > \"Customization\" > \"Start of Week\"."
+    description: "Pull down at the top of the grid to see the weekday labels. To change the Start of Week, go to \"Settings\" > \"General\" > \"Customization\" > \"Start of Week\"."
   )
   
   /// Tutorial for TestFlight user only: how to redeem a promo code

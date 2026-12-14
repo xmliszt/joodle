@@ -66,29 +66,6 @@ struct TutorialSteps {
 
     /// Steps that come after the camera-reference tutorial inside onboarding.
     private static let postCameraOnboardingSteps: [TutorialStepConfig] = [
-        // Step 4a: Switch View Mode (button tap)
-        TutorialStepConfig(
-            type: .switchViewMode,
-            highlightAnchor: .button(id: .viewModeButton),
-            tooltip: TutorialTooltip(
-                message: "Tap to switch to minimized view to see the whole year",
-                position: .below
-            ),
-            endCondition: .viewModeChanged(to: .year)
-        ),
-
-        // Step 4b: Switch View Mode (pinch gesture)
-        TutorialStepConfig(
-            type: .switchViewMode,
-            highlightAnchor: .gesture(type: .pinchOut),
-            tooltip: TutorialTooltip(
-                message: "Pinch outward to zoom back to normal view",
-                position: .auto
-            ),
-            endCondition: .pinchGestureCompleted,
-            prerequisiteSetup: .clearSelectionAndScroll
-        ),
-
         // Step 5: Switch Year
         TutorialStepConfig(
             type: .switchYear,

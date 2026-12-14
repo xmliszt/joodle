@@ -34,79 +34,54 @@ class WidgetHelper {
   private let startOfWeekKey = "widgetStartOfWeek"
   private let appLanguageKey = "widgetAppLanguage"
 
-  // MARK: - File-Based Drawing Storage
+  private let entryWriteQueue = DispatchQueue(label: "dev.liyuxuan.joodle.widget-entries", qos: .utility)
 
-  /// Directory URL for individual drawing data files in the App Group shared container.
-  /// Each entry's drawing data is stored as `drawings/{dateString}.dat` to keep
-  /// UserDefaults payload small (metadata + thumbnails only).
-  private var drawingsDirectoryURL: URL? {
-    guard let containerURL = FileManager.default.containerURL(
-      forSecurityApplicationGroupIdentifier: appGroupIdentifier
-    ) else { return nil }
-    return containerURL.appendingPathComponent("drawings", isDirectory: true)
-  }
+  struct EntrySnapshot: Encodable, Sendable {
+    let dateString: String
+    let hasText: Bool
+    let hasDrawing: Bool
+    let drawingCount: Int
+    let thumbnail: Data?
+    let body: String?
+    let drawings: [Data]
 
-  /// Ensures the drawings directory exists, creating it if needed.
-  private func ensureDrawingsDirectory() -> URL? {
-    guard let dirURL = drawingsDirectoryURL else { return nil }
-    if !FileManager.default.fileExists(atPath: dirURL.path) {
-      try? FileManager.default.createDirectory(at: dirURL, withIntermediateDirectories: true)
+    enum CodingKeys: CodingKey {
+      case dateString, hasText, hasDrawing, drawingCount, thumbnail, body
     }
-    return dirURL
+
+    init(_ entry: DayEntry) {
+      dateString = entry.dateString
+      drawings = entry.doodles.map(\.drawingData)
+      drawingCount = drawings.count
+      hasDrawing = !drawings.isEmpty
+      hasText = !entry.body.isEmpty
+      body = hasText ? entry.body : nil
+      thumbnail = entry.drawingThumbnail20
+    }
   }
 
-  /// Write drawing data to the legacy per-day file (`{dateString}.dat`).
-  /// Kept for backward compatibility with readers that only know the primary doodle.
-  private func writeDrawingFile(dateString: String, data: Data) {
-    guard let dirURL = ensureDrawingsDirectory() else { return }
-    let fileURL = dirURL.appendingPathComponent("\(dateString).dat")
-    try? data.write(to: fileURL, options: .atomic)
-  }
+  static func syncDrawingFiles(_ entries: [EntrySnapshot], in directory: URL) throws {
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    var obsolete = Set(try FileManager.default.contentsOfDirectory(atPath: directory.path)
+      .filter { $0.hasSuffix(".dat") })
 
-  /// Write drawing data to a per-slot file (`{dateString}-{index}.dat`) for one of a day's doodles.
-  private func writeDrawingFile(dateString: String, index: Int, data: Data) {
-    guard let dirURL = ensureDrawingsDirectory() else { return }
-    let fileURL = dirURL.appendingPathComponent("\(dateString)-\(index).dat")
-    try? data.write(to: fileURL, options: .atomic)
-  }
+    func write(_ data: Data, named name: String) throws {
+      obsolete.remove(name)
+      let url = directory.appendingPathComponent(name)
+      guard (try? Data(contentsOf: url)) != data else { return }
+      try data.write(to: url, options: .atomic)
+    }
 
-  /// Remove the drawing file for a specific date entry.
-  private func removeDrawingFile(dateString: String) {
-    guard let dirURL = drawingsDirectoryURL else { return }
-    let fileURL = dirURL.appendingPathComponent("\(dateString).dat")
-    try? FileManager.default.removeItem(at: fileURL)
-  }
-
-  /// Remove orphan drawing files that are no longer present in the entries set.
-  ///
-  /// A day may have both a legacy `{dateString}.dat` file and per-slot
-  /// `{dateString}-{i}.dat` files. `validDrawingCounts` maps each still-present
-  /// dateString to its current doodle count; files for absent days, and per-slot
-  /// files whose index is now beyond the day's count (it shrank), are deleted.
-  private func cleanupOrphanDrawingFiles(validDrawingCounts: [String: Int]) {
-    guard let dirURL = drawingsDirectoryURL else { return }
-    guard let files = try? FileManager.default.contentsOfDirectory(atPath: dirURL.path) else { return }
-    for filename in files where filename.hasSuffix(".dat") {
-      let base = String(filename.dropLast(4)) // remove ".dat"
-      // A dateString is exactly "yyyy-MM-dd" (3 dash-separated parts). A per-slot
-      // filename adds a trailing "-{index}", giving 4 parts — so split on "-" to
-      // recover the date key rather than naively stripping the last "-<number>"
-      // (which would clobber the day component).
-      let parts = base.split(separator: "-")
-      let isValid: Bool = {
-        if parts.count == 4, let slotIndex = Int(parts[3]) {
-          let dateString = parts.prefix(3).joined(separator: "-")
-          guard let count = validDrawingCounts[dateString] else { return false }
-          return slotIndex < count
-        } else if parts.count == 3 {
-          return validDrawingCounts[base] != nil
+    for entry in entries {
+      for (index, data) in entry.drawings.enumerated() {
+        try write(data, named: "\(entry.dateString)-\(index).dat")
+        if index == 0 {
+          try write(data, named: "\(entry.dateString).dat")
         }
-        return false
-      }()
-      if !isValid {
-        let fileURL = dirURL.appendingPathComponent(filename)
-        try? FileManager.default.removeItem(at: fileURL)
       }
+    }
+    for name in obsolete {
+      try FileManager.default.removeItem(at: directory.appendingPathComponent(name))
     }
   }
 
@@ -280,97 +255,33 @@ class WidgetHelper {
 
   // MARK: - Widget Data (Entries)
 
-  /// Update widget data with current entries from SwiftData and reload widget timelines
-  ///
-  /// This method:
-  /// 1. Converts DayEntry objects to WidgetEntryData (excluding 200px thumbnails for memory efficiency)
-  /// 2. Saves the data to shared UserDefaults accessible by the widget
-  /// 3. Optionally triggers widget timeline reload to display updated data
-  ///
-  /// - Parameters:
-  ///   - entries: Array of DayEntry objects from SwiftData
-  ///   - reload: When `true` (default), immediately reloads all widget timelines.
-  ///     Pass `false` when batching multiple data writes before a single manual reload.
   @MainActor func updateWidgetData(with entries: [DayEntry], reload: Bool = true) {
-    guard let sharedDefaults = UserDefaults(suiteName: appGroupIdentifier) else {
-      print("Failed to access shared UserDefaults for widget")
-      return
-    }
+    let entriesByDate = DayEntry.entriesByDate(entries)
+    let snapshots = entriesByDate.values.map(EntrySnapshot.init)
+    let write: @Sendable () -> Void = { [appGroupIdentifier, entriesKey] in
+      guard let sharedDefaults = UserDefaults(suiteName: appGroupIdentifier),
+        let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupIdentifier)
+      else { return }
 
-    // Track each valid day's doodle count to clean up orphan drawing files afterwards
-    var validDrawingCounts: [String: Int] = [:]
-
-    // Convert DayEntry to widget-compatible dictionaries
-    // Drawing data is stored as individual files in the App Group container (not in UserDefaults)
-    // to keep the payload well under the ~4 MB practical limit.
-    // Use dateString which is timezone-agnostic (the SINGLE SOURCE OF TRUTH)
-    let widgetEntries: [[String: Any]] = entries.map { entry in
-      let doodles = entry.doodles
-      let hasDrawing = entry.drawingData != nil && !(entry.drawingData?.isEmpty ?? true)
-      var dict: [String: Any] = [
-        "dateString": entry.dateString,
-        "hasText": !entry.body.isEmpty,
-        "hasDrawing": hasDrawing,
-        "drawingCount": doodles.count,
-      ]
-      // Write each doodle to its per-slot file; also mirror the primary (slot 0) to
-      // the legacy `{dateString}.dat` path for readers that only know one doodle.
-      for (index, doodle) in doodles.enumerated() {
-        writeDrawingFile(dateString: entry.dateString, index: index, data: doodle.drawingData)
-        if index == 0 {
-          writeDrawingFile(dateString: entry.dateString, data: doodle.drawingData)
+      do {
+        let data = try JSONEncoder().encode(snapshots.sorted { $0.dateString < $1.dateString })
+        try Self.syncDrawingFiles(snapshots, in: container.appendingPathComponent("drawings", isDirectory: true))
+        sharedDefaults.set(data, forKey: entriesKey)
+        sharedDefaults.synchronize()
+        if reload {
+          for kind in Self.allWidgetKinds {
+            WidgetCenter.shared.reloadTimelines(ofKind: kind)
+          }
         }
+      } catch {
+        NSLog("Widget entry refresh failed: %@", error.localizedDescription)
       }
-      if !doodles.isEmpty {
-        validDrawingCounts[entry.dateString] = doodles.count
-      }
-      // Thumbnails stay in UserDefaults — they're only ~3 KB each
-      if let thumbnail = entry.drawingThumbnail20 {
-        dict["thumbnail"] = thumbnail
-      }
-      if !entry.body.isEmpty {
-        dict["body"] = entry.body
-      }
-      return dict
     }
 
-    // Clean up orphan drawing files for entries that no longer exist or shrank
-    cleanupOrphanDrawingFiles(validDrawingCounts: validDrawingCounts)
-
-    // Convert to Codable format for storage (no drawingData — it's in files now)
-    struct WidgetEntryStorage: Codable {
-      let dateString: String
-      let hasText: Bool
-      let hasDrawing: Bool
-      let drawingCount: Int
-      let thumbnail: Data?
-      let body: String?
-    }
-
-    let storageEntries = widgetEntries.map { dict in
-      WidgetEntryStorage(
-        dateString: dict["dateString"] as? String ?? "",
-        hasText: dict["hasText"] as? Bool ?? false,
-        hasDrawing: dict["hasDrawing"] as? Bool ?? false,
-        drawingCount: dict["drawingCount"] as? Int ?? 0,
-        thumbnail: dict["thumbnail"] as? Data,
-        body: dict["body"] as? String
-      )
-    }
-
-    // Encode and save to shared UserDefaults (metadata + thumbnails only)
-    do {
-      let data = try JSONEncoder().encode(storageEntries)
-
-      sharedDefaults.set(data, forKey: entriesKey)
-      sharedDefaults.synchronize()
-
-      if reload {
-        // All widgets depend on entry data
-        reloadAllWidgets()
-      }
-    } catch {
-      print("Failed to encode widget entries: \(error)")
+    if UIApplication.shared.applicationState == .background {
+      entryWriteQueue.sync(execute: write)
+    } else {
+      entryWriteQueue.async(execute: write)
     }
   }
 

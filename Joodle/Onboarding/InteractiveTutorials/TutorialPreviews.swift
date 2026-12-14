@@ -39,16 +39,6 @@ import SwiftUI
     )
 }
 
-#Preview("Step 3: View Mode") {
-    let viewModel = OnboardingViewModel()
-    viewModel.firstJoodleData = PLACEHOLDER_DATA
-    return InteractiveTutorialView(
-        viewModel: viewModel,
-        singleStepMode: true,
-        startingStepType: .switchViewMode
-    )
-}
-
 #Preview("Step 4: Year Switch") {
     let viewModel = OnboardingViewModel()
     viewModel.firstJoodleData = PLACEHOLDER_DATA
@@ -77,10 +67,6 @@ import SwiftUI
 
 #Preview("Overlay: Draw and Edit") {
     TutorialOverlayPreviewContainer(step: .drawAndEdit)
-}
-
-#Preview("Overlay: View Mode Button") {
-    TutorialOverlayPreviewContainer(step: .switchViewMode)
 }
 
 #Preview("Overlay: Year Switch") {
@@ -248,9 +234,7 @@ struct MockUIElementsView: View {
     ScrollView {
         VStack(spacing: 40) {
             ForEach([
-                GestureHintType.pinchOut,
-                .pinchIn,
-                .tapAndHold,
+                GestureHintType.tapAndHold,
                 .swipe(direction: .up),
                 .swipe(direction: .left)
             ], id: \.self) { gestureType in
@@ -351,7 +335,6 @@ struct MockUIElementsView: View {
 
                 Group {
                     Text("Year: \(store.selectedYear, format: .number.grouping(.never))")
-                    Text("View Mode: \(store.viewMode == .now ? "Normal" : "Year")")
                     Text("Entries: \(store.entries.count, format: .number.grouping(.never))")
                     Text("Selected: \(store.selectedDateItem?.date.formatted() ?? "None")")
                 }
@@ -385,10 +368,6 @@ struct MockUIElementsView: View {
                             body: "Test entry"
                         )
                         store.addEntry(entry)
-                    }
-
-                    Button("Toggle Mode") {
-                        store.viewMode = store.viewMode == .now ? .year : .now
                     }
 
                     Button("Reset") {
@@ -471,8 +450,6 @@ private func anchorDescription(_ anchor: TutorialHighlightAnchor) -> String {
         return "Grid[\(offset)]"
     case .gesture(let type):
         switch type {
-        case .pinchOut: return "Pinch Out"
-        case .pinchIn: return "Pinch In"
         case .tapAndHold: return "Tap & Hold"
         case .swipe(let dir):
             switch dir {
@@ -498,8 +475,6 @@ private func endDescription(_ condition: TutorialEndCondition) -> String {
         let shortId = id.rawValue.split(separator: ".").last ?? ""
         return "Tap: \(shortId)"
     case .viewDismissed(let id): return "Dismiss: \(id)"
-    case .viewModeChanged(let mode): return "Mode → \(mode == .now ? "Normal" : "Year")"
-    case .pinchGestureCompleted: return "Pinch Done"
     case .yearChanged: return "Year Changes"
     case .sheetDismissed: return "Sheet Closes"
     case .doubleTapCompleted: return "Double Tap"

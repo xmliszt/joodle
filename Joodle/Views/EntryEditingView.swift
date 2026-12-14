@@ -241,7 +241,7 @@ struct EntryEditingView: View {
 
   private var selectedEntrySignature: String {
     guard let entry = selectedEntry else { return "nil" }
-    return "\(entry.dateString)::\(entry.body)::\(entry.drawingData?.hashValue ?? 0)"
+    return "\(ObjectIdentifier(entry))::\(entry.dateString)::\(entry.body)::\(entry.drawingData?.hashValue ?? 0)"
   }
 
   private func setEditingNotePresented(_ value: Bool) {
@@ -251,13 +251,18 @@ struct EntryEditingView: View {
       isEditingNote = value
     }
     if value {
+      guard let date else { return }
+      let draft = DayEntry.NoteDraft(date: date, entry: entry, initialText: textContent)
       onNoteEditRequested?(textContent) { text in
-        textContent = text
-        guard let date else { return }
         if isMockMode {
+          textContent = text
           saveMockNote(text: text, for: date)
         } else {
-          saveNote(text: text, for: date)
+          if (try? draft.save(text, in: modelContext)) == true {
+            WidgetHelper.shared.scheduleWidgetDataUpdate(in: modelContext)
+          }
+          entry = fetchEntry(for: date)
+          textContent = entry?.body ?? ""
         }
         setEditingNotePresented(false)
       }
@@ -499,16 +504,7 @@ struct EntryEditingView: View {
         // Then start timer
         startTimerIfNeeded()
       }
-      .onChange(of: date ?? nil) { oldValue, newValue in
-        // Save old content first if any
-        if !textContent.isEmpty, let oldDate = oldValue {
-          if isMockMode {
-            saveMockNote(text: textContent, for: oldDate)
-          } else {
-            saveNote(text: textContent, for: oldDate)
-          }
-        }
-
+      .onChange(of: date) { _, newValue in
         // Close popup if open
         setEditingNotePresented(false)
 
@@ -573,11 +569,11 @@ struct EntryEditingView: View {
         guard isTimerActive && needsRealTimeUpdates else { return }
         currentTime = Date()
       }
-      .confirmationDialog("Delete Note", isPresented: $showDeleteConfirmation) {
+      .confirmationDialog("Delete Day Entry", isPresented: $showDeleteConfirmation) {
         Button("Delete", role: .destructive, action: deleteEntry)
         Button("Cancel", role: .cancel) {}
       } message: {
-        Text("Delete this note? This cannot be undone.")
+        Text("Delete all notes and doodles for this day? This cannot be undone.")
       }
       .confirmationDialog(
         "Delete Doodle",
@@ -856,7 +852,7 @@ private func fetchEntry(for date: Date) -> DayEntry? {
   }
   let descriptor = FetchDescriptor<DayEntry>(predicate: predicate)
   guard let results = try? modelContext.fetch(descriptor) else { return nil }
-  return results.first(where: { ($0.drawingData != nil && !$0.drawingData!.isEmpty) || !$0.body.isEmpty }) ?? results.first
+  return results.min(by: DayEntry.prefers)
 }
 
 /// Start the timer if needed
@@ -892,12 +888,8 @@ private func deleteDoodle(at index: Int) {
 
   entry.removeDoodle(at: index)
 
-  if entry.doodleCount == 0 && entry.body.isEmpty {
-    entry.deleteAllForSameDate(in: modelContext)
-    self.entry = nil
-  } else {
-    try? modelContext.save()
-  }
+  entry.saveOrDeleteIfEmpty(in: modelContext)
+  if entry.modelContext == nil { self.entry = nil }
 
   // Keep the carousel index within the new page range.
   let remaining = self.entry?.doodleCount ?? 0
@@ -944,53 +936,6 @@ func saveMockNote(text: String, for date: Date) {
   }
 }
 
-func saveNote(text: String, for date: Date) {
-  // Skip in mock mode
-  guard !isMockMode else { return }
-
-  // If text is empty and no existing entry, don't create an empty entry
-  if text.isEmpty && entry == nil {
-    return
-  }
-
-  // If we have an existing entry, update it
-  if let existingEntry = entry {
-    // Skip save if text hasn't changed - avoids unnecessary widget sync and main thread work
-    let hasDrawing = existingEntry.drawingData != nil && !existingEntry.drawingData!.isEmpty
-    if existingEntry.body == text {
-      return
-    }
-
-    existingEntry.body = text
-
-    // If entry is now empty (no text and no drawing), delete it entirely
-    if text.isEmpty && !hasDrawing {
-      existingEntry.deleteAllForSameDate(in: modelContext)
-      self.entry = nil
-
-      // Sync deletion to widgets
-      WidgetHelper.shared.scheduleWidgetDataUpdate(in: modelContext)
-      return
-    }
-
-    try? modelContext.save()
-
-    // Sync updated text to widgets
-    WidgetHelper.shared.scheduleWidgetDataUpdate(in: modelContext)
-    return
-  }
-
-  // We have text to save - use findOrCreate to get the single entry for this date
-  let entryToUpdate = DayEntry.findOrCreate(for: date, in: modelContext)
-  entryToUpdate.body = text
-  self.entry = entryToUpdate
-
-  // Save the context to persist changes
-  try? modelContext.save()
-
-  // Sync new text entry to widgets
-  WidgetHelper.shared.scheduleWidgetDataUpdate(in: modelContext)
-}
 }
 
 // MARK: - DoodleCardView

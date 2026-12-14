@@ -23,6 +23,25 @@ extension EnvironmentValues {
   @Entry var forcesWiggleAnimation: Bool = false
 }
 
+@MainActor
+final class DrawingThumbnailCache {
+  static let shared = DrawingThumbnailCache()
+  private let images = NSCache<NSData, UIImage>()
+
+  init() {
+    images.countLimit = 100
+    images.totalCostLimit = 96 * 1024 * 1024
+  }
+
+  func image(for data: Data) -> UIImage? {
+    let key = data as NSData
+    if let image = images.object(forKey: key) { return image }
+    guard let image = UIImage(data: data), let cgImage = image.cgImage else { return nil }
+    images.setObject(image, forKey: key, cost: cgImage.bytesPerRow * cgImage.height + data.count)
+    return image
+  }
+}
+
 struct DrawingDisplayView: View {
   let entry: DayEntry?
   /// When set, renders this specific doodle instead of the entry's primary
@@ -123,7 +142,8 @@ struct DrawingDisplayView: View {
     animateDrawing: Bool = false,
     looping: Bool = false,
     strokeMultiplier: CGFloat = 1.0,
-    immediateAppear: Bool = false
+    immediateAppear: Bool = false,
+    skipAppearAnimation: Bool = false
   ) {
     self.entry = entry
     self.doodle = doodle
@@ -137,7 +157,7 @@ struct DrawingDisplayView: View {
     self.looping = looping
     self.strokeMultiplier = strokeMultiplier
     self.immediateAppear = immediateAppear
-    _isVisible = State(initialValue: immediateAppear)
+    _isVisible = State(initialValue: immediateAppear || skipAppearAnimation)
 
     // Pre-load drawing paths eagerly for off-screen rendering so the Canvas
     // has data on the very first render pass (no need to wait for .onAppear)
@@ -149,7 +169,6 @@ struct DrawingDisplayView: View {
 
   /// The drawing bytes to render — the injected doodle's, else the entry's primary.
   private var resolvedDrawingData: Data? { doodle?.drawingData ?? entry?.drawingData }
-  private var resolvedThumbnail20: Data? { doodle != nil ? doodle?.thumbnail20 : entry?.drawingThumbnail20 }
   private var resolvedThumbnail200: Data? { doodle != nil ? doodle?.thumbnail200 : entry?.drawingThumbnail200 }
 
   /// Whether the experimental wigglypaint boil should drive this drawing.
@@ -246,8 +265,8 @@ struct DrawingDisplayView: View {
           .blur(radius: isVisible ? 0 : 5)
         } else {
           // Static canvas when not animating - no TimelineView updates
-          Canvas { context, size in
-            renderStaticDrawing(context: &context, size: size)
+          Canvas { [pathsWithMetadata] context, _ in
+            renderStaticDrawing(pathsWithMetadata, context: &context)
           }
           .frame(width: displaySize * scale, height: displaySize * scale)
           .scaleEffect(isVisible ? 1.0 : 0.9)
@@ -279,12 +298,6 @@ struct DrawingDisplayView: View {
         hasAnimatedDrawing = false
         drawingProgress = 0.0
         startDrawingAnimationIfNeeded()
-      }
-    }
-    .onChange(of: resolvedThumbnail20) { _, _ in
-      // Reload thumbnail when it's updated
-      if useThumbnail {
-        loadDrawingData()
       }
     }
     .onChange(of: resolvedThumbnail200) { _, _ in
@@ -540,7 +553,7 @@ struct DrawingDisplayView: View {
   }
 
   /// Render static drawing without TimelineView updates
-  private func renderStaticDrawing(context: inout GraphicsContext, size: CGSize) {
+  private func renderStaticDrawing(_ paths: [PathWithMetadata], context: inout GraphicsContext) {
     // Calculate scale from canvas size (300x300) to display size
     let canvasScale = (displaySize * scale) / CANVAS_SIZE
 
@@ -548,7 +561,7 @@ struct DrawingDisplayView: View {
     context.scaleBy(x: canvasScale, y: canvasScale)
 
     // Render all paths at 100% progress
-    for pathWithMetadata in pathsWithMetadata {
+    for pathWithMetadata in paths {
       let path = pathWithMetadata.path
 
       if pathWithMetadata.metadata.isDot {
@@ -576,18 +589,8 @@ struct DrawingDisplayView: View {
     }
 
     if useThumbnail {
-      // Select appropriate thumbnail based on display size
-      let thumbnailData: Data?
-      if displaySize <= 20 {
-        thumbnailData = resolvedThumbnail20
-      } else {
-        thumbnailData = resolvedThumbnail200
-      }
-
-      if let thumbnailData = thumbnailData {
-        thumbnailImage = UIImage(data: thumbnailData)
-      } else {
-        // Fallback to vector rendering if thumbnail not available
+      thumbnailImage = resolvedThumbnail200.flatMap { DrawingThumbnailCache.shared.image(for: $0) }
+      if thumbnailImage == nil {
         pathsWithMetadata = pathCache.getPathsWithMetadata(for: drawingData)
       }
     } else {
@@ -622,14 +625,14 @@ struct DrawingDisplayView: View {
 #Preview("Thumbnail Mode") {
   DrawingDisplayView(
     entry: DayEntry(body: "", createdAt: Date(), drawingData: createMockDrawingData()),
-    displaySize: 20,
+    displaySize: CalendarGridHelper.drawingSize,
     dotStyle: .present,
     accent: true,
     highlighted: true,
     scale: 1.0,
     useThumbnail: true
   )
-  .frame(width: 20, height: 20)
+  .frame(width: CalendarGridHelper.drawingSize, height: CalendarGridHelper.drawingSize)
   .background(.gray.opacity(0.1))
 }
 

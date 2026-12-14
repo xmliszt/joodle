@@ -78,9 +78,6 @@ class MockDataStore: ObservableObject {
     /// Currently selected year
     @Published var selectedYear: Int
 
-    /// Current view mode
-    @Published var viewMode: ViewMode = .now
-
     /// Currently selected date item (for entry editing)
     @Published var selectedDateItem: DateItem?
 
@@ -181,6 +178,7 @@ class MockDataStore: ObservableObject {
 
     /// Select a date
     func selectDate(_ date: Date) {
+        let date = Calendar.current.startOfDay(for: date)
         selectedDateItem = DateItem(
             id: "\(Int(date.timeIntervalSince1970))",
             date: date
@@ -281,7 +279,6 @@ class MockDataStore: ObservableObject {
         entries.removeAll()
         reminders.removeAll()
         selectedDateItem = nil
-        viewMode = .now
         showDrawingCanvas = false
         showReminderSheet = false
         isInMoveMode = false
@@ -327,12 +324,10 @@ extension MockDataStore {
     static func previewStore(
         withUserDoodle: Bool = true,
         selectedYear: Int = Calendar.current.component(.year, from: Date()),
-        viewMode: ViewMode = .now,
         hasSelectedEntry: Bool = false,
         hasAnniversaryEntry: Bool = false
     ) -> MockDataStore {
         let store = MockDataStore(initialYear: selectedYear)
-        store.viewMode = viewMode
 
         if withUserDoodle {
             store.populateUserDrawing(PLACEHOLDER_DATA)

@@ -119,8 +119,8 @@ struct FeatureIntroStepView: View {
 
 #Preview("Long Description") {
     FeatureIntroStepView(
-        title: "Share your moments",
-        description: "Share your entire year from the minimized view, or share individual days from the entry sheet",
+        title: "Quick Peek at Weekday Labels",
+        description: "Pull down at the top of the grid to see the weekday labels. To change the Start of Week, go to \"Settings\" > \"General\" > \"Customization\" > \"Start of Week\".",
         screenshots: [
             ScreenshotItem(
                 image: Image("Onboarding/WidgetHomeScreen1")

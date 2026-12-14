@@ -322,10 +322,7 @@ struct JoodleApp: App {
       var deletedCount = 0
 
       for entry in allEntries {
-        let hasDrawing = entry.drawingData != nil && !entry.drawingData!.isEmpty
-        let hasText = !entry.body.isEmpty
-
-        if !hasDrawing && !hasText {
+        if entry.isEmpty {
           context.delete(entry)
           deletedCount += 1
         }
