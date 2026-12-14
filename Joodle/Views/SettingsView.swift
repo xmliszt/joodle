@@ -210,6 +210,10 @@ struct SettingsView: View {
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.modelContext) private var modelContext
   @Environment(\.openURL) private var openURL
+#if !DEBUG
+  @Environment(\.isLayoutLabPreview) private var isLayoutLabPreview
+  @State private var showLayoutLab = false
+#endif
   @StateObject private var subscriptionManager = SubscriptionManager.shared
   @StateObject private var storeKitManager = StoreKitManager.shared
   @StateObject private var reminderManager = ReminderManager.shared
@@ -344,6 +348,20 @@ struct SettingsView: View {
       if isNonProductionEnvironment {
         betaTesterSection
       }
+#if !DEBUG
+      if !isLayoutLabPreview, let tuning = LayoutTuning.active {
+        Section {
+          Button {
+            showLayoutLab = true
+          } label: {
+            SettingsRowView(icon: "rectangle.3.group", iconColor: .indigo, title: "Layout Lab")
+          }
+          .fullScreenCover(isPresented: $showLayoutLab) {
+            LayoutLabView(tuning: tuning)
+          }
+        }
+      }
+#endif
       membershipBannerSection
       generalSection
       labSection

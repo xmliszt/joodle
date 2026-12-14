@@ -79,15 +79,9 @@ private struct LayoutContextProviderModifier: ViewModifier {
       .environment(\.layoutSpec, spec(for: context))
   }
 
-  /// In debug builds the Layout Lab's live overrides sit between the resolver
-  /// and the views, so tuning the device in hand shows up immediately.
   private func spec(for context: LayoutContext) -> LayoutSpec {
     let resolved = LayoutSpec.resolve(context)
-#if DEBUG
-    return LayoutTuning.shared.apply(resolved, for: context.layoutClass)
-#else
-    return resolved
-#endif
+    return LayoutTuning.active?.apply(resolved, for: context.layoutClass) ?? resolved
   }
 
   private var resolvedContext: LayoutContext {

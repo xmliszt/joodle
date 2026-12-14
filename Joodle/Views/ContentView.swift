@@ -16,6 +16,7 @@ struct ContentView: View {
   @Environment(\.cloudSyncManager) private var cloudSyncManager
   @Environment(\.layoutContext) private var layoutContext
   @Environment(\.layoutSpec) private var layoutSpec
+  @Environment(\.isLayoutLabPreview) private var isLayoutLabPreview
 
   @Query private var entries: [DayEntry]
   @StateObject private var subscriptionManager = SubscriptionManager.shared
@@ -1030,6 +1031,7 @@ struct ContentView: View {
       }
     }
     .onAppear {
+      guard !isLayoutLabPreview else { return }
       // Sync widget data when app launches — batch subscription + entries into one reload pass
       WidgetHelper.shared.updateSubscriptionStatus(reload: false)
       WidgetHelper.shared.updateWidgetData(in: modelContext)
@@ -1073,6 +1075,7 @@ struct ContentView: View {
       }
     }
     .onChange(of: scenePhase) { _, newPhase in
+      guard !isLayoutLabPreview else { return }
       switch newPhase {
       case .background:
         // Avoid extra fetch/write contention if CloudKit is actively syncing while backgrounding.

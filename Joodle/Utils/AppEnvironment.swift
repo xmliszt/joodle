@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import Observation
 import StoreKit
 
 /// Utility for detecting the current app environment
@@ -52,41 +53,30 @@ enum AppEnvironment {
 
     /// Whether the app is running in TestFlight
     static var isTestFlight: Bool {
-        _isTestFlightCached
-    }
-
-    /// Cached TestFlight status (updated at startup via initialize())
-    private static var _isTestFlightCached: Bool = false
-
-    /// Initialize the environment detection - call this at app launch
-    static func initialize() {
-        Task {
-            await updateTestFlightStatus()
-        }
-    }
-
-    /// Updates the TestFlight status using appropriate API for the iOS version
-    private static func updateTestFlightStatus() async {
         if #available(iOS 18.0, *) {
-            // Use modern StoreKit API for iOS 18+
-            do {
-                let verification = try await AppTransaction.shared
-                if case .verified(let transaction) = verification {
-                    let environment = transaction.environment
-                    _isTestFlightCached = (environment == .xcode || environment == .sandbox)
-                }
-            } catch {
-                // Fallback: assume not TestFlight if we can't verify
-                print("AppEnvironment: Failed to verify app transaction: \(error)")
-                _isTestFlightCached = false
+            return verifiedAppTransactionEnvironment == .sandbox || verifiedAppTransactionEnvironment == .xcode
+        }
+        return distribution.hasLegacySandboxReceipt
+    }
+
+    static var verifiedAppTransactionEnvironment: AppStore.Environment? {
+        distribution.environment
+    }
+
+    private static let distribution = AppDistribution()
+
+    static func initialize() {
+        Task { @MainActor in
+            if #unavailable(iOS 18.0) {
+                distribution.hasLegacySandboxReceipt = Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt"
             }
-        } else {
-            // Legacy method for iOS < 18
-            if let receiptURL = Bundle.main.appStoreReceiptURL {
-                _isTestFlightCached = receiptURL.lastPathComponent == "sandboxReceipt"
-            } else {
-                _isTestFlightCached = false
+            let verification = try? await AppTransaction.shared
+            guard case .verified(let transaction) = verification,
+                  transaction.bundleID == Bundle.main.bundleIdentifier else {
+                distribution.environment = nil
+                return
             }
+            distribution.environment = transaction.environment
         }
     }
 
@@ -218,4 +208,10 @@ enum AppEnvironment {
             return "star.fill"
         }
     }
+}
+
+@Observable
+private final class AppDistribution {
+    var environment: AppStore.Environment?
+    var hasLegacySandboxReceipt = false
 }

@@ -3,7 +3,6 @@
 //  Joodle
 //
 
-#if DEBUG
 import SwiftUI
 
 /// Frames `content` as one screen shape: the given context and spec in the
@@ -70,11 +69,12 @@ extension View {
       .safeAreaInset(edge: .trailing, spacing: 0) { Color.clear.frame(width: insets.trailing) }
   }
 
+#if DEBUG
   /// Previews this view as it lays out on `preset`. Pair with a preview
   /// device large enough to show the frame, or let the canvas scroll.
   func layoutPreset(_ preset: LayoutPreset) -> some View {
     let context = preset.context
     return DeviceFrame(context: context, spec: LayoutSpec.resolve(context)) { self }
   }
-}
 #endif
+}

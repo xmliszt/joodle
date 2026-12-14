@@ -8,7 +8,6 @@
 //  have been checked against the real simulator.
 //
 
-#if DEBUG
 import SwiftUI
 
 struct LayoutPreset: Identifiable, Equatable {
@@ -165,4 +164,3 @@ struct LayoutPreset: Identifiable, Equatable {
     splitViewThird,
   ]
 }
-#endif

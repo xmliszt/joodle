@@ -75,7 +75,9 @@ struct DeveloperOptionsView: View {
     }
     // Full screen so the emulated device frame can use the whole display.
     .fullScreenCover(isPresented: $showLayoutLab) {
-      LayoutLabView()
+      if let tuning = LayoutTuning.active {
+        LayoutLabView(tuning: tuning)
+      }
     }
 #endif
     .alert(

@@ -7,10 +7,8 @@
 //  controls it. The drawer, the copied hand-off block and the resolver tests
 //  all read that table, so adding a token is one case here.
 //
-//  Debug-only: release builds resolve the spec with no override layer at all.
-//
 
-#if DEBUG
+import StoreKit
 import SwiftUI
 
 enum LayoutToken: String, CaseIterable, Identifiable {
@@ -161,7 +159,21 @@ enum LayoutToken: String, CaseIterable, Identifiable {
 
 @Observable
 final class LayoutTuning {
-  static let shared = LayoutTuning()
+  static var active: LayoutTuning? {
+#if DEBUG
+    debug
+#else
+    testFlightStore(for: AppEnvironment.verifiedAppTransactionEnvironment)
+#endif
+  }
+
+  private static let debug = LayoutTuning()
+  private static let testFlight = LayoutTuning(keyPrefix: "layoutLab.testFlight")
+
+  static func testFlightStore(for verifiedEnvironment: AppStore.Environment?) -> LayoutTuning? {
+    guard verifiedEnvironment == .sandbox else { return nil }
+    return testFlight
+  }
 
   static let candidateSlots = ["A", "B", "C"]
 
@@ -175,12 +187,14 @@ final class LayoutTuning {
   var overlayVisible = false
 
   private let defaults: UserDefaults?
-  private let overridesKey = "layoutLab.overrides"
-  private let candidatesKey = "layoutLab.candidates"
+  private let overridesKey: String
+  private let candidatesKey: String
 
   /// Pass `nil` to keep a store in memory only (tests).
-  init(defaults: UserDefaults? = .standard) {
+  init(defaults: UserDefaults? = .standard, keyPrefix: String = "layoutLab") {
     self.defaults = defaults
+    overridesKey = "\(keyPrefix).overrides"
+    candidatesKey = "\(keyPrefix).candidates"
     load()
   }
 
@@ -359,4 +373,3 @@ final class LayoutTuning {
     }
   }
 }
-#endif

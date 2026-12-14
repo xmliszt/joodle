@@ -2,23 +2,18 @@
 //  LayoutLabView.swift
 //  Joodle
 //
-//  Layout workbench (Settings → Developer → Tools). Hosts the real home screen
-//  inside an emulated device frame, so any preset — iPhone Duo folded or
-//  unfolded, an iPad, a Split View column — can be driven with real data and
-//  real gestures from the phone in hand. The drawer below tunes the layout
-//  tokens for the stage's class live; Copy hands the result to the agent as
-//  Swift for `LayoutSpec.resolve`.
-//
-
-#if DEBUG
 import SwiftUI
+
+extension EnvironmentValues {
+  @Entry var isLayoutLabPreview = false
+}
 
 struct LayoutLabView: View {
   @Environment(\.dismiss) private var dismiss
   /// The device the lab is running on, as the root provider measured it.
   @Environment(\.layoutContext) private var hostContext
 
-  private let tuning = LayoutTuning.shared
+  let tuning: LayoutTuning
 
   /// nil emulates nothing: the stage is the host device itself.
   @State private var preset: LayoutPreset?
@@ -83,6 +78,7 @@ struct LayoutLabView: View {
           .emulatedSafeArea(context.safeArea)
           .ignoresSafeArea(.container, edges: .horizontal)
       }
+      .environment(\.isLayoutLabPreview, true)
     }
     .overlay {
       if showBlueprint {
@@ -108,7 +104,7 @@ struct LayoutLabView: View {
     VStack(alignment: .leading, spacing: 12) {
       HStack(alignment: .firstTextBaseline, spacing: 12) {
         VStack(alignment: .leading, spacing: 2) {
-          Text(verbatim: "Layout Lab")
+          Text("Layout Lab")
             .font(.headline)
           Text(verbatim: stageSummary)
             .font(.caption.monospaced())
@@ -351,7 +347,9 @@ struct LayoutTokenDrawer: View {
       Button {
         let block = agentBlock()
         UIPasteboard.general.string = block
+#if DEBUG
         print(block)
+#endif
         didCopy = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { didCopy = false }
       } label: {
@@ -500,7 +498,7 @@ struct LayoutTokenDrawer: View {
 /// at 1:1. Mounted at the window root; shows only while the lab asked for it.
 struct LayoutTuningOverlay: View {
   @Environment(\.layoutContext) private var context
-  private let tuning = LayoutTuning.shared
+  let tuning: LayoutTuning
   @State private var collapsed = false
 
   var body: some View {
@@ -662,8 +660,9 @@ struct LayoutBlueprintView: View {
   }
 }
 
+#if DEBUG
 #Preview("Layout Lab") {
-  LayoutLabView()
+  LayoutLabView(tuning: LayoutTuning(defaults: nil))
     .modelContainer(for: DayEntry.self, inMemory: true)
     .environment(\.userPreferences, UserPreferences.shared)
 }

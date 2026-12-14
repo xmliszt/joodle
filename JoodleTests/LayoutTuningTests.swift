@@ -7,6 +7,7 @@
 //
 
 import CoreGraphics
+import StoreKit
 import Testing
 @testable import Joodle
 
@@ -17,6 +18,12 @@ struct LayoutTuningTests {
 
   private func makeTuning() -> LayoutTuning {
     LayoutTuning(defaults: nil)
+  }
+
+  @Test(arguments: [AppStore.Environment?.none, .production, .xcode])
+  func releaseTuningRequiresVerifiedSandbox(environment: AppStore.Environment?) {
+    #expect(LayoutTuning.testFlightStore(for: environment) == nil)
+    #expect(LayoutTuning.testFlightStore(for: .sandbox) != nil)
   }
 
   @Test func untouchedStoreLeavesTheResolverAlone() {
