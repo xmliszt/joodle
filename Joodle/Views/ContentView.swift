@@ -16,7 +16,6 @@ struct ContentView: View {
   @Environment(\.cloudSyncManager) private var cloudSyncManager
   @Environment(\.layoutContext) private var layoutContext
   @Environment(\.layoutSpec) private var layoutSpec
-  @Environment(\.isLayoutLabPreview) private var isLayoutLabPreview
 
   @Query private var entries: [DayEntry]
   @StateObject private var subscriptionManager = SubscriptionManager.shared
@@ -918,9 +917,6 @@ struct ContentView: View {
         .transition(.move(edge: .bottom).combined(with: .opacity))
       }
     }
-    // Frames published by children (the entry panel, for docking the canvas)
-    // are measured in this space rather than `.global`, so they survive the
-    // Layout Lab scaling the whole screen.
     .coordinateSpace(name: LayoutSceneSpace.name)
     // A fresh reference photo returns the auto-trace button to the handedness
     // side — a prior across-the-screen relocation lasts only that session.
@@ -975,7 +971,6 @@ struct ContentView: View {
       }
     }
     .onAppear {
-      guard !isLayoutLabPreview else { return }
       // Sync widget data when app launches — batch subscription + entries into one reload pass
       WidgetHelper.shared.updateSubscriptionStatus(reload: false)
       WidgetHelper.shared.updateWidgetData(in: modelContext)
@@ -1019,7 +1014,6 @@ struct ContentView: View {
       }
     }
     .onChange(of: scenePhase) { _, newPhase in
-      guard !isLayoutLabPreview else { return }
       switch newPhase {
       case .background:
         // Avoid extra fetch/write contention if CloudKit is actively syncing while backgrounding.

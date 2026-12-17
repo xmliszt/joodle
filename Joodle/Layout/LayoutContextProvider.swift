@@ -26,6 +26,7 @@ private struct LayoutContextProviderModifier: ViewModifier {
 
   func body(content: Content) -> some View {
     let context = resolvedContext
+    let spec = LayoutSpec.resolve(context)
     content
       .onGeometryChange(for: LayoutProbe.self) { proxy in
         let insets = proxy.safeAreaInsets
@@ -52,7 +53,7 @@ private struct LayoutContextProviderModifier: ViewModifier {
           horizontalSizeClass: horizontalSizeClass, verticalSizeClass: verticalSizeClass)
         if newContext.layoutClass != previousClass {
           DispatchQueue.main.async {
-            withAnimation(spec(for: newContext).transitionAnimation) {
+            withAnimation(LayoutSpec.resolve(newContext).transitionAnimation) {
               probe = newProbe
             }
             LayoutOrientationPolicy.refresh()
@@ -71,17 +72,12 @@ private struct LayoutContextProviderModifier: ViewModifier {
 #endif
       }
       .observingHingePosture { newPosture in
-        withAnimation(spec(for: context).transitionAnimation) {
+        withAnimation(spec.transitionAnimation) {
           hingePosture = newPosture
         }
       }
       .environment(\.layoutContext, context)
-      .environment(\.layoutSpec, spec(for: context))
-  }
-
-  private func spec(for context: LayoutContext) -> LayoutSpec {
-    let resolved = LayoutSpec.resolve(context)
-    return LayoutTuning.active?.apply(resolved, for: context.layoutClass) ?? resolved
+      .environment(\.layoutSpec, spec)
   }
 
   private var resolvedContext: LayoutContext {

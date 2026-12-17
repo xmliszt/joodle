@@ -27,12 +27,6 @@ struct LayoutSpec: Equatable {
 
   /// Direction the grid / entry split runs in.
   var splitAxis: Axis = .vertical
-  /// `splitAxis` as a number (0 stacked, 1 side by side), so the Layout Lab
-  /// can drive it through the same token table as every other value.
-  var splitAxisValue: CGFloat {
-    get { splitAxis == .vertical ? 0 : 1 }
-    set { splitAxis = newValue >= 0.5 ? .horizontal : .vertical }
-  }
   /// Fraction of the split given to the grid when the entry panel first shows;
   /// also the middle snap point.
   var splitDefaultPosition: CGFloat = 0.5

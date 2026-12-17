@@ -635,16 +635,6 @@ struct JoodleApp: App {
           .overlay {
             FeatureTipOverlayView()
           }
-          // Layout Lab "overlay mode": the token drawer floating over the live
-          // app, so the device in hand can be tuned at 1:1. Mounted here, not
-          // as a root child: an extra root-level view present from the first
-          // frame blanks the whole window on iOS 26+ cold launch (same class
-          // of render abort as the launch-screen gating above).
-          .overlay {
-            if let tuning = LayoutTuning.active {
-              LayoutTuningOverlay(tuning: tuning)
-            }
-          }
           }
         }
 

@@ -335,15 +335,3 @@ struct SplitEntryPanelFramePreferenceKey: PreferenceKey {
     hasBottomView: true
   ).ignoresSafeArea(.container)
 }
-
-#if DEBUG
-#Preview("Side by side · Duo inner") {
-  ResizableSplitView(
-    top: { Color.white },
-    bottom: { Color.white },
-    hasBottomView: true
-  )
-  .ignoresSafeArea(.container)
-  .layoutPreset(.duoInnerLandscape)
-}
-#endif

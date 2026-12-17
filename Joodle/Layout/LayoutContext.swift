@@ -2,18 +2,12 @@
 //  LayoutContext.swift
 //  Joodle
 //
-//  The container the app was actually given — scene size, safe area, corner
-//  radii, cutout and size classes — published through the environment by
-//  `layoutContextProvider()`. Views read this instead of `UIScreen.main` or
-//  static `UIDevice` geometry, so a folded display, a multitasking window and
-//  the Layout Lab's emulated devices all flow through one value.
-//
 
 import SwiftUI
 
 /// Coarse shape class the layout tokens are keyed by. Derived from the
 /// container, never from the device model.
-enum LayoutClass: String, CaseIterable {
+enum LayoutClass: String {
   /// Short or narrow: iPhone SE, iPhone Duo cover display, an iPad Split View third.
   case compact
   /// Every current iPhone slab. The layout the app shipped with.
@@ -139,10 +133,6 @@ extension EnvironmentValues {
   @Entry var layoutContext: LayoutContext = .placeholder
 }
 
-/// Coordinate space the home screen defines on its root, so frames handed
-/// between its children (the split's entry panel, the floating canvas) are
-/// measured in the scene's own points. Unlike `.global`, it stays correct when
-/// the whole screen is scaled inside the Layout Lab's stage.
 enum LayoutSceneSpace {
   static let name = "joodle.layoutScene"
 }

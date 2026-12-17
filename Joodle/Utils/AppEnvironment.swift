@@ -53,14 +53,7 @@ enum AppEnvironment {
 
     /// Whether the app is running in TestFlight
     static var isTestFlight: Bool {
-        if #available(iOS 18.0, *) {
-            return verifiedAppTransactionEnvironment == .sandbox || verifiedAppTransactionEnvironment == .xcode
-        }
-        return distribution.hasLegacySandboxReceipt
-    }
-
-    static var verifiedAppTransactionEnvironment: AppStore.Environment? {
-        distribution.environment
+        distribution.isTestFlight
     }
 
     private static let distribution = AppDistribution()
@@ -68,15 +61,16 @@ enum AppEnvironment {
     static func initialize() {
         Task { @MainActor in
             if #unavailable(iOS 18.0) {
-                distribution.hasLegacySandboxReceipt = Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt"
+                distribution.isTestFlight = Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt"
+                return
             }
             let verification = try? await AppTransaction.shared
             guard case .verified(let transaction) = verification,
                   transaction.bundleID == Bundle.main.bundleIdentifier else {
-                distribution.environment = nil
+                distribution.isTestFlight = false
                 return
             }
-            distribution.environment = transaction.environment
+            distribution.isTestFlight = transaction.environment == .sandbox || transaction.environment == .xcode
         }
     }
 
@@ -212,6 +206,5 @@ enum AppEnvironment {
 
 @Observable
 private final class AppDistribution {
-    var environment: AppStore.Environment?
-    var hasLegacySandboxReceipt = false
+    var isTestFlight = false
 }

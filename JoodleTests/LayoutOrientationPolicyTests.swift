@@ -11,20 +11,20 @@ import UIKit
 struct LayoutOrientationPolicyTests {
 
   @Test func phonesStayPortrait() {
-    #expect(LayoutOrientationPolicy.supportedOrientations(screenSize: LayoutPreset.iPhone17.size) == .portrait)
-    #expect(LayoutOrientationPolicy.supportedOrientations(screenSize: LayoutPreset.iPhoneSE.size) == .portrait)
-    #expect(LayoutOrientationPolicy.supportedOrientations(screenSize: LayoutPreset.iPhone17ProMax.size) == .portrait)
+    #expect(LayoutOrientationPolicy.supportedOrientations(screenSize: LayoutFixture.iPhone17.size) == .portrait)
+    #expect(LayoutOrientationPolicy.supportedOrientations(screenSize: LayoutFixture.iPhoneSE.size) == .portrait)
+    #expect(LayoutOrientationPolicy.supportedOrientations(screenSize: LayoutFixture.iPhone17ProMax.size) == .portrait)
   }
 
   @Test func duoCoverStaysPortraitAndInnerRotates() {
-    #expect(LayoutOrientationPolicy.supportedOrientations(screenSize: LayoutPreset.duoCover.size) == .portrait)
-    #expect(LayoutOrientationPolicy.supportedOrientations(screenSize: LayoutPreset.duoInnerLandscape.size) == .all)
-    #expect(LayoutOrientationPolicy.supportedOrientations(screenSize: LayoutPreset.duoInnerPortrait.size) == .all)
+    #expect(LayoutOrientationPolicy.supportedOrientations(screenSize: LayoutFixture.duoCover.size) == .portrait)
+    #expect(LayoutOrientationPolicy.supportedOrientations(screenSize: LayoutFixture.duoInnerLandscape.size) == .all)
+    #expect(LayoutOrientationPolicy.supportedOrientations(screenSize: LayoutFixture.duoInnerPortrait.size) == .all)
   }
 
   @Test func iPadsRotate() {
-    #expect(LayoutOrientationPolicy.supportedOrientations(screenSize: LayoutPreset.iPadMini.size) == .all)
-    #expect(LayoutOrientationPolicy.supportedOrientations(screenSize: LayoutPreset.iPadPro13.size) == .all)
+    #expect(LayoutOrientationPolicy.supportedOrientations(screenSize: LayoutFixture.iPadMini.size) == .all)
+    #expect(LayoutOrientationPolicy.supportedOrientations(screenSize: LayoutFixture.iPadPro13.size) == .all)
   }
 
   @Test func noWindowMeansPortrait() {

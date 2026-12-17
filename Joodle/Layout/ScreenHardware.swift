@@ -129,7 +129,6 @@ enum ScreenHardware {
   enum Duo {
     static let modelName = "iPhone Duo"
     static let coverCameraHole = CGRect(x: 396.3, y: 29.3, width: 43, height: 43)
-    static let coverSafeArea = EdgeInsets(top: 0, leading: 0, bottom: 34, trailing: 84)
 
     /// Anything with a short side under 600pt is the cover; the inner display
     /// is 951×669pt.
