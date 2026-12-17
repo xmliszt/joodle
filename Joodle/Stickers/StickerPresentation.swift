@@ -38,10 +38,11 @@ struct StickerPresentation: ViewModifier {
           pending = saved
           source = nil
         }
+        .id(selection.id)
         if layoutContext.horizontalSizeClass == .regular {
           preview
         } else {
-          preview.presentationDetents([.height(550), .large])
+          preview.presentationDetents([.height(620), .large])
         }
       }
   }

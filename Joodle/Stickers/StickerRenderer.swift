@@ -11,13 +11,22 @@ struct StickerRenderer {
   private let rim: CGImage
 
   init(drawingData: Data, inkColor: UIColor) throws {
-    self.inkColor = inkColor
     try Task.checkCancellation()
     let strokes = try JSONDecoder().decode([PathData].self, from: drawingData)
-    let paths = strokes.filter { !$0.points.isEmpty }.map { stroke in
+    try self.init(paths: Self.paths(for: strokes), inkColor: inkColor)
+  }
+
+  typealias Stroke = (path: CGPath, dot: Bool)
+
+  static func paths(for strokes: [PathData]) -> [Stroke] {
+    strokes.filter { !$0.points.isEmpty }.map { stroke in
       (path: stroke.makePath().cgPath, dot: stroke.isDot || stroke.points.count == 1)
     }
-    let box = paths.reduce(CGRect.null) { $0.union($1.path.boundingBoxOfPath) }
+  }
+
+  init(paths: [Stroke], inkColor: UIColor, drawingBounds: CGRect? = nil) throws {
+    self.inkColor = inkColor
+    let box = drawingBounds ?? paths.reduce(CGRect.null) { $0.union($1.path.boundingBoxOfPath) }
     guard !box.isNull, !box.isInfinite else { throw CocoaError(.fileReadCorruptFile) }
     let scale = 352 / max(60, box.width + DRAWING_LINE_WIDTH, box.height + DRAWING_LINE_WIDTH)
     let side = Self.side
@@ -37,6 +46,7 @@ struct StickerRenderer {
       canvas.setStrokeColor(gray: 1, alpha: 1)
       canvas.setFillColor(gray: 1, alpha: 1)
       for (path, dot) in paths {
+        try Task.checkCancellation()
         if dot {
           canvas.fillEllipse(in: path.boundingBoxOfPath.insetBy(dx: -expand / scale, dy: -expand / scale))
         } else {

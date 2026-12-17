@@ -9,9 +9,20 @@ extension StickerCollection {
 
   @MainActor
   func add(_ image: UIImage, finish: StickerFinish, preferences: UserDefaults = .standard) throws -> SavedSticker {
-    guard let png = image.pngData(), png.count < 500_000,
+    guard let png = image.pngData(),
       let pixels = image.cgImage, pixels.width == StickerRenderer.side, pixels.height == StickerRenderer.side
     else { throw CocoaError(.fileWriteUnknown) }
+    return try add(png: png, finish: finish, preferences: preferences)
+  }
+
+  @MainActor
+  func add(_ animation: StickerAnimation, preferences: UserDefaults = .standard) throws -> SavedSticker {
+    try add(png: animation.png, finish: animation.finish, preferences: preferences)
+  }
+
+  @MainActor
+  private func add(png: Data, finish: StickerFinish, preferences: UserDefaults) throws -> SavedSticker {
+    guard png.count < 500_000 else { throw CocoaError(.fileWriteUnknown) }
     let names = try FileManager.default.contentsOfDirectory(atPath: directory.path)
     let lastNumber = names.reduce(preferences.integer(forKey: Self.lastNumberKey)) { highest, name in
       max(highest, SavedSticker(url: directory.appending(path: name))?.number ?? 0)

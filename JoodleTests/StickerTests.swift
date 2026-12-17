@@ -255,4 +255,112 @@ struct StickerTests {
       }
     }
   }
+
+  private func animationSource(_ strokes: [PathData]) throws -> StickerSource {
+    let selected = Doodle(drawingData: try JSONEncoder().encode(strokes))
+    let other = Doodle(drawingData: try JSONEncoder().encode([PathData(points: [.zero])]))
+    return try #require(StickerSource(doodles: [other, selected], index: 1, ink: .blue))
+  }
+
+  private var lines: [PathData] {
+    [0, 300, 150].map { y in
+      PathData(points: [CGPoint(x: 0, y: y), CGPoint(x: 300, y: y)])
+    }
+  }
+
+  @Test func animatedFinishesPreserveOrderTransparencyAndBounds() async throws {
+    let source = try animationSource(lines)
+    let container = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    let preferences = try #require(UserDefaults(suiteName: container.lastPathComponent))
+    defer {
+      preferences.removePersistentDomain(forName: container.lastPathComponent)
+      try? FileManager.default.removeItem(at: container)
+    }
+    let store = try StickerCollection(container: container)
+    for finish in StickerFinish.allCases {
+      let animation = try await StickerAnimation.render(source, finish: finish)
+      let file = try store.add(animation, preferences: preferences)
+      let url = store.url(for: file)
+      let data = try Data(contentsOf: url)
+      #expect(data == animation.png)
+      #expect(data.count < 500_000)
+      #expect(data.range(of: Data("acTL".utf8)) != nil)
+      let decoded = try #require(CGImageSourceCreateWithData(data as CFData, nil))
+      #expect(CGImageSourceGetCount(decoded) == 3)
+      for index in 0..<3 {
+        let frame = try #require(CGImageSourceCreateImageAtIndex(decoded, index, nil))
+        let image = UIImage(cgImage: frame)
+        #expect(image.size == CGSize(width: 408, height: 408))
+        #expect(try alpha(image, x: 0, y: 0) == 0)
+        #expect(try alpha(image, x: 204, y: 31) == 255)
+        #expect(try alpha(image, x: 204, y: 377) == (index >= 1 ? 255 : 0))
+        #expect(try alpha(image, x: 204, y: 204) == (index >= 2 ? 255 : 0))
+      }
+      let sticker = try MSSticker(contentsOfFileURL: url, localizedDescription: file.label)
+      #expect(sticker.imageFileURL == url)
+    }
+  }
+
+  @Test func mixedPackSharesOnlySelectedBytesAndSurvivesRemoval() async throws {
+    let container = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    let preferences = try #require(UserDefaults(suiteName: container.lastPathComponent))
+    defer {
+      preferences.removePersistentDomain(forName: container.lastPathComponent)
+      try? FileManager.default.removeItem(at: container)
+    }
+    let store = try StickerCollection(container: container)
+    let legacy = store.directory.appending(path: "\(UUID().uuidString).comic.png")
+    let still = try #require(try renderer().image(for: .comic).pngData())
+    try still.write(to: legacy)
+    let existing = try #require(SavedSticker(url: legacy))
+    let source = try animationSource(lines)
+    let animation = try await StickerAnimation.render(source, finish: .outline)
+    let added = try store.add(animation, preferences: preferences)
+    #expect(added.number == 1)
+    let pack = try await StickerPack().refreshed(from: store)
+    #expect(pack.status == .loaded)
+    #expect(Set(pack.stickers.map(\.localizedDescription)) == [existing.label, added.label])
+    let stillShare = try StickerShare(existing, from: store)
+    #expect(try Data(contentsOf: stillShare.url) == still)
+    var animatedShare: StickerShare? = try StickerShare(added, from: store)
+    let attachment = try #require(animatedShare?.url)
+    #expect(attachment.lastPathComponent == "Joodle.png")
+    #expect(attachment != stillShare.url)
+    try store.remove(added, preferences: preferences)
+    #expect(try Data(contentsOf: attachment) == animation.png)
+    #expect(try Data(contentsOf: legacy) == still)
+    #expect(throws: (any Error).self) { try StickerShare(added, from: store) }
+    let updated = try await pack.refreshed(from: store)
+    #expect(updated.savedStickers.map(\.id) == [existing.id])
+    animatedShare = nil
+    #expect(!FileManager.default.fileExists(atPath: attachment.path))
+  }
+
+  @Test func animationIsBoundedCancellableAndCanRecover() async throws {
+    let oversized = try animationSource(Array(repeating: lines[0], count: 257))
+    await #expect(throws: StickerAnimation.Failure.tooComplex) {
+      try await StickerAnimation.render(oversized, finish: .shiny)
+    }
+    let dot = try animationSource([PathData(points: [.zero])])
+    await #expect(throws: StickerAnimation.Failure.noMovement) {
+      try await StickerAnimation.render(dot, finish: .original)
+    }
+    let source = try animationSource([lines[0]])
+    let cancelled = Task { try await StickerAnimation.render(source, finish: .shiny) }
+    cancelled.cancel()
+    await #expect(throws: CancellationError.self) { try await cancelled.value }
+    #expect(!StickerAnimationPreview.rendering.canSave)
+    #expect(!StickerAnimationPreview.failed.canSave)
+    #expect(StickerAnimationPreview.failed.enabled)
+    #expect(StickerAnimationPreview.still.canSave)
+    #expect(!StickerAnimationPreview.still.enabled)
+    let animation = try await StickerAnimation.render(source, finish: .original)
+    #expect(StickerAnimationPreview.ready(animation).canSave)
+    #expect(animation.frames.count == 12)
+    let first = try #require(animation.frames.first)
+    let last = try #require(animation.frames.last)
+    #expect(try alpha(first, x: 40, y: 204) == 255)
+    #expect(try alpha(first, x: 350, y: 204) == 0)
+    #expect(try alpha(last, x: 350, y: 204) == 255)
+  }
 }

@@ -11,6 +11,9 @@ struct StickerPreview: View {
   @Environment(\.scenePhase) private var scenePhase
   @State private var finish = StickerFinish.original
   @State private var previews: StickerPreviews?
+  @State private var animation = StickerAnimationPreview.still
+  @State private var playing = false
+  @State private var frame: UIImage?
   @State private var saveFailed = false
   @State private var unreadable = false
 
@@ -28,7 +31,9 @@ struct StickerPreview: View {
           .overlay {
             if let previews, let image = previews.images[finish] {
               Group {
-                if finish == .shiny && !reduceMotion && scenePhase == .active {
+                if playing, let frame {
+                  Image(uiImage: frame).resizable().scaledToFit()
+                } else if finish == .shiny && !reduceMotion && scenePhase == .active {
                   ShinyPreview(foil: previews.foil, mask: previews.mask)
                     .aspectRatio(1, contentMode: .fit)
                     .onAppear { MotionManager.shared.startUpdates() }
@@ -50,7 +55,10 @@ struct StickerPreview: View {
 
         if let previews {
           finishPicker(previews)
+          animationControls
           saveButton
+            .disabled(!animation.canSave)
+            .opacity(animation.canSave ? 1 : 0.5)
         }
       }
       .multilineTextAlignment(.center)
@@ -62,6 +70,66 @@ struct StickerPreview: View {
     .safeAreaInset(edge: .top, spacing: 0) { header }
     .background(Color.backgroundColor)
     .task(id: source.id) { await prepare() }
+    .task(id: animation.enabled ? finish : nil) {
+      guard animation.enabled else { return }
+      do {
+        let result = try await StickerAnimation.render(source, finish: finish)
+        try Task.checkCancellation()
+        animation = .ready(result)
+        playing = !reduceMotion && scenePhase == .active
+      } catch {
+        guard !Task.isCancelled else { return }
+        animation = .failed
+        UIAccessibility.post(notification: .announcement, argument: StickerAnimationPreview.failureMessage)
+      }
+    }
+    .task(id: playing) {
+      guard playing, case .ready(let result) = animation else { return }
+      for image in result.frames {
+        guard !Task.isCancelled else { return }
+        frame = image
+        try? await Task.sleep(for: .seconds(result.frameDuration))
+      }
+      if !Task.isCancelled { playing = false }
+    }
+    .onChange(of: scenePhase) { playing = false }
+    .onChange(of: reduceMotion) { playing = false }
+  }
+
+  @ViewBuilder
+  private var animationControls: some View {
+    HStack {
+      Toggle("Animate strokes", isOn: Binding(
+        get: { animation.enabled },
+        set: { enabled in
+          animation = enabled ? .rendering : .still
+          playing = false
+          frame = nil
+          saveFailed = false
+        }
+      ))
+      .multilineTextAlignment(.leading)
+      switch animation {
+      case .rendering:
+        ProgressView().frame(width: 44, height: 44)
+      case .ready:
+        Button {
+          frame = nil
+          playing.toggle()
+        } label: {
+          Image(systemName: playing ? "stop.fill" : "play.fill")
+            .frame(width: 44, height: 44)
+            .background(.quaternary, in: Circle())
+        }
+        .accessibilityLabel(playing ? "Stop animation" : "Play animation")
+      case .still, .failed:
+        EmptyView()
+      }
+    }
+    .frame(minHeight: 44)
+    if case .failed = animation {
+      Text(StickerAnimationPreview.failureMessage).foregroundStyle(.red)
+    }
   }
 
   private func finishPicker(_ previews: StickerPreviews) -> some View {
@@ -69,6 +137,10 @@ struct StickerPreview: View {
     return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: columns)) {
       ForEach(StickerFinish.allCases, id: \.self) { option in
         Button {
+          guard option != finish else { return }
+          playing = false
+          frame = nil
+          if animation.enabled { animation = .rendering }
           finish = option
           saveFailed = false
         } label: {
@@ -167,11 +239,41 @@ struct StickerPreview: View {
   private func save() {
     guard let image = previews?.images[finish] else { return }
     do {
-      let sticker = try StickerCollection().add(image, finish: finish)
+      let collection = try StickerCollection()
+      let sticker: SavedSticker
+      switch animation {
+      case .still:
+        sticker = try collection.add(image, finish: finish)
+      case .ready(let result):
+        guard result.finish == finish else { return }
+        sticker = try collection.add(result)
+      case .rendering, .failed:
+        return
+      }
       onAdd(StickerAddition(sticker: sticker, image: image))
     } catch {
       saveFailed = true
       UIAccessibility.post(notification: .announcement, argument: String(localized: "Couldn’t add sticker."))
+    }
+  }
+}
+
+enum StickerAnimationPreview {
+  case still, rendering, ready(StickerAnimation), failed
+
+  static var failureMessage: String {
+    String(localized: "Can’t animate this drawing. Try a simpler drawing with several strokes or turn off Animate strokes.")
+  }
+
+  var enabled: Bool {
+    if case .still = self { return false }
+    return true
+  }
+
+  var canSave: Bool {
+    switch self {
+    case .still, .ready: true
+    case .rendering, .failed: false
     }
   }
 }
