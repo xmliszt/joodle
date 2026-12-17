@@ -74,9 +74,6 @@ struct StickerPreview: View {
 
         if failed {
           Text("Couldn’t add sticker.").foregroundStyle(.red)
-        } else {
-          Text("Only this drawing is added to Stickers.")
-            .foregroundStyle(.secondary)
         }
         Button(action: save) {
           Text(failed ? "Retry" : "Add to Joodle Stickers")

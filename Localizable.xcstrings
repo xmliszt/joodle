@@ -1051,46 +1051,6 @@
         }
       }
     },
-    "Only this drawing is added to Stickers." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Seul ce dessin sera ajouté aux autocollants."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "この絵だけがステッカーに追加されます。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "이 그림만 스티커에 추가됩니다."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Çıkartmalara yalnızca bu çizim eklenir."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "只有这幅画会添加到贴纸。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "只有這幅畫會加入貼圖。"
-          }
-        }
-      }
-    },
     "Original" : {
       "localizations" : {
         "fr" : {

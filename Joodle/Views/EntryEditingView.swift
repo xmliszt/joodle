@@ -542,7 +542,7 @@ struct EntryEditingView: View {
         if layoutContext.horizontalSizeClass == .regular {
           preview
         } else {
-          preview.presentationDetents([.height(600), .large])
+          preview.presentationDetents([.height(550), .large])
         }
       }
       .onChange(of: date) { _, newValue in
