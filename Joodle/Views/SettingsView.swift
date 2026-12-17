@@ -582,6 +582,21 @@ struct SettingsView: View {
         }
       }
       
+      NavigationLink {
+        StickerSettingsView()
+      } label: {
+        HStack {
+          StickerIcon()
+            .frame(width: 15, height: 15)
+            .foregroundStyle(.appAccentContrast)
+            .frame(width: 24, height: 24)
+            .background(Color.appAccent, in: RoundedRectangle(cornerRadius: 6))
+            .accessibilityHidden(true)
+          Text("Stickers")
+            .foregroundColor(.primary)
+        }
+      }
+
       // Daily Reminder
       NavigationLink {
         DailyReminderSettingsView()

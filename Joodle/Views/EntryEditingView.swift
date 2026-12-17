@@ -85,6 +85,9 @@ struct EntryEditingView: View {
   /// Currently displayed page in the doodle carousel. Equals `doodleCount` when
   /// the trailing "+" placeholder page is showing.
   @State private var carouselIndex: Int = 0
+  @State private var stickerDoodle: Doodle?
+  @State private var pendingSticker: StickerAddition?
+  @State private var addedSticker: StickerAddition?
   @State private var showButtons = true
   @State private var _showReminderSheetInternal = false
   @StateObject private var reminderManager = ReminderManager.shared
@@ -278,6 +281,27 @@ struct EntryEditingView: View {
     return min(max(0, carouselIndex), count)
   }
 
+  @ViewBuilder
+  private var stickerButton: some View {
+    if !isMockMode && !isEditingNote && showsHeaderButtons, let entry {
+      let doodles = entry.doodles
+      if doodles.indices.contains(carouselIndex), !doodles[carouselIndex].drawingData.isEmpty {
+        Button {
+          addedSticker = nil
+          stickerDoodle = doodles[carouselIndex]
+        } label: {
+          StickerIcon()
+            .frame(width: 20, height: 20)
+            .frame(width: 44, height: 44)
+            .contentShape(Circle())
+        }
+        .circularGlassButton()
+        .accessibilityLabel("Add to Joodle Stickers")
+        .transition(.opacity)
+      }
+    }
+  }
+
   /// Horizontal paged carousel of the day's doodles plus a trailing "+"
   /// placeholder page (shown whenever the day can still add a doodle). On an
   /// empty day the placeholder is the only page — the default entry point.
@@ -373,6 +397,9 @@ struct EntryEditingView: View {
       emptyState
     } else {
       entryContent
+        .overlay(alignment: .bottom) {
+          StickerConfirmation(addition: $addedSticker)
+        }
     }
   }
 
@@ -504,7 +531,22 @@ struct EntryEditingView: View {
         // Then start timer
         startTimerIfNeeded()
       }
+      .sheet(item: $stickerDoodle, onDismiss: {
+        addedSticker = pendingSticker
+        pendingSticker = nil
+      }) { doodle in
+        let preview = StickerPreview(drawingData: doodle.drawingData) { saved in
+          pendingSticker = saved
+          stickerDoodle = nil
+        }
+        if layoutContext.horizontalSizeClass == .regular {
+          preview
+        } else {
+          preview.presentationDetents([.height(600), .large])
+        }
+      }
       .onChange(of: date) { _, newValue in
+        addedSticker = nil
         // Close popup if open
         setEditingNotePresented(false)
 
@@ -525,6 +567,7 @@ struct EntryEditingView: View {
         refreshEntryState(for: date, preserveUserInput: isEditingNote)
       }
       .onChange(of: carouselIndex, initial: true) { _, index in
+        addedSticker = nil
         onDisplayedDoodleChange?(index)
       }
       .onChange(of: entry) { _, _ in
@@ -637,7 +680,7 @@ struct EntryEditingView: View {
                     }
                     .transition(.opacity)
                   }
-
+                  stickerButton
                 }
               }
               .animation(.springFkingSatifying, value: isEditingNote)
@@ -673,7 +716,7 @@ struct EntryEditingView: View {
                   }
                   .transition(.opacity)
                 }
-
+                stickerButton
               }
               .animation(.springFkingSatifying, value: isEditingNote)
               .animation(.springFkingSatifying, value: hasEntryContent)

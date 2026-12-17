@@ -174,6 +174,7 @@ final class ModelContainerManager {
     let config = ModelConfiguration(
       schema: schema,
       isStoredInMemoryOnly: false,
+      groupContainer: .identifier("group.dev.liyuxuan.joodle"),
       cloudKitDatabase: shouldUseCloud ? .private("iCloud.dev.liyuxuan.joodle") : .none
     )
 

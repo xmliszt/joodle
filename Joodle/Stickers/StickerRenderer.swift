@@ -1,0 +1,160 @@
+import SwiftUI
+
+struct StickerRenderer {
+  static let side = 408
+  private let bounds = CGRect(x: 0, y: 0, width: side, height: side)
+  private let ink: CGImage
+  private let cutout: CGImage
+  private let border: CGImage
+  private let rim: CGImage
+
+  init(drawingData: Data) throws {
+    let strokes = try JSONDecoder().decode([PathData].self, from: drawingData)
+    let paths = strokes.filter { !$0.points.isEmpty }.map { stroke in
+      (path: stroke.makePath().cgPath, dot: stroke.isDot || stroke.points.count == 1)
+    }
+    let box = paths.reduce(CGRect.null) { $0.union($1.path.boundingBoxOfPath) }
+    guard !box.isNull, !box.isInfinite else { throw CocoaError(.fileReadCorruptFile) }
+    let scale = 352 / max(60, box.width + DRAWING_LINE_WIDTH, box.height + DRAWING_LINE_WIDTH)
+    let side = Self.side
+    func mask(expand: CGFloat, filled: Bool) throws -> CGImage {
+      guard let canvas = CGContext(
+        data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side,
+        space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue
+      ), let pixels = canvas.data?.assumingMemoryBound(to: UInt8.self)
+      else { throw CocoaError(.fileReadUnknown) }
+
+      canvas.translateBy(x: CGFloat(side) / 2, y: CGFloat(side) / 2)
+      canvas.scaleBy(x: scale, y: scale)
+      canvas.translateBy(x: -box.midX, y: -box.midY)
+      canvas.setLineCap(.round)
+      canvas.setLineJoin(.round)
+      canvas.setStrokeColor(gray: 1, alpha: 1)
+      canvas.setFillColor(gray: 1, alpha: 1)
+      for (path, dot) in paths {
+        if dot {
+          canvas.fillEllipse(in: path.boundingBoxOfPath.insetBy(dx: -expand / scale, dy: -expand / scale))
+        } else {
+          canvas.setLineWidth(DRAWING_LINE_WIDTH + 2 * expand / scale)
+          canvas.addPath(path)
+          canvas.strokePath()
+        }
+      }
+      guard UnsafeBufferPointer(start: pixels, count: side * side).contains(where: { $0 > 0 })
+      else { throw CocoaError(.fileReadCorruptFile) }
+      if filled { Self.fillEnclosedAreas(pixels) }
+      guard let image = canvas.makeImage() else { throw CocoaError(.fileReadUnknown) }
+      return image
+    }
+
+    ink = try mask(expand: 0, filled: false)
+    cutout = try mask(expand: 5, filled: true)
+    rim = try mask(expand: 9, filled: true)
+    border = try mask(expand: 15, filled: true)
+  }
+
+  private static func fillEnclosedAreas(_ pixels: UnsafeMutablePointer<UInt8>) {
+    let count = side * side
+    var exterior = [Bool](repeating: false, count: count)
+    var stack = [0]
+    func visit(_ index: Int) {
+      if !exterior[index], pixels[index] < 128 {
+        exterior[index] = true
+        stack.append(index)
+      }
+    }
+    while let index = stack.popLast() {
+      if index >= side { visit(index - side) }
+      if index < count - side { visit(index + side) }
+      if index % side > 0 { visit(index - 1) }
+      if index % side < side - 1 { visit(index + 1) }
+    }
+    for index in 0..<count where !exterior[index] {
+      pixels[index] = 255
+    }
+  }
+
+  func image(for finish: StickerFinish, reflection: CGFloat = 0) -> UIImage {
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 1
+    format.preferredRange = .standard
+    return UIGraphicsImageRenderer(bounds: bounds, format: format).image { output in
+      let context = output.cgContext
+      func paint(_ mask: CGImage, _ color: UIColor, offset: CGSize = .zero) {
+        context.saveGState()
+        context.translateBy(x: offset.width, y: offset.height)
+        context.clip(to: bounds, mask: mask)
+        context.setFillColor(color.cgColor)
+        context.fill(bounds)
+        context.restoreGState()
+      }
+      func gradient(_ colors: [UIColor], _ stops: [CGFloat]) -> CGGradient? {
+        CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors.map(\.cgColor) as CFArray, locations: stops)
+      }
+      let orange = UIColor(red: 1, green: 0.376, blue: 0.078, alpha: 1)
+      switch finish {
+      case .original:
+        paint(ink, orange)
+      case .outline:
+        paint(border, .white)
+        paint(ink, orange)
+      case .comic:
+        let black = UIColor(stickerRGB: 0x271629)
+        paint(rim, black, offset: CGSize(width: 10, height: 13))
+        paint(rim, black)
+        context.saveGState()
+        context.clip(to: bounds, mask: cutout)
+        UIColor(stickerRGB: 0xffe253).setFill()
+        context.fill(bounds)
+        UIColor(stickerRGB: 0xf05b23).setFill()
+        for y in stride(from: 0, to: Self.side, by: 13) {
+          for x in stride(from: 0, to: Self.side, by: 13) {
+            context.fillEllipse(in: CGRect(x: x, y: y, width: 5, height: 5))
+          }
+        }
+        context.restoreGState()
+        paint(ink, black)
+      case .puffy:
+        paint(rim, UIColor(stickerRGB: 0xea7636))
+        context.saveGState()
+        context.clip(to: bounds, mask: cutout)
+        let colors = [0xfff6da, 0xffc184, 0xff8a45, 0xcc5520].map(UIColor.init(stickerRGB:))
+        if let gel = gradient(colors, [0, 0.6, 0.85, 1]) {
+          let center = CGPoint(x: 174, y: 150)
+          context.drawRadialGradient(gel, startCenter: center, startRadius: 0, endCenter: center,
+            endRadius: 252, options: .drawsAfterEndLocation)
+        }
+        context.beginTransparencyLayer(auxiliaryInfo: nil)
+        paint(cutout, .white.withAlphaComponent(0.85), offset: CGSize(width: 9, height: 10))
+        context.setBlendMode(.destinationOut)
+        paint(cutout, .white, offset: CGSize(width: 16, height: 21))
+        context.endTransparencyLayer()
+        context.restoreGState()
+        paint(ink, UIColor(stickerRGB: 0x9b381a))
+      case .shiny:
+        paint(rim, .white)
+        context.saveGState()
+        context.clip(to: bounds, mask: cutout)
+        let foil = [0xdb97fb, 0xa9d9fa, 0x9af4dc, 0xfff4ae, 0xffb491, 0xdb9cfc].map(UIColor.init(stickerRGB:))
+        if let color = gradient(foil, [0, 0.22, 0.39, 0.55, 0.72, 1]) {
+          context.drawLinearGradient(color, start: .zero, end: CGPoint(x: 347, y: 408), options: .drawsAfterEndLocation)
+        }
+        let light = [0, 0.92, 0.08, 0.76, 0].map { UIColor.white.withAlphaComponent($0) }
+        if let shine = gradient(light, [0.31, 0.45, 0.54, 0.59, 0.62]) {
+          let shift = reflection * bounds.width
+          context.drawLinearGradient(shine, start: CGPoint(x: shift, y: 102),
+            end: CGPoint(x: shift + bounds.width, y: 265), options: [])
+        }
+        context.restoreGState()
+        paint(ink, UIColor(stickerRGB: 0x7a3353))
+      }
+    }
+  }
+}
+
+private extension UIColor {
+  convenience init(stickerRGB value: Int) {
+    self.init(red: CGFloat(value >> 16) / 255, green: CGFloat(value >> 8 & 255) / 255,
+      blue: CGFloat(value & 255) / 255, alpha: 1)
+  }
+}

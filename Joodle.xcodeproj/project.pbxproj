@@ -11,6 +11,7 @@
 		FA34C5092F08CE93000C510E /* MarkdownUI in Frameworks */ = {isa = PBXBuildFile; productRef = FA34C5082F08CE93000C510E /* MarkdownUI */; };
 		FA80CBF22EE9D05200E3BD1E /* Store.storekit in Resources */ = {isa = PBXBuildFile; fileRef = FA80CBF12EE9D05200E3BD1E /* Store.storekit */; };
 		FA85D4502EB7AECA007D82EE /* WidgetKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = FA85D44F2EB7AECA007D82EE /* WidgetKit.framework */; };
+		AB2144632EB7AECB007D82EE /* Stickers.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = AB21444D2EB7AECA007D82EE /* Stickers.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		FA85D4632EB7AECB007D82EE /* WidgetsExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = FA85D44D2EB7AECA007D82EE /* WidgetsExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		FA8A958E2EE5CCF300FF871C /* StoreKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = FA8A958D2EE5CCF300FF871C /* StoreKit.framework */; };
 		FAB12DE32ED57E2F00F6006A /* SwiftUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = FA85D4512EB7AECA007D82EE /* SwiftUI.framework */; };
@@ -20,6 +21,13 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
+		AB2144612EB7AECB007D82EE /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = FADC357B2E48C2E1007AE111 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = AB21444C2EB7AECA007D82EE;
+			remoteInfo = Stickers;
+		};
 		FA85D4612EB7AECB007D82EE /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = FADC357B2E48C2E1007AE111 /* Project object */;
@@ -50,6 +58,7 @@
 			dstPath = "";
 			dstSubfolderSpec = 13;
 			files = (
+				AB2144632EB7AECB007D82EE /* Stickers.appex in Embed Foundation Extensions */,
 				FA85D4632EB7AECB007D82EE /* WidgetsExtension.appex in Embed Foundation Extensions */,
 			);
 			name = "Embed Foundation Extensions";
@@ -59,9 +68,11 @@
 
 /* Begin PBXFileReference section */
 		FA80CBF12EE9D05200E3BD1E /* Store.storekit */ = {isa = PBXFileReference; lastKnownFileType = text; path = Store.storekit; sourceTree = "<group>"; };
+		AB21444D2EB7AECA007D82EE /* Stickers.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = Stickers.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		FA85D44D2EB7AECA007D82EE /* WidgetsExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = WidgetsExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		FA85D44F2EB7AECA007D82EE /* WidgetKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WidgetKit.framework; path = System/Library/Frameworks/WidgetKit.framework; sourceTree = SDKROOT; };
 		FA85D4512EB7AECA007D82EE /* SwiftUI.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SwiftUI.framework; path = System/Library/Frameworks/SwiftUI.framework; sourceTree = SDKROOT; };
+		AB2144732EB7AFC5007D82EE /* Stickers.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Stickers.entitlements; sourceTree = "<group>"; };
 		FA85D4732EB7AFC5007D82EE /* WidgetsExtension.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = WidgetsExtension.entitlements; sourceTree = "<group>"; };
 		FA88AA2D2EE41776009AEFEB /* Joodle.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Joodle.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		FA8A958D2EE5CCF300FF871C /* StoreKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = StoreKit.framework; path = System/Library/Frameworks/StoreKit.framework; sourceTree = SDKROOT; };
@@ -78,6 +89,13 @@
 				Assets.xcassets,
 			);
 			target = FA85D44C2EB7AECA007D82EE /* WidgetsExtension */;
+		};
+		AB2144672EB7AECB007D82EE /* Exceptions for "Stickers" folder in "Stickers" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = AB21444C2EB7AECA007D82EE /* Stickers */;
 		};
 		FA85D4672EB7AECB007D82EE /* Exceptions for "Widgets" folder in "WidgetsExtension" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
@@ -96,6 +114,19 @@
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
+		AB2144702EB7AECB007D82EE /* StickerKit */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = StickerKit;
+			sourceTree = "<group>";
+		};
+		AB2144532EB7AECA007D82EE /* Stickers */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				AB2144672EB7AECB007D82EE /* Exceptions for "Stickers" folder in "Stickers" target */,
+			);
+			path = Stickers;
+			sourceTree = "<group>";
+		};
 		FA85D4532EB7AECA007D82EE /* Widgets */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			exceptions = (
@@ -136,6 +167,13 @@
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
+		AB21444A2EB7AECA007D82EE /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		FA85D44A2EB7AECA007D82EE /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
@@ -189,7 +227,10 @@
 				FAC5DDDD2F6110B300751BF5 /* Localizable.xcstrings */,
 				FA80CBF12EE9D05200E3BD1E /* Store.storekit */,
 				FAE73C552EC0D32800AFCED7 /* Shared */,
+				AB2144732EB7AFC5007D82EE /* Stickers.entitlements */,
 				FA85D4732EB7AFC5007D82EE /* WidgetsExtension.entitlements */,
+				AB2144532EB7AECA007D82EE /* Stickers */,
+				AB2144702EB7AECB007D82EE /* StickerKit */,
 				FADC35852E48C2E1007AE111 /* Joodle */,
 				FADC35972E48C2E2007AE111 /* JoodleTests */,
 				FADC35A12E48C2E2007AE111 /* JoodleUITests */,
@@ -206,6 +247,7 @@
 			children = (
 				FADC35942E48C2E2007AE111 /* JoodleTests.xctest */,
 				FADC359E2E48C2E2007AE111 /* JoodleUITests.xctest */,
+				AB21444D2EB7AECA007D82EE /* Stickers.appex */,
 				FA85D44D2EB7AECA007D82EE /* WidgetsExtension.appex */,
 				FA88AA2D2EE41776009AEFEB /* Joodle.app */,
 			);
@@ -215,6 +257,29 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		AB21444C2EB7AECA007D82EE /* Stickers */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = AB2144642EB7AECB007D82EE /* Build configuration list for PBXNativeTarget "Stickers" */;
+			buildPhases = (
+				AB2144492EB7AECA007D82EE /* Sources */,
+				AB21444A2EB7AECA007D82EE /* Frameworks */,
+				AB21444B2EB7AECA007D82EE /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				AB2144532EB7AECA007D82EE /* Stickers */,
+				AB2144702EB7AECB007D82EE /* StickerKit */,
+			);
+			name = Stickers;
+			packageProductDependencies = (
+			);
+			productName = Stickers;
+			productReference = AB21444D2EB7AECA007D82EE /* Stickers.appex */;
+			productType = "com.apple.product-type.app-extension.messages";
+		};
 		FA85D44C2EB7AECA007D82EE /* WidgetsExtension */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = FA85D4642EB7AECB007D82EE /* Build configuration list for PBXNativeTarget "WidgetsExtension" */;
@@ -250,12 +315,14 @@
 			buildRules = (
 			);
 			dependencies = (
+				AB2144622EB7AECB007D82EE /* PBXTargetDependency */,
 				FA85D4622EB7AECB007D82EE /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				FADC35852E48C2E1007AE111 /* Joodle */,
 				FAE73C552EC0D32800AFCED7 /* Shared */,
 				FAFABCCE2F01268C0018FA14 /* Videos */,
+				AB2144702EB7AECB007D82EE /* StickerKit */,
 			);
 			name = Joodle;
 			packageProductDependencies = (
@@ -367,12 +434,20 @@
 				FADC35822E48C2E1007AE111 /* Joodle */,
 				FADC35932E48C2E2007AE111 /* JoodleTests */,
 				FADC359D2E48C2E2007AE111 /* JoodleUITests */,
+				AB21444C2EB7AECA007D82EE /* Stickers */,
 				FA85D44C2EB7AECA007D82EE /* WidgetsExtension */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
+		AB21444B2EB7AECA007D82EE /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		FA85D44B2EB7AECA007D82EE /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -407,6 +482,13 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		AB2144492EB7AECA007D82EE /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		FA85D4492EB7AECA007D82EE /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -438,6 +520,11 @@
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
+		AB2144622EB7AECB007D82EE /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = AB21444C2EB7AECA007D82EE /* Stickers */;
+			targetProxy = AB2144612EB7AECB007D82EE /* PBXContainerItemProxy */;
+		};
 		FA85D4622EB7AECB007D82EE /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
 			target = FA85D44C2EB7AECA007D82EE /* WidgetsExtension */;
@@ -456,6 +543,40 @@
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
+		AB2144652EB7AECB007D82EE /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				ASSETCATALOG_COMPILER_APPICON_NAME = "iMessage App Icon";
+				CODE_SIGN_ENTITLEMENTS = Stickers.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 254;
+				DEVELOPMENT_TEAM = AB3TLZ2LJT;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Stickers/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Joodle;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.5;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 2.14;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.liyuxuan.joodle.Stickers;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
 		FA85D4652EB7AECB007D82EE /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -463,7 +584,7 @@
 				ASSETCATALOG_COMPILER_WIDGET_BACKGROUND_COLOR_NAME = WidgetBackground;
 				CODE_SIGN_ENTITLEMENTS = WidgetsExtension.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 240;
+				CURRENT_PROJECT_VERSION = 254;
 				DEVELOPMENT_TEAM = AB3TLZ2LJT;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Widgets/Info.plist;
@@ -475,7 +596,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 2.13;
+				MARKETING_VERSION = 2.14;
 				PRODUCT_BUNDLE_IDENTIFIER = dev.liyuxuan.joodle.Widgets;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -490,6 +611,40 @@
 			};
 			name = Debug;
 		};
+		AB2144662EB7AECB007D82EE /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				ASSETCATALOG_COMPILER_APPICON_NAME = "iMessage App Icon";
+				CODE_SIGN_ENTITLEMENTS = Stickers.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 254;
+				DEVELOPMENT_TEAM = AB3TLZ2LJT;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Stickers/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Joodle;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.5;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 2.14;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.liyuxuan.joodle.Stickers;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
 		FA85D4662EB7AECB007D82EE /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -497,7 +652,7 @@
 				ASSETCATALOG_COMPILER_WIDGET_BACKGROUND_COLOR_NAME = WidgetBackground;
 				CODE_SIGN_ENTITLEMENTS = WidgetsExtension.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 240;
+				CURRENT_PROJECT_VERSION = 254;
 				DEVELOPMENT_TEAM = AB3TLZ2LJT;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Widgets/Info.plist;
@@ -509,7 +664,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 2.13;
+				MARKETING_VERSION = 2.14;
 				PRODUCT_BUNDLE_IDENTIFIER = dev.liyuxuan.joodle.Widgets;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -532,7 +687,7 @@
 				CODE_SIGN_ENTITLEMENTS = joodle/joodle.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 240;
+				CURRENT_PROJECT_VERSION = 254;
 				DEVELOPMENT_TEAM = AB3TLZ2LJT;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_PREVIEWS = YES;
@@ -552,7 +707,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 2.13;
+				MARKETING_VERSION = 2.14;
 				PRODUCT_BUNDLE_IDENTIFIER = dev.liyuxuan.joodle;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
@@ -572,7 +727,7 @@
 				CODE_SIGN_ENTITLEMENTS = joodle/joodle.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 240;
+				CURRENT_PROJECT_VERSION = 254;
 				DEVELOPMENT_TEAM = AB3TLZ2LJT;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_PREVIEWS = YES;
@@ -592,7 +747,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 2.13;
+				MARKETING_VERSION = 2.14;
 				PRODUCT_BUNDLE_IDENTIFIER = dev.liyuxuan.joodle;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
@@ -808,6 +963,15 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
+		AB2144642EB7AECB007D82EE /* Build configuration list for PBXNativeTarget "Stickers" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				AB2144652EB7AECB007D82EE /* Debug */,
+				AB2144662EB7AECB007D82EE /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 		FA85D4642EB7AECB007D82EE /* Build configuration list for PBXNativeTarget "WidgetsExtension" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
