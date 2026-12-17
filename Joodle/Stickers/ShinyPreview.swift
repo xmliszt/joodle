@@ -13,7 +13,8 @@ struct StickerTilt {
     case .portraitUpsideDown: screen = (-x, -y)
     default: screen = (x, y)
     }
-    return max(-0.55, min(0.55, 0.62 * screen.x + 0.25 * (screen.y - z)))
+    let projection = 0.62 * screen.x + 0.25 * (screen.y - z)
+    return 0.55 * tanh(projection / 0.55)
   }
 }
 

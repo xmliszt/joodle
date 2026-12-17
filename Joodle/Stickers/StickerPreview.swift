@@ -87,9 +87,16 @@ struct StickerPreview: View {
           .frame(maxWidth: .infinity, minHeight: 44)
           .background(Color(uiColor: .secondarySystemBackground))
           .clipShape(.rect(cornerRadius: 14))
-          .overlay {
+          .overlay(alignment: .topTrailing) {
             if finish == option {
               RoundedRectangle(cornerRadius: 14).strokeBorder(Color.appAccent, lineWidth: 2)
+              Image(systemName: "checkmark.circle.fill")
+                .font(.system(size: 16, weight: .bold))
+                .symbolRenderingMode(.palette)
+                .foregroundStyle(Color.backgroundColor, Color.textColor)
+                .background(.background, in: Circle())
+                .padding(3)
+                .accessibilityHidden(true)
             }
           }
         }

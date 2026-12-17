@@ -2,21 +2,32 @@ import SwiftUI
 
 struct StickerSettingsView: View {
   @Environment(\.dynamicTypeSize) private var typeSize
-  @State private var stickers: [SavedSticker] = []
-  @State private var failed = false
+  @Environment(\.scenePhase) private var scenePhase
+  @State private var pack: StickerPack?
+  @State private var reloadID = 0
+  @State private var removalFailed = false
   @State private var collection: StickerCollection?
   @State private var pending: SavedSticker?
 
   var body: some View {
     List {
-      if collection == nil && failed {
+      switch pack?.status {
+      case .none:
+        ProgressView()
+      case .failed:
         Text("Couldn’t load stickers.")
-        Button("Retry", action: load)
-      } else if stickers.isEmpty {
-        Text("No stickers yet. Choose a drawing in Joodle and tap the sticker icon to the left of the date.")
-      } else if let collection {
+        Button("Retry", action: reload)
+      case .partial:
+        Text("Some stickers couldn’t load.")
+        Button("Retry", action: reload)
+      case .empty:
+        Text("No stickers yet. Choose a drawing in Joodle and tap Add to Joodle Stickers. You may need to open More first.")
+      case .loaded:
+        EmptyView()
+      }
+      if let collection, let pack, !pack.savedStickers.isEmpty {
         Section {
-          ForEach(stickers) { sticker in
+          ForEach(pack.savedStickers) { sticker in
             let layout = typeSize.isAccessibilitySize
               ? AnyLayout(VStackLayout(alignment: .leading))
               : AnyLayout(HStackLayout())
@@ -45,16 +56,17 @@ struct StickerSettingsView: View {
       }
     }
     .navigationTitle("Stickers")
-    .task { load() }
+    .task(id: reloadID) { await load() }
+    .onReceive(NotificationCenter.default.publisher(for: .stickerCollectionDidChange)) { _ in reload() }
+    .onChange(of: scenePhase) { if scenePhase == .active { reload() } }
     .alert("Remove sticker?", isPresented: Binding(
       get: { pending != nil }, set: { if !$0 { pending = nil } }
     ), presenting: pending) { sticker in
       Button("Remove", role: .destructive) {
         do {
           try collection?.remove(sticker)
-          stickers.removeAll { $0.id == sticker.id }
         } catch {
-          failed = true
+          removalFailed = true
         }
       }
       .accessibilityLabel("Remove \(sticker.label)")
@@ -62,22 +74,29 @@ struct StickerSettingsView: View {
     } message: { sticker in
       Text(sticker.label)
     }
-    .alert("Couldn’t remove sticker.", isPresented: Binding(
-      get: { failed && collection != nil }, set: { failed = $0 }
-    )) {
-      Button("Done", role: .cancel) { load() }
+    .alert("Couldn’t remove sticker.", isPresented: $removalFailed) {
+      Button("Done", role: .cancel, action: reload)
     }
   }
 
-  private func load() {
+  private func reload() {
+    reloadID += 1
+  }
+
+  private func load() async {
     do {
-      let store = try StickerCollection()
-      stickers = try store.stickers()
+      let store = try collection ?? StickerCollection()
+      let updated = try await (pack ?? StickerPack()).refreshed(from: store)
+      try Task.checkCancellation()
       collection = store
-      failed = false
+      pack = updated
+      if let pending, !updated.savedStickers.contains(where: { $0.id == pending.id }) {
+        self.pending = nil
+      }
     } catch {
-      collection = nil
-      failed = true
+      guard !Task.isCancelled else { return }
+      pending = nil
+      pack = StickerPack()
     }
   }
 }

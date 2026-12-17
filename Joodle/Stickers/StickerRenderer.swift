@@ -5,6 +5,7 @@ struct StickerRenderer {
   private let bounds = CGRect(x: 0, y: 0, width: side, height: side)
   private let inkColor: UIColor
   private let ink: CGImage
+  private let keyline: CGImage?
   private let cutout: CGImage
   private let border: CGImage
   private let rim: CGImage
@@ -52,6 +53,10 @@ struct StickerRenderer {
     }
 
     ink = try mask(expand: 0, filled: false)
+    var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0
+    inkColor.getRed(&red, green: &green, blue: &blue, alpha: nil)
+    let lightness = 0.2126 * red + 0.7152 * green + 0.0722 * blue
+    keyline = lightness > 0.7 ? try mask(expand: 2, filled: false) : nil
     cutout = try mask(expand: 5, filled: true)
     rim = try mask(expand: 9, filled: true)
     border = try mask(expand: 15, filled: true)
@@ -114,6 +119,7 @@ struct StickerRenderer {
         paint(ink, inkColor)
       case .outline:
         paint(border, .white)
+        if let keyline { paint(keyline, .black.withAlphaComponent(0.55)) }
         paint(ink, inkColor)
       case .comic:
         let black = UIColor(stickerRGB: 0x271629)

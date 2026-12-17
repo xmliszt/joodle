@@ -1,9 +1,11 @@
+import Combine
 import Messages
 import SwiftUI
 import Testing
 import UIKit
 @testable import Joodle
 
+@MainActor
 struct StickerTests {
   private func renderer() throws -> StickerRenderer {
     let strokes = [
@@ -80,6 +82,55 @@ struct StickerTests {
     #expect(try Data(contentsOf: store.url(for: first)) == image.pngData())
   }
 
+  @Test func numbersSurviveDeletionAndUnreadableEntriesAcrossWindows() throws {
+    let container = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    let preferences = try #require(UserDefaults(suiteName: container.lastPathComponent))
+    defer {
+      preferences.removePersistentDomain(forName: container.lastPathComponent)
+      try? FileManager.default.removeItem(at: container)
+    }
+    let store = try StickerCollection(container: container)
+    let image = try renderer().image(for: .original)
+    var changes = 0
+    let observer = NotificationCenter.default.publisher(for: .stickerCollectionDidChange).sink { _ in changes += 1 }
+    defer { observer.cancel() }
+    let first = try store.add(image, finish: .original, preferences: preferences)
+    let second = try store.add(image, finish: .original, preferences: preferences)
+    try store.remove(second, preferences: preferences)
+    let other = try StickerCollection(container: container)
+    let third = try other.add(image, finish: .original, preferences: preferences)
+    #expect(third.number == 3)
+    #expect(Set([first.label, second.label, third.label]).count == 3)
+    let unavailable = SavedSticker(finish: .original, number: 70)
+    try FileManager.default.createDirectory(at: store.url(for: unavailable), withIntermediateDirectories: false)
+    #expect(try store.listing().incomplete)
+    let next = try store.add(image, finish: .original, preferences: preferences)
+    #expect(next.number == 71)
+    #expect(throws: (any Error).self) { try store.remove(unavailable, preferences: preferences) }
+    #expect(throws: (any Error).self) { try store.add(UIImage(), finish: .original, preferences: preferences) }
+    #expect(changes == 5)
+    #expect(try other.stickers().first { $0.id == first.id }?.label == first.label)
+  }
+
+  @Test func lightOutlineKeepsInkAndWhiteBorderSeparated() throws {
+    let stroke = PathData(points: [CGPoint(x: 0, y: 0), CGPoint(x: 300, y: 0)])
+    let data = try JSONEncoder().encode([stroke])
+    for color in [UIColor.white, .yellow] {
+      let renderer = try StickerRenderer(drawingData: data, inkColor: color)
+      let original = renderer.image(for: .original)
+      let outline = renderer.image(for: .outline)
+      #expect(try alpha(original, x: 204, y: 207) == 0)
+      for offset in 0...2 {
+        let ink = try channel(original, x: 204, y: 204, offset: offset)
+        #expect(try channel(outline, x: 204, y: 204, offset: offset) == ink)
+        #expect(try channel(outline, x: 204, y: 207, offset: offset) < 150)
+        #expect(try channel(outline, x: 204, y: 211, offset: offset) == 255)
+      }
+    }
+    let dark = try StickerRenderer(drawingData: data, inkColor: .blue)
+    #expect(try channel(dark.image(for: .outline), x: 204, y: 207, offset: 0) == 255)
+  }
+
   @Test func rejectsEmptyAndCorruptDrawings() {
     for input in ["[]", "[{\"points\":[] }]", "invalid"] {
       #expect(throws: (any Error).self) { try StickerRenderer(drawingData: Data(input.utf8), inkColor: .blue) }
@@ -131,14 +182,17 @@ struct StickerTests {
     try Data("broken".utf8).write(to: store.url(for: second), options: .atomic)
     pack = try await pack.refreshed(from: store)
     #expect(pack.status == .partial)
+    #expect(pack.savedStickers.map(\.id) == [first.id])
     #expect(pack.stickers.map(\.localizedDescription) == [first.label])
     try store.remove(first)
     pack = try await pack.refreshed(from: store)
     #expect(pack.status == .failed)
+    #expect(pack.savedStickers.isEmpty)
     #expect(pack.stickers.isEmpty)
     try image.pngData()?.write(to: store.url(for: second), options: .atomic)
     pack = try await pack.refreshed(from: store)
     #expect(pack.stickers.map(\.localizedDescription) == [second.label])
+    #expect(pack.savedStickers.map(\.id) == [second.id])
     try store.remove(second)
     pack = try await pack.refreshed(from: store)
     #expect(pack.status == .empty)
@@ -178,7 +232,17 @@ struct StickerTests {
     #expect(forward != backward)
   }
 
-  @MainActor @Test func buttonTitleContrastAcrossThemes() {
+  @Test func combinedTiltsContinueToMoveTheReflection() {
+    for direction in [1.0, -1.0] {
+      let first = StickerTilt(x: 0.8 * direction, y: 0.6 * direction, z: 0)
+      let second = StickerTilt(x: 0.8 * direction, y: 0.36 * direction, z: -0.48 * direction)
+      let shift = second.reflection(in: .portrait)
+      #expect(direction * shift > direction * first.reflection(in: .portrait))
+      #expect(abs(shift) < 0.55)
+    }
+  }
+
+  @Test func buttonTitleContrastAcrossThemes() {
     for scheme in [ColorScheme.dark, .light] {
       var environment = EnvironmentValues()
       environment.colorScheme = scheme

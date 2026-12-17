@@ -12,6 +12,7 @@ struct StickerPack {
   }
 
   private var cache: [String: CachedSticker] = [:]
+  private(set) var savedStickers: [SavedSticker] = []
   private(set) var stickers: [MSSticker] = []
   private(set) var status: Status = .failed
 
@@ -35,6 +36,7 @@ struct StickerPack {
         item = CachedSticker(modified: file.modified, sticker: sticker)
       }
       result.cache[name] = item
+      result.savedStickers.append(file.sticker)
       result.stickers.append(item.sticker)
     }
     if listing.incomplete || result.stickers.count < listing.files.count {

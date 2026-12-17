@@ -4,6 +4,7 @@ import SwiftUI
 final class MessagesViewController: MSMessagesAppViewController {
   private let browser = StickerBrowser(stickerSize: .regular)
   private lazy var status = UIHostingController(rootView: statusView)
+  private lazy var statusHeight = status.view.heightAnchor.constraint(equalToConstant: 56)
   private var observer: DispatchSourceFileSystemObject?
   private var refreshTask: Task<Void, Never>?
   private var pack = StickerPack()
@@ -16,7 +17,7 @@ final class MessagesViewController: MSMessagesAppViewController {
     super.viewDidLoad()
     let stack = UIStackView()
     stack.axis = .vertical
-    stack.distribution = .fillEqually
+    stack.distribution = .fill
     stack.translatesAutoresizingMaskIntoConstraints = false
     view.addSubview(stack)
     let safeArea = view.safeAreaLayoutGuide
@@ -31,7 +32,9 @@ final class MessagesViewController: MSMessagesAppViewController {
       stack.addArrangedSubview(child.view)
       child.didMove(toParent: self)
     }
+    statusHeight.priority = UILayoutPriority(999)
     status.view.isHidden = true
+    suspendBrowser()
   }
 
   override func viewWillAppear(_ animated: Bool) {
@@ -55,13 +58,20 @@ final class MessagesViewController: MSMessagesAppViewController {
     stopRefreshing()
   }
 
+  private func suspendBrowser() {
+    browser.view.isUserInteractionEnabled = false
+    browser.view.accessibilityElementsHidden = true
+  }
+
   private func stopRefreshing() {
+    suspendBrowser()
     refreshTask?.cancel()
     observer?.cancel()
     observer = nil
   }
 
   private func refresh() {
+    suspendBrowser()
     refreshTask?.cancel()
     refreshTask = Task { [weak self] in
       do {
@@ -83,6 +93,9 @@ final class MessagesViewController: MSMessagesAppViewController {
     browser.stickers = pack.stickers
     browser.view.isHidden = pack.stickers.isEmpty
     browser.stickerBrowserView.reloadData()
+    browser.view.isUserInteractionEnabled = !pack.stickers.isEmpty
+    browser.view.accessibilityElementsHidden = pack.stickers.isEmpty
+    statusHeight.isActive = pack.status == .partial
     status.rootView = statusView
     status.view.isHidden = pack.status == .loaded
   }
@@ -121,7 +134,7 @@ private struct StickerStatus: View {
       ScrollView {
         switch status {
         case .empty:
-          Text("No stickers yet. Choose a drawing in Joodle and tap the sticker icon to the left of the date.")
+          Text("No stickers yet. Choose a drawing in Joodle and tap Add to Joodle Stickers. You may need to open More first.")
         case .partial:
           Text("Some stickers couldn’t load.")
         case .failed:
@@ -134,7 +147,10 @@ private struct StickerStatus: View {
       .frame(maxWidth: .infinity)
       if status == .failed || status == .partial {
         Button(action: retry) {
-          Text("Retry").frame(minWidth: 44, minHeight: 44)
+          Text("Retry")
+            .lineLimit(1)
+            .minimumScaleFactor(0.65)
+            .frame(minWidth: 44, minHeight: 44)
         }
         .layoutPriority(1)
       }
