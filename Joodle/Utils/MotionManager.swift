@@ -32,6 +32,7 @@ final class MotionManager: ObservableObject {
   /// space (screen-down ≈ `(gravityX, -gravityY)`) to drive liquid physics.
   @Published private(set) var gravityX: Double = 0.0
   @Published private(set) var gravityY: Double = -1.0
+  @Published private(set) var gravityZ: Double = 0.0
 
   /// Magnitude of user-induced acceleration in Gs (gravity removed), lightly
   /// smoothed. Spikes when the device is shaken; used to trigger liquid splashes.
@@ -130,6 +131,11 @@ final class MotionManager: ObservableObject {
       gravityY = smoothedGravityY
     }
 
+    let smoothedGravityZ = gravityZ + (gravity.z - gravityZ) * gravitySmoothingFactor
+    if abs(smoothedGravityZ - gravityZ) > gravityPublishBand {
+      gravityZ = smoothedGravityZ
+    }
+
     // User acceleration magnitude (gravity already removed by CoreMotion)
     let userAcceleration = motion.userAcceleration
     let magnitude = sqrt(
@@ -148,6 +154,7 @@ final class MotionManager: ObservableObject {
     tiltAngle = 0.0
     gravityX = 0.0
     gravityY = -1.0
+    gravityZ = 0.0
     shakeMagnitude = 0.0
   }
 

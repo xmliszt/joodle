@@ -20,22 +20,40 @@ struct SavedSticker: Identifiable {
   let id: UUID
   let finish: StickerFinish
 
-  init(finish: StickerFinish) {
+  let number: Int?
+
+  init(finish: StickerFinish, number: Int) {
+    self.number = number
     id = UUID()
     self.finish = finish
   }
 
   init?(url: URL) {
-    let stem = url.deletingPathExtension()
-    guard url.pathExtension == "png",
-      let id = UUID(uuidString: stem.deletingPathExtension().lastPathComponent),
-      let finish = StickerFinish(rawValue: stem.pathExtension)
+    let parts = url.lastPathComponent.components(separatedBy: ".")
+    guard parts.count == 3 || parts.count == 4, parts.last == "png",
+      let id = UUID(uuidString: parts[0]), let finish = StickerFinish(rawValue: parts[parts.count - 2])
     else { return nil }
     self.id = id
     self.finish = finish
+    number = parts.count == 4 ? Int(parts[1]) : nil
+    guard filename == url.lastPathComponent else { return nil }
   }
 
-  var filename: String { "\(id.uuidString).\(finish.rawValue).png" }
+  var filename: String {
+    let suffix = number.map { ".\($0)" } ?? ""
+    return "\(id.uuidString)\(suffix).\(finish.rawValue).png"
+  }
+
+  var label: String {
+    let identifier = number?.formatted() ?? String(id.uuidString.prefix(8))
+    return String(localized: "Joodle sticker \(identifier) · \(finish.title)")
+  }
+}
+
+struct StickerFile {
+  let sticker: SavedSticker
+  let created: Date
+  let modified: Date
 }
 
 struct StickerCollection {
@@ -54,16 +72,21 @@ struct StickerCollection {
   }
 
   func stickers() throws -> [SavedSticker] {
-    let files = try FileManager.default.contentsOfDirectory(
-      at: directory, includingPropertiesForKeys: [.creationDateKey, .isRegularFileKey],
-      options: .skipsHiddenFiles
+    try listing().files.map(\.sticker)
+  }
+
+  func listing() throws -> (files: [StickerFile], incomplete: Bool) {
+    let keys: Set<URLResourceKey> = [.creationDateKey, .contentModificationDateKey, .isRegularFileKey]
+    let urls = try FileManager.default.contentsOfDirectory(
+      at: directory, includingPropertiesForKeys: Array(keys), options: .skipsHiddenFiles
     )
-    return files.compactMap { url -> (SavedSticker, Date)? in
-      guard let sticker = SavedSticker(url: url), sticker.filename == url.lastPathComponent,
-        let values = try? url.resourceValues(forKeys: [.creationDateKey, .isRegularFileKey]),
-        values.isRegularFile == true
+    let files = urls.compactMap { url -> StickerFile? in
+      guard let sticker = SavedSticker(url: url),
+        let values = try? url.resourceValues(forKeys: keys), values.isRegularFile == true,
+        let created = values.creationDate, let modified = values.contentModificationDate
       else { return nil }
-      return (sticker, values.creationDate ?? .distantPast)
-    }.sorted { $0.1 > $1.1 }.map(\.0)
+      return StickerFile(sticker: sticker, created: created, modified: modified)
+    }
+    return (files.sorted { $0.created > $1.created }, files.count != urls.count)
   }
 }

@@ -3,12 +3,15 @@ import SwiftUI
 struct StickerRenderer {
   static let side = 408
   private let bounds = CGRect(x: 0, y: 0, width: side, height: side)
+  private let inkColor: UIColor
   private let ink: CGImage
   private let cutout: CGImage
   private let border: CGImage
   private let rim: CGImage
 
-  init(drawingData: Data) throws {
+  init(drawingData: Data, inkColor: UIColor) throws {
+    self.inkColor = inkColor
+    try Task.checkCancellation()
     let strokes = try JSONDecoder().decode([PathData].self, from: drawingData)
     let paths = strokes.filter { !$0.points.isEmpty }.map { stroke in
       (path: stroke.makePath().cgPath, dot: stroke.isDot || stroke.points.count == 1)
@@ -18,6 +21,7 @@ struct StickerRenderer {
     let scale = 352 / max(60, box.width + DRAWING_LINE_WIDTH, box.height + DRAWING_LINE_WIDTH)
     let side = Self.side
     func mask(expand: CGFloat, filled: Bool) throws -> CGImage {
+      try Task.checkCancellation()
       guard let canvas = CGContext(
         data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side,
         space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue
@@ -74,11 +78,25 @@ struct StickerRenderer {
     }
   }
 
-  func image(for finish: StickerFinish, reflection: CGFloat = 0) -> UIImage {
+  private var imageRenderer: UIGraphicsImageRenderer {
     let format = UIGraphicsImageRendererFormat()
     format.scale = 1
     format.preferredRange = .standard
-    return UIGraphicsImageRenderer(bounds: bounds, format: format).image { output in
+    return UIGraphicsImageRenderer(bounds: bounds, format: format)
+  }
+
+  func reflectionMask() -> UIImage {
+    imageRenderer.image { output in
+      let context = output.cgContext
+      context.clip(to: bounds, mask: cutout)
+      context.fill(bounds)
+      context.clip(to: bounds, mask: ink)
+      context.clear(bounds)
+    }
+  }
+
+  func image(for finish: StickerFinish, reflection: CGFloat? = 0) -> UIImage {
+    imageRenderer.image { output in
       let context = output.cgContext
       func paint(_ mask: CGImage, _ color: UIColor, offset: CGSize = .zero) {
         context.saveGState()
@@ -91,13 +109,12 @@ struct StickerRenderer {
       func gradient(_ colors: [UIColor], _ stops: [CGFloat]) -> CGGradient? {
         CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors.map(\.cgColor) as CFArray, locations: stops)
       }
-      let orange = UIColor(red: 1, green: 0.376, blue: 0.078, alpha: 1)
       switch finish {
       case .original:
-        paint(ink, orange)
+        paint(ink, inkColor)
       case .outline:
         paint(border, .white)
-        paint(ink, orange)
+        paint(ink, inkColor)
       case .comic:
         let black = UIColor(stickerRGB: 0x271629)
         paint(rim, black, offset: CGSize(width: 10, height: 13))
@@ -140,7 +157,7 @@ struct StickerRenderer {
           context.drawLinearGradient(color, start: .zero, end: CGPoint(x: 347, y: 408), options: .drawsAfterEndLocation)
         }
         let light = [0, 0.92, 0.08, 0.76, 0].map { UIColor.white.withAlphaComponent($0) }
-        if let shine = gradient(light, [0.31, 0.45, 0.54, 0.59, 0.62]) {
+        if let reflection, let shine = gradient(light, [0.31, 0.45, 0.54, 0.59, 0.62]) {
           let shift = reflection * bounds.width
           context.drawLinearGradient(shine, start: CGPoint(x: shift, y: 102),
             end: CGPoint(x: shift + bounds.width, y: 265), options: [])

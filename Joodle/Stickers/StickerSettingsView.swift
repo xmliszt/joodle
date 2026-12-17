@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct StickerSettingsView: View {
+  @Environment(\.dynamicTypeSize) private var typeSize
   @State private var stickers: [SavedSticker] = []
   @State private var failed = false
   @State private var collection: StickerCollection?
@@ -16,19 +17,26 @@ struct StickerSettingsView: View {
       } else if let collection {
         Section {
           ForEach(stickers) { sticker in
-            HStack {
+            let layout = typeSize.isAccessibilitySize
+              ? AnyLayout(VStackLayout(alignment: .leading))
+              : AnyLayout(HStackLayout())
+            layout {
               if let image = UIImage(contentsOfFile: collection.url(for: sticker).path) {
                 Image(uiImage: image).resizable().scaledToFit()
                   .frame(width: 72, height: 72)
                   .accessibilityHidden(true)
               }
-              Text(sticker.finish.label)
-              Spacer()
-              Button("Remove", role: .destructive) {
+              Text(sticker.label)
+              if !typeSize.isAccessibilitySize { Spacer() }
+              Button(role: .destructive) {
                 pending = sticker
+              } label: {
+                Text("Remove")
+                  .frame(minWidth: 44, minHeight: 44)
+                  .contentShape(Rectangle())
               }
               .buttonStyle(.borderless)
-              .frame(minHeight: 44)
+              .accessibilityLabel("Remove \(sticker.label)")
             }
           }
         } footer: {
@@ -49,7 +57,10 @@ struct StickerSettingsView: View {
           failed = true
         }
       }
+      .accessibilityLabel("Remove \(sticker.label)")
       Button("Cancel", role: .cancel) {}
+    } message: { sticker in
+      Text(sticker.label)
     }
     .alert("Couldn’t remove sticker.", isPresented: Binding(
       get: { failed && collection != nil }, set: { failed = $0 }

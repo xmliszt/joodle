@@ -1,4 +1,5 @@
 import Messages
+import SwiftUI
 import Testing
 import UIKit
 @testable import Joodle
@@ -12,16 +13,20 @@ struct StickerTests {
       ]),
       PathData(points: [CGPoint(x: 160, y: 85)]),
     ]
-    return try StickerRenderer(drawingData: JSONEncoder().encode(strokes))
+    return try StickerRenderer(drawingData: JSONEncoder().encode(strokes), inkColor: .blue)
   }
 
   private func alpha(_ image: UIImage, x: Int, y: Int) throws -> UInt8 {
+    try channel(image, x: x, y: y, offset: 3)
+  }
+
+  private func channel(_ image: UIImage, x: Int, y: Int, offset: Int) throws -> UInt8 {
     let pixels = try #require(image.cgImage)
     let pixel = try #require(pixels.cropping(to: CGRect(x: x, y: y, width: 1, height: 1)))
     let context = try #require(CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8,
       bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
     context.draw(pixel, in: CGRect(x: 0, y: 0, width: 1, height: 1))
-    return try #require(context.data).load(fromByteOffset: 3, as: UInt8.self)
+    return try #require(context.data).load(fromByteOffset: offset, as: UInt8.self)
   }
 
   @Test func preservesOrientationAndTransparency() throws {
@@ -50,7 +55,7 @@ struct StickerTests {
       let data = try Data(contentsOf: url)
       #expect(data.count < 500_000)
       #expect(UIImage(data: data)?.size == CGSize(width: 408, height: 408))
-      let sticker = try MSSticker(contentsOfFileURL: url, localizedDescription: finish.label)
+      let sticker = try MSSticker(contentsOfFileURL: url, localizedDescription: saved.label)
       #expect(sticker.localizedDescription.count <= 150)
       files.insert(data)
     }
@@ -68,7 +73,7 @@ struct StickerTests {
     let first = try store.add(image, finish: .original)
     let second = try store.add(image, finish: .original)
     try store.remove(second)
-    #expect(throws: (any Error).self) { try store.remove(second) }
+    try store.remove(second)
     #expect(throws: (any Error).self) { try store.add(UIImage(), finish: .comic) }
     #expect(throws: (any Error).self) { try StickerCollection(container: nil) }
     #expect(try store.stickers().map(\.id) == [first.id])
@@ -77,7 +82,113 @@ struct StickerTests {
 
   @Test func rejectsEmptyAndCorruptDrawings() {
     for input in ["[]", "[{\"points\":[] }]", "invalid"] {
-      #expect(throws: (any Error).self) { try StickerRenderer(drawingData: Data(input.utf8)) }
+      #expect(throws: (any Error).self) { try StickerRenderer(drawingData: Data(input.utf8), inkColor: .blue) }
+    }
+  }
+
+  @Test func selectedDrawingAndInkAreCapturedBeforePresentation() async throws {
+    let vertical = PathData(points: [CGPoint(x: 20, y: 20), CGPoint(x: 20, y: 200)])
+    let horizontal = PathData(points: [CGPoint(x: 20, y: 20), CGPoint(x: 200, y: 20)])
+    var drawings = try [vertical, horizontal].map { Doodle(drawingData: try JSONEncoder().encode([$0])) }
+    #expect(StickerSource(doodles: drawings, index: 2, ink: .blue) == nil)
+    #expect(StickerSource(doodles: [Doodle(drawingData: Data())], index: 0, ink: .blue) == nil)
+    let selected = try #require(StickerSource(doodles: drawings, index: 1, ink: .blue))
+    #expect(selected.id == drawings[1].id)
+    drawings.removeLast()
+    let previews = try await StickerPreviews.render(selected)
+    let original = try #require(previews.images[.original])
+    #expect(try alpha(original, x: 50, y: 204) == 255)
+    #expect(try alpha(original, x: 204, y: 50) == 0)
+    for finish in [StickerFinish.original, .outline] {
+      let image = try #require(previews.images[finish])
+      #expect(try channel(image, x: 204, y: 204, offset: 2) == 255)
+      #expect(try channel(image, x: 204, y: 204, offset: 0) == 0)
+    }
+    let container = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: container) }
+    let store = try StickerCollection(container: container)
+    let saved = try store.add(original, finish: .original)
+    #expect(try store.stickers().map(\.id) == [saved.id])
+    #expect(try Data(contentsOf: store.url(for: saved)) == original.pngData())
+  }
+
+  @Test func packRefreshReusesValidStickersAndRecoversFromCorruption() async throws {
+    let container = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: container) }
+    let store = try StickerCollection(container: container)
+    var pack = try await StickerPack().refreshed(from: store)
+    #expect(pack.status == .empty)
+    let image = try renderer().image(for: .comic)
+    let first = try store.add(image, finish: .comic)
+    pack = try await pack.refreshed(from: store)
+    let cached = try #require(pack.stickers.first)
+    let second = try store.add(image, finish: .comic)
+    #expect(first.label != second.label)
+    pack = try await pack.refreshed(from: store)
+    #expect(pack.status == .loaded)
+    #expect(pack.stickers.contains { $0 === cached })
+    #expect(Set(pack.stickers.map(\.localizedDescription)) == [first.label, second.label])
+    try Data("broken".utf8).write(to: store.url(for: second), options: .atomic)
+    pack = try await pack.refreshed(from: store)
+    #expect(pack.status == .partial)
+    #expect(pack.stickers.map(\.localizedDescription) == [first.label])
+    try store.remove(first)
+    pack = try await pack.refreshed(from: store)
+    #expect(pack.status == .failed)
+    #expect(pack.stickers.isEmpty)
+    try image.pngData()?.write(to: store.url(for: second), options: .atomic)
+    pack = try await pack.refreshed(from: store)
+    #expect(pack.stickers.map(\.localizedDescription) == [second.label])
+    try store.remove(second)
+    pack = try await pack.refreshed(from: store)
+    #expect(pack.status == .empty)
+    try FileManager.default.removeItem(at: store.directory)
+    await #expect(throws: (any Error).self) { try await pack.refreshed(from: store) }
+  }
+
+  @Test func failedUndoCanBeRetriedWithoutTouchingOtherFiles() throws {
+    let container = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: container) }
+    let store = try StickerCollection(container: container)
+    let image = try renderer().image(for: .shiny)
+    let first = try store.add(image, finish: .shiny)
+    let latest = try store.add(image, finish: .shiny)
+    let file = store.url(for: latest)
+    let backup = container.appending(path: "backup")
+    try FileManager.default.moveItem(at: file, to: backup)
+    try FileManager.default.createDirectory(at: file, withIntermediateDirectories: false)
+    #expect(throws: (any Error).self) { try store.remove(latest) }
+    #expect(FileManager.default.fileExists(atPath: file.path))
+    try FileManager.default.removeItem(at: file)
+    try FileManager.default.moveItem(at: backup, to: file)
+    try store.remove(latest)
+    try store.remove(latest)
+    #expect(try store.stickers().map(\.id) == [first.id])
+    #expect(try Data(contentsOf: store.url(for: first)) == image.pngData())
+  }
+
+  @Test func tiltTracksBothAxesInScreenCoordinates() {
+    let portrait = StickerTilt(x: 0.3, y: -0.8, z: -0.5).reflection(in: .portrait)
+    #expect(portrait == StickerTilt(x: 0.8, y: 0.3, z: -0.5).reflection(in: .landscapeLeft))
+    #expect(portrait == StickerTilt(x: -0.8, y: -0.3, z: -0.5).reflection(in: .landscapeRight))
+    #expect(portrait == StickerTilt(x: -0.3, y: 0.8, z: -0.5).reflection(in: .portraitUpsideDown))
+    #expect(portrait != StickerTilt(x: -0.3, y: -0.8, z: -0.5).reflection(in: .portrait))
+    let forward = StickerTilt(x: 0, y: -0.8, z: 0.6).reflection(in: .portrait)
+    let backward = StickerTilt(x: 0, y: -0.8, z: -0.6).reflection(in: .portrait)
+    #expect(forward != backward)
+  }
+
+  @MainActor @Test func buttonTitleContrastAcrossThemes() {
+    for scheme in [ColorScheme.dark, .light] {
+      var environment = EnvironmentValues()
+      environment.colorScheme = scheme
+      for theme in ThemeColor.allCases {
+        let fill = theme.color.resolve(in: environment)
+        let luminance = 0.2126 * fill.linearRed + 0.7152 * fill.linearGreen + 0.0722 * fill.linearBlue
+        let foreground = StickerPreview.foreground(for: fill)
+        let contrast = foreground == .white ? 1.05 / (0.05 + luminance) : (luminance + 0.05) / 0.05
+        #expect(contrast >= 4.5)
+      }
     }
   }
 }

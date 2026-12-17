@@ -10,6 +10,7 @@ import SwiftUI
 import Combine
 
 struct EntryEditingView: View {
+  @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.modelContext) private var modelContext
   @Environment(\.locale) private var locale
@@ -85,9 +86,7 @@ struct EntryEditingView: View {
   /// Currently displayed page in the doodle carousel. Equals `doodleCount` when
   /// the trailing "+" placeholder page is showing.
   @State private var carouselIndex: Int = 0
-  @State private var stickerDoodle: Doodle?
-  @State private var pendingSticker: StickerAddition?
-  @State private var addedSticker: StickerAddition?
+  @State private var stickerSource: StickerSource?
   @State private var showButtons = true
   @State private var _showReminderSheetInternal = false
   @StateObject private var reminderManager = ReminderManager.shared
@@ -283,22 +282,38 @@ struct EntryEditingView: View {
 
   @ViewBuilder
   private var stickerButton: some View {
-    if !isMockMode && !isEditingNote && showsHeaderButtons, let entry {
-      let doodles = entry.doodles
-      if doodles.indices.contains(carouselIndex), !doodles[carouselIndex].drawingData.isEmpty {
-        Button {
-          addedSticker = nil
-          stickerDoodle = doodles[carouselIndex]
-        } label: {
-          StickerIcon()
-            .frame(width: 20, height: 20)
-            .frame(width: 44, height: 44)
-            .contentShape(Circle())
+    if !isMockMode && !isEditingNote && showButtons, let entry,
+      let selection = StickerSource(
+        doodles: entry.doodles, index: carouselIndex,
+        ink: UIColor(Color.appDrawingColor(forMonth: entry.month))
+          .resolvedColor(with: UITraitCollection(userInterfaceStyle: colorScheme == .dark ? .dark : .light))
+      )
+    {
+      Button {
+        stickerSource = selection
+      } label: {
+        Label {
+          Text("Add to Joodle Stickers")
+        } icon: {
+          StickerIcon().frame(width: 20, height: 20)
         }
-        .circularGlassButton()
-        .accessibilityLabel("Add to Joodle Stickers")
-        .transition(.opacity)
+        .applyIf(!controlsInBar) {
+          $0.labelStyle(.iconOnly)
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+        }
       }
+      .applyIf(!controlsInBar) { $0.circularGlassButton() }
+      .tint(.primary)
+      .accessibilityLabel("Add to Joodle Stickers")
+      .transition(.opacity)
+    }
+  }
+
+  @ViewBuilder
+  private var headerStickerButton: some View {
+    if showsHeaderButtons {
+      stickerButton
     }
   }
 
@@ -397,9 +412,7 @@ struct EntryEditingView: View {
       emptyState
     } else {
       entryContent
-        .overlay(alignment: .bottom) {
-          StickerConfirmation(addition: $addedSticker)
-        }
+        .modifier(StickerPresentation(source: $stickerSource, date: date, index: carouselIndex))
     }
   }
 
@@ -417,6 +430,39 @@ struct EntryEditingView: View {
     .background(Color.backgroundColor)
   }
 
+  private var dateInset: CGFloat {
+    guard showsHeaderButtons && !isEditingNote else { return 0 }
+    return hasEntryContent && !isMockMode ? 104 : 52
+  }
+
+  private var entryDate: some View {
+    VStack(spacing: 2) {
+      if let date {
+        let fullDate = CalendarDate.from(date).displayStringWithoutYear
+        ViewThatFits(in: .horizontal) {
+          Text(fullDate).fixedSize()
+          Text(date, format: .dateTime.day().month(.abbreviated)).fixedSize()
+          Text(date, format: .dateTime.day().month(.defaultDigits))
+        }
+        .accessibilityLabel(fullDate)
+        .font(.appHeadline())
+        .foregroundColor(.textColor)
+      }
+      if let countdown = countdownText {
+        Text(countdown)
+          .font(.appSubheadline())
+          .foregroundColor(.appAccent.opacity(0.7))
+      } else {
+        Text(weekdayLabel)
+          .font(.appSubheadline())
+          .foregroundColor(isToday ? .appAccent : .secondaryTextColor)
+      }
+    }
+    .multilineTextAlignment(.center)
+    .frame(maxWidth: .infinity)
+    .accessibilityElement(children: .combine)
+  }
+
   private var entryContent: some View {
     ZStack {
       VStack(alignment: .leading, spacing: 0) {
@@ -428,6 +474,10 @@ struct EntryEditingView: View {
         // Note content
         ScrollView {
           VStack(alignment: .leading, spacing: 0) {
+            if typeSize.isAccessibilitySize {
+              entryDate.padding(.bottom, 12)
+            }
+
             // Drawing content
             if isMockMode {
               // Tutorial/mock mode keeps its single mock card (no carousel).
@@ -531,22 +581,7 @@ struct EntryEditingView: View {
         // Then start timer
         startTimerIfNeeded()
       }
-      .sheet(item: $stickerDoodle, onDismiss: {
-        addedSticker = pendingSticker
-        pendingSticker = nil
-      }) { doodle in
-        let preview = StickerPreview(drawingData: doodle.drawingData) { saved in
-          pendingSticker = saved
-          stickerDoodle = nil
-        }
-        if layoutContext.horizontalSizeClass == .regular {
-          preview
-        } else {
-          preview.presentationDetents([.height(550), .large])
-        }
-      }
       .onChange(of: date) { _, newValue in
-        addedSticker = nil
         // Close popup if open
         setEditingNotePresented(false)
 
@@ -567,7 +602,6 @@ struct EntryEditingView: View {
         refreshEntryState(for: date, preserveUserInput: isEditingNote)
       }
       .onChange(of: carouselIndex, initial: true) { _, index in
-        addedSticker = nil
         onDisplayedDoodleChange?(index)
       }
       .onChange(of: entry) { _, _ in
@@ -680,7 +714,7 @@ struct EntryEditingView: View {
                     }
                     .transition(.opacity)
                   }
-                  stickerButton
+                  headerStickerButton
                 }
               }
               .animation(.springFkingSatifying, value: isEditingNote)
@@ -716,7 +750,7 @@ struct EntryEditingView: View {
                   }
                   .transition(.opacity)
                 }
-                stickerButton
+                headerStickerButton
               }
               .animation(.springFkingSatifying, value: isEditingNote)
               .animation(.springFkingSatifying, value: hasEntryContent)
@@ -724,24 +758,11 @@ struct EntryEditingView: View {
           Spacer()
         }
 
-        // Center - Date and weekday/countdown
-        VStack(alignment: .center) {
-          if let date {
-            Text(CalendarDate.from(date).displayStringWithoutYear)
-              .font(.appHeadline())
-              .foregroundColor(.textColor)
-          }
-          HStack(spacing: 8) {
-            if let countdown = countdownText {
-              Text(countdown)
-                .font(.appSubheadline())
-                .foregroundColor(.appAccent.opacity(0.7))
-            } else {
-              Text(weekdayLabel)
-                .font(.appSubheadline())
-                .foregroundColor(isToday ? .appAccent : .secondaryTextColor)
-            }
-          }
+        if !typeSize.isAccessibilitySize {
+          entryDate
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .padding(.horizontal, dateInset)
         }
 
         // Right side - Delete, Drawing buttons
@@ -860,6 +881,8 @@ struct EntryEditingView: View {
           }
           .tint(hasReminder ? .appAccent : .primary)
         }
+
+        stickerButton
 
         if !isMockMode && hasEntryContent {
           Button(role: .destructive) {

@@ -75,6 +75,16 @@ private struct StickerReceipt: View {
       }
       .foregroundStyle(.primary)
       .layoutPriority(1)
+
+      if failed {
+        Button(action: dismiss) {
+          Image(systemName: "xmark")
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+        }
+        .foregroundStyle(.primary)
+        .accessibilityLabel("Done")
+      }
     }
     .padding(.horizontal, 12)
     .padding(.vertical, 9)
@@ -107,7 +117,7 @@ private struct StickerReceipt: View {
       dismiss()
     } catch {
       failed = true
-      focused = true
+      UIAccessibility.post(notification: .announcement, argument: String(localized: "Couldn’t remove sticker."))
     }
   }
 }
