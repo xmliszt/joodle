@@ -279,6 +279,45 @@ struct StickerPackTests {
     #expect(pile.bodies == resting)
   }
 
+  @Test func shallowTiltMovesLightPiecesToTheWallRegardlessOfNeighbors() {
+    let up = CGPoint(x: 0, y: -0.065)
+    let light = StickerFootprint(strokeCount: 1)
+    var travel: [CGFloat] = []
+    for neighbor in [light, StickerFootprint(strokeCount: 31)] {
+      var pile = StickerSimulation()
+      pile.resize([light, neighbor])
+      let start = pile.bodies[0].center.y
+      for _ in 0..<120 { _ = pile.advance(gravity: up, elapsed: 1 / 60) }
+      travel.append(start - pile.bodies[0].center.y)
+      #expect(!pile.isResting(gravity: up))
+      for _ in 0..<1800 { _ = pile.advance(gravity: up, elapsed: 1 / 60) }
+      #expect(pile.bodies.allSatisfy { $0.center.y == $0.limits.minY })
+      #expect(pile.isResting(gravity: up))
+    }
+    #expect(travel[0] > 0.04)
+    #expect(travel[0] == travel[1])
+  }
+
+  @Test func crossingTheDeadBandWakesNeutralAndSupportedPieces() {
+    for count in [1, 20] {
+      var pile = StickerSimulation()
+      pile.resize(Array(repeating: StickerFootprint(strokeCount: 1), count: count))
+      let y: CGFloat = count == 1 ? 0 : 0.8
+      let quiet = CGPoint(x: 0.039, y: y)
+      for _ in 0..<300 { _ = pile.advance(gravity: quiet, elapsed: 1 / 60) }
+      #expect(pile.isResting(gravity: quiet))
+      let right = CGPoint(x: 0.05, y: y)
+      #expect(!pile.isResting(gravity: right))
+      for _ in 0..<4200 { _ = pile.advance(gravity: right, elapsed: 1 / 60) }
+      #expect(pile.bodies.allSatisfy { $0.center.x == $0.limits.maxX })
+      #expect(pile.isResting(gravity: right))
+      let left = CGPoint(x: -0.05, y: y)
+      #expect(!pile.isResting(gravity: left))
+      _ = pile.advance(gravity: left, elapsed: 1 / 60)
+      #expect(pile.bodies.allSatisfy { $0.center.x < $0.limits.maxX })
+    }
+  }
+
   @Test func steadyAndDiagonalPilesSettleAndWake() {
     let down = CGPoint(x: 0, y: 1)
     let up = CGPoint(x: 0, y: -1)

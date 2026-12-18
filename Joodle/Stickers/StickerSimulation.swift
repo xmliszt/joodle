@@ -147,6 +147,12 @@ struct StickerSimulation {
     var bounds: StickerFootprint.Bounds
     var limits: CGRect { bounds.limits }
 
+    func isSupported(under tilt: CGPoint) -> Bool {
+      let walls = limits
+      return (tilt.x == 0 || center.x == (tilt.x < 0 ? walls.minX : walls.maxX)) &&
+        (tilt.y == 0 || center.y == (tilt.y < 0 ? walls.minY : walls.maxY))
+    }
+
     mutating func spin(_ change: CGFloat) {
       angularVelocity = min(360, max(-360, angularVelocity + change))
     }
@@ -175,7 +181,13 @@ struct StickerSimulation {
 
   func isResting(gravity: CGPoint) -> Bool {
     guard let restingGravity else { return false }
-    return hypot(gravity.x - restingGravity.x, gravity.y - restingGravity.y) < 0.02
+    func remainsSupported(_ value: CGFloat, resting: CGFloat) -> Bool {
+      let tilt = filtered(value)
+      return tilt == 0 || tilt * filtered(resting) > 0
+    }
+    return hypot(gravity.x - restingGravity.x, gravity.y - restingGravity.y) < 0.02 &&
+      remainsSupported(gravity.x, resting: restingGravity.x) &&
+      remainsSupported(gravity.y, resting: restingGravity.y)
   }
 
   mutating func resize(_ footprints: [StickerFootprint]) {
@@ -295,7 +307,8 @@ struct StickerSimulation {
       }
     }
     let still = grip == nil && zip(stillStart, bodies).allSatisfy { before, after in
-      abs(after.angle - before.angle) < 0.2 &&
+      after.isSupported(under: tilt) &&
+        abs(after.angle - before.angle) < 0.2 &&
         hypot(after.center.x - before.center.x, after.center.y - before.center.y) < 0.0025
     }
     stillTime = still ? stillTime + duration : 0
