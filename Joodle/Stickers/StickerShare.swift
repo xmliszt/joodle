@@ -1,7 +1,16 @@
+import OSLog
 import SwiftUI
 import UniformTypeIdentifiers
 
 final class StickerShare: NSObject, Identifiable, UIActivityItemSource {
+  private static let logger = Logger(subsystem: "dev.liyuxuan.joodle", category: "StickerShare")
+
+  static func logFailure(_ error: Error, at stage: StaticString) {
+    let failure = error as NSError
+    let cause = failure.userInfo[NSUnderlyingErrorKey] as? NSError
+    logger.error("stage=\(stage.description, privacy: .public) code=\(failure.code) underlying=\(cause?.code ?? 0)")
+  }
+
   private static let session = UUID().uuidString
   private static let png = "Joodle.png"
   private static let video = "Joodle.mp4"
@@ -15,7 +24,7 @@ final class StickerShare: NSObject, Identifiable, UIActivityItemSource {
 
   static func prepare(_ sticker: SavedSticker, from collection: StickerCollection, animated: Bool,
     temporaryDirectory: URL = FileManager.default.temporaryDirectory,
-    didAppend: @Sendable () -> Void = {}) async throws -> StickerShare {
+    didAppend: @Sendable (CVPixelBuffer) -> Void = { _ in }) async throws -> StickerShare {
     try Task.checkCancellation()
     guard animated else { return try StickerShare(sticker, from: collection, temporaryDirectory: temporaryDirectory) }
     let data = try Data(contentsOf: collection.url(for: sticker))
@@ -67,6 +76,7 @@ final class StickerShare: NSObject, Identifiable, UIActivityItemSource {
   func activityController(completion: @escaping (Error?) -> Void) -> UIActivityViewController {
     let controller = UIActivityViewController(activityItems: [self], applicationActivities: nil)
     controller.completionWithItemsHandler = { [self] _, _, _, error in
+      if let error { Self.logFailure(error, at: "activity") }
       finish()
       completion(error)
     }

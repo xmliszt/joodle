@@ -286,7 +286,10 @@ struct StickerSettingsView: View {
       guard values.contentModificationDate == request.modified else { throw CocoaError(.fileReadUnknown) }
       sharing.item = item
     } catch {
-      if current() { shareFailed = true }
+      if current() {
+        StickerShare.logFailure(error, at: "prepare")
+        shareFailed = true
+      }
     }
   }
 

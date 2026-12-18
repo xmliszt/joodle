@@ -40,38 +40,52 @@ struct StickerMovie {
   }
 
   @concurrent
-  static func write(_ data: Data, to url: URL, didAppend: @Sendable () -> Void) async throws {
+  static func write(_ data: Data, to url: URL, didAppend: @Sendable (CVPixelBuffer) -> Void) async throws {
     try Task.checkCancellation()
     let movie = try StickerMovie(data: data)
     let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
+    func failure(at stage: StaticString) -> Error {
+      let error = writer.error ?? CocoaError(.fileWriteUnknown)
+      StickerShare.logFailure(error, at: stage)
+      return error
+    }
     let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
       AVVideoCodecKey: AVVideoCodecType.h264,
       AVVideoWidthKey: movie.side,
       AVVideoHeightKey: movie.side,
       AVVideoCompressionPropertiesKey: [AVVideoAllowFrameReorderingKey: false]
     ])
-    guard writer.canAdd(input) else { throw CocoaError(.fileWriteUnknown) }
+    let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
+      kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+      kCVPixelBufferWidthKey as String: movie.side,
+      kCVPixelBufferHeightKey as String: movie.side,
+      kCVPixelBufferCGBitmapContextCompatibilityKey as String: true,
+      kCVPixelBufferIOSurfacePropertiesKey as String: [:]
+    ])
+    guard writer.canAdd(input) else { throw failure(at: "input") }
     writer.add(input)
-    guard writer.startWriting() else { throw writer.error ?? CocoaError(.fileWriteUnknown) }
+    guard writer.startWriting() else { throw failure(at: "start") }
     defer { if writer.status == .writing { writer.cancelWriting() } }
     writer.startSession(atSourceTime: .zero)
+    guard let pool = adaptor.pixelBufferPool else { throw failure(at: "pool") }
     var time = CMTime.zero
     for (index, delay) in movie.delays.enumerated() {
       let deadline = ContinuousClock.now + .seconds(5)
       while !input.isReadyForMoreMediaData {
         guard writer.status == .writing, ContinuousClock.now < deadline
-        else { throw writer.error ?? CocoaError(.fileWriteUnknown) }
+        else { throw failure(at: "ready") }
         try await Task.sleep(for: .milliseconds(5))
       }
       let duration = CMTime(seconds: delay, preferredTimescale: 60_000)
-      let sample = try autoreleasepool {
-        let buffer = try movie.pixelBuffer(at: index)
+      let (sample, buffer) = try autoreleasepool {
+        let buffer = try movie.pixelBuffer(at: index, from: pool)
         let timing = CMSampleTimingInfo(duration: duration, presentationTimeStamp: time, decodeTimeStamp: .invalid)
-        return try CMSampleBuffer(imageBuffer: buffer, formatDescription: CMVideoFormatDescription(imageBuffer: buffer),
+        let sample = try CMSampleBuffer(imageBuffer: buffer, formatDescription: CMVideoFormatDescription(imageBuffer: buffer),
           sampleTiming: timing)
+        return (sample, buffer)
       }
-      guard input.append(sample) else { throw writer.error ?? CocoaError(.fileWriteUnknown) }
-      didAppend()
+      guard input.append(sample) else { throw failure(at: "append") }
+      didAppend(buffer)
       try Task.checkCancellation()
       time = time + duration
     }
@@ -79,12 +93,12 @@ struct StickerMovie {
     input.markAsFinished()
     await writer.finishWriting()
     try Task.checkCancellation()
-    guard writer.status == .completed else { throw writer.error ?? CocoaError(.fileWriteUnknown) }
+    guard writer.status == .completed else { throw failure(at: "finish") }
   }
 
-  private func pixelBuffer(at index: Int) throws -> CVPixelBuffer {
+  private func pixelBuffer(at index: Int, from pool: CVPixelBufferPool) throws -> CVPixelBuffer {
     var buffer: CVPixelBuffer?
-    guard CVPixelBufferCreate(nil, side, side, kCVPixelFormatType_32BGRA, nil, &buffer) == kCVReturnSuccess,
+    guard CVPixelBufferPoolCreatePixelBuffer(nil, pool, &buffer) == kCVReturnSuccess,
       let buffer, CVPixelBufferLockBaseAddress(buffer, []) == kCVReturnSuccess
     else { throw CocoaError(.fileWriteUnknown) }
     defer { CVPixelBufferUnlockBaseAddress(buffer, []) }

@@ -6,13 +6,15 @@ import UniformTypeIdentifiers
 
 @MainActor
 struct StickerMediaTests {
-  private func animation() async throws -> StickerAnimation {
+  private func animation(reduced: Bool = false) async throws -> StickerAnimation {
     let lines = [0, 300, 150].map { y in
       PathData(points: [CGPoint(x: 0, y: y), CGPoint(x: 300, y: y)])
     }
     let doodle = Doodle(drawingData: try JSONEncoder().encode(lines))
     let source = try #require(StickerSource(doodles: [doodle], index: 0, ink: .black))
-    return try await StickerAnimation.render(source, finish: .original)
+    let full = try await StickerAnimation.render(source, finish: .original)
+    guard reduced else { return full }
+    return try await StickerAnimation.render(source, finish: .original, byteLimit: full.png.count)
   }
 
   private func red(_ image: CGImage, at y: Int) throws -> UInt8 {
@@ -69,6 +71,28 @@ struct StickerMediaTests {
     #expect(!files.fileExists(atPath: item.path))
   }
 
+  @Test(arguments: [300, 408])
+  func savedAnimationUsesSurfaceBackedFramesAtNativeSize(side: Int) async throws {
+    let files = FileManager.default
+    let root = files.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? files.removeItem(at: root) }
+    let store = try StickerCollection(container: root)
+    let sticker = SavedSticker(finish: .original, number: 1)
+    let data = try await animation(reduced: side == 300).png
+    try data.write(to: store.url(for: sticker))
+    let pack = try await StickerPack().refreshed(from: store)
+    let share = try await StickerShare.prepare(sticker, from: store, animated: pack.isAnimated(sticker),
+      temporaryDirectory: root) { buffer in
+        #expect(CVPixelBufferGetIOSurface(buffer) != nil)
+        #expect(CVPixelBufferGetWidth(buffer) == side)
+        #expect(CVPixelBufferGetHeight(buffer) == side)
+    }
+    defer { share.finish() }
+    let asset = AVURLAsset(url: share.url)
+    #expect(try await asset.load(.isPlayable))
+    #expect(abs(try await asset.load(.duration).seconds - 2.4) < 0.01)
+  }
+
   @Test func failedAndCancelledExportsLeaveNoAttachmentAndAllowRetry() async throws {
     let files = FileManager.default
     let root = files.temporaryDirectory.appending(path: UUID().uuidString)
@@ -87,7 +111,7 @@ struct StickerMediaTests {
     await #expect(throws: CancellationError.self) { try await task.value }
     #expect(try files.contentsOfDirectory(atPath: root.appending(path: "JoodleStickerShares").path).isEmpty)
     let writing = Task {
-      try await StickerShare.prepare(sticker, from: store, animated: true, temporaryDirectory: root) {
+      try await StickerShare.prepare(sticker, from: store, animated: true, temporaryDirectory: root) { _ in
         withUnsafeCurrentTask { $0?.cancel() }
       }
     }
