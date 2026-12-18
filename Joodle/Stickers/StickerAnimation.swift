@@ -16,7 +16,18 @@ struct StickerAnimation {
   let png: Data
   private static let duration = 1.8
   static let maximumStrokes = 36
-  var frameDuration: Double { Self.duration / Double(frameCount) }
+
+  func nextFrameDeadline(
+    after index: Int, scheduled: ContinuousClock.Instant?, now: ContinuousClock.Instant
+  ) -> ContinuousClock.Instant {
+    let interval = Duration.seconds(Self.delay(at: index, count: frameCount))
+    guard let scheduled, now - scheduled < interval / 2 else { return now + interval }
+    return scheduled + interval
+  }
+
+  private static func delay(at index: Int, count: Int) -> Double {
+    index == count - 1 ? 1.2 : duration / Double(count)
+  }
 
   actor Playback {
     private let source: CGImageSource
@@ -92,9 +103,8 @@ struct StickerAnimation {
     for (index, frame) in frames.enumerated() {
       try Task.checkCancellation()
       guard let image = frame.cgImage else { throw Failure.encoding }
-      let delay = index == frames.count - 1 ? 1.2 : duration / Double(frames.count)
       CGImageDestinationAddImage(destination, image, [
-        kCGImagePropertyPNGDictionary: [kCGImagePropertyAPNGDelayTime: delay]
+        kCGImagePropertyPNGDictionary: [kCGImagePropertyAPNGDelayTime: delay(at: index, count: frames.count)]
       ] as CFDictionary)
     }
     guard CGImageDestinationFinalize(destination) else { throw Failure.encoding }

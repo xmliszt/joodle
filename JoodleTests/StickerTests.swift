@@ -441,6 +441,16 @@ struct StickerTests {
     #expect(try alpha(last, x: 350, y: 204) == 255)
   }
 
+  @Test func previewPreservesStrokeVisibilityAfterAStall() {
+    let animation = StickerAnimation(finish: .original, frameCount: 36, png: Data())
+    let scheduled = ContinuousClock.now
+    let onTime = animation.nextFrameDeadline(after: 1, scheduled: scheduled, now: scheduled + .milliseconds(5))
+    #expect(onTime == scheduled + .milliseconds(50))
+    let late = scheduled + .milliseconds(100)
+    let resumed = animation.nextFrameDeadline(after: 2, scheduled: scheduled, now: late)
+    #expect(resumed == late + .milliseconds(50))
+  }
+
   @Test func thirteenStrokesAppearIndividuallyInPreviewAndAPNG() async throws {
     let strokes = (0..<13).map { index in
       PathData(points: [CGPoint(x: 120, y: index * 25), CGPoint(x: 180, y: index * 25)])
@@ -458,7 +468,9 @@ struct StickerTests {
       let properties = try #require(CGImageSourceCopyPropertiesAtIndex(decoded, index, nil) as? [String: Any])
       let png = try #require(properties[kCGImagePropertyPNGDictionary as String] as? [String: Any])
       let delay = try #require(png[kCGImagePropertyAPNGDelayTime as String] as? Double)
-      let expected = index == strokes.count - 1 ? 1.2 : animation.frameDuration
+      let expected = index == strokes.count - 1 ? 1.2 : 1.8 / Double(strokes.count)
+      let now = ContinuousClock.now
+      #expect(animation.nextFrameDeadline(after: index, scheduled: nil, now: now) == now + .seconds(expected))
       #expect(abs(delay - expected) < 0.002)
       let frame = try #require(CGImageSourceCreateImageAtIndex(decoded, index, nil))
       let preview = try #require(await playback.frame(at: index))
