@@ -11,14 +11,38 @@ struct StickerRenderer {
   private let rim: CGImage
 
   init(drawingData: Data, inkColor: UIColor) throws {
-    try Task.checkCancellation()
-    let strokes = try JSONDecoder().decode([PathData].self, from: drawingData)
-    try self.init(paths: Self.paths(for: strokes), inkColor: inkColor)
+    try self.init(Drawing(drawingData: drawingData, inkColor: inkColor))
+  }
+
+  init(_ drawing: Drawing) throws {
+    try self.init(paths: drawing.paths, inkColor: drawing.ink)
+  }
+
+  struct Drawing {
+    let paths: [Stroke]
+    let ink: UIColor
+    let supportsAnimation: Bool
+
+    init(_ source: StickerSource, animationOnly: Bool = false) throws {
+      try self.init(drawingData: source.drawingData, inkColor: source.ink, animationOnly: animationOnly)
+    }
+
+    fileprivate init(drawingData: Data, inkColor: UIColor, animationOnly: Bool = false) throws {
+      try Task.checkCancellation()
+      let withinSizeLimit = drawingData.count <= 2_000_000
+      if animationOnly && !withinSizeLimit { throw StickerAnimation.Failure.tooComplex }
+      let strokes = try JSONDecoder().decode([PathData].self, from: drawingData)
+      supportsAnimation = withinSizeLimit && strokes.count <= StickerAnimation.maximumStrokes
+        && strokes.reduce(0, { $0 + $1.points.count }) <= 24_000
+      if animationOnly && !supportsAnimation { throw StickerAnimation.Failure.tooComplex }
+      paths = StickerRenderer.paths(for: strokes)
+      ink = inkColor
+    }
   }
 
   typealias Stroke = (path: CGPath, dot: Bool)
 
-  static func paths(for strokes: [PathData]) -> [Stroke] {
+  private static func paths(for strokes: [PathData]) -> [Stroke] {
     strokes.filter { !$0.points.isEmpty }.map { stroke in
       (path: stroke.makePath().cgPath, dot: stroke.isDot || stroke.points.count == 1)
     }

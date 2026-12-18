@@ -62,8 +62,8 @@ struct StickerInsertion {
   }
 
   @MainActor
-  mutating func save(_ request: StickerAnimationPreview, trigger: Trigger = .add, image: UIImage, store: () throws -> StickerCollection,
-                     preferences: UserDefaults = .standard) {
+  mutating func save(_ request: StickerAnimationPreview, trigger: Trigger = .add, image: UIImage, strokeCount: Int? = nil,
+                     store: () throws -> StickerCollection, preferences: UserDefaults = .standard) {
     switch trigger {
     case .add:
       guard phase == .editing else { return }
@@ -74,7 +74,7 @@ struct StickerInsertion {
     let snapshot = selection ?? request
     guard request.id == snapshot.id else { cancel(); return }
     do {
-      let sticker = try snapshot.add(image, to: store(), preferences: preferences)
+      let sticker = try snapshot.add(image, strokeCount: strokeCount, to: store(), preferences: preferences)
       addition = StickerAddition(sticker: sticker, image: image)
       phase = .flying
       failed = false
@@ -217,8 +217,8 @@ struct StickerPreview: View {
     }
     .task(id: active) { if active && previews == nil { await prepare() } }
     .task(id: active && previews != nil ? animation.id : nil, priority: .utility) { [request = animation] in
-      guard active, previews != nil, request.eligibility == nil else { return }
-      let result = await request.check(source)
+      guard active, let previews, request.eligibility == nil else { return }
+      let result = await request.check(previews.animationDrawing)
       animation.complete(result, for: request.id)
     }
     .task(id: feedbackID) { await insert() }
@@ -592,10 +592,12 @@ struct StickerPreview: View {
   }
 
   private func save(_ request: StickerAnimationPreview, trigger: StickerInsertion.Trigger = .add) {
-    guard active, !track.dragging, request.id == animation.id, let image = previews?.images[request.finish] else { return }
+    guard active, !track.dragging, request.id == animation.id, let previews,
+          let image = previews.images[request.finish] else { return }
     let snapshot = insertion.selection ?? request
     withAnimation(reduceMotion ? nil : .smooth(duration: 0.24)) {
-      insertion.save(snapshot, trigger: trigger, image: image, store: { try StickerCollection() })
+      insertion.save(snapshot, trigger: trigger, image: image, strokeCount: previews.strokeCount,
+                     store: { try StickerCollection() })
       drag = nil
     }
     if insertion.failed {
@@ -624,7 +626,7 @@ struct StickerPreview: View {
   }
 
   @concurrent
-  static func loadPile(store: StickerCollection? = nil) async -> [StickerPiece] {
+  static func loadPile(store: StickerCollection? = nil, preferences: UserDefaults = .standard) async -> [StickerPiece] {
     guard let store = store ?? (try? StickerCollection()), let stickers = try? store.stickers() else { return [] }
     let limit = 20
     let options = [kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -640,7 +642,8 @@ struct StickerPreview: View {
         return frame
       }
       if let poster {
-        pile.append(StickerPiece(poster: poster, footprint: StickerFootprint(image: poster.image.cgImage)))
+        let footprint = StickerFootprint(image: poster.image.cgImage, strokeCount: sticker.strokeCount(in: preferences))
+        pile.append(StickerPiece(poster: poster, footprint: footprint))
       }
     }
     return pile
@@ -681,9 +684,10 @@ struct StickerAnimationPreview {
     if case .failure = eligibility { enabled = false }
   }
 
-  func check(_ source: StickerSource) async -> Eligibility {
+  func check(_ drawing: StickerRenderer.Drawing?) async -> Eligibility {
+    guard let drawing else { return .failure(.tooComplex) }
     do {
-      return .success(try await StickerAnimation.render(source, finish: finish))
+      return .success(try await StickerAnimation.render(drawing, finish: finish))
     } catch StickerAnimation.Failure.tooComplex {
       return .failure(.tooComplex)
     } catch StickerAnimation.Failure.noMovement {
@@ -719,9 +723,10 @@ struct StickerAnimationPreview {
   }
 
   @MainActor
-  func add(_ image: UIImage, to collection: StickerCollection, preferences: UserDefaults = .standard) throws -> SavedSticker {
+  func add(_ image: UIImage, strokeCount: Int? = nil, to collection: StickerCollection,
+           preferences: UserDefaults = .standard) throws -> SavedSticker {
     if let selected { return try collection.add(selected, preferences: preferences) }
-    return try collection.add(image, finish: finish, preferences: preferences)
+    return try collection.add(image, finish: finish, strokeCount: strokeCount, preferences: preferences)
   }
 
   func shouldAutoplay(visible: Bool, reduceMotion: Bool, scenePhase: ScenePhase) -> Bool {
@@ -740,19 +745,23 @@ private extension StickerAnimation.Failure {
 }
 
 struct StickerPreviews {
+  let strokeCount: Int
+  let animationDrawing: StickerRenderer.Drawing?
   let images: [StickerFinish: UIImage]
   let foil: UIImage
   let mask: UIImage
 
   @concurrent
   static func render(_ source: StickerSource) async throws -> StickerPreviews {
-    let renderer = try StickerRenderer(drawingData: source.drawingData, inkColor: source.ink)
+    let drawing = try StickerRenderer.Drawing(source)
+    let renderer = try StickerRenderer(drawing)
     var images: [StickerFinish: UIImage] = [:]
     for finish in StickerFinish.allCases {
       try Task.checkCancellation()
       images[finish] = renderer.image(for: finish)
     }
     try Task.checkCancellation()
-    return StickerPreviews(images: images, foil: renderer.image(for: .shiny, reflection: nil), mask: renderer.reflectionMask())
+    return StickerPreviews(strokeCount: drawing.paths.count, animationDrawing: drawing.supportsAnimation ? drawing : nil,
+                           images: images, foil: renderer.image(for: .shiny, reflection: nil), mask: renderer.reflectionMask())
   }
 }

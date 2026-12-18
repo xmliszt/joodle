@@ -160,6 +160,100 @@ struct StickerPackTests {
     }
   }
 
+  @Test func strokeCountSeparatesTravelBeforeContactRegardlessOfOrder() async throws {
+    func piece(strokes: Int) async throws -> StickerFootprint {
+      let line = PathData(points: [CGPoint(x: 0, y: 0), CGPoint(x: 300, y: 0)])
+      let data = try JSONEncoder().encode(Array(repeating: line, count: strokes) + [PathData(points: [])])
+      let source = try #require(StickerSource(doodles: [Doodle(drawingData: data)], index: 0, ink: .blue))
+      let previews = try await StickerPreviews.render(source)
+      #expect(previews.strokeCount == strokes)
+      let image = try #require(previews.images[.outline]?.cgImage)
+      return StickerFootprint(image: image, strokeCount: previews.strokeCount)
+    }
+    let light = try await piece(strokes: 1)
+    let heavy = try await piece(strokes: 31)
+    #expect(light.limits(angle: 0) == heavy.limits(angle: 0))
+    for pieces in [[light, heavy], [heavy, light]] {
+      var pile = StickerSimulation()
+      pile.resize(pieces)
+      let start = pile.bodies
+      for index in start.indices {
+        pile.grab(at: start[index].center, size: pouchSize)
+        pile.release(velocity: CGPoint(x: 0, y: -0.2))
+      }
+      #expect(pile.bodies.allSatisfy { $0.velocity.y == -0.2 })
+      for _ in 0..<12 {
+        let impact = pile.advance(gravity: CGPoint(x: 0, y: -0.8), elapsed: 1 / 60)
+        #expect(!impact)
+        #expect(pile.bodies.allSatisfy { $0.center.y > $0.limits.minY })
+      }
+      let fast = pieces.first == heavy ? 0 : 1
+      let slow = 1 - fast
+      let travel = start[fast].center.y - pile.bodies[fast].center.y
+      #expect(travel > start[slow].center.y - pile.bodies[slow].center.y + 0.05)
+      #expect(pile.bodies[slow].velocity.y - pile.bodies[fast].velocity.y > 0.45)
+    }
+  }
+
+  @Test func accelerationIsBoundedAndContinuousAcrossCountsAndSmallTilts() {
+    let values = (1...100).map { StickerFootprint(strokeCount: $0).acceleration }
+    #expect(values.allSatisfy { (3.5...9).contains($0) })
+    for (a, b) in zip(values, values.dropFirst()) {
+      #expect(b >= a && b - a < 0.55)
+    }
+    #expect(StickerFootprint(strokeCount: Int.max).acceleration == values.last)
+    for invalid in [Int.min, -1, 0] {
+      #expect(StickerFootprint(strokeCount: invalid) == StickerFootprint())
+    }
+    func speed(_ tilt: CGFloat) -> CGFloat {
+      var pile = StickerSimulation()
+      pile.resize([StickerFootprint(strokeCount: Int.max)])
+      _ = pile.advance(gravity: CGPoint(x: tilt, y: 0), elapsed: 1 / 60)
+      return pile.bodies[0].velocity.x
+    }
+    #expect(speed(.nan) == 0 && speed(.infinity) == 0)
+    #expect(speed(0.039) == 0 && speed(0.041) < 0.001)
+    #expect(speed(-1) == -speed(1) && speed(1) == speed(2))
+  }
+
+  @Test func savedWeightsSurviveReloadAndMissingMetadataUsesTheStyledPoster() async throws {
+    let container = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    let preferences = try #require(UserDefaults(suiteName: container.lastPathComponent))
+    defer {
+      preferences.removePersistentDomain(forName: container.lastPathComponent)
+      try? FileManager.default.removeItem(at: container)
+    }
+    let store = try StickerCollection(container: container)
+    let square = PathData(points: [.zero, CGPoint(x: 200, y: 0), CGPoint(x: 200, y: 200), CGPoint(x: 0, y: 200), .zero])
+    let data = try JSONEncoder().encode([square, PathData(points: [])])
+    let source = try #require(StickerSource(doodles: [Doodle(drawingData: data)], index: 0, ink: .blue))
+    let previews = try await StickerPreviews.render(source)
+    for finish in StickerFinish.allCases {
+      let image = try #require(previews.images[finish])
+      _ = try store.add(image, finish: finish, strokeCount: previews.strokeCount, preferences: preferences)
+    }
+    let request = StickerAnimationPreview(finish: .outline)
+    let animation = try await request.check(previews.animationDrawing).get()
+    let animated = try store.add(animation, preferences: preferences)
+    let reloaded = try StickerCollection(container: container)
+    let persisted = try #require(UserDefaults(suiteName: container.lastPathComponent))
+    let pile = await StickerPreview.loadPile(store: reloaded, preferences: persisted)
+    #expect(pile.count == 6)
+    #expect(pile.allSatisfy { $0.footprint.acceleration == 3.6 })
+    try reloaded.remove(animated, preferences: preferences)
+    #expect(animated.strokeCount(in: persisted) == nil)
+    #expect(try reloaded.stickers().allSatisfy { $0.strokeCount(in: persisted) == 1 })
+    preferences.removePersistentDomain(forName: container.lastPathComponent)
+    let legacy = await StickerPreview.loadPile(store: reloaded, preferences: persisted)
+    #expect(legacy.count == 5)
+    for piece in legacy {
+      #expect(piece.footprint == StickerFootprint(image: piece.poster.image.cgImage))
+      #expect((4.8...7.2).contains(piece.footprint.acceleration))
+    }
+    #expect(dot().acceleration < roundPiece().acceleration)
+    #expect(roundPiece().acceleration < ring().acceleration)
+  }
+
   @Test func twentyPiecesStartSpreadAcrossThePouchAndDragThroughEachOther() {
     var pile = StickerSimulation()
     pile.resize(Array(repeating: roundPiece(), count: 20))
@@ -527,7 +621,7 @@ struct StickerPackTests {
 
   @Test func fullPileSettlesAfterFlickAndWakesForNewGravity() {
     var pile = StickerSimulation()
-    pile.resize(Array(repeating: StickerFootprint(), count: 20))
+    pile.resize((0..<20).map { StickerFootprint(strokeCount: 1 + $0 * 5) })
     let down = CGPoint(x: 0, y: 1)
     pile.grab(at: pile.bodies[4].center, size: pouchSize)
     pile.release(velocity: CGPoint(x: 0.75, y: 1.2))

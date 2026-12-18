@@ -8,13 +8,21 @@ struct StickerFootprint: Equatable {
   private let mask: [UInt64]
   private let edges: [CGPoint]
 
-  init(image: CGImage? = nil) {
+  let acceleration: CGFloat
+
+  init(image: CGImage? = nil, strokeCount: Int? = nil) {
+    let exact = strokeCount.flatMap { count -> CGFloat? in
+      guard count > 0 else { return nil }
+      let extra = CGFloat(min(count, 81) - 1)
+      return 3.6 + 6 * extra / (extra + 10)
+    }
     let side = Self.maskSide
     let words = side * side / UInt64.bitWidth
     guard let image, let context = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8,
       bytesPerRow: side * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
       let pixels = context.data?.assumingMemoryBound(to: UInt8.self)
     else {
+      acceleration = exact ?? 6
       mask = Array(repeating: .max, count: words)
       edges = [CGPoint(x: -0.5, y: -0.5), CGPoint(x: 0.5, y: -0.5),
                CGPoint(x: -0.5, y: 0.5), CGPoint(x: 0.5, y: 0.5)]
@@ -24,17 +32,23 @@ struct StickerFootprint: Equatable {
     context.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
     var ink = [UInt64](repeating: 0, count: words)
     var points: [CGPoint] = []
+    var runs = 0
     for y in 0..<side {
       let row = (y * side)..<((y + 1) * side)
       guard let left = row.first(where: { pixels[$0 * 4 + 3] > 0 }),
             let right = row.last(where: { pixels[$0 * 4 + 3] > 0 }) else { continue }
       for pixel in left...right where pixels[pixel * 4 + 3] > 0 {
+        if exact == nil {
+          if pixel == left || pixels[(pixel - 1) * 4 + 3] == 0 { runs += 1 }
+          if y == 0 || pixels[(pixel - side) * 4 + 3] == 0 { runs += 1 }
+        }
         ink[pixel / UInt64.bitWidth] |= 1 << (pixel % UInt64.bitWidth)
       }
       for x in [left % side, right % side + 1] {
         points.append(CGPoint(x: CGFloat(x) / CGFloat(side) - 0.5, y: (CGFloat(y) + 0.5) / CGFloat(side) - 0.5))
       }
     }
+    acceleration = exact ?? (4.8 + min(2.4, CGFloat(runs) / CGFloat(side) * 0.7))
     mask = ink
     edges = points
   }
@@ -263,13 +277,15 @@ struct StickerSimulation {
     let dt = duration / Double(steps)
     if stillTime == 0 { stillStart = bodies }
     cooldown -= duration
+    let damping = exp(-3.3 * dt)
+    let tilt = CGPoint(x: filtered(gravity.x), y: filtered(gravity.y))
     var impact: CGFloat = 0
     for _ in 0..<steps {
       for index in bodies.indices where index != grip?.index {
         var body = bodies[index]
-        let damping = exp(-(3.65 - body.balance * 0.65) * dt)
-        body.velocity.x = velocity(body.velocity.x, gravity: gravity.x, dt: dt, damping: damping)
-        body.velocity.y = velocity(body.velocity.y, gravity: gravity.y, dt: dt, damping: damping)
+        let impulse = body.footprint.acceleration * dt
+        body.velocity.x = velocity(body.velocity.x, impulse: tilt.x * impulse, damping: damping)
+        body.velocity.y = velocity(body.velocity.y, impulse: tilt.y * impulse, damping: damping)
         body.center.x += body.velocity.x * dt
         body.center.y += body.velocity.y * dt
         impact = max(impact, collideWithWalls(&body))
@@ -300,10 +316,15 @@ struct StickerSimulation {
     return true
   }
 
-  private func velocity(_ speed: CGFloat, gravity: CGFloat, dt: CGFloat, damping: CGFloat) -> CGFloat {
-    let acceleration = abs(gravity) < 0.04 ? 0 : min(1, max(-1, gravity)) * 6
-    let value = (speed + acceleration * dt) * damping
-    return acceleration == 0 && abs(value) < 0.01 ? 0 : value
+  private func filtered(_ gravity: CGFloat) -> CGFloat {
+    guard gravity.isFinite else { return 0 }
+    let magnitude = min(1, max(0, (abs(gravity) - 0.04) / 0.96))
+    return gravity < 0 ? -magnitude : magnitude
+  }
+
+  private func velocity(_ speed: CGFloat, impulse: CGFloat, damping: CGFloat) -> CGFloat {
+    let value = (speed + impulse) * damping
+    return impulse == 0 && abs(value) < 0.01 ? 0 : value
   }
 
   private func collideWithWalls(_ body: inout Body) -> CGFloat {

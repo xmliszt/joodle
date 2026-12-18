@@ -12,6 +12,7 @@ struct StickerAnimation {
   }
 
   let finish: StickerFinish
+  let strokeCount: Int
   let frameCount: Int
   let png: Data
   private static let duration = 1.8
@@ -46,12 +47,14 @@ struct StickerAnimation {
 
   @StickerAnimationRenderer
   static func render(_ source: StickerSource, finish: StickerFinish, byteLimit: Int = 500_000) throws -> StickerAnimation {
+    try render(StickerRenderer.Drawing(source, animationOnly: true), finish: finish, byteLimit: byteLimit)
+  }
+
+  @StickerAnimationRenderer
+  static func render(_ drawing: StickerRenderer.Drawing, finish: StickerFinish, byteLimit: Int = 500_000) throws -> StickerAnimation {
     try Task.checkCancellation()
-    guard source.drawingData.count <= 2_000_000 else { throw Failure.tooComplex }
-    let strokes = try JSONDecoder().decode([PathData].self, from: source.drawingData)
-    guard strokes.count <= maximumStrokes, strokes.reduce(0, { $0 + $1.points.count }) <= 24_000
-    else { throw Failure.tooComplex }
-    let paths = StickerRenderer.paths(for: strokes)
+    guard drawing.supportsAnimation else { throw Failure.tooComplex }
+    let paths = drawing.paths
     guard paths.count > 1 || paths.first?.dot == false else { throw Failure.noMovement }
     let box = paths.reduce(CGRect.null) { $0.union($1.path.boundingBoxOfPath) }
     let steps = paths.count == 1 ? 12 : paths.count
@@ -64,13 +67,13 @@ struct StickerAnimation {
           let line = Path(paths[0].path).trimmedPath(from: 0, to: CGFloat(step) / CGFloat(steps))
           visible = [(line.cgPath, false)]
         }
-        return try StickerRenderer.frame(paths: visible, inkColor: source.ink, drawingBounds: box, finish: finish)
+        return try StickerRenderer.frame(paths: visible, inkColor: drawing.ink, drawingBounds: box, finish: finish)
       }
       frames.append(frame)
     }
     let limit = min(byteLimit, 500_000)
     if let fullSize = try encode(frames, limit: limit) {
-      return StickerAnimation(finish: finish, frameCount: frames.count, png: fullSize)
+      return StickerAnimation(finish: finish, strokeCount: paths.count, frameCount: frames.count, png: fullSize)
     }
 
     let bounds = CGRect(x: 0, y: 0, width: 300, height: 300)
@@ -89,7 +92,7 @@ struct StickerAnimation {
       }
     }
     guard let smaller = try encode(frames, limit: limit) else { throw Failure.tooComplex }
-    return StickerAnimation(finish: finish, frameCount: frames.count, png: smaller)
+    return StickerAnimation(finish: finish, strokeCount: paths.count, frameCount: frames.count, png: smaller)
   }
 
   private static func encode(_ frames: [UIImage], limit: Int) throws -> Data? {
