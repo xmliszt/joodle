@@ -6,14 +6,20 @@ struct StickerPages: Equatable {
   let stride: Int
   let first: Int
 
-  init(stickers: Int, page: Int, spread: Bool) {
+  init(stickers: Int, page: Int, spread: Bool, sharing index: Int? = nil) {
     count = max(1, (stickers + Self.capacity - 1) / Self.capacity)
     stride = spread ? 2 : 1
-    first = max(0, min(page, count - 1)) / stride * stride
+    let selected = index.map { $0 / Self.capacity } ?? page
+    first = max(0, min(selected, count - 1)) / stride * stride
   }
 
   var previous: Int? { first > 0 ? first - stride : nil }
   var next: Int? { first + stride < count ? first + stride : nil }
+
+  func target(forward: Bool, turning: Bool) -> Int? {
+    guard !turning else { return nil }
+    return forward ? next : previous
+  }
 
   var firstFace: Int { first * 2 / stride }
   var faceCount: Int { (count + stride - 1) / stride * 2 }
@@ -91,7 +97,7 @@ struct StickerBinding: View {
 struct StickerBook<Content: View>: UIViewControllerRepresentable {
   let pages: StickerPages
   @Binding var page: Int
-  @Binding var obscured: Bool
+  @Binding var turning: Bool
   @ViewBuilder let content: (Int) -> Content
 
   func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -118,6 +124,7 @@ struct StickerBook<Content: View>: UIViewControllerRepresentable {
   }
 
   static func dismantleUIViewController(_ book: UIPageViewController, coordinator: Coordinator) {
+    coordinator.detached = true
     book.delegate = nil
     book.dataSource = nil
   }
@@ -125,11 +132,12 @@ struct StickerBook<Content: View>: UIViewControllerRepresentable {
   @MainActor
   final class Coordinator: NSObject, UIPageViewControllerDataSource, UIPageViewControllerDelegate {
     var parent: StickerBook
+    var detached = false
     private var turning = false {
       didSet {
         DispatchQueue.main.async { [weak self] in
-          guard let self else { return }
-          parent.obscured = turning
+          guard let self, !detached else { return }
+          parent.turning = turning
         }
       }
     }
@@ -159,7 +167,7 @@ struct StickerBook<Content: View>: UIViewControllerRepresentable {
       book.view.isUserInteractionEnabled = false
       book.setViewControllers(controllers, direction: current < parent.pages.firstFace ? .forward : .reverse,
                               animated: true) { [weak self, weak book] _ in
-        guard let self, let book else { return }
+        guard let self, !detached, let book else { return }
         book.view.isUserInteractionEnabled = true
         turning = false
         display(book)
@@ -177,6 +185,7 @@ struct StickerBook<Content: View>: UIViewControllerRepresentable {
     }
 
     func pageViewController(_ book: UIPageViewController, willTransitionTo pending: [UIViewController]) {
+      parent.turning = true
       turning = true
     }
 

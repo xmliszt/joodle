@@ -1,9 +1,29 @@
 import SwiftUI
 
+@MainActor
+final class StickerBookPosters: Identifiable {
+  private let limit = StickerPages.capacity * 6
+  private var recent: [(URL, StickerPoster)] = []
+
+  func poster(for url: URL) -> StickerPoster? {
+    guard let index = recent.firstIndex(where: { $0.0 == url }) else { return nil }
+    let entry = recent.remove(at: index)
+    recent.append(entry)
+    return entry.1
+  }
+
+  func store(_ poster: StickerPoster, for url: URL) {
+    recent.removeAll { $0.0 == url }
+    recent.append((url, poster))
+    if recent.count > limit { recent.removeFirst() }
+  }
+}
+
 struct StickerThumbnail: View {
   let url: URL
   let finish: StickerFinish
   let retryID: Int
+  let cache: StickerBookPosters
   let onLoad: (Bool) -> Void
   @State private var poster: StickerPoster?
   @State private var failed = false
@@ -11,7 +31,7 @@ struct StickerThumbnail: View {
   var body: some View {
     Color.clear
       .overlay {
-        if let poster {
+        if let poster = poster ?? cache.poster(for: url) {
           Image(uiImage: poster.image).resizable().scaledToFit().padding(4)
             .shadow(color: poster.backing == .black ? .black : .clear, radius: 0.8)
             .shadow(color: poster.backing == .black ? .black : .clear, radius: 1.2)
@@ -24,9 +44,14 @@ struct StickerThumbnail: View {
       }
       .task(id: retryID) {
         guard poster == nil else { return }
+        if let cached = cache.poster(for: url) {
+          poster = cached
+          return
+        }
         failed = false
         let result = await StickerPoster.load(url: url, finish: finish)
         guard !Task.isCancelled else { return }
+        if let result { cache.store(result, for: url) }
         poster = result
         failed = result == nil
         onLoad(result != nil)

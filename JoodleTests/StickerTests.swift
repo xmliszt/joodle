@@ -776,17 +776,37 @@ struct StickerTests {
     }
     for miss in [air, side, nil] {
       insertion.lift(preview)
+      insertion.hover(true, reduceMotion: true)
       release(miss)
       #expect(insertion.phase == .editing)
       #expect(!insertion.failed)
       #expect(insertion.addition == nil)
     }
+    let rearPoint = CGPoint(x: mouth.frame.midX, y: mouth.frame.midY - mouth.frame.height / 2 - 8)
+      .applying(CGAffineTransform(translationX: mouth.frame.midX, y: mouth.frame.midY)
+        .rotated(by: -2 * .pi / 180).translatedBy(x: -mouth.frame.midX, y: -mouth.frame.midY))
+    #expect(mouth.contains(rearPoint))
+    let early = UUID()
     insertion.lift(preview)
+    insertion.hover(true, reduceMotion: false, id: early)
+    release(rearPoint)
+    insertion.opened(early)
+    #expect(insertion.phase == .editing)
+    #expect(try store.stickers().isEmpty)
+    let cancelled = UUID()
+    insertion.lift(preview)
+    insertion.hover(true, reduceMotion: false, id: cancelled)
     insertion.cancel()
+    insertion.opened(cancelled)
     release(point)
     #expect(try store.stickers().isEmpty)
+    let settled = UUID()
     insertion.lift(preview)
-    release(point)
+    insertion.hover(true, reduceMotion: false, id: settled)
+    insertion.opened(cancelled)
+    #expect(insertion.aperture == .opening(settled))
+    insertion.opened(settled)
+    release(rearPoint)
     release(point)
     insertion.save(preview, image: image, store: { store }, preferences: preferences)
     #expect(try store.stickers().count == 1)
@@ -798,6 +818,62 @@ struct StickerTests {
     }
     #expect(insertion.feedbackID(visible: false, scenePhase: .active) == nil)
     #expect(insertion.feedbackID(visible: true, scenePhase: .active) == id)
+    insertion = StickerInsertion()
+    insertion.lift(preview)
+    insertion.hover(true, reduceMotion: true)
+    release(rearPoint)
+    release(rearPoint)
+    let saved = try store.stickers()
+    #expect(saved.count == 2)
+    for sticker in saved {
+      #expect(try Data(contentsOf: store.url(for: sticker)) == image.pngData())
+    }
+  }
+
+  @Test func compactMouthBoundsFollowTheExpandedFilm() {
+    let resting = CGRect(x: 140, y: 64, width: 40, height: 47)
+    let frame = StickerMouth.dropFrame(resting)
+    let mouth = StickerMouth(frame: frame)
+    #expect(frame.minY == resting.minY)
+    #expect(frame.midX == resting.midX)
+    #expect(frame.width > 90)
+    #expect(mouth.front - mouth.rear >= 44)
+    let point = mouth.center()
+    #expect(mouth.contains(CGPoint(x: point.x, y: point.y - 21)))
+    #expect(mouth.contains(CGPoint(x: point.x, y: point.y + 21)))
+    #expect(!mouth.contains(CGPoint(x: point.x, y: point.y - 23)))
+    #expect(!mouth.contains(CGPoint(x: point.x, y: point.y + 23)))
+  }
+
+  @Test func navigationWaitsForACurlAndFollowsTheSharedStickerAcrossRotation() {
+    let current = StickerPages(stickers: 13, page: 1, spread: false)
+    #expect(current.target(forward: false, turning: true) == nil)
+    #expect(current.target(forward: true, turning: true) == nil)
+    #expect(current.target(forward: false, turning: false) == 0)
+    let completed = StickerPages(stickers: 13, page: 2, spread: false)
+    #expect(completed.target(forward: false, turning: false) == 1)
+    let spread = StickerPages(stickers: 13, page: 0, spread: true, sharing: 6)
+    #expect(spread.first == 0)
+    let single = StickerPages(stickers: 13, page: spread.first, spread: false, sharing: 6)
+    #expect(single.first == 1)
+    let book = CGRect(x: 18, y: 65, width: 600, height: 900)
+    let anchor = StickerPageLayout.anchor(index: 6, pages: single, book: book)
+    #expect(anchor.midX == 180)
+    #expect(anchor.midY == 227)
+    #expect(single.target(forward: true, turning: false) == 2)
+  }
+
+  @Test func posterReuseIsBoundedAndSpecificToTheBookRevision() throws {
+    let frame = try #require(renderer().image(for: .original).cgImage)
+    let poster = try #require(StickerPoster(finish: .original, frameCount: 1) { _ in frame })
+    let cache = StickerBookPosters()
+    let urls = (0...36).map { URL(filePath: "/stickers/\($0).png") }
+    for url in urls.prefix(36) { cache.store(poster, for: url) }
+    #expect(cache.poster(for: urls[0])?.image === poster.image)
+    cache.store(poster, for: urls[36])
+    #expect(cache.poster(for: urls[1]) == nil)
+    #expect(cache.poster(for: urls[0])?.image === poster.image)
+    #expect(StickerBookPosters().poster(for: urls[0]) == nil)
   }
 
   @Test func compactTipOnlyCountsVisibleVisits() {
@@ -849,6 +925,7 @@ struct StickerTests {
     #expect(insertion.phase == .editing)
     #expect(insertion.selection == nil)
     insertion.lift(preview)
+    insertion.hover(true, reduceMotion: true)
     let result = await preview.check(source)
     preview.complete(result, for: preview.id)
     let animated = try #require(preview.selected)
@@ -862,6 +939,7 @@ struct StickerTests {
     var rejected = StickerAnimationPreview(finish: .comic, enabled: true)
     var limited = StickerInsertion()
     limited.lift(rejected)
+    limited.hover(true, reduceMotion: true)
     limited.save(rejected, trigger: release, image: image,
                  store: { try StickerCollection(container: nil) }, preferences: preferences)
     rejected.complete(.failure(.tooComplex), for: rejected.id)

@@ -21,8 +21,21 @@ struct StickerPile {
 struct StickerMouth {
   let frame: CGRect
   static let tilt = -2.0
-  static let rear = -0.035
-  static let front = 0.16
+  static func dropFrame(_ resting: CGRect) -> CGRect {
+    let height: CGFloat = 110
+    guard !resting.isEmpty, resting.height < height else { return resting }
+    let width = height * 0.85
+    return CGRect(x: resting.midX - width / 2, y: resting.minY, width: width, height: height)
+  }
+
+  static func rise(height: CGFloat, front: Bool) -> CGFloat {
+    let rear = -0.035 * height
+    let depth = min(44, height * 0.4)
+    return front ? max(depth + rear, 0.16 * height) : rear
+  }
+
+  var rear: CGFloat { Self.rise(height: frame.height, front: false) }
+  var front: CGFloat { Self.rise(height: frame.height, front: true) }
 
   static func bow(_ fraction: CGFloat) -> CGFloat {
     4 * fraction * (1 - fraction)
@@ -35,12 +48,12 @@ struct StickerMouth {
   }
 
   func center(at fraction: CGFloat = 0.5) -> CGPoint {
-    let depth = (Self.front + Self.rear) / 2 * Self.bow(fraction)
-    return rotate(CGPoint(x: frame.minX + fraction * frame.width, y: frame.minY + frame.height * depth), by: Self.tilt)
+    let depth = (front + rear) / 2 * Self.bow(fraction)
+    return rotate(CGPoint(x: frame.minX + fraction * frame.width, y: frame.minY + depth), by: Self.tilt)
   }
 
   func approaches(_ point: CGPoint) -> Bool {
-    let height = frame.height * 0.25
+    let height = max(64, frame.height * 0.25)
     return !frame.isEmpty && CGRect(x: frame.minX, y: frame.minY - height / 2, width: frame.width, height: height * 1.6)
       .contains(rotate(point, by: -Self.tilt))
   }
@@ -50,8 +63,8 @@ struct StickerMouth {
     let local = rotate(point, by: -Self.tilt)
     let x = (local.x - frame.minX) / frame.width
     guard x > 0.035, x < 0.965 else { return false }
-    let depth = frame.height * Self.bow(x)
-    return local.y > frame.minY + depth * Self.rear && local.y < frame.minY + depth * Self.front
+    let depth = Self.bow(x)
+    return local.y > frame.minY + depth * rear && local.y < frame.minY + depth * front
   }
 }
 
@@ -78,7 +91,7 @@ private struct PouchLip: View, Animatable {
       context.translateBy(x: 0, y: padding)
       let w = size.width
       let h = size.height
-      let rise = separation * h * (front ? StickerMouth.front : StickerMouth.rear)
+      let rise = separation * StickerMouth.rise(height: h, front: front)
       func edge(_ y: CGFloat) -> Path {
         Path { path in
           path.move(to: CGPoint(x: 0, y: y))
@@ -127,7 +140,6 @@ struct StickerPouch: View {
   let settled: Bool
   let moving: Bool
   let posters: [StickerPoster]
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var gravity = CGPoint(x: 0, y: 1)
 
   var body: some View {
@@ -155,9 +167,8 @@ struct StickerPouch: View {
       .shadow(color: .black.opacity(0.13), radius: 7, y: 6)
       .animation(moving ? .spring(duration: 0.36, bounce: 0.21) : nil, value: gravity)
       .overlay {
-        PouchLip(separation: open && !reduceMotion ? 1 : 0, front: false)
-          .opacity(open && !reduceMotion ? 0.95 : 0)
-          .animation(reduceMotion ? nil : .smooth(duration: 0.17), value: open)
+        PouchLip(separation: open ? 1 : 0, front: false)
+          .opacity(open ? 0.95 : 0)
       }
       .overlay {
         if moving {
@@ -182,7 +193,6 @@ struct StickerSeal: View {
       let h = proxy.size.height
       ZStack {
         PouchLip(separation: open ? 1 : 0, front: true)
-          .animation(.smooth(duration: 0.17), value: open)
         RadialGradient(colors: [.white.opacity(0.29), .clear],
                        center: StickerPile(gravity: moving ? gravity : .zero).highlight,
                        startRadius: 0, endRadius: w * 0.45)

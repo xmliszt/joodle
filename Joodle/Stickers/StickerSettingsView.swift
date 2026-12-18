@@ -1,5 +1,14 @@
 import SwiftUI
 
+@Observable
+private final class StickerBookShare {
+  var item: StickerShare? {
+    willSet {
+      if newValue == nil { item?.dismissIfUnused() }
+    }
+  }
+}
+
 struct StickerSettingsView: View {
   @Environment(\.scenePhase) private var scenePhase
   @State private var pack: StickerPack?
@@ -9,20 +18,27 @@ struct StickerSettingsView: View {
   @State private var removalFailed = false
   @State private var collection: StickerCollection?
   @State private var pending: SavedSticker?
-  @State private var share: StickerShare?
-  @State private var sharedID: UUID?
+  @State private var sharing = StickerBookShare()
   @State private var bookBounds = CGRect.zero
-  @State private var obscured = false
+  @State private var turning = false
   @State private var shareFailed = false
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.layoutContext) private var layoutContext
   @State private var page = 0
-  @State private var revision = UUID()
+  @State private var posters = StickerBookPosters()
+
+  private var shareIndex: Int? {
+    guard let sharedID = sharing.item?.stickerID else { return nil }
+    return pack?.savedStickers.firstIndex { $0.id == sharedID }
+  }
+
+  private func pages(spread: Bool) -> StickerPages {
+    StickerPages(stickers: pack?.savedStickers.count ?? 0, page: page, spread: spread, sharing: shareIndex)
+  }
 
   private var shareBounds: CGRect {
-    guard let sharedID, let stickers = pack?.savedStickers,
-          let index = stickers.firstIndex(where: { $0.id == sharedID }) else { return bookBounds }
-    let pages = StickerPages(stickers: stickers.count, page: page, spread: bookBounds.width > bookBounds.height)
+    guard let index = shareIndex else { return bookBounds }
+    let pages = pages(spread: bookBounds.width > bookBounds.height)
     let anchor = StickerPageLayout.anchor(index: index, pages: pages, book: bookBounds)
     return anchor.isEmpty ? bookBounds : anchor
   }
@@ -30,7 +46,7 @@ struct StickerSettingsView: View {
   var body: some View {
     GeometryReader { proxy in
       let wide = (layoutContext.idiom == .pad || layoutContext.layoutClass == .wide) && proxy.size.width >= 700 && proxy.size.width > proxy.size.height
-      let pages = StickerPages(stickers: pack?.savedStickers.count ?? 0, page: page, spread: wide)
+      let pages = pages(spread: wide)
       VStack(spacing: 14) {
         StickerHeader(book: true)
         if pack?.status == .failed || pack?.status == .partial || !failedPosters.isEmpty {
@@ -63,13 +79,13 @@ struct StickerSettingsView: View {
                   page = (delta.width < 0 ? pages.next : pages.previous) ?? pages.first
                 })
               } else {
-                StickerBook(pages: pages, page: $page, obscured: $obscured) { index in
+                StickerBook(pages: pages, page: $page, turning: $turning) { index in
                   paper(index, pages: pages, pack: pack, collection: collection)
                 }
-                .id(revision)
+                .onDisappear { turning = false }
+                .id(posters.id)
                 .id(retryID)
                 .id(wide)
-                .onDisappear { obscured = false }
               }
             } else {
               StickerPaper()
@@ -101,18 +117,18 @@ struct StickerSettingsView: View {
           }
           .overlay {
             StickerBinding(spread: wide && pack?.savedStickers.isEmpty == false)
-              .opacity(obscured ? 0 : 1)
+              .opacity(turning ? 0 : 1)
           }
           .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("stickerBook")) } action: { bookBounds = $0 }
           .position(x: space.size.width / 2, y: space.size.height / 2)
         }
         HStack(spacing: 24) {
-          turn(pages.previous, forward: false)
+          turn(pages, forward: false)
           Text(pages.label)
             .font(.headline).monospacedDigit()
             .lineLimit(1).minimumScaleFactor(0.6)
             .frame(minWidth: 70)
-          turn(pages.next, forward: true)
+          turn(pages, forward: true)
         }
       }
       .padding(.horizontal, 18)
@@ -124,16 +140,10 @@ struct StickerSettingsView: View {
     .task(id: reloadID) { await load() }
     .onReceive(NotificationCenter.default.publisher(for: .stickerCollectionDidChange)) { _ in reload() }
     .onChange(of: scenePhase) { if scenePhase == .active { reload() } }
-    .popover(item: Binding(
-      get: { share },
-      set: { value in
-        if value == nil { share?.dismissIfUnused() }
-        share = value
-      }
-    ), attachmentAnchor: .rect(.rect(shareBounds))) { item in
+    .popover(item: $sharing.item, attachmentAnchor: .rect(.rect(shareBounds))) { item in
       StickerShareSheet(share: item) { error in
-        guard share == nil || share === item else { return }
-        share = nil
+        guard sharing.item == nil || sharing.item === item else { return }
+        sharing.item = nil
         shareFailed = error != nil
       }
     }
@@ -160,9 +170,9 @@ struct StickerSettingsView: View {
     }
   }
 
-  private func turn(_ target: Int?, forward: Bool) -> some View {
+  private func turn(_ pages: StickerPages, forward: Bool) -> some View {
     Button {
-      if let target { page = target }
+      if let target = pages.target(forward: forward, turning: turning) { page = target }
     } label: {
       Image(systemName: forward ? "chevron.right" : "chevron.left")
         .font(.system(size: 17, weight: .semibold))
@@ -172,7 +182,7 @@ struct StickerSettingsView: View {
     .buttonStyle(.plain)
     .accessibilityLabel(forward ? "Next page" : "Previous page")
     .keyboardShortcut(forward ? .rightArrow : .leftArrow, modifiers: [])
-    .disabled(target == nil)
+    .disabled(pages.target(forward: forward, turning: turning) == nil)
   }
 
   private func paper(_ index: Int, pages: StickerPages, pack: StickerPack, collection: StickerCollection) -> some View {
@@ -205,8 +215,7 @@ struct StickerSettingsView: View {
   private func tile(_ sticker: SavedSticker, in collection: StickerCollection) -> some View {
     func presentShare() {
       do {
-        sharedID = sticker.id
-        share = try StickerShare(sticker, from: collection)
+        sharing.item = try StickerShare(sticker, from: collection)
       } catch {
         shareFailed = true
       }
@@ -214,7 +223,7 @@ struct StickerSettingsView: View {
 
     let modified = pack?.modifiedDate(for: sticker)
     return Button(action: presentShare) {
-      StickerThumbnail(url: collection.url(for: sticker), finish: sticker.finish, retryID: retryID) { loaded in
+      StickerThumbnail(url: collection.url(for: sticker), finish: sticker.finish, retryID: retryID, cache: posters) { loaded in
         guard let modified, pack?.modifiedDate(for: sticker) == modified else { return }
         if !loaded {
           failedPosters.insert(sticker.id)
@@ -269,7 +278,7 @@ struct StickerSettingsView: View {
       }
       if pack?.savedStickers.map(\.filename) != updated.savedStickers.map(\.filename)
         || updated.savedStickers.contains(where: { pack?.modifiedDate(for: $0) != updated.modifiedDate(for: $0) }) {
-        revision = UUID()
+        posters = StickerBookPosters()
       }
       pack = updated
       if let pending, !updated.savedStickers.contains(where: { $0.id == pending.id }) {

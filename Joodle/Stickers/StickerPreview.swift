@@ -20,6 +20,22 @@ struct StickerInsertion {
     case release(CGPoint?, StickerMouth)
   }
 
+  enum Aperture: Equatable {
+    case closed, opening(UUID), ready
+  }
+
+  private(set) var aperture = Aperture.closed
+
+  mutating func hover(_ approaching: Bool, reduceMotion: Bool, id: UUID = UUID()) {
+    guard phase == .lifting else { return }
+    aperture = approaching ? (reduceMotion ? .ready : .opening(id)) : .closed
+  }
+
+  mutating func opened(_ id: UUID) {
+    guard phase == .lifting, aperture == .opening(id) else { return }
+    aperture = .ready
+  }
+
   enum Phase { case editing, lifting, flying, inserting, settled }
   private(set) var phase = Phase.editing
   private(set) var addition: StickerAddition?
@@ -53,7 +69,7 @@ struct StickerInsertion {
       guard phase == .editing else { return }
     case let .release(point, mouth):
       guard phase == .lifting else { return }
-      guard let point, mouth.contains(point) else { cancel(); return }
+      guard aperture == .ready, let point, mouth.contains(point) else { cancel(); return }
     }
     let snapshot = selection ?? request
     guard request.id == snapshot.id else { cancel(); return }
@@ -97,7 +113,7 @@ struct StickerPreview: View {
   @State private var frame: UIImage?
   @State private var unreadable = false
   @State private var insertion = StickerInsertion()
-  @State private var pouch = CGRect.zero
+  @State private var restingPouch = CGRect.zero
   @State private var origin = CGRect.zero
   @State private var drag: CGPoint?
   @State private var swipe: CGFloat = 0
@@ -144,11 +160,7 @@ struct StickerPreview: View {
               Color.clear
                 .overlay {
                   Color.clear.aspectRatio(0.85, contentMode: .fit)
-                    .overlay {
-                      StickerPouch(open: open, settled: insertion.phase == .settled, moving: active && !reduceMotion, posters: posters)
-                    }
-                    .rotationEffect(.degrees(tilt))
-                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("pack")) } action: { pouch = $0 }
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("pack")) } action: { restingPouch = $0 }
                     .padding(6)
                 }
               if !wide && tipVisible { dragTip }
@@ -165,6 +177,11 @@ struct StickerPreview: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
+        StickerPouch(open: open, settled: insertion.phase == .settled, moving: active && !reduceMotion, posters: posters)
+          .frame(width: pouch.width, height: pouch.height)
+          .rotationEffect(.degrees(tilt))
+          .position(x: pouch.midX, y: pouch.midY)
+          .allowsHitTesting(false)
         if tipVisible, cueVisible, !cue.isEmpty, !origin.isEmpty, !pouch.isEmpty {
           StickerDragCue(label: cue, pouch: pouch, sticker: origin, wide: wide, moving: !reduceMotion)
             .zIndex(3)
@@ -173,7 +190,7 @@ struct StickerPreview: View {
           flyingSticker(image)
             .zIndex(insertion.phase == .lifting || insertion.phase == .flying ? 2 : 0)
         }
-        StickerSeal(open: open && !reduceMotion, moving: active && !reduceMotion)
+        StickerSeal(open: open, moving: active && !reduceMotion)
           .frame(width: pouch.width, height: pouch.height)
           .rotationEffect(.degrees(tilt))
           .position(x: pouch.midX, y: pouch.midY)
@@ -342,7 +359,10 @@ struct StickerPreview: View {
             insertion.lift(insertion.selection ?? animation)
             Haptic.play()
           }, move: { point in
-            if insertion.phase == .lifting { drag = position(point) }
+            guard insertion.phase == .lifting else { return }
+            let location = position(point)
+            drag = location
+            hover(mouth.approaches(location))
           }, release: { point in
             guard insertion.phase == .lifting else { return }
             guard active else { cancel(); return }
@@ -426,13 +446,27 @@ struct StickerPreview: View {
     Haptic.play()
   }
 
+  private var pouch: CGRect {
+    insertion.phase == .editing ? restingPouch : StickerMouth.dropFrame(restingPouch)
+  }
+
+  private func hover(_ approaching: Bool) {
+    guard approaching != open else { return }
+    let id = UUID()
+    withAnimation(reduceMotion ? nil : .smooth(duration: 0.17), completionCriteria: .removed) {
+      insertion.hover(approaching, reduceMotion: reduceMotion, id: id)
+    } completion: {
+      if approaching { insertion.opened(id) }
+    }
+  }
+
   private var mouth: StickerMouth { StickerMouth(frame: pouch) }
   private var tilt: Double { insertion.phase == .settled && !reduceMotion ? 1 : StickerMouth.tilt }
 
   private var open: Bool {
     switch insertion.phase {
-    case .lifting: drag.map(mouth.approaches) ?? false
-    case .flying, .inserting: true
+    case .lifting: insertion.aperture != .closed
+    case .flying, .inserting: !reduceMotion
     default: false
     }
   }

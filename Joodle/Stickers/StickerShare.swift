@@ -8,10 +8,12 @@ final class StickerShare: NSObject, Identifiable, UIActivityItemSource {
   }
 
   private var state = State.presenting
+  let stickerID: UUID
   let url: URL
 
   init(_ sticker: SavedSticker, from collection: StickerCollection,
     temporaryDirectory: URL = FileManager.default.temporaryDirectory) throws {
+    stickerID = sticker.id
     let data = try Data(contentsOf: collection.url(for: sticker))
     let root = temporaryDirectory.appending(path: "JoodleStickerShares", directoryHint: .isDirectory)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
