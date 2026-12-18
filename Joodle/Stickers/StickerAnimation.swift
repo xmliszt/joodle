@@ -1,20 +1,40 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+@globalActor
+actor StickerAnimationRenderer {
+  static let shared = StickerAnimationRenderer()
+}
+
 struct StickerAnimation {
   enum Failure: Error {
     case tooComplex, noMovement, encoding
   }
 
   let finish: StickerFinish
-  let frames: [UIImage]
+  let frameCount: Int
   let png: Data
   private static let duration = 1.8
   static let maximumStrokes = 36
-  var frameDuration: Double { Self.duration / Double(frames.count) }
+  var frameDuration: Double { Self.duration / Double(frameCount) }
 
-  @concurrent
-  static func render(_ source: StickerSource, finish: StickerFinish, byteLimit: Int = 500_000) async throws -> StickerAnimation {
+  actor Playback {
+    private let source: CGImageSource
+
+    init?(_ animation: StickerAnimation) {
+      guard let source = CGImageSourceCreateWithData(animation.png as CFData, nil) else { return nil }
+      self.source = source
+    }
+
+    func frame(at index: Int) -> UIImage? {
+      let options = [kCGImageSourceShouldCacheImmediately: true] as CFDictionary
+      guard !Task.isCancelled, let image = CGImageSourceCreateImageAtIndex(source, index, options) else { return nil }
+      return UIImage(cgImage: image)
+    }
+  }
+
+  @StickerAnimationRenderer
+  static func render(_ source: StickerSource, finish: StickerFinish, byteLimit: Int = 500_000) throws -> StickerAnimation {
     try Task.checkCancellation()
     guard source.drawingData.count <= 2_000_000 else { throw Failure.tooComplex }
     let strokes = try JSONDecoder().decode([PathData].self, from: source.drawingData)
@@ -38,9 +58,8 @@ struct StickerAnimation {
       frames.append(frame)
     }
     let limit = min(byteLimit, 500_000)
-    let fullSize = try encode(frames)
-    if fullSize.count < limit {
-      return StickerAnimation(finish: finish, frames: frames, png: fullSize)
+    if let fullSize = try encode(frames, limit: limit) {
+      return StickerAnimation(finish: finish, frameCount: frames.count, png: fullSize)
     }
 
     let bounds = CGRect(x: 0, y: 0, width: 300, height: 300)
@@ -51,17 +70,18 @@ struct StickerAnimation {
     for index in frames.indices {
       try Task.checkCancellation()
       let image = frames[index]
-      frames[index] = renderer.image { context in
-        context.cgContext.interpolationQuality = .high
-        image.draw(in: bounds)
+      frames[index] = autoreleasepool {
+        renderer.image { context in
+          context.cgContext.interpolationQuality = .high
+          image.draw(in: bounds)
+        }
       }
     }
-    let smaller = try encode(frames)
-    guard smaller.count < limit else { throw Failure.tooComplex }
-    return StickerAnimation(finish: finish, frames: frames, png: smaller)
+    guard let smaller = try encode(frames, limit: limit) else { throw Failure.tooComplex }
+    return StickerAnimation(finish: finish, frameCount: frames.count, png: smaller)
   }
 
-  private static func encode(_ frames: [UIImage]) throws -> Data {
+  private static func encode(_ frames: [UIImage], limit: Int) throws -> Data? {
     try Task.checkCancellation()
     let buffer = NSMutableData()
     guard let destination = CGImageDestinationCreateWithData(buffer, UTType.png.identifier as CFString, frames.count, nil)
@@ -79,6 +99,7 @@ struct StickerAnimation {
     }
     guard CGImageDestinationFinalize(destination) else { throw Failure.encoding }
     try Task.checkCancellation()
+    guard buffer.length < limit else { return nil }
     return buffer as Data
   }
 }

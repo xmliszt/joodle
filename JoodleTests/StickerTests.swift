@@ -416,20 +416,18 @@ struct StickerTests {
     await #expect(throws: StickerAnimation.Failure.noMovement) {
       try await StickerAnimation.render(dot, finish: .original)
     }
+    let preview = StickerAnimationPreview()
+    let result = await preview.check(dot)
+    #expect(throws: StickerAnimation.Failure.noMovement) { try result.get() }
     let source = try animationSource([lines[0]])
     let cancelled = Task { try await StickerAnimation.render(source, finish: .shiny) }
     cancelled.cancel()
     await #expect(throws: CancellationError.self) { try await cancelled.value }
-    #expect(!StickerAnimationPreview.rendering.canSave)
-    #expect(!StickerAnimationPreview.failed.canSave)
-    #expect(StickerAnimationPreview.failed.enabled)
-    #expect(StickerAnimationPreview.still.canSave)
-    #expect(!StickerAnimationPreview.still.enabled)
     let animation = try await StickerAnimation.render(source, finish: .original)
-    #expect(StickerAnimationPreview.ready(animation).canSave)
-    #expect(animation.frames.count == 12)
-    let first = try #require(animation.frames.first)
-    let last = try #require(animation.frames.last)
+    #expect(animation.frameCount == 12)
+    let playback = try #require(StickerAnimation.Playback(animation))
+    let first = try #require(await playback.frame(at: 0))
+    let last = try #require(await playback.frame(at: animation.frameCount - 1))
     #expect(try alpha(first, x: 40, y: 204) == 255)
     #expect(try alpha(first, x: 350, y: 204) == 0)
     #expect(try alpha(last, x: 350, y: 204) == 255)
@@ -443,7 +441,8 @@ struct StickerTests {
     let animation = try await StickerAnimation.render(source, finish: .original)
     let decoded = try #require(CGImageSourceCreateWithData(animation.png as CFData, nil))
     try #require(CGImageSourceGetCount(decoded) == strokes.count)
-    try #require(animation.frames.count == strokes.count)
+    try #require(animation.frameCount == strokes.count)
+    let playback = try #require(StickerAnimation.Playback(animation))
     let properties = try #require(CGImageSourceCopyProperties(decoded, nil) as? [String: Any])
     let png = try #require(properties[kCGImagePropertyPNGDictionary as String] as? [String: Any])
     #expect(png[kCGImagePropertyAPNGLoopCount as String] as? Int == 0)
@@ -454,7 +453,8 @@ struct StickerTests {
       let expected = index == strokes.count - 1 ? 1.2 : animation.frameDuration
       #expect(abs(delay - expected) < 0.002)
       let frame = try #require(CGImageSourceCreateImageAtIndex(decoded, index, nil))
-      for image in [animation.frames[index], UIImage(cgImage: frame)] {
+      let preview = try #require(await playback.frame(at: index))
+      for image in [preview, UIImage(cgImage: frame)] {
         for line in strokes.indices {
           let y = 204 + (line - 6) * 25 * 352 / 305
           #expect(try alpha(image, x: 204, y: y) == (line <= index ? 255 : 0))
@@ -470,10 +470,12 @@ struct StickerTests {
     #expect(reduced.png.count < full.png.count)
     let decoded = try #require(CGImageSourceCreateWithData(reduced.png as CFData, nil))
     try #require(CGImageSourceGetCount(decoded) == lines.count)
-    try #require(reduced.frames.count == lines.count)
+    try #require(reduced.frameCount == lines.count)
+    let playback = try #require(StickerAnimation.Playback(reduced))
     for index in lines.indices {
       let frame = try #require(CGImageSourceCreateImageAtIndex(decoded, index, nil))
-      for image in [reduced.frames[index], UIImage(cgImage: frame)] {
+      let preview = try #require(await playback.frame(at: index))
+      for image in [preview, UIImage(cgImage: frame)] {
         #expect(image.size == CGSize(width: 300, height: 300))
         #expect(try alpha(image, x: 0, y: 0) == 0)
         #expect(try alpha(image, x: 150, y: 23) == 255)
@@ -507,6 +509,9 @@ struct StickerTests {
         try await StickerAnimation.render(source, finish: .original)
       }
     }
+    let preview = StickerAnimationPreview()
+    let result = await preview.check(many)
+    #expect(throws: StickerAnimation.Failure.tooComplex) { try result.get() }
     let previews = try await StickerPreviews.render(many)
     #expect(previews.images.count == StickerFinish.allCases.count)
   }
@@ -518,20 +523,90 @@ struct StickerTests {
       return try #require(StickerSource(doodles: [padded], index: 0, ink: .blue))
     }
     let accepted = try await StickerAnimation.render(paddedSource(bytes: 2_000_000), finish: .original)
-    #expect(accepted.frames.count == lines.count)
+    #expect(accepted.frameCount == lines.count)
     await #expect(throws: StickerAnimation.Failure.tooComplex) {
       try await StickerAnimation.render(paddedSource(bytes: 2_000_001), finish: .original)
     }
   }
 
-  @Test func autoplayUsesMotionAndSceneAtReadiness() async throws {
+  @Test func preflightReusesTheSelectedAPNGAndRespectsMotionAtOptIn() async throws {
     let source = try animationSource(lines)
-    var preview = StickerAnimationPreview.rendering
+    var preview = StickerAnimationPreview(finish: .shiny)
+    #expect(preview.canSave)
+    #expect(preview.selected == nil)
+    let result = await preview.check(source)
+    let animation = try result.get()
+    preview.complete(result, for: preview.id)
+    #expect(!preview.enabled)
     #expect(!preview.shouldAutoplay(reduceMotion: false, scenePhase: .active))
-    preview = .ready(try await StickerAnimation.render(source, finish: .shiny))
+    preview.enabled = true
+    #expect(preview.selected?.png == animation.png)
     #expect(!preview.shouldAutoplay(reduceMotion: true, scenePhase: .active))
     #expect(!preview.shouldAutoplay(reduceMotion: false, scenePhase: .inactive))
     #expect(preview.shouldAutoplay(reduceMotion: false, scenePhase: .active))
+    preview.enabled = false
+    #expect(preview.selected == nil)
+    #expect(preview.canSave)
+    preview.enabled = true
+    #expect(preview.selected?.png == animation.png)
+  }
+
+  @Test func onlyTheCurrentRequestCanEnableAnimationOrExplainALimit() async throws {
+    let source = try animationSource(lines)
+    let original = StickerAnimationPreview()
+    let result = await original.check(source)
+    var shiny = StickerAnimationPreview(finish: .shiny, enabled: true)
+    shiny.complete(result, for: shiny.id)
+    #expect(shiny.eligibility == nil)
+    var current = StickerAnimationPreview(enabled: true)
+    current.complete(.failure(.tooComplex), for: shiny.id)
+    current.complete(result, for: original.id)
+    #expect(current.eligibility == nil)
+    #expect(!current.canSave)
+    #expect(current.selected == nil)
+    current.complete(result, for: current.id)
+    #expect(current.ready)
+    #expect(current.canSave)
+    var replacement = StickerAnimationPreview()
+    replacement.complete(result, for: current.id)
+    #expect(replacement.eligibility == nil)
+    #expect(replacement.canSave)
+  }
+
+  @Test func cancelledPreflightCannotPublishASuccessOrFailure() async throws {
+    let source = try animationSource(lines)
+    let preview = StickerAnimationPreview()
+    let result = await preview.check(source)
+    let cancelled = Task {
+      var current = preview
+      current.complete(result, for: current.id)
+      current.complete(.failure(.tooComplex), for: current.id)
+      return current
+    }
+    cancelled.cancel()
+    let current = await cancelled.value
+    #expect(current.eligibility == nil)
+    #expect(current.canSave)
+  }
+
+  @Test func preflightRejectsOversizedShinyButKeepsOriginalAndStill() async throws {
+    let strokes = (0..<36).map { index in
+      PathData(points: [CGPoint(x: 0, y: index * 9), CGPoint(x: 300, y: index * 9)])
+    }
+    let source = try animationSource(strokes)
+    let original = StickerAnimationPreview()
+    let supported = await original.check(source)
+    #expect(try supported.get().frameCount == strokes.count)
+    var shiny = StickerAnimationPreview(finish: .shiny, enabled: true)
+    let result = await shiny.check(source)
+    #expect(throws: StickerAnimation.Failure.tooComplex) { try result.get() }
+    shiny.complete(result, for: shiny.id)
+    #expect(!shiny.enabled)
+    #expect(shiny.canSave)
+    #expect(shiny.selected == nil)
+    let still = try await StickerPreviews.render(source)
+    let image = try #require(still.images[.shiny])
+    #expect(try #require(image.pngData()).count < 500_000)
   }
 
   @Test func posterFallsBackToFirstFrameAndContrastsWithOriginalInk() throws {

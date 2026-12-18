@@ -971,42 +971,202 @@
         }
       }
     },
-    "Can’t animate this drawing. Try a simpler drawing with several strokes or turn off Animate strokes." : {
+    "Checking animation availability" : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Impossible d’animer ce dessin. Essayez un dessin plus simple avec plusieurs traits ou désactivez « Animer les traits »."
+            "value" : "Vérification de la disponibilité de l’animation"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "この絵はアニメーションにできません。数本の線で描いたシンプルな絵を試すか、「線をアニメーション化」をオフにしてください。"
+            "value" : "アニメーションが可能か確認中"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "이 그림은 애니메이션으로 만들 수 없습니다. 여러 획으로 그린 더 단순한 그림을 사용하거나 획 애니메이션을 꺼 주세요."
+            "value" : "애니메이션 가능 여부 확인 중"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bu çizim canlandırılamıyor. Birkaç çizgiden oluşan daha basit bir çizim deneyin veya Çizgileri canlandır seçeneğini kapatın."
+            "value" : "Animasyon uygunluğu kontrol ediliyor"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "无法为此涂鸦制作动画。请尝试由几笔画成的简单涂鸦，或关闭“笔画动画”。"
+            "value" : "正在检查能否制作动画"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "無法為此塗鴉製作動畫。請嘗試由幾筆畫成的簡單塗鴉，或關閉「筆畫動畫」。"
+            "value" : "正在檢查能否製作動畫"
+          }
+        }
+      }
+    },
+    "Too detailed to animate" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trop de détails pour l’animation"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "細かすぎるためアニメーションにできません"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "너무 복잡해서 애니메이션으로 만들 수 없어요"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Canlandırmak için fazla ayrıntılı"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "细节过多，无法制作动画"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "細節過多，無法製作動畫"
+          }
+        }
+      }
+    },
+    "A single dot can’t be animated" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible d’animer un seul point"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "点ひとつではアニメーションにできません"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "점 하나는 애니메이션으로 만들 수 없어요"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tek bir nokta canlandırılamaz"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "单个点无法制作动画"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "單一圓點無法製作動畫"
+          }
+        }
+      }
+    },
+    "Animation unavailable" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Animation indisponible"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アニメーションを利用できません"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "애니메이션을 사용할 수 없어요"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Animasyon kullanılamıyor"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "动画不可用"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法使用動畫"
+          }
+        }
+      }
+    },
+    "Add still sticker" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajouter un autocollant fixe"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "静止ステッカーを追加"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "정지 스티커 추가"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hareketsiz çıkartma ekle"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加静态贴纸"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "加入靜態貼圖"
           }
         }
       }

@@ -1,6 +1,6 @@
 import SwiftUI
 
-struct StickerSource: Identifiable {
+struct StickerSource: Identifiable, Hashable {
   let id: UUID
   let drawingData: Data
   let ink: UIColor
@@ -38,7 +38,7 @@ struct StickerPresentation: ViewModifier {
           pending = saved
           source = nil
         }
-        .id(selection.id)
+        .id(selection)
         if layoutContext.horizontalSizeClass == .regular {
           preview
         } else {
