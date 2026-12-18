@@ -16,6 +16,12 @@ final class MotionManager: ObservableObject {
 
   private let motionManager = CMMotionManager()
   private var referenceCount = 0
+  private var streamID = UUID()
+  private(set) var samples = GravitySamples()
+
+  func requestFreshGravity() -> TimeInterval {
+    samples.request(at: ProcessInfo.processInfo.systemUptime)
+  }
 
   /// Device tilt angle based on gravity's X component in radians (-π/2 to π/2)
   /// Uses asin(gravity.x) for stable readings independent of forward/backward pitch
@@ -67,6 +73,7 @@ final class MotionManager: ObservableObject {
       return
     }
 
+    let stream = streamID
     motionManager.startDeviceMotionUpdates(
       using: .xArbitraryZVertical,
       to: .main
@@ -79,6 +86,7 @@ final class MotionManager: ObservableObject {
       }
 
       Task { @MainActor in
+        guard self.streamID == stream else { return }
         self.processMotionUpdate(motion)
       }
     }
@@ -94,6 +102,8 @@ final class MotionManager: ObservableObject {
     guard referenceCount == 0 else { return }
 
     motionManager.stopDeviceMotionUpdates()
+    streamID = UUID()
+    samples = GravitySamples()
     isActive = false
   }
 
@@ -101,6 +111,7 @@ final class MotionManager: ObservableObject {
   /// Uses gravity vector for stable tilt detection independent of forward/backward pitch
   private func processMotionUpdate(_ motion: CMDeviceMotion) {
     let gravity = motion.gravity
+    receiveGravity(gravity, timestamp: motion.timestamp)
 
     // Calculate tilt angle using asin(gravity.x)
     // gravity.x directly measures left-right tilt:
@@ -149,6 +160,12 @@ final class MotionManager: ObservableObject {
     }
   }
 
+  private func receiveGravity(_ gravity: CMAcceleration, timestamp: TimeInterval) {
+    if samples.receive(gravity, at: timestamp, smoothing: gravitySmoothingFactor) {
+      objectWillChange.send()
+    }
+  }
+
   /// Reset motion values to neutral
   func reset() {
     tiltAngle = 0.0
@@ -160,5 +177,37 @@ final class MotionManager: ObservableObject {
 
   deinit {
     motionManager.stopDeviceMotionUpdates()
+  }
+}
+
+struct GravitySamples {
+  private var requestedAt: TimeInterval?
+  private var latest: (timestamp: TimeInterval, value: CMAcceleration)?
+
+  mutating func request(at time: TimeInterval) -> TimeInterval {
+    requestedAt = time
+    return time
+  }
+
+  func gravity(since start: TimeInterval) -> CMAcceleration? {
+    guard let latest, latest.timestamp >= start else { return nil }
+    return latest.value
+  }
+
+  mutating func receive(_ gravity: CMAcceleration, at time: TimeInterval, smoothing: Double) -> Bool {
+    guard gravity.x.isFinite, gravity.y.isFinite, gravity.z.isFinite,
+          gravity.x != 0 || gravity.y != 0 || gravity.z != 0,
+          time.isFinite, time > (latest?.timestamp ?? 0) else { return false }
+    let requested = time >= (requestedAt ?? .infinity)
+    guard let previous = latest?.value, !requested else {
+      if requested { requestedAt = nil }
+      latest = (time, gravity)
+      return true
+    }
+    latest = (time, CMAcceleration(
+      x: previous.x + smoothing * (gravity.x - previous.x),
+      y: previous.y + smoothing * (gravity.y - previous.y),
+      z: previous.z + smoothing * (gravity.z - previous.z)))
+    return false
   }
 }

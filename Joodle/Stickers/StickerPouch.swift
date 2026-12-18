@@ -175,9 +175,14 @@ struct StickerPouch: View {
       }
       .overlay {
         if moving {
-          PouchMotion(value: $gravity, projection: StickerTilt.gravity)
-            .onAppear { MotionManager.shared.startUpdates() }
-            .onDisappear { MotionManager.shared.stopUpdates() }
+          PouchMotion { motion, orientation in
+            guard motion.isActive else { return }
+            let sample = StickerTilt(x: motion.gravityX, y: motion.gravityY, z: motion.gravityZ)
+            let next = sample.gravity(in: orientation)
+            if gravity != next { gravity = next }
+          }
+          .onAppear { MotionManager.shared.startUpdates() }
+          .onDisappear { MotionManager.shared.stopUpdates() }
         }
       }
     }
@@ -189,11 +194,25 @@ struct StickerSeal: View {
   let open: Bool
   let moving: Bool
   @State private var light = CGPoint.zero
+  @State private var startedAt: TimeInterval?
 
   var body: some View {
     PouchLip(separation: open ? 1 : 0, front: true, light: moving ? light : .zero)
       .overlay {
-        if moving { PouchMotion(value: $light, projection: StickerTilt.pouchLight) }
+        if moving {
+          PouchMotion { motion, orientation in
+            guard let startedAt else { return }
+            let next = motion.samples.gravity(since: startedAt).map {
+              StickerTilt(x: $0.x, y: $0.y, z: $0.z).pouchLight(in: orientation)
+            } ?? .zero
+            if light != next { light = next }
+          }
+          .onAppear { startedAt = MotionManager.shared.requestFreshGravity() }
+          .onDisappear {
+            startedAt = nil
+            light = .zero
+          }
+        }
       }
       .accessibilityHidden(true)
       .allowsHitTesting(false)
@@ -208,16 +227,15 @@ extension StickerTilt {
 }
 
 private struct PouchMotion: UIViewRepresentable {
-  @Binding var value: CGPoint
-  let projection: (StickerTilt) -> (UIInterfaceOrientation) -> CGPoint
+  let update: (MotionManager, UIInterfaceOrientation) -> Void
   @ObservedObject private var motion = MotionManager.shared
 
   func makeUIView(context: Context) -> UIView { UIView() }
 
   func updateUIView(_ view: UIView, context: Context) {
-    guard motion.isActive, let scene = view.window?.windowScene else { return }
-    let sample = StickerTilt(x: motion.gravityX, y: motion.gravityY, z: motion.gravityZ)
-    let next = projection(sample)(scene.effectiveGeometry.interfaceOrientation)
-    if next != value { DispatchQueue.main.async { value = next } }
+    DispatchQueue.main.async { [weak view] in
+      guard let scene = view?.window?.windowScene else { return }
+      update(motion, scene.effectiveGeometry.interfaceOrientation)
+    }
   }
 }

@@ -1,9 +1,36 @@
+import CoreMotion
 import SwiftUI
 import Testing
 @testable import Joodle
 
 @MainActor
 struct StickerPackTests {
+  @Test func pouchLightWaitsForFreshGravityOnEveryAppearance() {
+    var samples = GravitySamples()
+    func receive(_ gravity: CMAcceleration, at time: TimeInterval) -> Bool {
+      samples.receive(gravity, at: time, smoothing: 0.3)
+    }
+    let first = samples.request(at: 2)
+    let left = CMAcceleration(x: 0.8, y: 0.6, z: 0)
+    let right = CMAcceleration(x: -0.8, y: -0.6, z: 0)
+    #expect(samples.gravity(since: first) == nil)
+    _ = receive(left, at: 1)
+    #expect(samples.gravity(since: first) == nil)
+    #expect(receive(left, at: 3))
+    #expect(samples.gravity(since: first)?.x == left.x)
+    #expect(!receive(left, at: 4))
+
+    let resumed = samples.request(at: 5)
+    #expect(!receive(CMAcceleration(x: .nan, y: 0, z: 0), at: 6))
+    #expect(!receive(CMAcceleration(x: 0, y: 0, z: 0), at: 7))
+    #expect(samples.gravity(since: resumed) == nil)
+    #expect(receive(right, at: 8))
+    #expect(!receive(left, at: 7))
+    #expect(samples.gravity(since: resumed)?.x == right.x)
+    samples = GravitySamples()
+    #expect(samples.gravity(since: resumed) == nil)
+  }
+
   @Test func dragAndReleaseKeepTheIncomingFinishMovingInTheSameDirection() {
     for direction in [-1, 1] {
       var track = StickerCarousel()
