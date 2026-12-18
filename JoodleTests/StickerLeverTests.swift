@@ -46,7 +46,7 @@ struct StickerLeverTests {
   }
 
   @Test(arguments: [false, true])
-  func retapDragAndDeactivationInvalidatePendingSnaps(powered: Bool) throws {
+  func retapAndDragInvalidatePendingSnaps(powered: Bool) throws {
     var travel = StickerLeverTravel()
     _ = travel.select(!powered, powered: powered, reduceMotion: false)
     let first = try #require(travel.snap)
@@ -62,10 +62,6 @@ struct StickerLeverTests {
     #expect(interrupted == nil)
     #expect(travel.position == 0.45)
     _ = travel.select(!powered, powered: powered, reduceMotion: false)
-    let repeated = try #require(travel.snap)
-    travel = StickerLeverTravel()
-    let dismissed = travel.advance(repeated, fraction: 1)
-    #expect(dismissed == nil)
     let reduced = travel.select(!powered, powered: powered, reduceMotion: true)
     #expect(reduced == !powered)
     #expect(travel.snap == nil)

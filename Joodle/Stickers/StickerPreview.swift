@@ -624,8 +624,8 @@ struct StickerPreview: View {
   }
 
   @concurrent
-  static func loadPile(store: StickerCollection? = try? StickerCollection()) async -> [StickerPiece] {
-    guard let store, let stickers = try? store.stickers() else { return [] }
+  static func loadPile(store: StickerCollection? = nil) async -> [StickerPiece] {
+    guard let store = store ?? (try? StickerCollection()), let stickers = try? store.stickers() else { return [] }
     let limit = 20
     let options = [kCGImageSourceCreateThumbnailFromImageAlways: true,
                    kCGImageSourceThumbnailMaxPixelSize: 256,

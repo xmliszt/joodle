@@ -305,6 +305,25 @@ struct StickerTests {
     }
   }
 
+  @Test func pileThumbnailIncludesTheLastAnimatedStroke() async throws {
+    let container = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    let preferences = try #require(UserDefaults(suiteName: container.lastPathComponent))
+    defer {
+      preferences.removePersistentDomain(forName: container.lastPathComponent)
+      try? FileManager.default.removeItem(at: container)
+    }
+    let store = try StickerCollection(container: container)
+    let animation = try await StickerAnimation.render(animationSource(lines), finish: .original)
+    _ = try store.add(animation, preferences: preferences)
+    let pile = await StickerPreview.loadPile(store: store)
+    let image = try #require(pile.first?.poster.image)
+    #expect(image.size == CGSize(width: 256, height: 256))
+    #expect(try alpha(image, x: 128, y: 19) > 200)
+    #expect(try alpha(image, x: 128, y: 236) > 200)
+    #expect(try alpha(image, x: 128, y: 128) > 200)
+    #expect(try alpha(image, x: 128, y: 64) == 0)
+  }
+
   @Test func mixedPackSharesOnlySelectedBytesAndSurvivesRemoval() async throws {
     let container = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     let preferences = try #require(UserDefaults(suiteName: container.lastPathComponent))
