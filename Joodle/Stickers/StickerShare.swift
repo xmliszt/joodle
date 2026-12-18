@@ -1,3 +1,4 @@
+import AVFoundation
 import OSLog
 import SwiftUI
 import UniformTypeIdentifiers
@@ -5,10 +6,27 @@ import UniformTypeIdentifiers
 final class StickerShare: NSObject, Identifiable, UIActivityItemSource {
   private static let logger = Logger(subsystem: "dev.liyuxuan.joodle", category: "StickerShare")
 
+  static func logFailure(_ status: CVReturn, at stage: StaticString) {
+    logger.error("stage=\(stage.description, privacy: .public) domain=CoreVideo code=\(status)")
+  }
+
   static func logFailure(_ error: Error, at stage: StaticString) {
+    func domainLabel(_ domain: String?) -> String {
+      switch domain {
+      case AVFoundationErrorDomain: "AVFoundation"
+      case NSOSStatusErrorDomain: "OSStatus"
+      case NSCocoaErrorDomain: "Cocoa"
+      case NSPOSIXErrorDomain: "POSIX"
+      case nil: "none"
+      default: "other"
+      }
+    }
     let failure = error as NSError
     let cause = failure.userInfo[NSUnderlyingErrorKey] as? NSError
-    logger.error("stage=\(stage.description, privacy: .public) code=\(failure.code) underlying=\(cause?.code ?? 0)")
+    logger.error("""
+      stage=\(stage.description, privacy: .public) domain=\(domainLabel(failure.domain), privacy: .public) code=\(failure.code) \
+      underlyingDomain=\(domainLabel(cause?.domain), privacy: .public) underlying=\(cause?.code ?? 0)
+      """)
   }
 
   private static let session = UUID().uuidString

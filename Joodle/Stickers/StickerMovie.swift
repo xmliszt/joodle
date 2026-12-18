@@ -80,9 +80,14 @@ struct StickerMovie {
       let (sample, buffer) = try autoreleasepool {
         let buffer = try movie.pixelBuffer(at: index, from: pool)
         let timing = CMSampleTimingInfo(duration: duration, presentationTimeStamp: time, decodeTimeStamp: .invalid)
-        let sample = try CMSampleBuffer(imageBuffer: buffer, formatDescription: CMVideoFormatDescription(imageBuffer: buffer),
-          sampleTiming: timing)
-        return (sample, buffer)
+        do {
+          let sample = try CMSampleBuffer(imageBuffer: buffer, formatDescription: CMVideoFormatDescription(imageBuffer: buffer),
+            sampleTiming: timing)
+          return (sample, buffer)
+        } catch {
+          StickerShare.logFailure(error, at: "sample")
+          throw error
+        }
       }
       guard input.append(sample) else { throw failure(at: "append") }
       didAppend(buffer)
@@ -98,15 +103,26 @@ struct StickerMovie {
 
   private func pixelBuffer(at index: Int, from pool: CVPixelBufferPool) throws -> CVPixelBuffer {
     var buffer: CVPixelBuffer?
-    guard CVPixelBufferPoolCreatePixelBuffer(nil, pool, &buffer) == kCVReturnSuccess,
-      let buffer, CVPixelBufferLockBaseAddress(buffer, []) == kCVReturnSuccess
-    else { throw CocoaError(.fileWriteUnknown) }
+    let allocation = CVPixelBufferPoolCreatePixelBuffer(nil, pool, &buffer)
+    guard allocation == kCVReturnSuccess, let buffer else {
+      StickerShare.logFailure(allocation, at: "allocate")
+      throw CocoaError(.fileWriteUnknown)
+    }
+    let lock = CVPixelBufferLockBaseAddress(buffer, [])
+    guard lock == kCVReturnSuccess else {
+      StickerShare.logFailure(lock, at: "lock")
+      throw CocoaError(.fileWriteUnknown)
+    }
     defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
     guard let base = CVPixelBufferGetBaseAddress(buffer),
       let context = CGContext(data: base, width: side, height: side, bitsPerComponent: 8,
         bytesPerRow: CVPixelBufferGetBytesPerRow(buffer), space: CGColorSpaceCreateDeviceRGB(),
         bitmapInfo: CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue)
-    else { throw CocoaError(.fileWriteUnknown) }
+    else {
+      let error = CocoaError(.fileWriteUnknown)
+      StickerShare.logFailure(error, at: "context")
+      throw error
+    }
     let bounds = CGRect(x: 0, y: 0, width: side, height: side)
     context.setFillColor(gray: 0.55, alpha: 1)
     context.fill(bounds)
