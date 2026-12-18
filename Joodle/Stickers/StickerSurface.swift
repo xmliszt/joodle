@@ -42,7 +42,7 @@ struct StickerHeader: View {
             .background(.background.opacity(0.86), in: Circle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Done")
+        .accessibilityLabel(book ? "Done" : "Cancel")
         .keyboardShortcut(.cancelAction)
       }
   }
