@@ -101,7 +101,6 @@ struct StickerPreview: View {
   @Environment(\.self) private var environment
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.dynamicTypeSize) private var typeSize
-  @ScaledMetric(relativeTo: .headline) private var addLabelSize: CGFloat = 19
   @Environment(\.scenePhase) private var scenePhase
   @AppStorage("stickerPackVisits") private var visits = 0
   @Environment(\.layoutContext) private var layoutContext
@@ -269,22 +268,11 @@ struct StickerPreview: View {
         Spacer()
         let theme = UserPreferences.shared.accentColor
         let fill = Self.buttonFill(for: theme)
-        let resolvedFill = fill.resolve(in: environment)
-        let largeOrangeLabel = addLabelSize >= 19 && environment.colorScheme == .light
-          && (theme == .orange || theme == .rainbow)
         Button { [request = animation] in save(request) } label: {
-          ViewThatFits(in: .horizontal) {
-            Text(insertion.failed ? "Retry" : "Add")
-              .font(.system(size: addLabelSize, weight: .bold))
-              .fixedSize(horizontal: true, vertical: false)
-              .foregroundStyle(Self.foreground(for: resolvedFill, largeText: largeOrangeLabel))
-            Text(insertion.failed ? "Retry" : "Add")
-              .font(.headline).lineLimit(1).minimumScaleFactor(0.6)
-              .foregroundStyle(Self.foreground(for: resolvedFill))
-          }
-          .padding(.horizontal, 20)
-          .frame(minWidth: 80, minHeight: 44)
-          .background(fill, in: RoundedRectangle(cornerRadius: sheetCornerRadius - addButtonInset))
+          AddLabel(title: Text(insertion.failed ? "Retry" : "Add"), theme: theme, fill: fill)
+            .padding(.horizontal, 20)
+            .frame(minWidth: 80, minHeight: 44)
+            .background(fill, in: RoundedRectangle(cornerRadius: sheetCornerRadius - addButtonInset))
         }
         .accessibilityHint((insertion.selection ?? animation).addHint)
         .id(animation.ready)
@@ -313,6 +301,30 @@ struct StickerPreview: View {
     .padding(.bottom, 10)
     .multilineTextAlignment(.center)
     .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+  }
+
+  private struct AddLabel: View {
+    let title: Text
+    let theme: ThemeColor
+    let fill: Color
+
+    @Environment(\.self) private var environment
+    @ScaledMetric(relativeTo: .headline) private var size: CGFloat = 19
+
+    var body: some View {
+      let resolvedFill = fill.resolve(in: environment)
+      let largeOrangeLabel = size >= 19 && environment.colorScheme == .light
+        && (theme == .orange || theme == .rainbow)
+      ViewThatFits(in: .horizontal) {
+        title
+          .font(.system(size: size, weight: .bold))
+          .fixedSize(horizontal: true, vertical: false)
+          .foregroundStyle(StickerPreview.foreground(for: resolvedFill, largeText: largeOrangeLabel))
+        title
+          .font(.headline).lineLimit(1).minimumScaleFactor(0.6)
+          .foregroundStyle(StickerPreview.foreground(for: resolvedFill))
+      }
+    }
   }
 
   private func card(_ option: StickerFinish, previews: StickerPreviews, side: CGFloat) -> some View {
