@@ -1,8 +1,10 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 final class StickerShare: NSObject, Identifiable, UIActivityItemSource {
   private static let session = UUID().uuidString
-  private static let filename = "Joodle.png"
+  private static let png = "Joodle.png"
+  private static let video = "Joodle.mp4"
   private enum State {
     case presenting, requested, finished
   }
@@ -11,24 +13,43 @@ final class StickerShare: NSObject, Identifiable, UIActivityItemSource {
   let stickerID: UUID
   let url: URL
 
-  init(_ sticker: SavedSticker, from collection: StickerCollection,
-    temporaryDirectory: URL = FileManager.default.temporaryDirectory) throws {
-    stickerID = sticker.id
+  static func prepare(_ sticker: SavedSticker, from collection: StickerCollection, animated: Bool,
+    temporaryDirectory: URL = FileManager.default.temporaryDirectory) async throws -> StickerShare {
+    try Task.checkCancellation()
+    guard animated else { return try StickerShare(sticker, from: collection, temporaryDirectory: temporaryDirectory) }
     let data = try Data(contentsOf: collection.url(for: sticker))
+    let share = try StickerShare(sticker, filename: video, temporaryDirectory: temporaryDirectory)
+    do {
+      try await StickerMovie.write(data, to: share.url)
+      return share
+    } catch {
+      share.finish()
+      throw error
+    }
+  }
+
+  convenience init(_ sticker: SavedSticker, from collection: StickerCollection,
+    temporaryDirectory: URL = FileManager.default.temporaryDirectory) throws {
+    let data = try Data(contentsOf: collection.url(for: sticker))
+    try self.init(sticker, filename: Self.png, temporaryDirectory: temporaryDirectory)
+    try data.write(to: url, options: .atomic)
+  }
+
+  private init(_ sticker: SavedSticker, filename: String, temporaryDirectory: URL) throws {
+    stickerID = sticker.id
     let root = temporaryDirectory.appending(path: "JoodleStickerShares", directoryHint: .isDirectory)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     guard try root.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink == false
     else { throw CocoaError(.fileWriteNoPermission) }
     Self.pruneAbandonedShares(in: root)
     let folder = root.appending(path: "\(Self.session).\(UUID().uuidString)", directoryHint: .isDirectory)
-    url = folder.appending(path: Self.filename)
+    url = folder.appending(path: filename)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
-    do {
-      try data.write(to: url, options: .atomic)
-    } catch {
-      Self.removeAttachment(at: url)
-      throw error
-    }
+  }
+
+  func activityViewController(_ activityViewController: UIActivityViewController,
+    dataTypeIdentifierForActivityType activityType: UIActivity.ActivityType?) -> String {
+    url.lastPathComponent == Self.video ? UTType.mpeg4Movie.identifier : UTType.png.identifier
   }
 
   func activityViewControllerPlaceholderItem(_ activityViewController: UIActivityViewController) -> Any {
@@ -81,11 +102,13 @@ final class StickerShare: NSObject, Identifiable, UIActivityItemSource {
         let directory = try? folder.resourceValues(forKeys: keys),
         directory.isDirectory == true, directory.isSymbolicLink == false
       else { continue }
-      let file = folder.appending(path: filename)
-      guard let values = try? file.resourceValues(forKeys: [.isRegularFileKey, .contentModificationDateKey]),
-        values.isRegularFile == true, let modified = values.contentModificationDate, modified < cutoff
-      else { continue }
-      removeAttachment(at: file)
+      for filename in [png, video] {
+        let file = folder.appending(path: filename)
+        guard let values = try? file.resourceValues(forKeys: [.isRegularFileKey, .contentModificationDateKey]),
+          values.isRegularFile == true, let modified = values.contentModificationDate, modified < cutoff
+        else { continue }
+        removeAttachment(at: file)
+      }
     }
   }
 }

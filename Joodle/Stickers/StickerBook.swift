@@ -77,8 +77,6 @@ struct StickerPaper: View {
 }
 
 struct StickerBinding: View {
-  let spread: Bool
-
   var body: some View {
     GeometryReader { proxy in
       ForEach(0..<8, id: \.self) { index in
@@ -87,7 +85,7 @@ struct StickerBinding: View {
           .stroke(.black.opacity(0.4), lineWidth: 0.7)
           .frame(width: 25, height: 6)
           .shadow(color: .black.opacity(0.4), radius: 1.5, y: 1)
-          .position(x: spread ? proxy.size.width / 2 : 7, y: proxy.size.height * (CGFloat(index) + 0.5) / 8)
+          .position(x: proxy.size.width / 2, y: proxy.size.height * (CGFloat(index) + 0.5) / 8)
       }
     }
     .allowsHitTesting(false).accessibilityHidden(true)

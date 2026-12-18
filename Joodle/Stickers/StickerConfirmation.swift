@@ -12,10 +12,14 @@ struct StickerConfirmation: View {
   var body: some View {
     ZStack {
       if let addition {
-        StickerReceipt(addition: addition) { self.addition = nil }
-          .id(addition.sticker.id)
-          .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 16))
-            .combined(with: .scale(scale: 0.96, anchor: .bottom)))
+        StickerReceipt(addition: addition) {
+          if self.addition?.sticker.id == addition.sticker.id { self.addition = nil }
+        }
+        .id(addition.sticker.id)
+        .transition(reduceMotion ? .opacity : .asymmetric(
+          insertion: .opacity.combined(with: .offset(y: 16)).combined(with: .scale(scale: 0.96, anchor: .bottom)),
+          removal: .opacity.combined(with: .offset(y: 88))
+        ))
       }
     }
     .padding(.horizontal, 16)
@@ -35,6 +39,8 @@ private struct StickerReceipt: View {
   @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
   @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.scenePhase) private var scenePhase
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @GestureState(resetTransaction: Transaction(animation: .smooth(duration: 0.22))) private var drag: CGFloat = 0
   @State private var failed = false
   @AccessibilityFocusState private var focused: Bool
 
@@ -63,6 +69,7 @@ private struct StickerReceipt: View {
         .multilineTextAlignment(typeSize.isAccessibilitySize ? .center : .leading)
         .fixedSize(horizontal: false, vertical: true)
         .accessibilityFocused($focused)
+        .accessibilityAction(named: "Done", dismiss)
 
       Button(action: undo) {
         Text(failed ? "Retry" : "Undo")
@@ -97,6 +104,17 @@ private struct StickerReceipt: View {
           .shadow(color: .black.opacity(0.14), radius: 12, y: 4)
       }
     }
+    .contentShape(Rectangle())
+    .offset(y: reduceMotion ? 0 : drag)
+    .opacity(1 - min(drag / 120, 0.6))
+    .gesture(DragGesture(minimumDistance: 12, coordinateSpace: .global)
+      .updating($drag) { value, drag, _ in
+        drag = value.translation.height > abs(value.translation.width) ? value.translation.height : 0
+      }
+      .onEnded { value in
+        guard value.translation.height > abs(value.translation.width) else { return }
+        if value.translation.height >= 32 || value.velocity.height > 500 { dismiss() }
+      })
     .frame(maxWidth: 410)
     .accessibilityAction(.escape, dismiss)
     .onAppear {

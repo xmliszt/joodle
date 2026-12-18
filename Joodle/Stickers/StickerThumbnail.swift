@@ -24,6 +24,8 @@ struct StickerThumbnail: View {
   let finish: StickerFinish
   let retryID: Int
   let cache: StickerBookPosters
+  let playback: StickerBookPlayback?
+  let page: Int
   let onLoad: (Bool) -> Void
   @State private var poster: StickerPoster?
   @State private var failed = false
@@ -32,7 +34,14 @@ struct StickerThumbnail: View {
     Color.clear
       .overlay {
         if let poster = poster ?? cache.poster(for: url) {
-          Image(uiImage: poster.image).resizable().scaledToFit().padding(4)
+          Group {
+            if let playback, playback.pages.contains(page) {
+              StickerLoop(poster: poster.image, url: url, decoder: playback.decoder)
+            } else {
+              Image(uiImage: poster.image).resizable().scaledToFit()
+            }
+          }
+            .padding(4)
             .shadow(color: poster.backing == .black ? .black : .clear, radius: 0.8)
             .shadow(color: poster.backing == .black ? .black : .clear, radius: 1.2)
             .shadow(color: .black.opacity(0.24), radius: 2, y: 2)
@@ -102,5 +111,62 @@ struct StickerPoster {
       green: CGFloat(pixels[index + 1]) / CGFloat(pixels[index + 3]),
       blue: CGFloat(pixels[index + 2]) / CGFloat(pixels[index + 3]), alpha: 1)
     return Color(uiColor: ink).resolve(in: EnvironmentValues())
+  }
+}
+
+@MainActor @Observable
+final class StickerBookPlayback {
+  var pages = 0..<0
+  let decoder = StickerFrameDecoder()
+}
+
+actor StickerFrameDecoder {
+  struct Frame {
+    let image: UIImage
+    let delay: Duration
+  }
+
+  func frames(for url: URL) throws -> [Frame] {
+    try Task.checkCancellation()
+    let movie = try StickerMovie(data: Data(contentsOf: url))
+    let bytesPerFrame = 2 * 1024 * 1024 / movie.delays.count
+    let side = min(256, Int(sqrt(Double(bytesPerFrame / 4))))
+    return try movie.delays.enumerated().map { index, delay in
+      try autoreleasepool {
+        let frame = try movie.frame(at: index)
+        guard let context = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8,
+          bytesPerRow: 4 * side, space: CGColorSpaceCreateDeviceRGB(),
+          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { throw CocoaError(.fileReadCorruptFile) }
+        context.interpolationQuality = .high
+        context.draw(frame, in: CGRect(x: 0, y: 0, width: side, height: side))
+        guard let image = context.makeImage() else { throw CocoaError(.fileReadCorruptFile) }
+        return Frame(image: UIImage(cgImage: image), delay: .seconds(delay))
+      }
+    }
+  }
+}
+
+private struct StickerLoop: View {
+  let poster: UIImage
+  let url: URL
+  let decoder: StickerFrameDecoder
+  @State private var frame: UIImage?
+
+  var body: some View {
+    Image(uiImage: frame ?? poster).resizable().scaledToFit()
+      .task(id: url) {
+        guard let frames = try? await decoder.frames(for: url) else { return }
+        var deadline = ContinuousClock.now
+        while !Task.isCancelled {
+          for next in frames {
+            guard !Task.isCancelled else { return }
+            frame = next.image
+            deadline = max(deadline + next.delay, .now)
+            do { try await Task.sleep(until: deadline, clock: .continuous) }
+            catch { return }
+          }
+        }
+      }
   }
 }
