@@ -269,6 +269,25 @@ struct StickerPackTests {
     #expect(middle.diameter > left.diameter && middle.diameter > right.diameter)
   }
 
+  @Test(arguments: [DynamicTypeSize.xSmall, .large, .accessibility1])
+  func rainbowAddFitsInLightModeAtNineteenPointsOrLarger(size: DynamicTypeSize) throws {
+    func render(_ label: some View) throws -> Data {
+      let renderer = ImageRenderer(content: label
+        .frame(width: 80, height: 44)
+        .background(ThemeColor.rainbow.color)
+        .environment(\.colorScheme, .light)
+        .environment(\.locale, Locale(identifier: "fr"))
+        .dynamicTypeSize(size))
+      renderer.scale = 3
+      return try #require(renderer.uiImage?.pngData())
+    }
+    let label = StickerPreview.AddLabel(retry: false, theme: .rainbow, fill: ThemeColor.rainbow.color)
+    let expected = Text("Add").font(.system(size: 19, weight: .bold)).foregroundStyle(.white)
+    let actual = try render(label)
+    let reference = try render(expected)
+    #expect(actual == reference)
+  }
+
   @Test(arguments: [ThemeColor.orange, .rainbow])
   func addUsesTheOrangeAccentWithSizeAppropriateContrast(theme: ThemeColor) {
     var environment = EnvironmentValues()

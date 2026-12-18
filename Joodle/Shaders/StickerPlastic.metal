@@ -23,9 +23,12 @@ half4 stickerPlastic(float2 position, texture2d<half> film, float2 size,
     float2 dy(0, 1.5 / film.get_height());
     float2 slope(relief(film, uv - dx) - relief(film, uv + dx),
                  relief(film, uv - dy) - relief(film, uv + dy));
-    float edge = smoothstep(0.018, 0.16, length(slope));
-    float3 normal = normalize(float3(slope, 0.26));
-    float3 halfway = normalize(float3(float2(-0.34, -0.42) + tilt * 1.55, 1));
-    half glint = half(0.92 * edge * powr(saturate(dot(normal, halfway)), 24.0));
-    return mix(base, half4(1), glint);
+    float height = abs(float(2 * base.r - base.a));
+    float fold = smoothstep(0.12, 0.32, max(2 * length(slope), height));
+    float2 normal = normalize(float3(slope, 0.42)).xy + (uv - 0.5) * 1.25;
+    float2 reflection = normal - tilt * 2.4;
+    float2 strips = cos(float2(dot(reflection, float2(4, 3)), dot(reflection, float2(-3, 4))));
+    float highlight = smoothstep(0.28, 1.0, max(strips.x, strips.y * 0.82));
+    half4 shaded = mix(base, half4(0.04, 0.06, 0.10, 0.24), half(0.42 * fold));
+    return mix(shaded, half4(1), half(fold * highlight * 0.86));
 }

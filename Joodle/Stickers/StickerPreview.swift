@@ -269,7 +269,7 @@ struct StickerPreview: View {
         let theme = UserPreferences.shared.accentColor
         let fill = Self.buttonFill(for: theme)
         Button { [request = animation] in save(request) } label: {
-          AddLabel(title: Text(insertion.failed ? "Retry" : "Add"), theme: theme, fill: fill)
+          AddLabel(retry: insertion.failed, theme: theme, fill: fill)
             .padding(.horizontal, 20)
             .frame(minWidth: 80, minHeight: 44)
             .background(fill, in: RoundedRectangle(cornerRadius: sheetCornerRadius - addButtonInset))
@@ -303,8 +303,8 @@ struct StickerPreview: View {
     .dynamicTypeSize(...DynamicTypeSize.accessibility1)
   }
 
-  private struct AddLabel: View {
-    let title: Text
+  struct AddLabel: View {
+    let retry: Bool
     let theme: ThemeColor
     let fill: Color
 
@@ -313,16 +313,26 @@ struct StickerPreview: View {
 
     var body: some View {
       let resolvedFill = fill.resolve(in: environment)
-      let largeOrangeLabel = size >= 19 && environment.colorScheme == .light
+      let title = Text(retry ? "Retry" : "Add")
+      let whiteAdd = !retry && theme == .rainbow && environment.colorScheme == .light
+      let pointSize = whiteAdd ? max(19, size) : size
+      let largeOrangeLabel = pointSize >= 19 && environment.colorScheme == .light
         && (theme == .orange || theme == .rainbow)
       ViewThatFits(in: .horizontal) {
         title
-          .font(.system(size: size, weight: .bold))
+          .font(.system(size: pointSize, weight: .bold))
           .fixedSize(horizontal: true, vertical: false)
           .foregroundStyle(StickerPreview.foreground(for: resolvedFill, largeText: largeOrangeLabel))
-        title
-          .font(.headline).lineLimit(1).minimumScaleFactor(0.6)
-          .foregroundStyle(StickerPreview.foreground(for: resolvedFill))
+        if whiteAdd {
+          title
+            .font(.system(size: 19, weight: .bold))
+            .fixedSize(horizontal: false, vertical: true)
+            .foregroundStyle(.white)
+        } else {
+          title
+            .font(.headline).lineLimit(1).minimumScaleFactor(0.6)
+            .foregroundStyle(StickerPreview.foreground(for: resolvedFill))
+        }
       }
     }
   }
