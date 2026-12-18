@@ -120,15 +120,13 @@ struct StickerPreview: View {
       }
       .accessibilityElement(children: .combine)
     case .failure(let reason):
-      VStack(spacing: 2) {
-        Label(reason.message, systemImage: "info.circle")
-          .font(.subheadline)
-        Text("Adds a still sticker").font(.caption)
-      }
-      .padding(.horizontal, 12)
-      .padding(.vertical, 4)
-      .background(.quaternary, in: RoundedRectangle(cornerRadius: 14))
-      .accessibilityElement(children: .combine)
+      Label(reason.message, systemImage: "info.circle")
+        .font(.subheadline)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(.quaternary, in: RoundedRectangle(cornerRadius: 14))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(reason.message)
     case .success:
       HStack {
         Toggle("Animate strokes", isOn: Binding(
