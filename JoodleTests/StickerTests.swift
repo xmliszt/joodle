@@ -710,4 +710,82 @@ struct StickerTests {
     #expect(StickerPoster(finish: .original, frameCount: 3) { _ in nil } == nil)
     #expect(StickerPoster(finish: .shiny, frameCount: 2) { _ in blank.cgImage } == nil)
   }
+
+  @Test func bookClampsAfterDeletionAndAlignsToSpreads() {
+    let empty = StickerPages(stickers: 0, page: 3, spread: false)
+    #expect(empty.first == 0)
+    #expect(empty.previous == nil)
+    #expect(empty.next == nil)
+    let last = StickerPages(stickers: 13, page: 2, spread: true)
+    #expect(last.previous == 0)
+    #expect(last.next == nil)
+    #expect(last.first == 2)
+    let deleted = StickerPages(stickers: 12, page: last.first, spread: false)
+    #expect(deleted.first == 1)
+    #expect(deleted.next == nil)
+    let reflow = StickerPages(stickers: 13, page: deleted.first, spread: true)
+    #expect(reflow.first == 0)
+    #expect(reflow.next == 2)
+  }
+
+  @Test func pouchMotionUsesBothScreenAxesAndKeepsThePileInside() {
+    let tilt = StickerTilt(x: 0.6, y: -0.8, z: 0)
+    #expect(tilt.gravity(in: .portrait) == CGPoint(x: 0.6, y: 0.8))
+    #expect(tilt.gravity(in: .landscapeLeft) == CGPoint(x: -0.8, y: 0.6))
+    #expect(tilt.gravity(in: .landscapeRight) == CGPoint(x: 0.8, y: -0.6))
+    #expect(tilt.gravity(in: .portraitUpsideDown) == CGPoint(x: -0.6, y: -0.8))
+    let down = StickerPile(gravity: tilt.gravity(in: .portrait))
+    let up = StickerPile(gravity: tilt.gravity(in: .portraitUpsideDown))
+    #expect(down.highlight.x > up.highlight.x)
+    #expect(down.highlight.y > up.highlight.y)
+    for index in 0..<6 {
+      let a = down.center(index: index, count: 6)
+      let b = up.center(index: index, count: 6)
+      #expect(a.x > b.x)
+      #expect(a.y > b.y)
+      #expect(b.x >= 0.24 && a.x <= 0.76)
+      #expect(b.y >= 0.34 && a.y <= 0.78)
+    }
+  }
+
+  @Test func insertionKeepsLiftIntentAcrossFailurePreflightAndRepeatedRelease() async throws {
+    let source = try animationSource(lines)
+    let images = try await StickerPreviews.render(source)
+    let image = try #require(images.images[.comic])
+    let container = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    let preferences = try #require(UserDefaults(suiteName: container.lastPathComponent))
+    defer {
+      preferences.removePersistentDomain(forName: container.lastPathComponent)
+      try? FileManager.default.removeItem(at: container)
+    }
+    let store = try StickerCollection(container: container)
+    var preview = StickerAnimationPreview(finish: .comic, enabled: true)
+    var insertion = StickerInsertion()
+    insertion.lift(preview)
+    insertion.cancel()
+    #expect(insertion.phase == .editing)
+    #expect(insertion.selection == nil)
+    insertion.lift(preview)
+    let result = await preview.check(source)
+    preview.complete(result, for: preview.id)
+    let animated = try #require(preview.selected)
+    insertion.save(preview, image: image, store: { try StickerCollection(container: nil) }, preferences: preferences)
+    #expect(insertion.failed)
+    #expect(insertion.addition == nil)
+    #expect(try store.stickers().isEmpty)
+    for _ in 0..<3 {
+      insertion.save(preview, image: image, store: { store }, preferences: preferences)
+    }
+    #expect(try store.stickers().count == 1)
+    let saved = try #require(insertion.addition?.sticker)
+    #expect(saved.finish == .comic)
+    #expect(try Data(contentsOf: store.url(for: saved)) == image.pngData())
+    insertion.cancel()
+    #expect(insertion.phase == .flying)
+    var quick = StickerInsertion()
+    quick.save(preview, image: image, store: { store }, preferences: preferences)
+    let second = try #require(quick.addition?.sticker)
+    #expect(try Data(contentsOf: store.url(for: second)) == animated.png)
+    #expect(try store.stickers().count == 2)
+  }
 }

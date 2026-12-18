@@ -9,11 +9,13 @@ struct StickerThumbnail: View {
   @State private var failed = false
 
   var body: some View {
-    RoundedRectangle(cornerRadius: 16)
-      .fill(poster?.backing ?? Color(uiColor: .secondarySystemGroupedBackground))
+    Color.clear
       .overlay {
         if let poster {
-          Image(uiImage: poster.image).resizable().scaledToFit().padding(8)
+          Image(uiImage: poster.image).resizable().scaledToFit().padding(4)
+            .shadow(color: poster.backing == .black ? .black : .clear, radius: 0.8)
+            .shadow(color: poster.backing == .black ? .black : .clear, radius: 1.2)
+            .shadow(color: .black.opacity(0.24), radius: 2, y: 2)
         } else if failed {
           Image(systemName: "exclamationmark.triangle")
         } else {

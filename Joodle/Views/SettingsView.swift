@@ -226,6 +226,7 @@ struct SettingsView: View {
   @State private var showNotificationDeniedAlert = false
   @State private var showPaywall = false
   @State private var paywallSource = "settings"
+  @State private var showStickerBook = false
   @State private var showSubscriptions = false
   @State private var showTrialStatus = false
   @State private var showLimitedTimeOffer = false
@@ -582,8 +583,8 @@ struct SettingsView: View {
         }
       }
       
-      NavigationLink {
-        StickerSettingsView()
+      Button {
+        showStickerBook = true
       } label: {
         HStack {
           StickerIcon()
@@ -592,10 +593,11 @@ struct SettingsView: View {
             .frame(width: 24, height: 24)
             .background(Color.appAccent, in: RoundedRectangle(cornerRadius: 6))
             .accessibilityHidden(true)
-          Text("Stickers")
+          Text("Sticker Book")
             .foregroundColor(.primary)
         }
       }
+      .fullScreenCover(isPresented: $showStickerBook) { StickerSettingsView() }
 
       // Daily Reminder
       NavigationLink {

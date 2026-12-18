@@ -5,7 +5,7 @@ struct StickerTilt {
   let y: Double
   let z: Double
 
-  func reflection(in orientation: UIInterfaceOrientation) -> CGFloat {
+  func gravity(in orientation: UIInterfaceOrientation) -> CGPoint {
     let screen: (x: Double, y: Double)
     switch orientation {
     case .landscapeLeft: screen = (y, -x)
@@ -13,7 +13,12 @@ struct StickerTilt {
     case .portraitUpsideDown: screen = (-x, -y)
     default: screen = (x, y)
     }
-    let projection = 0.62 * screen.x + 0.25 * (screen.y - z)
+    return CGPoint(x: screen.x, y: -screen.y)
+  }
+
+  func reflection(in orientation: UIInterfaceOrientation) -> CGFloat {
+    let screen = gravity(in: orientation)
+    let projection = 0.62 * screen.x - 0.25 * (screen.y + z)
     return 0.55 * tanh(projection / 0.55)
   }
 }

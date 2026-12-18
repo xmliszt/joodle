@@ -18,7 +18,6 @@ struct StickerPresentation: ViewModifier {
   @Binding var source: StickerSource?
   let date: Date?
   let index: Int
-  @Environment(\.layoutContext) private var layoutContext
   @State private var pending: StickerAddition?
   @State private var added: StickerAddition?
 
@@ -30,20 +29,15 @@ struct StickerPresentation: ViewModifier {
       .onChange(of: date) { added = nil }
       .onChange(of: index) { added = nil }
       .onChange(of: source?.id) { if source != nil { added = nil } }
-      .sheet(item: $source, onDismiss: {
+      .fullScreenCover(item: $source, onDismiss: {
         added = pending
         pending = nil
       }) { selection in
-        let preview = StickerPreview(source: selection) { saved in
+        StickerPreview(source: selection) { saved in
           pending = saved
           source = nil
         }
         .id(selection)
-        if layoutContext.horizontalSizeClass == .regular {
-          preview
-        } else {
-          preview.presentationDetents([.height(620), .large])
-        }
       }
   }
 }
