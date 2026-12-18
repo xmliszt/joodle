@@ -557,12 +557,14 @@ struct StickerTests {
     let animation = try result.get()
     preview.complete(result, for: preview.id)
     #expect(!preview.enabled)
-    #expect(!preview.shouldAutoplay(reduceMotion: false, scenePhase: .active))
+    #expect(!preview.shouldAutoplay(visible: true, reduceMotion: false, scenePhase: .active))
     preview.enabled = true
     #expect(preview.selected?.png == animation.png)
-    #expect(!preview.shouldAutoplay(reduceMotion: true, scenePhase: .active))
-    #expect(!preview.shouldAutoplay(reduceMotion: false, scenePhase: .inactive))
-    #expect(preview.shouldAutoplay(reduceMotion: false, scenePhase: .active))
+    #expect(!preview.shouldAutoplay(visible: true, reduceMotion: true, scenePhase: .active))
+    #expect(!preview.shouldAutoplay(visible: true, reduceMotion: false, scenePhase: .inactive))
+    #expect(!preview.shouldAutoplay(visible: false, reduceMotion: false, scenePhase: .active))
+    #expect(preview.addHint == "Adds an animated sticker")
+    #expect(preview.shouldAutoplay(visible: true, reduceMotion: false, scenePhase: .active))
     preview.enabled = false
     #expect(preview.selected == nil)
     preview.enabled = true

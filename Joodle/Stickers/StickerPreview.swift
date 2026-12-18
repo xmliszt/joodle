@@ -11,13 +11,14 @@ struct StickerPreview: View {
   @Environment(\.scenePhase) private var scenePhase
   @State private var previews: StickerPreviews?
   @State private var animation = StickerAnimationPreview()
+  @State private var previewVisible = false
   @State private var frame: UIImage?
   @State private var saveFailed = false
   @State private var unreadable = false
 
   private var finish: StickerFinish { animation.finish }
   private var playbackID: UUID? {
-    animation.shouldAutoplay(reduceMotion: reduceMotion, scenePhase: scenePhase) ? animation.id : nil
+    animation.shouldAutoplay(visible: previewVisible, reduceMotion: reduceMotion, scenePhase: scenePhase) ? animation.id : nil
   }
 
   static func buttonFill(for theme: ThemeColor, scheme: ColorScheme) -> Color {
@@ -38,12 +39,16 @@ struct StickerPreview: View {
         RoundedRectangle(cornerRadius: 24)
           .fill(Color(uiColor: .secondarySystemBackground).gradient)
           .aspectRatio(1.36, contentMode: .fit)
+          .onGeometryChange(for: Bool.self) { geometry in
+            guard let viewport = geometry.bounds(of: .scrollView) else { return true }
+            return !viewport.intersection(CGRect(origin: .zero, size: geometry.size)).isEmpty
+          } action: { previewVisible = $0 }
           .overlay {
             if let previews, let image = previews.images[finish] {
               Group {
                 if playbackID != nil, let frame {
                   Image(uiImage: frame).resizable().scaledToFit()
-                } else if finish == .shiny && !reduceMotion && scenePhase == .active {
+                } else if finish == .shiny && previewVisible && !reduceMotion && scenePhase == .active {
                   ShinyPreview(foil: previews.foil, mask: previews.mask)
                     .aspectRatio(1, contentMode: .fit)
                     .onAppear { MotionManager.shared.startUpdates() }
@@ -115,10 +120,16 @@ struct StickerPreview: View {
   private var animationControls: some View {
     switch animation.eligibility {
     case nil:
-      HStack {
-        ProgressView().controlSize(.small).accessibilityHidden(true)
-        Text("Checking if sticker can be animated…").font(.caption)
+      VStack(spacing: 2) {
+        HStack {
+          ProgressView().controlSize(.small).accessibilityHidden(true)
+          Text("Checking if sticker can be animated…")
+        }
+        if animation.enabled {
+          Text(animation.addHint)
+        }
       }
+      .font(.caption)
       .accessibilityElement(children: .combine)
     case .failure(let reason):
       Label(reason.message, systemImage: "info.circle")
@@ -327,8 +338,8 @@ struct StickerAnimationPreview {
     return try collection.add(image, finish: finish, preferences: preferences)
   }
 
-  func shouldAutoplay(reduceMotion: Bool, scenePhase: ScenePhase) -> Bool {
-    ready && !reduceMotion && scenePhase == .active
+  func shouldAutoplay(visible: Bool, reduceMotion: Bool, scenePhase: ScenePhase) -> Bool {
+    ready && visible && !reduceMotion && scenePhase == .active
   }
 }
 
