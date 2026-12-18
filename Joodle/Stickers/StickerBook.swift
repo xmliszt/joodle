@@ -46,24 +46,41 @@ struct StickerPages: Equatable {
   }
 }
 
-struct StickerPageLayout {
-  let size: CGSize
+struct StickerBookLayout: Equatable {
+  let bounds: CGRect
+  let spread: Bool
+  let insets: EdgeInsets
 
-  var side: CGFloat { min(size.width * 0.435, size.height * 0.30) }
+  static func spread(size: CGSize, context: LayoutContext) -> Bool {
+    (context.idiom == .pad || context.layoutClass == .wide)
+      && size.width >= 700 && size.width > size.height
+  }
+}
+
+struct StickerPageLayout {
+  let content: CGRect
+
+  init(page: CGRect, insets: EdgeInsets) {
+    content = page.inset(by: UIEdgeInsets(top: insets.top, left: insets.leading,
+                                          bottom: insets.bottom, right: insets.trailing))
+  }
+
+  var side: CGFloat { min(content.width * 0.435, content.height * 0.30) }
 
   func center(slot: Int) -> CGPoint {
     let column = slot.isMultiple(of: 2) ? 0.27 : 0.73
     let row = [0.18, 0.19, 0.48, 0.5, 0.79, 0.8][slot]
-    return CGPoint(x: size.width * column, y: size.height * row)
+    return CGPoint(x: content.minX + content.width * column, y: content.minY + content.height * row)
   }
 
-  static func anchor(index: Int, pages: StickerPages, book: CGRect) -> CGRect {
-    let layout = StickerPageLayout(size: CGSize(width: book.width / CGFloat(pages.stride), height: book.height))
+  static func anchor(index: Int, pages: StickerPages, book: CGRect, insets: EdgeInsets = EdgeInsets()) -> CGRect {
     let column = index / StickerPages.capacity - pages.first
+    let width = book.width / CGFloat(pages.stride)
+    let page = CGRect(x: book.minX + CGFloat(column) * width, y: book.minY, width: width, height: book.height)
+    let layout = StickerPageLayout(page: page, insets: insets)
     let point = layout.center(slot: index % StickerPages.capacity)
-    let x = book.minX + CGFloat(column) * layout.size.width + point.x
-    return CGRect(x: x - layout.side / 2, y: book.minY + point.y - layout.side / 2,
-                  width: layout.side, height: layout.side).intersection(book)
+    return CGRect(x: point.x - layout.side / 2, y: point.y - layout.side / 2,
+                  width: layout.side, height: layout.side).intersection(layout.content)
   }
 }
 

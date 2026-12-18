@@ -1,5 +1,5 @@
+import SwiftUI
 import Testing
-import UIKit
 @testable import Joodle
 
 @MainActor
@@ -14,6 +14,36 @@ struct StickerBookTests {
     #expect(spread.edgeTurn(at: 340, width: 500, page: 3) == true)
     #expect(spread.edgeTurn(at: 480, width: 500, page: 2) == nil)
     #expect(spread.edgeTurn(at: 20, width: 500, page: 3) == nil)
+  }
+
+  @Test func shareInsetsApplyToEachPageAfterSplittingTheSpread() {
+    let book = CGRect(x: 0, y: 10, width: 900, height: 620)
+    var context = LayoutContext.placeholder
+    context.size = book.size
+    let spread = StickerBookLayout.spread(size: book.size, context: context)
+    #expect(spread)
+    let pages = StickerPages(stickers: 17, page: 0, spread: spread, sharing: 6)
+    for leading in [0.0, 84.0] {
+      let insets = EdgeInsets(top: 24, leading: leading, bottom: 16, trailing: 84 - leading)
+      let left = StickerPageLayout.anchor(index: 0, pages: pages, book: book, insets: insets)
+      let right = StickerPageLayout.anchor(index: 6, pages: pages, book: book, insets: insets)
+      #expect(abs(left.midX - (leading + 98.82)) < 0.001)
+      #expect(abs(right.midX - (450 + leading + 98.82)) < 0.001)
+      #expect(abs(right.midY - 138.4) < 0.001)
+      #expect(abs(right.width - 159.21) < 0.001)
+    }
+  }
+
+  @Test func wideWindowsUseTheResolvedSpreadWhenSharing() {
+    var context = LayoutContext.placeholder
+    context.idiom = .pad
+    let small = CGRect(x: 20, y: 18, width: 640, height: 400)
+    let spread = StickerBookLayout.spread(size: small.size, context: context)
+    #expect(!spread)
+    let pages = StickerPages(stickers: 17, page: 0, spread: spread, sharing: 6)
+    let anchor = StickerPageLayout.anchor(index: 6, pages: pages, book: small)
+    #expect(abs(anchor.midX - 192.8) < 0.001)
+    #expect(StickerBookLayout.spread(size: CGSize(width: 900, height: 620), context: context))
   }
 
   @Test func closingSharePreservesTheRightPageWhenReturningToPortrait() {

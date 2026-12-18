@@ -7,7 +7,7 @@ private final class StickerBookShare {
     let sticker: SavedSticker
     let modified: Date
     let index: Int
-    let bounds: CGRect
+    let layout: StickerBookLayout
   }
 
   var request: Request?
@@ -33,7 +33,7 @@ struct StickerSettingsView: View {
   @State private var collection: StickerCollection?
   @State private var pending: SavedSticker?
   @State private var sharing = StickerBookShare()
-  @State private var bookBounds = CGRect.zero
+  @State private var book = StickerBookLayout(bounds: .zero, spread: false, insets: EdgeInsets())
   @State private var turning = false
   @State private var shareFailed = false
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -52,10 +52,10 @@ struct StickerSettingsView: View {
   }
 
   private var shareBounds: CGRect {
-    guard let index = shareIndex else { return bookBounds }
-    let pages = pages(spread: bookBounds.width > bookBounds.height)
-    let anchor = StickerPageLayout.anchor(index: index, pages: pages, book: bookBounds)
-    return anchor.isEmpty ? bookBounds : anchor
+    guard let index = shareIndex else { return book.bounds }
+    let pages = pages(spread: book.spread)
+    let anchor = StickerPageLayout.anchor(index: index, pages: pages, book: book.bounds, insets: book.insets)
+    return anchor.isEmpty ? book.bounds : anchor
   }
 
   var body: some View {
@@ -64,8 +64,7 @@ struct StickerSettingsView: View {
       let cornerRadius = fullScreen ? 0 : buttonInset + buttonSide / 2
       let needsRetry = pack?.status == .failed || pack?.status == .partial || !failedPosters.isEmpty
       let safeArea = fullScreen ? proxy.safeAreaInsets : EdgeInsets()
-      let wide = (layoutContext.idiom == .pad || layoutContext.layoutClass == .wide)
-        && proxy.size.width >= 700 && proxy.size.width > proxy.size.height
+      let wide = StickerBookLayout.spread(size: proxy.size, context: layoutContext)
       let topInset = needsRetry ? 0 : safeArea.top
       let insets = EdgeInsets(top: wide && !fullScreen ? 24 : topInset, leading: safeArea.leading,
         bottom: safeArea.bottom, trailing: safeArea.trailing)
@@ -112,7 +111,7 @@ struct StickerSettingsView: View {
                 .id(posters.id)
                 .id(retryID)
                 .id(wide)
-                .id(insets.top)
+                .id([insets.top, insets.leading, insets.bottom, insets.trailing])
               }
             } else {
               StickerPaper()
@@ -156,10 +155,9 @@ struct StickerSettingsView: View {
               .padding(.top, topInset)
               .padding(.leading, safeArea.leading)
           }
-          .onGeometryChange(for: CGRect.self) { geometry in
-            geometry.frame(in: .named("stickerBook")).inset(by: UIEdgeInsets(top: insets.top, left: insets.leading,
-              bottom: insets.bottom, right: insets.trailing))
-          } action: { bookBounds = $0 }
+          .onGeometryChange(for: StickerBookLayout.self) { geometry in
+            StickerBookLayout(bounds: geometry.frame(in: .named("stickerBook")), spread: wide, insets: insets)
+          } action: { book = $0 }
           .position(x: space.size.width / 2, y: space.size.height / 2)
         }
       }
@@ -201,7 +199,7 @@ struct StickerSettingsView: View {
     .task(id: sharing.request?.id) {
       if let request = sharing.request { await prepareShare(request) }
     }
-    .onChange(of: bookBounds) { sharing.request = nil }
+    .onChange(of: book) { sharing.request = nil }
     .onChange(of: turning) { if turning { sharing.request = nil } }
     .onDisappear {
       sharing.request = nil
@@ -244,7 +242,7 @@ struct StickerSettingsView: View {
   }
 
   private func turn(forward: Bool) {
-    let pages = pages(spread: bookBounds.width > bookBounds.height)
+    let pages = pages(spread: book.spread)
     guard sharing.item == nil, sharing.request == nil, pending == nil,
       let target = pages.target(forward: forward, turning: turning)
     else { return }
@@ -284,15 +282,18 @@ struct StickerSettingsView: View {
     StickerPaper(left: pages.stride == 2 && index.isMultiple(of: 2))
       .overlay {
         GeometryReader { proxy in
-          let layout = StickerPageLayout(size: proxy.size)
+          let layout = StickerPageLayout(page: CGRect(origin: .zero, size: proxy.size), insets: insets)
+          let content = layout.content
           let stickers = pack.savedStickers.dropFirst(index * StickerPages.capacity).prefix(StickerPages.capacity)
           Color.clear
             .contentShape(Rectangle())
             .onTapGesture { point in
-              if let forward = pages.edgeTurn(at: point.x, width: proxy.size.width, page: index) {
+              if let forward = pages.edgeTurn(at: point.x, width: content.width, page: index) {
                 turn(forward: forward)
               }
             }
+            .frame(width: content.width, height: content.height)
+            .position(x: content.midX, y: content.midY)
             .accessibilityHidden(true)
           ForEach(Array(stickers.enumerated()), id: \.element.id) { slot, sticker in
             tile(sticker, page: index, slot: slot, in: collection)
@@ -303,11 +304,10 @@ struct StickerSettingsView: View {
           if index < pages.count {
             Text((index + 1).formatted()).font(.system(size: 14, weight: .medium))
               .foregroundStyle(.brown)
-              .position(x: proxy.size.width / 2, y: proxy.size.height * 0.965)
+              .position(x: content.midX, y: content.minY + content.height * 0.965)
               .accessibilityHidden(true)
           }
         }
-        .padding(insets)
       }
   }
 
@@ -321,12 +321,12 @@ struct StickerSettingsView: View {
     let sticker = request.sticker
     func current() -> Bool {
       guard !Task.isCancelled, sharing.request?.id == request.id, !turning, pending == nil,
-        sharing.item == nil, bookBounds == request.bounds, !bookBounds.isEmpty,
+        sharing.item == nil, book == request.layout, !book.bounds.isEmpty,
         let latest = self.pack, latest.savedStickers.indices.contains(request.index),
         latest.savedStickers[request.index].filename == sticker.filename,
         latest.modifiedDate(for: sticker) == request.modified
       else { return false }
-      let pages = pages(spread: bookBounds.width > bookBounds.height)
+      let pages = pages(spread: book.spread)
       return (pages.first..<(pages.first + pages.stride)).contains(request.index / StickerPages.capacity)
     }
     guard current() else { return }
@@ -353,7 +353,7 @@ struct StickerSettingsView: View {
     func presentShare() {
       guard let modified, sharing.item == nil, sharing.request == nil, !turning else { return }
       sharing.request = StickerBookShare.Request(sticker: sticker, modified: modified,
-        index: page * StickerPages.capacity + slot, bounds: bookBounds)
+        index: page * StickerPages.capacity + slot, layout: book)
     }
 
     return Button(action: presentShare) {

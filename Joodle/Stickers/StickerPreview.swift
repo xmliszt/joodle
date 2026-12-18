@@ -431,16 +431,17 @@ struct StickerPreview: View {
           .accessibilityLabel(finish.label)
           .accessibilityAdjustableAction { select(page: track.target + ($0 == .increment ? 1 : -1)) }
         ForEach([-1, 1], id: \.self) { delta in
-          let page = track.target + delta
-          Button { select(page: page) } label: {
-            Color.clear
-              .frame(width: edgeWidth, height: max(44, side * 0.72))
-              .contentShape(Rectangle())
+          if let page = track.adjacentPage(delta) {
+            Button { select(page: page) } label: {
+              Color.clear
+                .frame(width: edgeWidth, height: max(44, side * 0.72))
+                .contentShape(Rectangle())
+            }
+            .accessibilityLabel(delta < 0 ? "Previous finish" : "Next finish")
+            .accessibilityValue(track.finish(at: page).title)
+            .buttonStyle(.plain).disabled(!editing)
+            .offset(x: CGFloat(delta) * (w - edgeWidth) / 2)
           }
-          .accessibilityLabel(delta < 0 ? "Previous finish" : "Next finish")
-          .accessibilityValue(track.finish(at: page).title)
-          .buttonStyle(.plain).disabled(!editing).allowsHitTesting(!track.dragging)
-          .offset(x: CGFloat(delta) * (w - edgeWidth) / 2)
         }
       }
       .frame(width: w, height: proxy.size.height)

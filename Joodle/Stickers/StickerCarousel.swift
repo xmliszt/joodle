@@ -23,6 +23,11 @@ struct StickerCarousel {
     return options[(page % options.count + options.count) % options.count]
   }
 
+  func adjacentPage(_ delta: Int) -> Int? {
+    guard !dragging, position == CGFloat(target) else { return nil }
+    return target + delta
+  }
+
   mutating func track(translation: CGFloat, stride: CGFloat) {
     if start == nil { start = position }
     position = (start ?? position) - translation / stride

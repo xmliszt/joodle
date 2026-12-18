@@ -5,6 +5,8 @@ import Testing
 
 @MainActor
 struct StickerPackTests {
+  private let pouchSize = CGSize(width: 255, height: 300)
+
   @Test func pouchLightWaitsForFreshGravityOnEveryAppearance() {
     var readings: [Double] = []
     let samples = GravitySamples { readings.append($0?.x ?? 0) }
@@ -215,12 +217,129 @@ struct StickerPackTests {
     return StickerFootprint(image: image.cgImage)
   }
 
-  @Test func neighboringCardsMoveOneSlotThroughEitherWrap() {
+  @Test func incomingComicCannotAdvanceToPuffyDuringSettle() {
+    var track = StickerCarousel()
+    track.select(2, reduceMotion: false)
+    track.settle(from: 0, fraction: 0.065 / 0.25)
+    #expect(StickerCarousel.distance(2, from: track.position) > 0)
+    #expect(track.adjacentPage(1) == nil)
+    #expect(track.adjacentPage(-1) == nil)
+    track.settle(from: 0, fraction: 1)
+    #expect(track.finish(at: track.target) == .comic)
+    #expect(track.adjacentPage(1) == 3)
+    #expect(track.adjacentPage(-1) == 1)
+  }
+
+  private func dot() -> StickerFootprint {
+    let image = UIGraphicsImageRenderer(size: CGSize(width: 128, height: 128)).image { context in
+      context.fill(CGRect(x: 61, y: 61, width: 6, height: 6))
+    }
+    return StickerFootprint(image: image.cgImage)
+  }
+
+  @Test func tinyInkHasAFortyFourPointTargetWithoutChangingItsWallsOrDragOffset() {
+    var pile = StickerSimulation()
+    pile.resize([dot()])
+    let body = pile.bodies[0]
+    let velocity = CGPoint(x: 1, y: 0)
+    pile.grab(at: CGPoint(x: body.center.x + 23 / pouchSize.width, y: body.center.y), size: pouchSize)
+    pile.release(velocity: velocity)
+    #expect(pile.bodies[0] == body)
+    let touch = CGPoint(x: body.center.x + 10 / pouchSize.width, y: body.center.y)
+    pile.grab(at: touch, size: pouchSize)
+    _ = pile.drag(to: CGPoint(x: touch.x, y: touch.y - 0.2), velocity: velocity, moving: false)
+    pile.release()
+    #expect(abs(pile.bodies[0].center.x - body.center.x) < 0.001)
+    #expect(abs(pile.bodies[0].center.y - body.center.y + 0.2) < 0.001)
+    #expect(pile.bodies[0].velocity == .zero)
+    #expect(pile.bodies[0].limits == body.limits)
+    #expect(body.limits.minX < 0.03)
+    let corner = CGPoint(x: body.center.x - 21 / pouchSize.width, y: pile.bodies[0].center.y + 21 / pouchSize.height)
+    pile.grab(at: corner, size: pouchSize)
+    pile.release(velocity: velocity)
+    #expect(pile.bodies[0].velocity == velocity)
+  }
+
+  @Test func overlappingTargetsPreferTheNearestInkInPoints() {
+    var pile = StickerSimulation()
+    pile.resize([dot(), dot()])
+    let size = CGSize(width: 68, height: 80)
+    let right = pile.bodies[1].center
+    pile.grab(at: CGPoint(x: right.x - 10 / size.width, y: right.y), size: size)
+    pile.release(velocity: CGPoint(x: 1, y: 0))
+    #expect(pile.bodies[0].velocity == .zero)
+    #expect(pile.bodies[1].velocity.x == 1)
+  }
+
+  @Test func directInkWinsOverAnEarlierExpandedTarget() {
+    var pile = StickerSimulation()
+    var piece = roundPiece()
+    piece.width = 0.6
+    pile.resize([dot(), piece])
+    let size = CGSize(width: 68, height: 80)
+    let right = pile.bodies[1].center
+    pile.grab(at: CGPoint(x: right.x - 17 / size.width, y: right.y), size: size)
+    pile.release(velocity: CGPoint(x: 1, y: 0))
+    #expect(pile.bodies[0].velocity == .zero)
+    #expect(pile.bodies[1].velocity.x == 1)
+  }
+
+  @Test func rotatedInkFollowsThePosterInsteadOfTheCanvasCenter() {
+    let image = UIGraphicsImageRenderer(size: CGSize(width: 128, height: 128)).image { context in
+      context.fill(CGRect(x: 88, y: 56, width: 16, height: 16))
+    }
+    let footprint = StickerFootprint(image: image.cgImage)
+    #expect(footprint.containsInk(at: CGPoint(x: 0, y: 0.091375), angle: 90))
+    #expect(!footprint.containsInk(at: CGPoint(x: 0.1075, y: 0), angle: 90))
+  }
+
+  private func ring() -> StickerFootprint {
+    let image = UIGraphicsImageRenderer(size: CGSize(width: 128, height: 128)).image { context in
+      context.cgContext.setLineWidth(12)
+      context.cgContext.strokeEllipse(in: CGRect(x: 12, y: 12, width: 104, height: 104))
+    }
+    return StickerFootprint(image: image.cgImage)
+  }
+
+  @Test func ringOnlyGrabsOnInk() {
+    var pile = StickerSimulation()
+    pile.resize([ring()])
+    let body = pile.bodies[0]
+    let velocity = CGPoint(x: 1, y: 0)
+    pile.grab(at: body.center, size: pouchSize)
+    pile.release(velocity: velocity)
+    #expect(pile.bodies[0] == body)
+    pile.grab(at: CGPoint(x: body.center.x + 0.175, y: body.center.y), size: pouchSize)
+    pile.release(velocity: velocity)
+    #expect(pile.bodies[0].velocity == velocity)
+  }
+
+  @Test func inkBehindTheHoleWinsAndInkOnTopKeepsPriority() {
+    var pile = StickerSimulation()
+    let tiny = dot()
+    pile.resize([tiny, tiny])
+    let second = pile.bodies[1].center
+    pile.grab(at: pile.bodies[0].center, size: pouchSize)
+    _ = pile.drag(to: CGPoint(x: second.x - 0.06, y: second.y), velocity: .zero, moving: false)
+    pile.release()
+    pile.resize([ring(), tiny])
+    pile.grab(at: second, size: pouchSize)
+    pile.release(velocity: CGPoint(x: 1, y: 0))
+    #expect(pile.bodies[0].velocity == .zero)
+    #expect(pile.bodies[1].velocity.x == 1)
+    pile.resize([roundPiece(), tiny])
+    pile.grab(at: second, size: pouchSize)
+    pile.release(velocity: CGPoint(x: -1, y: 0))
+    #expect(pile.bodies[0].velocity.x == -1)
+    #expect(pile.bodies[1].velocity.x == 1)
+  }
+
+  @Test func neighboringCardsMoveOneSlotThroughEitherWrap() throws {
     for direction in [-1, 1] {
       var track = StickerCarousel()
       for _ in 0..<11 {
         let origin = track.position
-        let page = track.target + direction
+        let page = try #require(track.adjacentPage(direction))
         let incoming = track.finish(at: page)
         track.select(page, reduceMotion: false)
         track.settle(from: origin, fraction: 0.25)
@@ -238,11 +357,11 @@ struct StickerPackTests {
     pile.resize([roundPiece()])
     let body = pile.bodies[0]
     let far = CGPoint(x: -2, y: 2)
-    pile.grab(at: CGPoint(x: body.center.x + 0.18, y: body.center.y + 0.15))
+    pile.grab(at: CGPoint(x: body.center.x + 0.18, y: body.center.y + 0.15), size: pouchSize)
     let miss = pile.drag(to: far, velocity: far, moving: false)
     #expect(!miss)
     #expect(pile.bodies[0] == body)
-    pile.grab(at: CGPoint(x: body.center.x + 0.05, y: body.center.y))
+    pile.grab(at: CGPoint(x: body.center.x + 0.05, y: body.center.y), size: pouchSize)
     let drag = pile.drag(to: CGPoint(x: 0.55, y: 0.5), velocity: far, moving: false)
     #expect(!drag)
     #expect(pile.bodies[0].center == CGPoint(x: 0.5, y: 0.5))
@@ -258,7 +377,7 @@ struct StickerPackTests {
     var pile = StickerSimulation()
     pile.resize(Array(repeating: roundPiece(), count: 2))
     let start = pile.bodies[0].center
-    pile.grab(at: CGPoint(x: start.x, y: start.y - 0.08))
+    pile.grab(at: CGPoint(x: start.x, y: start.y - 0.08), size: pouchSize)
     _ = pile.drag(to: CGPoint(x: start.x, y: start.y - 0.15), velocity: .zero, moving: true)
     pile.release(velocity: CGPoint(x: 90, y: 0))
     #expect(pile.bodies[0].velocity.x == 3)
@@ -282,7 +401,7 @@ struct StickerPackTests {
       let tilt = StickerTilt(x: 0, y: -1, z: 0)
       let gravity = tilt.gravity(in: orientation)
       let start = pile.bodies[0].center
-      pile.grab(at: start)
+      pile.grab(at: start, size: pouchSize)
       pile.release(velocity: CGPoint(x: gravity.x * 2, y: gravity.y * 2))
       var impactSpin: CGFloat = 0
       for _ in 0..<180 {
@@ -323,7 +442,7 @@ struct StickerPackTests {
     var pile = StickerSimulation()
     pile.resize(Array(repeating: StickerFootprint(), count: 6))
     let down = CGPoint(x: 0, y: 1)
-    pile.grab(at: pile.bodies[4].center)
+    pile.grab(at: pile.bodies[4].center, size: pouchSize)
     pile.release(velocity: CGPoint(x: 0.75, y: 1.2))
     var sideways = false
     for _ in 0..<180 {

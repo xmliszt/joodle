@@ -207,7 +207,7 @@ struct StickerPouch: View {
     }
     return DragGesture(minimumDistance: 0)
       .updating($dragging) { value, state, _ in
-        if !state { simulation.grab(at: point(value.startLocation)) }
+        if !state { simulation.grab(at: point(value.startLocation), size: size) }
         state = true
         feedback(simulation.drag(to: point(value.location), velocity: velocity(value), moving: moving))
       }
@@ -252,7 +252,7 @@ struct StickerLight {
   }
 }
 
-private struct PouchLight: UIViewRepresentable {
+struct PouchLight: UIViewRepresentable {
   @Binding var light: CGPoint
 
   final class Sensor: UIView {

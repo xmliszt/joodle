@@ -19,7 +19,7 @@ struct StickerLever: View {
         StickerLatch(width: width, image: image, progress: progress, light: active ? light : .zero, moving: active)
           .background {
             if active {
-              LeverLight(light: $light)
+              PouchLight(light: $light)
                 .allowsHitTesting(false)
                 .onDisappear { light = .zero }
             }
@@ -195,40 +195,5 @@ struct StickerHandle: View, Animatable {
         .float(width), .float3(grip.x, grip.y, height), .float2(light)))
       .shadow(color: .black.opacity(0.76), radius: width * 0.019 * depth,
               x: width * 0.012 * depth, y: width * 0.026 * depth)
-  }
-}
-
-private struct LeverLight: UIViewRepresentable {
-  @Binding var light: CGPoint
-
-  final class Sensor: UIView {
-    var display: ((CGPoint) -> Void)?
-    private var samples: GravitySamples?
-
-    override func didMoveToWindow() {
-      super.didMoveToWindow()
-      samples = nil
-      guard window != nil else { return }
-      var light = StickerLight()
-      let observer = GravitySamples { [weak self] gravity in
-        guard let scene = self?.window?.windowScene else { return }
-        let next = gravity.map {
-          StickerTilt(x: $0.x, y: $0.y, z: $0.z).pouchLight(in: scene.effectiveGeometry.interfaceOrientation)
-        }
-        if light.accept(next) { self?.display?(next ?? .zero) }
-      }
-      samples = observer
-      MotionManager.shared.observeGravity(observer)
-    }
-  }
-
-  func makeUIView(context: Context) -> Sensor { Sensor() }
-
-  func updateUIView(_ view: Sensor, context: Context) {
-    view.display = { light = $0 }
-  }
-
-  static func dismantleUIView(_ view: Sensor, coordinator: ()) {
-    view.display = nil
   }
 }

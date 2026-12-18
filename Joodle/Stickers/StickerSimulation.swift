@@ -4,30 +4,62 @@ struct StickerFootprint: Equatable {
   static let pouchAspect: CGFloat = 0.85
   var width: CGFloat = 0.43
   static let seam: CGFloat = 0.112
+  private static let maskSide = 128
+  private let mask: [UInt64]
   private let edges: [CGPoint]
 
   init(image: CGImage? = nil) {
-    let side = 128
+    let side = Self.maskSide
+    let words = side * side / UInt64.bitWidth
     guard let image, let context = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8,
       bytesPerRow: side * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
       let pixels = context.data?.assumingMemoryBound(to: UInt8.self)
     else {
+      mask = Array(repeating: .max, count: words)
       edges = [CGPoint(x: -0.5, y: -0.5), CGPoint(x: 0.5, y: -0.5),
                CGPoint(x: -0.5, y: 0.5), CGPoint(x: 0.5, y: 0.5)]
       return
     }
     context.interpolationQuality = .high
     context.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
+    var ink = [UInt64](repeating: 0, count: words)
     var points: [CGPoint] = []
     for y in 0..<side {
       let row = (y * side)..<((y + 1) * side)
       guard let left = row.first(where: { pixels[$0 * 4 + 3] > 0 }),
             let right = row.last(where: { pixels[$0 * 4 + 3] > 0 }) else { continue }
+      for pixel in left...right where pixels[pixel * 4 + 3] > 0 {
+        ink[pixel / UInt64.bitWidth] |= 1 << (pixel % UInt64.bitWidth)
+      }
       for x in [left % side, right % side + 1] {
         points.append(CGPoint(x: CGFloat(x) / CGFloat(side) - 0.5, y: (CGFloat(y) + 0.5) / CGFloat(side) - 0.5))
       }
     }
+    mask = ink
     edges = points
+  }
+
+  func containsInk(at offset: CGPoint, angle: CGFloat) -> Bool {
+    let radians = -angle * .pi / 180
+    let x = offset.x / width
+    let y = offset.y / (width * Self.pouchAspect)
+    let u = x * cos(radians) - y * sin(radians) + 0.5
+    let v = x * sin(radians) + y * cos(radians) + 0.5
+    guard (0..<1).contains(u), (0..<1).contains(v) else { return false }
+    let side = Self.maskSide
+    let pixel = Int(v * CGFloat(side)) * side + Int(u * CGFloat(side))
+    return mask[pixel / UInt64.bitWidth] & (1 << (pixel % UInt64.bitWidth)) != 0
+  }
+
+  func expandedHitDistance(at offset: CGPoint, bounds: Bounds, size: CGSize) -> CGFloat? {
+    let target: CGFloat = 44
+    let low = bounds.low
+    let high = bounds.high
+    guard !edges.isEmpty, (high.x - low.x) * size.width < target, (high.y - low.y) * size.height < target else { return nil }
+    let dx = (offset.x - (low.x + high.x) / 2) * size.width
+    let dy = (offset.y - (low.y + high.y) / 2) * size.height
+    guard abs(dx) <= target / 2, abs(dy) <= target / 2 else { return nil }
+    return hypot(dx, dy)
   }
 
   struct Bounds: Equatable {
@@ -39,13 +71,6 @@ struct StickerFootprint: Equatable {
     var right = CGPoint.zero
     var top = CGPoint.zero
     var bottom = CGPoint.zero
-
-    func contains(_ offset: CGPoint) -> Bool {
-      Self.axes.enumerated().allSatisfy { index, axis in
-        let projection = offset.x * axis.x + offset.y * axis.y
-        return projection >= low[index] && projection <= high[index]
-      }
-    }
 
     var limits: CGRect {
       let inset: CGFloat = 0.005
@@ -165,17 +190,25 @@ struct StickerSimulation {
     stillTime = 0
   }
 
-  mutating func grab(at point: CGPoint) {
+  mutating func grab(at point: CGPoint, size: CGSize) {
     guard grip == nil else { return }
+    var nearest = CGFloat.infinity
     for (index, body) in bodies.enumerated() {
       let offset = CGPoint(x: point.x - body.center.x, y: point.y - body.center.y)
-      guard body.bounds.contains(offset) else { continue }
-      grip = Grip(index: index, offset: offset)
-      bodies[index].velocity = .zero
-      bodies[index].angularVelocity = 0
-      wake()
-      return
+      if body.footprint.containsInk(at: offset, angle: body.angle) {
+        grip = Grip(index: index, offset: offset)
+        break
+      }
+      if let distance = body.footprint.expandedHitDistance(at: offset, bounds: body.bounds, size: size),
+         distance < nearest {
+        grip = Grip(index: index, offset: offset)
+        nearest = distance
+      }
     }
+    guard let grip else { return }
+    bodies[grip.index].velocity = .zero
+    bodies[grip.index].angularVelocity = 0
+    wake()
   }
 
   mutating func drag(to point: CGPoint, velocity: CGPoint, moving: Bool) -> Bool {
