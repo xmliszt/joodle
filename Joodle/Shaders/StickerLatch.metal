@@ -38,15 +38,25 @@ float3 screw(float2 p, float3 light, float slant) {
     return mix(color, float3(0.046), smoothstep(4.05, 4.52, r));
 }
 
+float block(float3 p, float3 extent, float radius) {
+    float3 q = abs(p) - extent + radius;
+    return length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0) - radius;
+}
+
 float2 surface(float3 p, float3 axis) {
     float along = dot(p, axis);
     float radial = length(p - along * axis);
-    float boss = length(p) - 12.4;
+    float sine = axis.x * 0.56;
+    float cosine = sqrt(1.0 - sine * sine);
+    float2 face = float2(cosine * p.x - sine * p.z, sine * p.x + cosine * p.z);
+    float rocker = block(float3(face.x, p.y, face.y), float3(16, 16, 11), 2.5);
+    float socket = block(p + float3(0, 0, 1), float3(21, 20, 3), 2);
     float stem = max(radial - 5.6, abs(along - 17.0) - 16.0);
     float collar = bevel(float2(along - 28.0, radial), float2(3.2, 15.6), 2.35);
     float shaft = clamp(along - 34.0, 0.0, 29.9);
     float grip = length(float2(along - 34.0 - shaft, radial)) - (7.15 + 0.128 * shaft);
-    float hardware = min(min(boss, stem), collar);
+    float hardware = min(rocker, min(stem, collar));
+    if (socket < min(hardware, grip)) return float2(socket, 2.0);
     return float2(min(hardware, grip), grip < hardware ? 1.0 : 0.0);
 }
 
@@ -97,13 +107,12 @@ half4 stickerPlate(float2 position, float width, float2 tilt, float progress) {
 }
 
 [[ stitchable ]]
-half4 stickerHandle(float2 position, float width, float4 grip, float2 tilt) {
+half4 stickerHandle(float2 position, float width, float3 grip, float2 tilt) {
     using namespace latch;
     float2 screen = position * (180.0 / width) - float2(90, 28.8);
-    float3 pivot(0, grip.w * 180.0, 0);
     float3 axis = normalize(grip.xyz);
     float3 ray = normalize(float3(screen, -243));
-    float3 p = float3(screen, 0) - pivot;
+    float3 p = float3(screen, 0);
     p -= ray * (79.0 / -ray.z);
     for (int i = 0; i < 36; ++i) {
         float2 hit = surface(p, axis);
@@ -112,11 +121,14 @@ half4 stickerHandle(float2 position, float width, float4 grip, float2 tilt) {
             float along = dot(p, axis);
             float3 radial = p - along * axis;
             float grainValue = grain(floor(float2(along, radial.y + 0.42 * radial.x) * 2.9));
-            float3 tint = mix(float3(0.50, 0.445, 0.35), float3(0.156, 0.144, 0.137), hit.y);
-            float3 color = steel(n, -ray, keyLight(tilt), tint, mix(15.0, 8.0, hit.y));
+            float isGrip = float(hit.y == 1.0);
+            float3 tint = mix(float3(0.50, 0.445, 0.35), float3(0.156, 0.144, 0.137), isGrip);
+            if (hit.y == 2.0) tint = float3(0.23, 0.21, 0.18);
+            float3 color = steel(n, -ray, keyLight(tilt), tint, mix(15.0, 8.0, isGrip));
             float collarShade = 1.0 - 0.53 * (1.0 - smoothstep(3.1, 8.0, abs(along - 28.0)));
             color *= length(radial) < 10.5 ? collarShade : 1.0;
-            color += grainValue * mix(0.098, 0.058, hit.y);
+            color += grainValue * mix(0.098, 0.058, isGrip);
+            color *= 0.42 + 0.58 * smoothstep(1.0, 7.0, p.z);
             return half4(half3(color), 1);
         }
         p += ray * hit.x;

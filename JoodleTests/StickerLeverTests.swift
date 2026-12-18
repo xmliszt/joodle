@@ -28,6 +28,7 @@ struct StickerLeverTests {
     for step in 0...100 {
       let grip = StickerHandle(progress: CGFloat(step) / 100, width: width)
       #expect(grip.tip.x > previous)
+      #expect(abs(grip.tip.y) < 0.2)
       #expect(abs(grip.tip.x) + grip.diameter / 2 < width * 0.5)
       #expect(abs(grip.tip.y) + grip.diameter / 2 < width * 0.16)
       previous = grip.tip.x

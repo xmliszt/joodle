@@ -181,21 +181,20 @@ struct StickerHandle: View, Animatable {
   private var stop: CGFloat { 0.9 }
   private var reach: CGFloat { (progress * 2 - 1) * stop }
   var depth: CGFloat { sqrt(max(0, 1 - reach * reach)) }
-  private var pivotY: CGFloat { 0.06 * sqrt(1 - stop * stop) }
-  private var grip: CGPoint { CGPoint(x: 0.355 * reach, y: -0.06 * depth) }
+  private var grip: CGPoint { CGPoint(x: 0.355 * reach, y: -0.001 * (depth - sqrt(1 - stop * stop))) }
   private var height: CGFloat { 0.35 * depth }
   private var scale: CGFloat { 1 / (1 - height / 1.35) }
   var tip: CGPoint {
-    CGPoint(x: width * grip.x * scale, y: width * (pivotY + grip.y) * scale)
+    CGPoint(x: width * grip.x * scale, y: width * grip.y * scale)
   }
   var diameter: CGFloat { width * 0.122 * scale }
 
   var body: some View {
     Rectangle()
       .fill(ShaderLibrary.stickerHandle(
-        .float(width), .float4(grip.x, grip.y, height, pivotY), .float2(light)))
+        .float(width), .float3(grip.x, grip.y, height), .float2(light)))
       .shadow(color: .black.opacity(0.76), radius: width * 0.019 * depth,
-              x: width * 0.012 * depth, y: width * 0.048 * depth)
+              x: width * 0.012 * depth, y: width * 0.026 * depth)
   }
 }
 
