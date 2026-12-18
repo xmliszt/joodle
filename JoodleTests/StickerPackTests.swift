@@ -91,8 +91,59 @@ struct StickerPackTests {
       _ = pile.advance(gravity: CGPoint(x: cos(angle), y: sin(angle)), elapsed: 1 / 60)
       #expect(pile.bodies.allSatisfy {
         StickerSimulation.horizontal.contains($0.center.x) && StickerSimulation.vertical.contains($0.center.y)
+          && abs($0.angle) <= 15 && $0.angularVelocity.isFinite
       })
     }
+  }
+
+  @Test func paperTurnsIndependentlyAndCoastsAfterImpact() {
+    var pile = StickerSimulation()
+    pile.resize(count: 2)
+    let down = CGPoint(x: 0, y: 1)
+    let up = CGPoint(x: 0, y: -1)
+    for _ in 0..<120 { _ = pile.advance(gravity: down, elapsed: 1 / 60) }
+    let start = pile.bodies
+    for _ in 0..<24 { _ = pile.advance(gravity: up, elapsed: 1 / 60) }
+    let falling = pile.bodies
+    #expect(falling[0].center.y < falling[1].center.y)
+    #expect(falling[0].angle > start[0].angle + 3)
+    #expect(falling[1].angle < start[1].angle - 3)
+    #expect(falling[0].angularVelocity > 0 && falling[1].angularVelocity < 0)
+    for _ in 0..<12 { _ = pile.advance(gravity: up, elapsed: 1 / 60) }
+    let contact = pile.bodies
+    #expect(contact[0].angularVelocity < 0 && contact[1].angularVelocity > 0)
+    for _ in 0..<90 { _ = pile.advance(gravity: up, elapsed: 1 / 60) }
+    #expect(pile.isResting(gravity: up))
+    #expect(pile.bodies[0].angle != contact[0].angle)
+    #expect(pile.bodies.allSatisfy { $0.angularVelocity == 0 && $0.center.y == StickerSimulation.vertical.lowerBound })
+  }
+
+  @Test func fullPileSettlesAfterGlancingContactsAndWakesForNewGravity() {
+    var pile = StickerSimulation()
+    pile.resize(count: 6)
+    let down = CGPoint(x: 0, y: 1)
+    var sideways = false
+    for _ in 0..<180 {
+      _ = pile.advance(gravity: down, elapsed: 1 / 60)
+      if pile.bodies.contains(where: { abs($0.velocity.x) > 0.05 }) { sideways = true }
+    }
+    #expect(sideways)
+    #expect(pile.isResting(gravity: down))
+    let stopped = pile.bodies
+    var impacts = 0
+    for _ in 0..<240 {
+      if pile.advance(gravity: CGPoint(x: 0.005, y: 1), elapsed: 1 / 60) { impacts += 1 }
+    }
+    #expect(impacts == 0)
+    #expect(pile.bodies == stopped)
+    for gravity in [CGPoint(x: 0, y: -1), CGPoint(x: 1, y: 0), CGPoint(x: -1, y: 0)] {
+      #expect(!pile.isResting(gravity: gravity))
+      for _ in 0..<300 { _ = pile.advance(gravity: gravity, elapsed: 1 / 60) }
+      #expect(pile.isResting(gravity: gravity))
+      #expect(pile.bodies.allSatisfy { $0.velocity == .zero && $0.angularVelocity == 0 })
+    }
+    #expect(pile.bodies.contains { $0.center.x == StickerSimulation.horizontal.lowerBound })
+    #expect(pile.bodies != stopped)
   }
 
   @Test func handleProjectsTowardViewerAtMidpoint() {

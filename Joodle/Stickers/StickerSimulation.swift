@@ -4,34 +4,67 @@ struct StickerSimulation {
   struct Body: Equatable {
     var center: CGPoint
     var velocity = CGPoint.zero
+    var angle: CGFloat
+    var angularVelocity: CGFloat = 0
+    let balance: CGFloat
+
+    mutating func rotate(dt: CGFloat) {
+      let speed = hypot(velocity.x, velocity.y)
+      let turn = speed > 0.09 ? (velocity.x * 0.7 - velocity.y) * balance * 210 : 0
+      angularVelocity = (angularVelocity + turn * dt) * exp(-6.5 * dt)
+      if abs(angularVelocity) < 0.35 { angularVelocity = 0 }
+      angle += angularVelocity * dt
+      if abs(angle) > 15 {
+        angle = min(15, max(-15, angle))
+        angularVelocity *= -0.15
+      }
+    }
   }
 
   static let horizontal: ClosedRange<CGFloat> = 0.265...0.735
   static let vertical: ClosedRange<CGFloat> = 0.345...0.775
+  private let bounceThreshold: CGFloat = 0.28
   private(set) var bodies: [Body] = []
   private var cooldown: TimeInterval = 0
+  private var stillTime: TimeInterval = 0
+  private var restingGravity: CGPoint?
+
+  func isResting(gravity: CGPoint) -> Bool {
+    guard let restingGravity else { return false }
+    return hypot(gravity.x - restingGravity.x, gravity.y - restingGravity.y) < 0.02
+  }
 
   mutating func resize(count: Int) {
+    guard bodies.count != count else { return }
+    restingGravity = nil
+    stillTime = 0
     bodies = Array(bodies.prefix(count))
     let pile = StickerPile(gravity: .zero)
     while bodies.count < count {
-      let point = pile.center(index: bodies.count, count: count)
-      bodies.append(Body(center: CGPoint(x: point.x, y: point.y)))
+      let index = bodies.count
+      let point = pile.center(index: index, count: count)
+      let angle = (index.isMultiple(of: 2) ? -11.0 : 9.0) + CGFloat(index)
+      let balance = (index.isMultiple(of: 2) ? 1.0 : -1.0) * (1 - CGFloat(index % 3) * 0.16)
+      let offset = CGFloat(index / 2) * 0.024 * balance
+      bodies.append(Body(center: CGPoint(x: point.x + offset, y: point.y), angle: angle, balance: balance))
     }
   }
 
   mutating func advance(gravity: CGPoint, elapsed: TimeInterval) -> Bool {
-    guard elapsed > 0, elapsed.isFinite else { return false }
+    guard elapsed > 0, elapsed.isFinite, !isResting(gravity: gravity) else { return false }
+    restingGravity = nil
     let duration = min(elapsed, 1 / 24)
     let steps = Int(ceil(duration * 120))
     let dt = duration / Double(steps)
+    let previous = bodies
     cooldown -= duration
     var impact: CGFloat = 0
     for _ in 0..<steps {
       for index in bodies.indices {
         var body = bodies[index]
-        body.velocity.x = velocity(body.velocity.x, gravity: gravity.x, dt: dt)
-        body.velocity.y = velocity(body.velocity.y, gravity: gravity.y, dt: dt)
+        let damping = exp(-(3.65 - body.balance * 0.65) * dt)
+        body.velocity.x = velocity(body.velocity.x, gravity: gravity.x, dt: dt, damping: damping)
+        body.velocity.y = velocity(body.velocity.y, gravity: gravity.y, dt: dt, damping: damping)
         body.center.x += body.velocity.x * dt
         body.center.y += body.velocity.y * dt
         bodies[index] = body
@@ -39,30 +72,53 @@ struct StickerSimulation {
       for _ in 0..<3 {
         separate()
         for index in bodies.indices {
-          var body = bodies[index]
-          let x = collide(&body.center.x, speed: &body.velocity.x, bounds: Self.horizontal)
-          let y = collide(&body.center.y, speed: &body.velocity.y, bounds: Self.vertical)
-          impact = max(impact, x, y)
-          bodies[index] = body
+          impact = max(impact, collideWithWalls(&bodies[index]))
         }
       }
+      for index in bodies.indices { bodies[index].rotate(dt: dt) }
+    }
+    let still = zip(previous, bodies).allSatisfy { before, after in
+      after.angularVelocity == 0 &&
+        hypot(after.center.x - before.center.x, after.center.y - before.center.y) < 0.012 * duration
+    }
+    stillTime = still ? stillTime + duration : 0
+    if stillTime > 0.2 {
+      for index in bodies.indices { bodies[index].velocity = .zero }
+      restingGravity = gravity
+      stillTime = 0
     }
     guard impact > 0.9, cooldown <= 0 else { return false }
     cooldown = 0.28
     return true
   }
 
-  private func velocity(_ speed: CGFloat, gravity: CGFloat, dt: CGFloat) -> CGFloat {
+  private func velocity(_ speed: CGFloat, gravity: CGFloat, dt: CGFloat, damping: CGFloat) -> CGFloat {
     let acceleration = abs(gravity) < 0.04 ? 0 : min(1, max(-1, gravity)) * 6
-    let value = (speed + acceleration * dt) * exp(-3.5 * dt)
+    let value = (speed + acceleration * dt) * damping
     return acceleration == 0 && abs(value) < 0.01 ? 0 : value
+  }
+
+  private func collideWithWalls(_ body: inout Body) -> CGFloat {
+    let x = collide(&body.center.x, speed: &body.velocity.x, bounds: Self.horizontal)
+    let y = collide(&body.center.y, speed: &body.velocity.y, bounds: Self.vertical)
+    if x > bounceThreshold {
+      let side: CGFloat = body.center.x < 0.5 ? -1 : 1
+      body.angularVelocity -= side * (x * body.balance * 38 + body.velocity.y * 65)
+      body.velocity.y *= 0.85
+    }
+    if y > bounceThreshold {
+      let side: CGFloat = body.center.y < 0.5 ? -1 : 1
+      body.angularVelocity += side * (body.velocity.x * 65 + y * body.balance * 38)
+      body.velocity.x *= 0.85
+    }
+    return max(x, y)
   }
 
   private func collide(_ position: inout CGFloat, speed: inout CGFloat, bounds: ClosedRange<CGFloat>) -> CGFloat {
     guard !bounds.contains(position) else { return 0 }
     let impact = position < bounds.lowerBound ? -speed : speed
     position = min(bounds.upperBound, max(bounds.lowerBound, position))
-    if impact > 0 { speed = impact > 0.28 ? -speed * 0.16 : 0 }
+    if impact > 0 { speed = impact > bounceThreshold ? -speed * 0.16 : 0 }
     return impact
   }
 
@@ -78,12 +134,18 @@ struct StickerSimulation {
         let correction = (0.205 - distance) / 2
         let closing = (bodies[j].velocity.x - bodies[i].velocity.x) * nx
           + (bodies[j].velocity.y - bodies[i].velocity.y) * ny
-        let impulse = max(0, closing) / 2
+        let impulse = max(0, closing) * (closing > bounceThreshold ? 0.59 : 0.5)
+        let slip = (bodies[i].velocity.y - bodies[j].velocity.y) * nx
+          - (bodies[i].velocity.x - bodies[j].velocity.x) * ny
+        let friction = min(impulse * 0.3, max(-impulse * 0.3, slip * 0.12))
         for (index, sign) in [(i, 1.0), (j, -1.0)] {
           bodies[index].center.x += sign * nx * correction
           bodies[index].center.y += sign * ny * correction
-          bodies[index].velocity.x += sign * nx * impulse
-          bodies[index].velocity.y += sign * ny * impulse
+          bodies[index].velocity.x += sign * (nx * impulse + ny * friction)
+          bodies[index].velocity.y += sign * (ny * impulse - nx * friction)
+          if closing > bounceThreshold {
+            bodies[index].angularVelocity += friction * 300 + sign * impulse * bodies[index].balance * 35
+          }
         }
       }
     }

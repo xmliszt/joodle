@@ -142,6 +142,10 @@ struct StickerPouch: View {
   @State private var gravity = CGPoint(x: 0, y: 1)
   @State private var simulation = StickerSimulation()
 
+  private var simulating: Bool {
+    moving && !posters.isEmpty && !simulation.isResting(gravity: gravity)
+  }
+
   var body: some View {
     GeometryReader { proxy in
       let w = proxy.size.width
@@ -151,21 +155,20 @@ struct StickerPouch: View {
           .fill(.white.opacity(0.22))
           .shadow(color: .black.opacity(0.35), radius: 12, y: 9)
         ForEach(simulation.bodies.indices.prefix(posters.count).reversed(), id: \.self) { index in
-          let center = simulation.bodies[index].center
-          let angle = index.isMultiple(of: 2) ? -11.0 : 9.0
+          let body = simulation.bodies[index]
           Image(uiImage: posters[index].image)
             .resizable().scaledToFit()
             .frame(width: w * 0.43, height: w * 0.43)
             .shadow(color: posters[index].backing ?? .black.opacity(0.3), radius: 3, y: 3)
-            .rotationEffect(.degrees(angle + Double(index)))
-            .position(x: w * center.x, y: h * center.y)
+            .rotationEffect(.degrees(body.angle))
+            .position(x: w * body.center.x, y: h * body.center.y)
         }
       }
       .clipped()
       .shadow(color: .black.opacity(0.13), radius: 7, y: 6)
       .onChange(of: posters.count, initial: true) { simulation.resize(count: posters.count) }
-      .task(id: moving && !posters.isEmpty) {
-        guard moving, !posters.isEmpty else { return }
+      .task(id: simulating) {
+        guard simulating else { return }
         var last = CACurrentMediaTime()
         while !Task.isCancelled {
           try? await Task.sleep(for: .milliseconds(16))
