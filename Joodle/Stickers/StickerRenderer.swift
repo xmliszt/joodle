@@ -24,7 +24,12 @@ struct StickerRenderer {
     }
   }
 
-  init(paths: [Stroke], inkColor: UIColor, drawingBounds: CGRect? = nil) throws {
+  static func frame(paths: [Stroke], inkColor: UIColor, drawingBounds: CGRect, finish: StickerFinish) throws -> UIImage {
+    let renderer = try StickerRenderer(paths: paths, inkColor: inkColor, drawingBounds: drawingBounds, finish: finish)
+    return renderer.image(for: finish)
+  }
+
+  private init(paths: [Stroke], inkColor: UIColor, drawingBounds: CGRect? = nil, finish: StickerFinish? = nil) throws {
     self.inkColor = inkColor
     let box = drawingBounds ?? paths.reduce(CGRect.null) { $0.union($1.path.boundingBoxOfPath) }
     guard !box.isNull, !box.isInfinite else { throw CocoaError(.fileReadCorruptFile) }
@@ -66,10 +71,12 @@ struct StickerRenderer {
     var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0
     inkColor.getRed(&red, green: &green, blue: &blue, alpha: nil)
     let lightness = 0.2126 * red + 0.7152 * green + 0.0722 * blue
-    keyline = lightness > 0.7 ? try mask(expand: 2, filled: false) : nil
-    cutout = try mask(expand: 5, filled: true)
-    rim = try mask(expand: 9, filled: true)
-    border = try mask(expand: 15, filled: true)
+    let needsBorder = finish == nil || finish == .outline
+    let needsCutout = finish != .original && finish != .outline
+    keyline = needsBorder && lightness > 0.7 ? try mask(expand: 2, filled: false) : nil
+    cutout = needsCutout ? try mask(expand: 5, filled: true) : ink
+    rim = needsCutout ? try mask(expand: 9, filled: true) : ink
+    border = needsBorder ? try mask(expand: 15, filled: true) : ink
   }
 
   private static func fillEnclosedAreas(_ pixels: UnsafeMutablePointer<UInt8>) {

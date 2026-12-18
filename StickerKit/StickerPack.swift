@@ -9,12 +9,17 @@ struct StickerPack {
   private struct CachedSticker {
     let modified: Date
     let sticker: MSSticker
+    let animated: Bool
   }
 
   private var cache: [String: CachedSticker] = [:]
   private(set) var savedStickers: [SavedSticker] = []
   private(set) var stickers: [MSSticker] = []
   private(set) var status: Status = .failed
+
+  func isAnimated(_ sticker: SavedSticker) -> Bool {
+    cache[sticker.filename]?.animated == true
+  }
 
   @concurrent
   func refreshed(from collection: StickerCollection) async throws -> StickerPack {
@@ -33,7 +38,7 @@ struct StickerPack {
           CGImageSourceCreateImageAtIndex(source, 0, nil) != nil,
           let sticker = try? MSSticker(contentsOfFileURL: url, localizedDescription: file.sticker.label)
         else { continue }
-        item = CachedSticker(modified: file.modified, sticker: sticker)
+        item = CachedSticker(modified: file.modified, sticker: sticker, animated: CGImageSourceGetCount(source) > 1)
       }
       result.cache[name] = item
       result.savedStickers.append(file.sticker)

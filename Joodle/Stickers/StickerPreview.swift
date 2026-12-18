@@ -76,12 +76,14 @@ struct StickerPreview: View {
         let result = try await StickerAnimation.render(source, finish: finish)
         try Task.checkCancellation()
         animation = .ready(result)
-        playing = !reduceMotion && scenePhase == .active
       } catch {
         guard !Task.isCancelled else { return }
         animation = .failed
         UIAccessibility.post(notification: .announcement, argument: StickerAnimationPreview.failureMessage)
       }
+    }
+    .onChange(of: animation.ready) {
+      playing = animation.shouldAutoplay(reduceMotion: reduceMotion, scenePhase: scenePhase)
     }
     .task(id: playing) {
       guard playing, case .ready(let result) = animation else { return }
@@ -268,6 +270,15 @@ enum StickerAnimationPreview {
   var enabled: Bool {
     if case .still = self { return false }
     return true
+  }
+
+  var ready: Bool {
+    if case .ready = self { return true }
+    return false
+  }
+
+  func shouldAutoplay(reduceMotion: Bool, scenePhase: ScenePhase) -> Bool {
+    ready && !reduceMotion && scenePhase == .active
   }
 
   var canSave: Bool {

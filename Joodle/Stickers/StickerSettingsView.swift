@@ -4,6 +4,8 @@ struct StickerSettingsView: View {
   @Environment(\.scenePhase) private var scenePhase
   @State private var pack: StickerPack?
   @State private var reloadID = 0
+  @State private var thumbnailReloadID = 0
+  @State private var thumbnailFailed = false
   @State private var removalFailed = false
   @State private var collection: StickerCollection?
   @State private var pending: SavedSticker?
@@ -24,9 +26,9 @@ struct StickerSettingsView: View {
         case .empty:
           Text("No stickers yet. Choose a drawing in Joodle and tap Add to Joodle Stickers. You may need to open More first.")
         case .loaded:
-          EmptyView()
+          if thumbnailFailed { Text("Some stickers couldn’t load.") }
         }
-        if pack?.status == .failed || pack?.status == .partial {
+        if pack?.status == .failed || pack?.status == .partial || thumbnailFailed {
           Button(action: reload) {
             Text("Retry").frame(minWidth: 44, minHeight: 44)
           }
@@ -74,11 +76,15 @@ struct StickerSettingsView: View {
       }
       Button("Cancel", role: .cancel) {}
     } message: { sticker in
-      Text(sticker.label)
+      Text(verbatim: "\(sticker.label) · \(status(for: sticker))")
     }
     .alert("Couldn’t remove sticker.", isPresented: $removalFailed) {
       Button("Done", role: .cancel, action: reload)
     }
+  }
+
+  private func status(for sticker: SavedSticker) -> String {
+    pack?.isAnimated(sticker) == true ? String(localized: "Animated sticker") : String(localized: "Still sticker")
   }
 
   private func tile(_ sticker: SavedSticker, in collection: StickerCollection, bounds: CGRect) -> some View {
@@ -92,17 +98,26 @@ struct StickerSettingsView: View {
     }
 
     return Button(action: presentShare) {
-      RoundedRectangle(cornerRadius: 16)
-        .fill(Color(uiColor: .secondarySystemGroupedBackground))
-        .overlay {
-          StickerThumbnail(url: collection.url(for: sticker))
-            .padding(8)
+      StickerThumbnail(url: collection.url(for: sticker), finish: sticker.finish, reloadID: thumbnailReloadID) {
+        if pack?.savedStickers.contains(where: { $0.id == sticker.id }) == true { thumbnailFailed = true }
+      }
+      .overlay(alignment: .bottomTrailing) {
+        if pack?.isAnimated(sticker) == true {
+          Image(systemName: "play.fill")
+            .font(.system(size: 10, weight: .bold))
+            .foregroundStyle(.white)
+            .frame(width: 22, height: 22)
+            .background(.black.opacity(0.8), in: Circle())
+            .padding(5)
+            .accessibilityHidden(true)
         }
-        .contentShape(Rectangle())
+      }
+      .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
     .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 16))
     .accessibilityLabel(sticker.label)
+    .accessibilityValue(status(for: sticker))
     .accessibilityAction(named: "Share", presentShare)
     .accessibilityAction(named: "Delete") { pending = sticker }
     .onKeyPress(.delete) {
@@ -126,40 +141,16 @@ struct StickerSettingsView: View {
       try Task.checkCancellation()
       collection = store
       pack = updated
+      thumbnailFailed = false
+      thumbnailReloadID = reloadID
       if let pending, !updated.savedStickers.contains(where: { $0.id == pending.id }) {
         self.pending = nil
       }
     } catch {
       guard !Task.isCancelled else { return }
       pending = nil
+      thumbnailFailed = false
       pack = StickerPack()
     }
-  }
-}
-
-private struct StickerThumbnail: View {
-  let url: URL
-  @State private var image: UIImage?
-
-  var body: some View {
-    Group {
-      if let image {
-        Image(uiImage: image).resizable().scaledToFit()
-      } else {
-        ProgressView()
-      }
-    }
-    .task(id: url) {
-      image = await thumbnail()
-    }
-  }
-
-  @concurrent
-  private func thumbnail() async -> UIImage? {
-    guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-      CGImageSourceGetCount(source) > 0,
-      let image = CGImageSourceCreateImageAtIndex(source, CGImageSourceGetCount(source) - 1, nil)
-    else { return nil }
-    return UIImage(cgImage: image)
   }
 }
