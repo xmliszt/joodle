@@ -45,9 +45,69 @@ struct StickerPackTests {
     #expect(track.position == 5)
   }
 
+  @Test func pillTracksDragAndReleaseAcrossBothEnds() {
+    for direction in [-1, 1] {
+      var track = StickerCarousel()
+      let start = direction == 1 ? 4 : 0
+      track.select(start, reduceMotion: true)
+      track.track(translation: CGFloat(-direction * 80), stride: 200)
+      #expect(abs(track.pillPosition - (direction == 1 ? 4.4 : 4.6)) < 0.001)
+      let origin = track.position
+      track.select(track.destination(velocity: 0, stride: 200), reduceMotion: false)
+      for step in 1...10 {
+        track.settle(from: origin, fraction: CGFloat(step) / 10)
+        #expect(track.pillPosition >= 4 || track.pillPosition == 0)
+      }
+      #expect(track.pillPosition == (direction == 1 ? 0 : 4))
+      #expect(track.finish(at: track.target) == (direction == 1 ? .original : .shiny))
+    }
+  }
+
+  @Test func invertedInkMeetsTheSeamAtDifferentAngles() {
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 1
+    let image = UIGraphicsImageRenderer(size: CGSize(width: 128, height: 128), format: format).image { context in
+      context.fill(CGRect(x: 32, y: 16, width: 64, height: 80))
+    }
+    let footprint = StickerFootprint(image: image.cgImage)
+    for angle in [-15.0, 0, 15] {
+      let limits = footprint.limits(angle: angle)
+      let radians = abs(angle) * .pi / 180
+      let rise = (0.375 * cos(radians) + 0.25 * sin(radians)) * 0.43 * 0.85
+      #expect(abs(limits.minY - rise - 0.112) < 0.004)
+      #expect(limits.maxY + (0.25 * cos(radians) + 0.25 * sin(radians)) * 0.43 * 0.85 <= 1)
+    }
+  }
+
+  @Test func steadyAndDiagonalPilesSettleAndWake() {
+    let down = CGPoint(x: 0, y: 1)
+    let up = CGPoint(x: 0, y: -1)
+    let diagonal = CGPoint(x: 0.6, y: 0.8)
+    for count in [4, 6] {
+      var pile = StickerSimulation()
+      pile.resize(Array(repeating: StickerFootprint(), count: count))
+      let path = [down, up, .zero, CGPoint(x: 1, y: 0), .zero, CGPoint(x: -1, y: 0), .zero, diagonal]
+      for gravity in path.prefix(count == 4 ? 1 : path.count) {
+        for _ in 0..<600 { _ = pile.advance(gravity: gravity, elapsed: 1 / 60) }
+        #expect(pile.isResting(gravity: gravity))
+        let stopped = pile.bodies
+        var impacts = 0
+        for _ in 0..<120 {
+          if pile.advance(gravity: gravity, elapsed: 1 / 60) { impacts += 1 }
+        }
+        #expect(impacts == 0)
+        #expect(pile.bodies == stopped)
+      }
+      let start = pile.bodies
+      #expect(!pile.isResting(gravity: up))
+      for _ in 0..<60 { _ = pile.advance(gravity: up, elapsed: 1 / 60) }
+      #expect(pile.bodies != start)
+    }
+  }
+
   @Test func inversionMovesToOppositeWallWithoutReturningToAnAnchor() {
     var pile = StickerSimulation()
-    pile.resize(count: 1)
+    pile.resize(Array(repeating: StickerFootprint(), count: 1))
     let down = StickerTilt(x: 0, y: -1, z: 0).gravity(in: .portrait)
     let up = StickerTilt(x: 0, y: 1, z: 0).gravity(in: .portrait)
     func impacts(_ gravity: CGPoint, frames: Int) -> Int {
@@ -58,23 +118,23 @@ struct StickerPackTests {
       return count
     }
     #expect(impacts(down, frames: 120) == 0)
-    #expect(pile.bodies[0].center.y == StickerSimulation.vertical.upperBound)
+    #expect(pile.bodies[0].center.y == pile.bodies[0].limits.maxY)
     #expect(impacts(up, frames: 120) == 1)
-    #expect(pile.bodies[0].center.y == StickerSimulation.vertical.lowerBound)
+    #expect(pile.bodies[0].center.y == pile.bodies[0].limits.minY)
     #expect(impacts(up, frames: 240) == 0)
     #expect(pile.bodies[0].velocity == .zero)
     #expect(impacts(CGPoint(x: 1, y: 0), frames: 120) == 1)
+    #expect(pile.bodies[0].center.x == pile.bodies[0].limits.maxX)
     #expect(impacts(down, frames: 120) == 1)
-    #expect(pile.bodies[0].center.x == StickerSimulation.horizontal.upperBound)
     let stopped = pile.bodies
-    pile.resize(count: 1)
+    pile.resize(Array(repeating: StickerFootprint(), count: 1))
     #expect(impacts(.zero, frames: 120) == 0)
     #expect(pile.bodies == stopped)
   }
 
   @Test func simultaneousImpactsCoalesceAndElapsedTimeIsBounded() {
     var pile = StickerSimulation()
-    pile.resize(count: 2)
+    pile.resize(Array(repeating: StickerFootprint(), count: 2))
     let up = CGPoint(x: 0, y: -1)
     let original = pile.bodies
     let impact = pile.advance(gravity: up, elapsed: 60)
@@ -85,12 +145,12 @@ struct StickerPackTests {
       if pile.advance(gravity: up, elapsed: 1 / 60) { impacts += 1 }
     }
     #expect(impacts == 1)
-    pile.resize(count: 6)
+    pile.resize(Array(repeating: StickerFootprint(), count: 6))
     for frame in 0..<360 {
       let angle = Double(frame) / 40
       _ = pile.advance(gravity: CGPoint(x: cos(angle), y: sin(angle)), elapsed: 1 / 60)
       #expect(pile.bodies.allSatisfy {
-        StickerSimulation.horizontal.contains($0.center.x) && StickerSimulation.vertical.contains($0.center.y)
+        ($0.limits.minX...$0.limits.maxX).contains($0.center.x) && ($0.limits.minY...$0.limits.maxY).contains($0.center.y)
           && abs($0.angle) <= 15 && $0.angularVelocity.isFinite
       })
     }
@@ -98,7 +158,7 @@ struct StickerPackTests {
 
   @Test func paperTurnsIndependentlyAndCoastsAfterImpact() {
     var pile = StickerSimulation()
-    pile.resize(count: 2)
+    pile.resize(Array(repeating: StickerFootprint(), count: 2))
     let down = CGPoint(x: 0, y: 1)
     let up = CGPoint(x: 0, y: -1)
     for _ in 0..<120 { _ = pile.advance(gravity: down, elapsed: 1 / 60) }
@@ -115,12 +175,12 @@ struct StickerPackTests {
     for _ in 0..<90 { _ = pile.advance(gravity: up, elapsed: 1 / 60) }
     #expect(pile.isResting(gravity: up))
     #expect(pile.bodies[0].angle != contact[0].angle)
-    #expect(pile.bodies.allSatisfy { $0.angularVelocity == 0 && $0.center.y == StickerSimulation.vertical.lowerBound })
+    #expect(pile.bodies.allSatisfy { $0.angularVelocity == 0 && $0.center.y == $0.limits.minY })
   }
 
   @Test func fullPileSettlesAfterGlancingContactsAndWakesForNewGravity() {
     var pile = StickerSimulation()
-    pile.resize(count: 6)
+    pile.resize(Array(repeating: StickerFootprint(), count: 6))
     let down = CGPoint(x: 0, y: 1)
     var sideways = false
     for _ in 0..<180 {
@@ -142,7 +202,7 @@ struct StickerPackTests {
       #expect(pile.isResting(gravity: gravity))
       #expect(pile.bodies.allSatisfy { $0.velocity == .zero && $0.angularVelocity == 0 })
     }
-    #expect(pile.bodies.contains { $0.center.x == StickerSimulation.horizontal.lowerBound })
+    #expect(pile.bodies.contains { $0.center.x == $0.limits.minX })
     #expect(pile.bodies != stopped)
   }
 

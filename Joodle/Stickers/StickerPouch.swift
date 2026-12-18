@@ -114,7 +114,7 @@ private struct PouchLip: View, Animatable {
       context.stroke(edge(0), with: .color(.blue.opacity(0.16 * separation)), lineWidth: 4)
       context.stroke(edge(0), with: gloss, lineWidth: 2.2)
       context.stroke(edge(h * 0.102), with: .color(.blue.opacity(0.58)), lineWidth: 1.6)
-      context.stroke(edge(h * 0.112), with: gloss, lineWidth: 1.4)
+      context.stroke(edge(h * StickerFootprint.seam), with: gloss, lineWidth: 1.4)
       if front {
         var film = edge(0)
         film.addLine(to: CGPoint(x: w, y: h))
@@ -135,10 +135,15 @@ private struct PouchLip: View, Animatable {
   }
 }
 
+struct StickerPiece {
+  let poster: StickerPoster
+  let footprint: StickerFootprint
+}
+
 struct StickerPouch: View {
   let open: Bool
   let moving: Bool
-  let posters: [StickerPoster]
+  let posters: [StickerPiece]
   @State private var gravity = CGPoint(x: 0, y: 1)
   @State private var simulation = StickerSimulation()
 
@@ -156,17 +161,17 @@ struct StickerPouch: View {
           .shadow(color: .black.opacity(0.35), radius: 12, y: 9)
         ForEach(simulation.bodies.indices.prefix(posters.count).reversed(), id: \.self) { index in
           let body = simulation.bodies[index]
-          Image(uiImage: posters[index].image)
+          Image(uiImage: posters[index].poster.image)
             .resizable().scaledToFit()
-            .frame(width: w * 0.43, height: w * 0.43)
-            .shadow(color: posters[index].backing ?? .black.opacity(0.3), radius: 3, y: 3)
+            .frame(width: w * StickerFootprint.width, height: w * StickerFootprint.width)
+            .shadow(color: posters[index].poster.backing ?? .black.opacity(0.3), radius: 3, y: 3)
             .rotationEffect(.degrees(body.angle))
             .position(x: w * body.center.x, y: h * body.center.y)
         }
       }
       .clipped()
       .shadow(color: .black.opacity(0.13), radius: 7, y: 6)
-      .onChange(of: posters.count, initial: true) { simulation.resize(count: posters.count) }
+      .onChange(of: posters.map(\.footprint), initial: true) { _, footprints in simulation.resize(footprints) }
       .task(id: simulating) {
         guard simulating else { return }
         var last = CACurrentMediaTime()

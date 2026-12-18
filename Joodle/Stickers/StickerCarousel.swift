@@ -13,6 +13,11 @@ struct StickerCarousel {
     return delta - count * (delta / count).rounded()
   }
 
+  var pillPosition: CGFloat {
+    let count = CGFloat(StickerFinish.allCases.count)
+    return position - floor(position / count) * count
+  }
+
   func finish(at page: Int) -> StickerFinish {
     let options = StickerFinish.allCases
     return options[(page % options.count + options.count) % options.count]

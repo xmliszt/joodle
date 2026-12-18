@@ -86,7 +86,16 @@ struct StickerMediaTests {
     task.cancel()
     await #expect(throws: CancellationError.self) { try await task.value }
     #expect(try files.contentsOfDirectory(atPath: root.appending(path: "JoodleStickerShares").path).isEmpty)
+    let writing = Task {
+      try await StickerShare.prepare(sticker, from: store, animated: true, temporaryDirectory: root) {
+        withUnsafeCurrentTask { $0?.cancel() }
+      }
+    }
+    await #expect(throws: CancellationError.self) { try await writing.value }
+    #expect(try files.contentsOfDirectory(atPath: root.appending(path: "JoodleStickerShares").path).isEmpty)
+    #expect(try Data(contentsOf: url) == data)
     let retry = try await StickerShare.prepare(sticker, from: store, animated: true, temporaryDirectory: root)
+    #expect(try await AVURLAsset(url: retry.url).load(.isPlayable))
     retry.finish()
     let still = try #require(UIImage(data: data)?.pngData())
     try still.write(to: url)

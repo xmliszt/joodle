@@ -332,23 +332,27 @@ struct StickerTests {
     #expect(pack.isAnimated(added))
     let poster = try #require(await StickerPoster.load(url: store.url(for: added), finish: added.finish))
     #expect(try alpha(poster.image, x: 204, y: 204) == 255)
-    let stillShare = try StickerShare(existing, from: store)
+    let stillShare = try await StickerShare.prepare(existing, from: store, animated: pack.isAnimated(existing))
     #expect(try Data(contentsOf: stillShare.url) == still)
-    let animatedShare = try StickerShare(added, from: store)
+    let animatedShare = try await StickerShare.prepare(added, from: store, animated: pack.isAnimated(added))
     let attachment = animatedShare.url
-    #expect(attachment.lastPathComponent == "Joodle.png")
+    #expect(attachment.lastPathComponent == "Joodle.mp4")
+    let movie = try Data(contentsOf: attachment)
+    #expect(movie.dropFirst(4).prefix(4) == Data("ftyp".utf8))
     #expect(attachment != stillShare.url)
     try store.remove(added, preferences: preferences)
-    #expect(try Data(contentsOf: attachment) == animation.png)
+    #expect(try Data(contentsOf: attachment) == movie)
     #expect(try Data(contentsOf: legacy) == still)
-    #expect(throws: (any Error).self) { try StickerShare(added, from: store) }
+    await #expect(throws: (any Error).self) {
+      try await StickerShare.prepare(added, from: store, animated: pack.isAnimated(added))
+    }
     let updated = try await pack.refreshed(from: store)
     #expect(updated.savedStickers.map(\.id) == [existing.id])
     var reportedError: Error?
     let controller = animatedShare.activityController { reportedError = $0 }
     _ = animatedShare.activityViewController(controller, itemForActivityType: .copyToPasteboard)
     animatedShare.dismissIfUnused()
-    #expect(try Data(contentsOf: attachment) == animation.png)
+    #expect(try Data(contentsOf: attachment) == movie)
     controller.completionWithItemsHandler?(.copyToPasteboard, false, nil, CocoaError(.fileReadUnknown))
     #expect(reportedError != nil)
     #expect(!FileManager.default.fileExists(atPath: attachment.path))

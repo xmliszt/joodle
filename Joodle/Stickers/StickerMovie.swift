@@ -40,7 +40,7 @@ struct StickerMovie {
   }
 
   @concurrent
-  static func write(_ data: Data, to url: URL) async throws {
+  static func write(_ data: Data, to url: URL, didAppend: @Sendable () -> Void) async throws {
     try Task.checkCancellation()
     let movie = try StickerMovie(data: data)
     let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
@@ -71,6 +71,8 @@ struct StickerMovie {
           sampleTiming: timing)
       }
       guard input.append(sample) else { throw writer.error ?? CocoaError(.fileWriteUnknown) }
+      didAppend()
+      try Task.checkCancellation()
       time = time + duration
     }
     writer.endSession(atSourceTime: time)

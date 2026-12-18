@@ -117,7 +117,7 @@ struct StickerPreview: View {
   @State private var origin = CGRect.zero
   @State private var drag: CGPoint?
   @State private var track = StickerCarousel()
-  @State private var posters: [StickerPoster] = []
+  @State private var posters: [StickerPiece] = []
   @State private var refresh = 0
 
   private var active: Bool { previewVisible && scenePhase == .active && insertion.addition == nil }
@@ -159,7 +159,7 @@ struct StickerPreview: View {
             VStack(spacing: 3) {
               Color.clear
                 .overlay {
-                  Color.clear.aspectRatio(0.85, contentMode: .fit)
+                  Color.clear.aspectRatio(StickerFootprint.pouchAspect, contentMode: .fit)
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("pack")) } action: { restingPouch = $0 }
                     .padding(6)
                 }
@@ -425,12 +425,14 @@ struct StickerPreview: View {
       .background {
         GeometryReader { proxy in
           let width = proxy.size.width / CGFloat(StickerFinish.allCases.count)
-          let index = StickerFinish.allCases.firstIndex(of: finish) ?? 0
-          Capsule().fill(Color.appAccent.opacity(0.14))
-            .frame(width: width, height: 36)
-            .offset(x: width * CGFloat(index), y: (proxy.size.height - 36) / 2)
-            .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: index)
+          let x = width * track.pillPosition
+          ForEach(0..<2) { copy in
+            Capsule().fill(Color.appAccent.opacity(0.14))
+              .frame(width: width, height: 36)
+              .offset(x: x - CGFloat(copy) * proxy.size.width, y: (proxy.size.height - 36) / 2)
+          }
         }
+        .clipped()
       }
       .padding(.horizontal, 10)
     }
@@ -568,13 +570,13 @@ struct StickerPreview: View {
   }
 
   @concurrent
-  private static func loadPile() async -> [StickerPoster] {
+  private static func loadPile() async -> [StickerPiece] {
     guard let store = try? StickerCollection(), let stickers = try? store.stickers() else { return [] }
-    var pile: [StickerPoster] = []
+    var pile: [StickerPiece] = []
     for sticker in stickers.prefix(6) {
       guard !Task.isCancelled else { break }
       if let poster = await StickerPoster.load(url: store.url(for: sticker), finish: sticker.finish) {
-        pile.append(poster)
+        pile.append(StickerPiece(poster: poster, footprint: StickerFootprint(image: poster.image.cgImage)))
       }
     }
     return pile

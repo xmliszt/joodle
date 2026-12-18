@@ -14,13 +14,14 @@ final class StickerShare: NSObject, Identifiable, UIActivityItemSource {
   let url: URL
 
   static func prepare(_ sticker: SavedSticker, from collection: StickerCollection, animated: Bool,
-    temporaryDirectory: URL = FileManager.default.temporaryDirectory) async throws -> StickerShare {
+    temporaryDirectory: URL = FileManager.default.temporaryDirectory,
+    didAppend: @Sendable () -> Void = {}) async throws -> StickerShare {
     try Task.checkCancellation()
     guard animated else { return try StickerShare(sticker, from: collection, temporaryDirectory: temporaryDirectory) }
     let data = try Data(contentsOf: collection.url(for: sticker))
     let share = try StickerShare(sticker, filename: video, temporaryDirectory: temporaryDirectory)
     do {
-      try await StickerMovie.write(data, to: share.url)
+      try await StickerMovie.write(data, to: share.url, didAppend: didAppend)
       return share
     } catch {
       share.finish()
