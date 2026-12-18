@@ -1,0 +1,56 @@
+import Testing
+import UIKit
+@testable import Joodle
+
+@MainActor
+struct StickerBookTests {
+  @Test func edgeTapsScaleWithTheBookAndSkipTheBinding() {
+    let phone = StickerPages(stickers: 17, page: 1, spread: false)
+    #expect(phone.edgeTurn(at: 60, width: 400, page: 1) == false)
+    #expect(phone.edgeTurn(at: 340, width: 400, page: 1) == true)
+    #expect(phone.edgeTurn(at: 100, width: 400, page: 1) == nil)
+    let spread = StickerPages(stickers: 25, page: 2, spread: true)
+    #expect(spread.edgeTurn(at: 160, width: 500, page: 2) == false)
+    #expect(spread.edgeTurn(at: 340, width: 500, page: 3) == true)
+    #expect(spread.edgeTurn(at: 480, width: 500, page: 2) == nil)
+    #expect(spread.edgeTurn(at: 20, width: 500, page: 3) == nil)
+  }
+
+  @Test func closingSharePreservesTheRightPageWhenReturningToPortrait() {
+    let sharing = StickerPages(stickers: 25, page: 2, spread: true, sharing: 20)
+    #expect(sharing.first == 2)
+    let closed = StickerPages(stickers: 25, page: sharing.selection, spread: true)
+    let portrait = StickerPages(stickers: 25, page: closed.selection, spread: false)
+    #expect(portrait.first == 3)
+    let book = CGRect(x: 10, y: 8, width: 800, height: 1100)
+    let anchor = StickerPageLayout.anchor(index: 20, pages: portrait, book: book)
+    #expect(book.contains(anchor))
+    #expect(anchor.midX == 226)
+    #expect(StickerPages(stickers: 18, page: portrait.selection, spread: false).selection == 2)
+  }
+
+  @Test func peelFoldsOnlyTheVisibleEdgeAndLeavesTheBackgroundTransparent() throws {
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 1
+    let image = UIGraphicsImageRenderer(size: CGSize(width: 100, height: 100), format: format).image { renderer in
+      UIColor.red.setFill()
+      renderer.fill(CGRect(x: 25, y: 15, width: 50, height: 50))
+    }
+    let preview = StickerPeel.image(image)
+    let path = try #require(StickerPeel.visiblePath(preview, in: CGRect(x: 0, y: 0, width: 200, height: 200)))
+    #expect(path.contains(CGPoint(x: 100, y: 80)))
+    #expect(!path.contains(CGPoint(x: 20, y: 20)))
+    #expect(!path.contains(CGPoint(x: 145, y: 125)))
+    let peeled = try #require(preview.cgImage)
+    let context = try #require(CGContext(data: nil, width: 100, height: 100, bitsPerComponent: 8,
+      bytesPerRow: 400, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    context.draw(peeled, in: CGRect(x: 0, y: 0, width: 100, height: 100))
+    let pixels = try #require(context.data?.assumingMemoryBound(to: UInt8.self))
+    #expect(pixels[(40 * 100 + 50) * 4] == 255)
+    #expect(pixels[(40 * 100 + 50) * 4 + 1] == 0)
+    #expect(pixels[(63 * 100 + 73) * 4 + 3] == 0)
+    #expect(pixels[(57 * 100 + 66) * 4 + 1] > 100)
+    #expect(pixels[(10 * 100 + 10) * 4 + 3] == 0)
+    #expect(pixels[(90 * 100 + 90) * 4 + 3] == 0)
+  }
+}

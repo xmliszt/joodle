@@ -26,6 +26,8 @@ struct StickerThumbnail: View {
   let cache: StickerBookPosters
   let playback: StickerBookPlayback?
   let page: Int
+  let share: () -> Void
+  let delete: () -> Void
   let onLoad: (Bool) -> Void
   @State private var poster: StickerPoster?
   @State private var failed = false
@@ -36,17 +38,19 @@ struct StickerThumbnail: View {
         if let poster = poster ?? cache.poster(for: url) {
           Group {
             if let playback, playback.pages.contains(page) {
-              StickerLoop(poster: poster.image, url: url, decoder: playback.decoder)
+              StickerLoop(poster: poster, url: url, decoder: playback.decoder, share: share, delete: delete)
             } else {
-              Image(uiImage: poster.image).resizable().scaledToFit()
+              StickerBookPreview(image: poster.image, darkBacking: poster.backing == .black, share: share, delete: delete)
             }
           }
-            .padding(4)
-            .shadow(color: poster.backing == .black ? .black : .clear, radius: 0.8)
-            .shadow(color: poster.backing == .black ? .black : .clear, radius: 1.2)
-            .shadow(color: .black.opacity(0.24), radius: 2, y: 2)
+          .padding(4)
         } else if failed {
           Image(systemName: "exclamationmark.triangle")
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contextMenu {
+              Button("Share", systemImage: "square.and.arrow.up", action: share)
+              Button("Delete", systemImage: "trash", role: .destructive, action: delete)
+            }
         } else {
           ProgressView()
         }
@@ -148,13 +152,15 @@ actor StickerFrameDecoder {
 }
 
 private struct StickerLoop: View {
-  let poster: UIImage
+  let poster: StickerPoster
   let url: URL
   let decoder: StickerFrameDecoder
+  let share: () -> Void
+  let delete: () -> Void
   @State private var frame: UIImage?
 
   var body: some View {
-    Image(uiImage: frame ?? poster).resizable().scaledToFit()
+    StickerBookPreview(image: frame ?? poster.image, darkBacking: poster.backing == .black, share: share, delete: delete)
       .task(id: url) {
         guard let frames = try? await decoder.frames(for: url) else { return }
         var deadline = ContinuousClock.now

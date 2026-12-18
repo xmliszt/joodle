@@ -4,13 +4,15 @@ struct StickerPages: Equatable {
   static let capacity = 6
   let count: Int
   let stride: Int
+  let selection: Int
   let first: Int
 
   init(stickers: Int, page: Int, spread: Bool, sharing index: Int? = nil) {
     count = max(1, (stickers + Self.capacity - 1) / Self.capacity)
     stride = spread ? 2 : 1
     let selected = index.map { $0 / Self.capacity } ?? page
-    first = max(0, min(selected, count - 1)) / stride * stride
+    selection = max(0, min(selected, count - 1))
+    first = selection / stride * stride
   }
 
   var previous: Int? { first > 0 ? first - stride : nil }
@@ -19,6 +21,13 @@ struct StickerPages: Equatable {
   func target(forward: Bool, turning: Bool) -> Int? {
     guard !turning else { return nil }
     return forward ? next : previous
+  }
+
+  func edgeTurn(at x: CGFloat, width: CGFloat, page: Int) -> Bool? {
+    let edge = width * CGFloat(stride) * 0.18
+    if page.isMultiple(of: stride), x < edge { return false }
+    if (page + 1).isMultiple(of: stride), x > width - edge { return true }
+    return nil
   }
 
   var firstFace: Int { first * 2 / stride }
@@ -73,22 +82,6 @@ struct StickerPaper: View {
       ], startPoint: left ? .trailing : .leading, endPoint: left ? .leading : .trailing)
     }
     .accessibilityHidden(true)
-  }
-}
-
-struct StickerBinding: View {
-  var body: some View {
-    GeometryReader { proxy in
-      ForEach(0..<8, id: \.self) { index in
-        Capsule()
-          .fill(LinearGradient(colors: [.gray, .white, .gray], startPoint: .top, endPoint: .bottom))
-          .stroke(.black.opacity(0.4), lineWidth: 0.7)
-          .frame(width: 25, height: 6)
-          .shadow(color: .black.opacity(0.4), radius: 1.5, y: 1)
-          .position(x: proxy.size.width / 2, y: proxy.size.height * (CGFloat(index) + 0.5) / 8)
-      }
-    }
-    .allowsHitTesting(false).accessibilityHidden(true)
   }
 }
 
@@ -148,15 +141,20 @@ struct StickerBook<Content: View>: UIViewControllerRepresentable {
     }
 
     private func controller(_ index: Int) -> UIViewController {
-      let page: UIViewController
-      if let contentIndex = parent.pages.contentIndex(face: index) {
-        page = UIHostingController(rootView: parent.content(contentIndex))
-      } else {
-        page = UIHostingController(rootView: StickerPaper())
-      }
+      let page = UIHostingController(rootView: face(index))
+      page.safeAreaRegions = []
       page.view.tag = index
       page.view.backgroundColor = .clear
       return page
+    }
+
+    @ViewBuilder
+    private func face(_ index: Int) -> some View {
+      if let contentIndex = parent.pages.contentIndex(face: index) {
+        parent.content(contentIndex)
+      } else {
+        StickerPaper()
+      }
     }
 
     func display(_ book: UIPageViewController) {

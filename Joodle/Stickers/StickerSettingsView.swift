@@ -20,6 +20,10 @@ private final class StickerBookShare {
 }
 
 struct StickerSettingsView: View {
+  private let buttonSide: CGFloat = 44
+  private let buttonInset: CGFloat = 14
+
+  @Environment(\.dismiss) private var dismiss
   @Environment(\.scenePhase) private var scenePhase
   @State private var pack: StickerPack?
   @State private var reloadID = 0
@@ -56,14 +60,21 @@ struct StickerSettingsView: View {
 
   var body: some View {
     GeometryReader { proxy in
-      let wide = (layoutContext.idiom == .pad || layoutContext.layoutClass == .wide) && proxy.size.width >= 700 && proxy.size.width > proxy.size.height
+      let fullScreen = layoutContext.idiom == .phone
+      let cornerRadius = fullScreen ? 0 : buttonInset + buttonSide / 2
+      let needsRetry = pack?.status == .failed || pack?.status == .partial || !failedPosters.isEmpty
+      let safeArea = fullScreen ? proxy.safeAreaInsets : EdgeInsets()
+      let wide = (layoutContext.idiom == .pad || layoutContext.layoutClass == .wide)
+        && proxy.size.width >= 700 && proxy.size.width > proxy.size.height
+      let topInset = needsRetry ? 0 : safeArea.top
+      let insets = EdgeInsets(top: wide && !fullScreen ? 24 : topInset, leading: safeArea.leading,
+        bottom: safeArea.bottom, trailing: safeArea.trailing)
       let pages = pages(spread: wide)
       let playing = !reduceMotion && !turning && scenePhase == .active && sharing.item == nil
         && sharing.request == nil && pending == nil
       let visible = playing ? pages.first..<(pages.first + pages.stride) : 0..<0
-      VStack(spacing: 14) {
-        StickerHeader(book: true)
-        if pack?.status == .failed || pack?.status == .partial || !failedPosters.isEmpty {
+      VStack(spacing: 0) {
+        if needsRetry {
           HStack {
             Text(pack?.status == .failed ? "Couldn’t load stickers." : "Some stickers couldn’t load.")
             Button {
@@ -75,16 +86,17 @@ struct StickerSettingsView: View {
             }
           }
           .font(.subheadline)
+          .padding(.horizontal, 56)
+          .padding(.top, safeArea.top)
         }
         GeometryReader { space in
-          let width = min(space.size.width, space.size.height * (wide ? 1.66 : 0.84))
-          let height = min(space.size.height, width * (wide ? 0.9 : 1.8))
+          let width = fullScreen || wide ? space.size.width : min(space.size.width, space.size.height * 0.86)
           Group {
             if let collection, let pack, !pack.savedStickers.isEmpty {
               if reduceMotion || pages.count <= pages.stride {
                 HStack(spacing: 0) {
                   ForEach(0..<pages.stride, id: \.self) { offset in
-                    paper(pages.first + offset, pages: pages, pack: pack, collection: collection)
+                    paper(pages.first + offset, pages: pages, pack: pack, collection: collection, insets: insets)
                   }
                 }
                 .simultaneousGesture(DragGesture(minimumDistance: 25).onEnded { value in
@@ -94,12 +106,13 @@ struct StickerSettingsView: View {
                 })
               } else {
                 StickerBook(pages: pages, page: $page, turning: $turning) { index in
-                  paper(index, pages: pages, pack: pack, collection: collection)
+                  paper(index, pages: pages, pack: pack, collection: collection, insets: insets)
                 }
                 .onDisappear { turning = false }
                 .id(posters.id)
                 .id(retryID)
                 .id(wide)
+                .id(insets.top)
               }
             } else {
               StickerPaper()
@@ -114,49 +127,60 @@ struct StickerSettingsView: View {
                         .padding(32)
                     }
                     .defaultScrollAnchor(.center)
+                    .padding(insets)
                   }
                 }
             }
           }
-          .frame(width: width, height: height)
-          .clipShape(.rect(cornerRadius: 6))
+          .frame(width: width, height: space.size.height)
+          .clipShape(.rect(cornerRadius: cornerRadius, style: .circular))
           .background {
-            ForEach(1...4, id: \.self) { index in
-              RoundedRectangle(cornerRadius: 6)
-                .fill(index.isMultiple(of: 2) ? Color.white : Color(white: 0.75))
-                .offset(y: CGFloat(5 - index) * 1.5)
-            }
-            .background {
-              if wide {
-                RoundedRectangle(cornerRadius: 14).inset(by: -6)
-                  .fill(Color(red: 0.14, green: 0.33, blue: 0.59))
+            if !fullScreen {
+              ForEach(1...4, id: \.self) { index in
+                RoundedRectangle(cornerRadius: cornerRadius, style: .circular)
+                  .fill(index.isMultiple(of: 2) ? Color.white : Color(white: 0.75))
+                  .offset(y: CGFloat(5 - index) * 1.5)
               }
+              .background {
+                if wide {
+                  RoundedRectangle(cornerRadius: cornerRadius, style: .circular).inset(by: -6)
+                    .fill(Color(red: 0.14, green: 0.33, blue: 0.59))
+                }
+              }
+              .shadow(color: .black.opacity(0.24), radius: 12, y: 9)
             }
-            .shadow(color: .black.opacity(0.24), radius: 12, y: 9)
           }
-          .overlay {
-            if wide && pack?.savedStickers.isEmpty == false {
-              StickerBinding().opacity(turning ? 0 : 1)
-            }
+          .overlay(alignment: .topLeading) {
+            backButton(pages)
+              .padding(buttonInset)
+              .padding(.top, topInset)
+              .padding(.leading, safeArea.leading)
           }
-          .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("stickerBook")) } action: { bookBounds = $0 }
+          .onGeometryChange(for: CGRect.self) { geometry in
+            geometry.frame(in: .named("stickerBook")).inset(by: UIEdgeInsets(top: insets.top, left: insets.leading,
+              bottom: insets.bottom, right: insets.trailing))
+          } action: { bookBounds = $0 }
           .position(x: space.size.width / 2, y: space.size.height / 2)
         }
-        HStack(spacing: 24) {
-          turn(pages, forward: false)
-          Text(pages.label)
-            .font(.headline).monospacedDigit()
-            .lineLimit(1).minimumScaleFactor(0.6)
-            .frame(minWidth: 70)
-          turn(pages, forward: true)
-        }
       }
-      .padding(.horizontal, 18)
-      .padding(.vertical, 8)
+      .padding(fullScreen ? EdgeInsets() : EdgeInsets(top: 18, leading: 20, bottom: 24, trailing: 20))
+      .ignoresSafeArea(.container, edges: fullScreen ? .all : [])
+      .background {
+        shortcut(forward: false)
+        shortcut(forward: true)
+      }
+      .accessibilityScrollAction { edge in
+        if edge == .trailing { turn(forward: true) }
+        if edge == .leading { turn(forward: false) }
+      }
       .onAppear { playback.pages = visible }
       .onChange(of: visible) { playback.pages = visible }
+      .onChange(of: pages.label) {
+        guard sharing.item == nil else { return }
+        UIAccessibility.post(notification: .pageScrolled, argument: pages.label)
+      }
       .onChange(of: pages) {
-        page = pages.first
+        page = pages.selection
         sharing.request = nil
       }
     }
@@ -219,29 +243,57 @@ struct StickerSettingsView: View {
     }
   }
 
-  private func turn(_ pages: StickerPages, forward: Bool) -> some View {
-    Button {
-      if let target = pages.target(forward: forward, turning: turning) { page = target }
-    } label: {
-      Image(systemName: forward ? "chevron.right" : "chevron.left")
-        .font(.system(size: 17, weight: .semibold))
-        .frame(width: 44, height: 44)
-        .background(.background.opacity(0.8), in: Circle())
-    }
-    .buttonStyle(.plain)
-    .accessibilityLabel(forward ? "Next page" : "Previous page")
-    .keyboardShortcut(forward ? .rightArrow : .leftArrow, modifiers: [])
-    .disabled(pages.target(forward: forward, turning: turning) == nil)
+  private func turn(forward: Bool) {
+    let pages = pages(spread: bookBounds.width > bookBounds.height)
+    guard sharing.item == nil, sharing.request == nil, pending == nil,
+      let target = pages.target(forward: forward, turning: turning)
+    else { return }
+    page = target
   }
 
-  private func paper(_ index: Int, pages: StickerPages, pack: StickerPack, collection: StickerCollection) -> some View {
+  private func shortcut(forward: Bool) -> some View {
+    Button { turn(forward: forward) } label: { EmptyView() }
+      .keyboardShortcut(forward ? .rightArrow : .leftArrow, modifiers: [])
+      .accessibilityHidden(true)
+  }
+
+  private func backButton(_ pages: StickerPages) -> some View {
+    Button { dismiss() } label: {
+      Image(systemName: "chevron.backward")
+        .font(.system(size: 19, weight: .medium))
+        .frame(width: buttonSide, height: buttonSide)
+        .background(.regularMaterial, in: Circle())
+        .shadow(color: .black.opacity(0.16), radius: 3, y: 1)
+    }
+    .buttonStyle(.plain)
+    .accessibilityLabel("Done")
+    .accessibilityValue(Text(verbatim: "\(String(localized: "Sticker Book")), \(pages.label)"))
+    .accessibilityActions {
+      if pages.previous != nil {
+        Button("Previous page") { turn(forward: false) }
+      }
+      if pages.next != nil {
+        Button("Next page") { turn(forward: true) }
+      }
+    }
+    .keyboardShortcut(.cancelAction)
+  }
+
+  private func paper(_ index: Int, pages: StickerPages, pack: StickerPack, collection: StickerCollection,
+    insets: EdgeInsets) -> some View {
     StickerPaper(left: pages.stride == 2 && index.isMultiple(of: 2))
       .overlay {
         GeometryReader { proxy in
-          let width = proxy.size.width
-          let height = proxy.size.height
           let layout = StickerPageLayout(size: proxy.size)
           let stickers = pack.savedStickers.dropFirst(index * StickerPages.capacity).prefix(StickerPages.capacity)
+          Color.clear
+            .contentShape(Rectangle())
+            .onTapGesture { point in
+              if let forward = pages.edgeTurn(at: point.x, width: proxy.size.width, page: index) {
+                turn(forward: forward)
+              }
+            }
+            .accessibilityHidden(true)
           ForEach(Array(stickers.enumerated()), id: \.element.id) { slot, sticker in
             tile(sticker, page: index, slot: slot, in: collection)
               .frame(width: layout.side, height: layout.side)
@@ -250,10 +302,12 @@ struct StickerSettingsView: View {
           }
           if index < pages.count {
             Text((index + 1).formatted()).font(.system(size: 14, weight: .medium))
-              .foregroundStyle(.brown).position(x: width / 2, y: height * 0.965)
+              .foregroundStyle(.brown)
+              .position(x: proxy.size.width / 2, y: proxy.size.height * 0.965)
               .accessibilityHidden(true)
           }
         }
+        .padding(insets)
       }
   }
 
@@ -284,6 +338,7 @@ struct StickerSettingsView: View {
       }
       let values = try collection.url(for: sticker).resourceValues(forKeys: [.contentModificationDateKey])
       guard values.contentModificationDate == request.modified else { throw CocoaError(.fileReadUnknown) }
+      page = request.index / StickerPages.capacity
       sharing.item = item
     } catch {
       if current() {
@@ -303,7 +358,8 @@ struct StickerSettingsView: View {
 
     return Button(action: presentShare) {
       StickerThumbnail(url: collection.url(for: sticker), finish: sticker.finish, retryID: retryID, cache: posters,
-        playback: pack?.isAnimated(sticker) == true ? playback : nil, page: page) { loaded in
+        playback: pack?.isAnimated(sticker) == true ? playback : nil, page: page,
+        share: presentShare, delete: { pending = sticker }) { loaded in
         guard let modified, pack?.modifiedDate(for: sticker) == modified else { return }
         if !loaded {
           failedPosters.insert(sticker.id)
@@ -315,7 +371,6 @@ struct StickerSettingsView: View {
       .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
-    .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 16))
     .accessibilityLabel(sticker.label)
     .accessibilityValue(status(for: sticker))
     .accessibilityAction(named: "Share", presentShare)
@@ -323,10 +378,6 @@ struct StickerSettingsView: View {
     .onKeyPress(.delete) {
       pending = sticker
       return .handled
-    }
-    .contextMenu {
-      Button("Share", systemImage: "square.and.arrow.up", action: presentShare)
-      Button("Delete", systemImage: "trash", role: .destructive) { pending = sticker }
     }
   }
 
