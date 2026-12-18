@@ -17,10 +17,24 @@ final class MotionManager: ObservableObject {
   private let motionManager = CMMotionManager()
   private var referenceCount = 0
   private var streamID = UUID()
-  private(set) var samples = GravitySamples()
+  private let deliveryQueue: OperationQueue = {
+    let queue = OperationQueue()
+    queue.maxConcurrentOperationCount = 1
+    queue.qualityOfService = .userInteractive
+    return queue
+  }()
+  private let observers = NSHashTable<GravitySamples>.weakObjects()
+  private var latestTimestamp: TimeInterval = 0
 
-  func requestFreshGravity() -> TimeInterval {
-    samples.request(at: ProcessInfo.processInfo.systemUptime)
+  func observeGravity(_ observer: GravitySamples) {
+    let timestamp = motionManager.deviceMotion?.timestamp ?? 0
+    deliveryQueue.addBarrierBlock { [weak self, weak observer] in
+      DispatchQueue.main.async { [weak self, weak observer] in
+        guard let self, let observer else { return }
+        observer.start(after: max(self.latestTimestamp, timestamp.isFinite ? timestamp : 0))
+        self.observers.add(observer)
+      }
+    }
   }
 
   /// Device tilt angle based on gravity's X component in radians (-π/2 to π/2)
@@ -76,7 +90,7 @@ final class MotionManager: ObservableObject {
     let stream = streamID
     motionManager.startDeviceMotionUpdates(
       using: .xArbitraryZVertical,
-      to: .main
+      to: deliveryQueue
     ) { [weak self] motion, error in
       guard let self = self, let motion = motion else {
         if let error = error {
@@ -85,7 +99,7 @@ final class MotionManager: ObservableObject {
         return
       }
 
-      Task { @MainActor in
+      DispatchQueue.main.async {
         guard self.streamID == stream else { return }
         self.processMotionUpdate(motion)
       }
@@ -103,7 +117,8 @@ final class MotionManager: ObservableObject {
 
     motionManager.stopDeviceMotionUpdates()
     streamID = UUID()
-    samples = GravitySamples()
+    latestTimestamp = 0
+    for observer in observers.allObjects { observer.stop() }
     isActive = false
   }
 
@@ -161,8 +176,10 @@ final class MotionManager: ObservableObject {
   }
 
   private func receiveGravity(_ gravity: CMAcceleration, timestamp: TimeInterval) {
-    if samples.receive(gravity, at: timestamp, smoothing: gravitySmoothingFactor) {
-      objectWillChange.send()
+    guard timestamp.isFinite, timestamp > latestTimestamp else { return }
+    latestTimestamp = timestamp
+    for observer in observers.allObjects {
+      observer.receive(gravity, at: timestamp, smoothing: gravitySmoothingFactor)
     }
   }
 
@@ -180,34 +197,39 @@ final class MotionManager: ObservableObject {
   }
 }
 
-struct GravitySamples {
-  private var requestedAt: TimeInterval?
-  private var latest: (timestamp: TimeInterval, value: CMAcceleration)?
+@MainActor
+final class GravitySamples {
+  private let update: (CMAcceleration?) -> Void
+  private var timestamp: TimeInterval = 0
+  private var value: CMAcceleration?
 
-  mutating func request(at time: TimeInterval) -> TimeInterval {
-    requestedAt = time
-    return time
+  init(update: @escaping (CMAcceleration?) -> Void) {
+    self.update = update
   }
 
-  func gravity(since start: TimeInterval) -> CMAcceleration? {
-    guard let latest, latest.timestamp >= start else { return nil }
-    return latest.value
+  func start(after timestamp: TimeInterval) {
+    self.timestamp = timestamp
+    value = nil
   }
 
-  mutating func receive(_ gravity: CMAcceleration, at time: TimeInterval, smoothing: Double) -> Bool {
+  func stop() {
+    start(after: 0)
+    update(nil)
+  }
+
+  func receive(_ gravity: CMAcceleration, at time: TimeInterval, smoothing: Double) {
     guard gravity.x.isFinite, gravity.y.isFinite, gravity.z.isFinite,
           gravity.x != 0 || gravity.y != 0 || gravity.z != 0,
-          time.isFinite, time > (latest?.timestamp ?? 0) else { return false }
-    let requested = time >= (requestedAt ?? .infinity)
-    guard let previous = latest?.value, !requested else {
-      if requested { requestedAt = nil }
-      latest = (time, gravity)
-      return true
+          time.isFinite, time > timestamp else { return }
+    timestamp = time
+    if let previous = value {
+      value = CMAcceleration(
+        x: previous.x + smoothing * (gravity.x - previous.x),
+        y: previous.y + smoothing * (gravity.y - previous.y),
+        z: previous.z + smoothing * (gravity.z - previous.z))
+    } else {
+      value = gravity
     }
-    latest = (time, CMAcceleration(
-      x: previous.x + smoothing * (gravity.x - previous.x),
-      y: previous.y + smoothing * (gravity.y - previous.y),
-      z: previous.z + smoothing * (gravity.z - previous.z)))
-    return false
+    update(value)
   }
 }

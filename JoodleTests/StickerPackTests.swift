@@ -6,29 +6,55 @@ import Testing
 @MainActor
 struct StickerPackTests {
   @Test func pouchLightWaitsForFreshGravityOnEveryAppearance() {
-    var samples = GravitySamples()
-    func receive(_ gravity: CMAcceleration, at time: TimeInterval) -> Bool {
-      samples.receive(gravity, at: time, smoothing: 0.3)
+    var readings: [Double] = []
+    let samples = GravitySamples { readings.append($0?.x ?? 0) }
+    func receive(_ x: Double, at time: TimeInterval) {
+      samples.receive(CMAcceleration(x: x, y: 0, z: 0), at: time, smoothing: 0.3)
     }
-    let first = samples.request(at: 2)
-    let left = CMAcceleration(x: 0.8, y: 0.6, z: 0)
-    let right = CMAcceleration(x: -0.8, y: -0.6, z: 0)
-    #expect(samples.gravity(since: first) == nil)
-    _ = receive(left, at: 1)
-    #expect(samples.gravity(since: first) == nil)
-    #expect(receive(left, at: 3))
-    #expect(samples.gravity(since: first)?.x == left.x)
-    #expect(!receive(left, at: 4))
+    samples.start(after: 2)
+    receive(-1, at: 1)
+    receive(-1, at: 2)
+    receive(.nan, at: 3)
+    receive(0, at: 4)
+    receive(1, at: .infinity)
+    #expect(readings.isEmpty)
+    receive(1, at: 5)
+    receive(-1, at: 5)
+    receive(-1, at: 4)
+    #expect(readings == [1])
+    samples.stop()
+    #expect(readings == [1, 0])
+    samples.start(after: 6)
+    receive(-1, at: 6)
+    receive(1, at: 7)
+    #expect(readings == [1, 0, 1])
+  }
 
-    let resumed = samples.request(at: 5)
-    #expect(!receive(CMAcceleration(x: .nan, y: 0, z: 0), at: 6))
-    #expect(!receive(CMAcceleration(x: 0, y: 0, z: 0), at: 7))
-    #expect(samples.gravity(since: resumed) == nil)
-    #expect(receive(right, at: 8))
-    #expect(!receive(left, at: 7))
-    #expect(samples.gravity(since: resumed)?.x == right.x)
-    samples = GravitySamples()
-    #expect(samples.gravity(since: resumed) == nil)
+  @Test func pouchLightSettlesAfterSharedGravityStopsChanging() {
+    for orientation in [UIInterfaceOrientation.landscapeLeft, .landscapeRight] {
+      var light = StickerLight()
+      var updates = 0
+      let samples = GravitySamples { gravity in
+        guard let gravity else { return }
+        let tilt = StickerTilt(x: gravity.x, y: gravity.y, z: gravity.z)
+        if light.accept(tilt.pouchLight(in: orientation)) { updates += 1 }
+      }
+      func pitch(_ degrees: Double, at time: Int) {
+        let angle = degrees * .pi / 180
+        let x = orientation == .landscapeLeft ? cos(angle) : -cos(angle)
+        samples.receive(CMAcceleration(x: x, y: 0, z: sin(angle)), at: Double(time), smoothing: 0.3)
+      }
+      pitch(4, at: 1)
+      let first = light.value
+      for time in 2...40 { pitch(1.2, at: time) }
+      let angle = 1.2 * Double.pi / 180
+      let expected = sin(angle) + 0.35 * (cos(angle) - 1)
+      #expect(first != light.value)
+      #expect(abs((light.value?.y ?? 0) - expected) <= 0.0001)
+      let settled = updates
+      for time in 41...100 { pitch(1.2, at: time) }
+      #expect(updates == settled)
+    }
   }
 
   @Test func dragAndReleaseKeepTheIncomingFinishMovingInTheSameDirection() {

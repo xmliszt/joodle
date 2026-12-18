@@ -194,28 +194,63 @@ struct StickerSeal: View {
   let open: Bool
   let moving: Bool
   @State private var light = CGPoint.zero
-  @State private var startedAt: TimeInterval?
 
   var body: some View {
     PouchLip(separation: open ? 1 : 0, front: true, light: moving ? light : .zero)
       .overlay {
         if moving {
-          PouchMotion { motion, orientation in
-            guard let startedAt else { return }
-            let next = motion.samples.gravity(since: startedAt).map {
-              StickerTilt(x: $0.x, y: $0.y, z: $0.z).pouchLight(in: orientation)
-            } ?? .zero
-            if light != next { light = next }
-          }
-          .onAppear { startedAt = MotionManager.shared.requestFreshGravity() }
-          .onDisappear {
-            startedAt = nil
-            light = .zero
-          }
+          PouchLight(light: $light)
+            .onDisappear { light = .zero }
         }
       }
       .accessibilityHidden(true)
       .allowsHitTesting(false)
+  }
+}
+
+struct StickerLight {
+  private(set) var value: CGPoint?
+
+  mutating func accept(_ next: CGPoint?) -> Bool {
+    if let next, let value, hypot(next.x - value.x, next.y - value.y) <= 0.0001 { return false }
+    guard next != value else { return false }
+    value = next
+    return true
+  }
+}
+
+private struct PouchLight: UIViewRepresentable {
+  @Binding var light: CGPoint
+
+  final class Sensor: UIView {
+    private var samples: GravitySamples?
+    var display: ((CGPoint) -> Void)?
+
+    override func didMoveToWindow() {
+      super.didMoveToWindow()
+      samples = nil
+      guard window != nil else { return }
+      var light = StickerLight()
+      let observer = GravitySamples { [weak self] gravity in
+        guard let scene = self?.window?.windowScene else { return }
+        let next = gravity.map {
+          StickerTilt(x: $0.x, y: $0.y, z: $0.z).pouchLight(in: scene.effectiveGeometry.interfaceOrientation)
+        }
+        if light.accept(next) { self?.display?(next ?? .zero) }
+      }
+      samples = observer
+      MotionManager.shared.observeGravity(observer)
+    }
+  }
+
+  func makeUIView(context: Context) -> Sensor { Sensor() }
+
+  func updateUIView(_ view: Sensor, context: Context) {
+    view.display = { light = $0 }
+  }
+
+  static func dismantleUIView(_ view: Sensor, coordinator: ()) {
+    view.display = nil
   }
 }
 
