@@ -4,8 +4,8 @@ struct StickerSettingsView: View {
   @Environment(\.scenePhase) private var scenePhase
   @State private var pack: StickerPack?
   @State private var reloadID = 0
-  @State private var thumbnailReloadID = 0
-  @State private var thumbnailFailed = false
+  @State private var retryID = 0
+  @State private var failedPosters: Set<UUID> = []
   @State private var removalFailed = false
   @State private var collection: StickerCollection?
   @State private var pending: SavedSticker?
@@ -26,10 +26,14 @@ struct StickerSettingsView: View {
         case .empty:
           Text("No stickers yet. Choose a drawing in Joodle and tap Add to Joodle Stickers. You may need to open More first.")
         case .loaded:
-          if thumbnailFailed { Text("Some stickers couldn’t load.") }
+          if !failedPosters.isEmpty { Text("Some stickers couldn’t load.") }
         }
-        if pack?.status == .failed || pack?.status == .partial || thumbnailFailed {
-          Button(action: reload) {
+        if pack?.status == .failed || pack?.status == .partial || !failedPosters.isEmpty {
+          Button {
+            failedPosters.removeAll()
+            retryID += 1
+            reload()
+          } label: {
             Text("Retry").frame(minWidth: 44, minHeight: 44)
           }
         }
@@ -55,8 +59,15 @@ struct StickerSettingsView: View {
     .task(id: reloadID) { await load() }
     .onReceive(NotificationCenter.default.publisher(for: .stickerCollectionDidChange)) { _ in reload() }
     .onChange(of: scenePhase) { if scenePhase == .active { reload() } }
-    .popover(item: $share, attachmentAnchor: .rect(.rect(shareBounds))) { item in
+    .popover(item: Binding(
+      get: { share },
+      set: { value in
+        if value == nil { share?.dismissIfUnused() }
+        share = value
+      }
+    ), attachmentAnchor: .rect(.rect(shareBounds))) { item in
       StickerShareSheet(share: item) { error in
+        guard share == nil || share === item else { return }
         share = nil
         shareFailed = error != nil
       }
@@ -97,10 +108,17 @@ struct StickerSettingsView: View {
       }
     }
 
+    let modified = pack?.modifiedDate(for: sticker)
     return Button(action: presentShare) {
-      StickerThumbnail(url: collection.url(for: sticker), finish: sticker.finish, reloadID: thumbnailReloadID) {
-        if pack?.savedStickers.contains(where: { $0.id == sticker.id }) == true { thumbnailFailed = true }
+      StickerThumbnail(url: collection.url(for: sticker), finish: sticker.finish, retryID: retryID) { loaded in
+        guard let modified, pack?.modifiedDate(for: sticker) == modified else { return }
+        if !loaded {
+          failedPosters.insert(sticker.id)
+        } else if failedPosters.contains(sticker.id) {
+          failedPosters.remove(sticker.id)
+        }
       }
+      .id(modified)
       .overlay(alignment: .bottomTrailing) {
         if pack?.isAnimated(sticker) == true {
           Image(systemName: "play.fill")
@@ -140,16 +158,19 @@ struct StickerSettingsView: View {
       let updated = try await (pack ?? StickerPack()).refreshed(from: store)
       try Task.checkCancellation()
       collection = store
+      if !failedPosters.isEmpty {
+        failedPosters.formIntersection(updated.savedStickers.compactMap { sticker in
+          pack?.modifiedDate(for: sticker) == updated.modifiedDate(for: sticker) ? sticker.id : nil
+        })
+      }
       pack = updated
-      thumbnailFailed = false
-      thumbnailReloadID = reloadID
       if let pending, !updated.savedStickers.contains(where: { $0.id == pending.id }) {
         self.pending = nil
       }
     } catch {
       guard !Task.isCancelled else { return }
       pending = nil
-      thumbnailFailed = false
+      failedPosters.removeAll()
       pack = StickerPack()
     }
   }

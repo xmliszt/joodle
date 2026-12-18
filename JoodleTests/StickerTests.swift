@@ -326,8 +326,8 @@ struct StickerTests {
     #expect(try alpha(poster.image, x: 204, y: 204) == 255)
     let stillShare = try StickerShare(existing, from: store)
     #expect(try Data(contentsOf: stillShare.url) == still)
-    var animatedShare: StickerShare? = try StickerShare(added, from: store)
-    let attachment = try #require(animatedShare?.url)
+    let animatedShare = try StickerShare(added, from: store)
+    let attachment = animatedShare.url
     #expect(attachment.lastPathComponent == "Joodle.png")
     #expect(attachment != stillShare.url)
     try store.remove(added, preferences: preferences)
@@ -336,8 +336,75 @@ struct StickerTests {
     #expect(throws: (any Error).self) { try StickerShare(added, from: store) }
     let updated = try await pack.refreshed(from: store)
     #expect(updated.savedStickers.map(\.id) == [existing.id])
-    animatedShare = nil
+    var reportedError: Error?
+    let controller = animatedShare.activityController { reportedError = $0 }
+    _ = animatedShare.activityViewController(controller, itemForActivityType: .copyToPasteboard)
+    animatedShare.dismissIfUnused()
+    #expect(try Data(contentsOf: attachment) == animation.png)
+    controller.completionWithItemsHandler?(.copyToPasteboard, false, nil, CocoaError(.fileReadUnknown))
+    #expect(reportedError != nil)
     #expect(!FileManager.default.fileExists(atPath: attachment.path))
+    animatedShare.finish()
+    #expect(!FileManager.default.fileExists(atPath: animatedShare.url.path))
+    #expect(try Data(contentsOf: stillShare.url) == still)
+    _ = stillShare.activityViewController(controller, itemForActivityType: nil)
+    stillShare.dismissIfUnused()
+    #expect(!FileManager.default.fileExists(atPath: stillShare.url.path))
+    #expect(try Data(contentsOf: legacy) == still)
+  }
+
+  @Test func stagingPrunesOnlyExpiredAttachmentsFromPriorSessions() throws {
+    let files = FileManager.default
+    let container = files.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? files.removeItem(at: container) }
+    let store = try StickerCollection(container: container)
+    let sticker = SavedSticker(finish: .original, number: 1)
+    let data = try #require(try renderer().image(for: .original).pngData())
+    try data.write(to: store.url(for: sticker))
+    let active = try StickerShare(sticker, from: store, temporaryDirectory: container)
+    let root = active.url.deletingLastPathComponent().deletingLastPathComponent()
+    func priorAttachment() throws -> URL {
+      let folder = root.appending(path: "\(UUID().uuidString).\(UUID().uuidString)")
+      try files.createDirectory(at: folder, withIntermediateDirectories: false)
+      let url = folder.appending(path: "Joodle.png")
+      try data.write(to: url)
+      return url
+    }
+    let abandoned = try priorAttachment()
+    let recent = try priorAttachment()
+    let unrelated = abandoned.deletingLastPathComponent().appending(path: "Other.png")
+    try data.write(to: unrelated)
+    for url in [abandoned, active.url, unrelated, store.url(for: sticker)] {
+      try files.setAttributes([.modificationDate: Date.now.addingTimeInterval(-48 * 60 * 60)], ofItemAtPath: url.path)
+    }
+    let next = try StickerShare(sticker, from: store, temporaryDirectory: container)
+    #expect(!files.fileExists(atPath: abandoned.path))
+    for url in [recent, active.url, unrelated, next.url, store.url(for: sticker)] {
+      #expect(try Data(contentsOf: url) == data)
+    }
+    next.finish()
+    active.finish()
+  }
+
+  @Test func posterRevisionFollowsOnlyChangesToItsFile() async throws {
+    let container = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: container) }
+    let store = try StickerCollection(container: container)
+    let sticker = SavedSticker(finish: .original, number: 1)
+    let url = store.url(for: sticker)
+    let data = try #require(try renderer().image(for: .original).pngData())
+    try data.write(to: url)
+    let first = try await StickerPack().refreshed(from: store)
+    let revision = try #require(first.modifiedDate(for: sticker))
+    try data.write(to: store.url(for: SavedSticker(finish: .original, number: 2)))
+    let unchanged = try await first.refreshed(from: store)
+    #expect(unchanged.modifiedDate(for: sticker) == revision)
+    let animation = try await StickerAnimation.render(animationSource(lines), finish: .original)
+    try animation.png.write(to: url)
+    try FileManager.default.setAttributes([.modificationDate: revision.addingTimeInterval(5)], ofItemAtPath: url.path)
+    let changed = try await unchanged.refreshed(from: store)
+    #expect(changed.modifiedDate(for: sticker) != revision)
+    #expect(changed.isAnimated(sticker))
   }
 
   @Test func animationIsBoundedCancellableAndCanRecover() async throws {
@@ -435,15 +502,26 @@ struct StickerTests {
   @Test func excessiveAnimationInputCanStillBeRenderedAsAStill() async throws {
     let many = try animationSource(Array(repeating: lines[0], count: StickerAnimation.maximumStrokes + 1))
     let dense = try animationSource([PathData(points: Array(repeating: .zero, count: 24_001))])
-    let padded = Doodle(drawingData: many.drawingData + Data(repeating: 32, count: 2_000_001))
-    let large = try #require(StickerSource(doodles: [padded], index: 0, ink: .blue))
-    for source in [many, dense, large] {
+    for source in [many, dense] {
       await #expect(throws: StickerAnimation.Failure.tooComplex) {
         try await StickerAnimation.render(source, finish: .original)
       }
     }
     let previews = try await StickerPreviews.render(many)
     #expect(previews.images.count == StickerFinish.allCases.count)
+  }
+
+  @Test func animationAcceptsExactlyTwoMillionSourceBytes() async throws {
+    let data = try JSONEncoder().encode(lines)
+    func paddedSource(bytes: Int) throws -> StickerSource {
+      let padded = Doodle(drawingData: data + Data(repeating: 32, count: bytes - data.count))
+      return try #require(StickerSource(doodles: [padded], index: 0, ink: .blue))
+    }
+    let accepted = try await StickerAnimation.render(paddedSource(bytes: 2_000_000), finish: .original)
+    #expect(accepted.frames.count == lines.count)
+    await #expect(throws: StickerAnimation.Failure.tooComplex) {
+      try await StickerAnimation.render(paddedSource(bytes: 2_000_001), finish: .original)
+    }
   }
 
   @Test func autoplayUsesMotionAndSceneAtReadiness() async throws {

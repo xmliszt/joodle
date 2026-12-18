@@ -3,8 +3,8 @@ import SwiftUI
 struct StickerThumbnail: View {
   let url: URL
   let finish: StickerFinish
-  let reloadID: Int
-  let onFailure: () -> Void
+  let retryID: Int
+  let onLoad: (Bool) -> Void
   @State private var poster: StickerPoster?
   @State private var failed = false
 
@@ -20,15 +20,14 @@ struct StickerThumbnail: View {
           ProgressView()
         }
       }
-      .task(id: reloadID) {
+      .task(id: retryID) {
+        guard poster == nil else { return }
         failed = false
         let result = await StickerPoster.load(url: url, finish: finish)
         guard !Task.isCancelled else { return }
         poster = result
-        if result == nil {
-          failed = true
-          onFailure()
-        }
+        failed = result == nil
+        onLoad(result != nil)
       }
   }
 }

@@ -17,6 +17,10 @@ struct StickerPack {
   private(set) var stickers: [MSSticker] = []
   private(set) var status: Status = .failed
 
+  func modifiedDate(for sticker: SavedSticker) -> Date? {
+    cache[sticker.filename]?.modified
+  }
+
   func isAnimated(_ sticker: SavedSticker) -> Bool {
     cache[sticker.filename]?.animated == true
   }
