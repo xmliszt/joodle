@@ -896,7 +896,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "On vérifie si l’autocollant peut être animé…"
+            "value" : "Vérification de la possibilité d’animer l’autocollant…"
           }
         },
         "ja" : {
@@ -1422,7 +1422,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "アニメ"
+            "value" : "動く"
           }
         },
         "ko" : {
@@ -1616,7 +1616,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Maintenez et glissez vers le pack"
+            "value" : "Maintenez appuyé, puis glissez vers le pack"
           }
         },
         "ja" : {
@@ -2336,7 +2336,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Retirer un autocollant de cet appareil ne modifie ni votre dessin ni les messages envoyés."
+            "value" : "Supprimer un autocollant de cet appareil ne modifie ni votre dessin ni les messages envoyés."
           }
         },
         "ja" : {
@@ -2360,13 +2360,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "从此设备移除贴纸不会更改原画或已发送的信息。"
+            "value" : "从此设备删除贴纸不会更改原画或已发送的信息。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "從此裝置移除貼圖不會更改原圖或已傳送的訊息。"
+            "value" : "從此裝置刪除貼圖不會更改原圖或已傳送的訊息。"
           }
         }
       }

@@ -122,14 +122,6 @@ private struct PouchLip: View, Animatable {
         film.closeSubpath()
         context.fill(film, with: .linearGradient(Gradient(colors: [.white.opacity(0.65 * separation), .clear]),
                                                 startPoint: .zero, endPoint: CGPoint(x: 0, y: h * 0.47)))
-        for (x, label) in [(0.106, "joodle"), (0.91, "⌃⌃⌃")] {
-          var stamp = context
-          stamp.translateBy(x: x * w, y: h * 0.055 + rise * StickerMouth.bow(x) * 0.945)
-          stamp.rotate(by: .radians(atan(4 * rise * (1 - 2 * x) / w)))
-          let text = Text(verbatim: label).font(.system(size: w * 0.05, weight: .bold, design: .rounded))
-            .foregroundColor(Color(red: 0.14, green: 0.35, blue: 0.52))
-          stamp.draw(text, at: .zero)
-        }
       }
     }
   }

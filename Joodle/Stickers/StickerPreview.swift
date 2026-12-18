@@ -269,7 +269,7 @@ struct StickerPreview: View {
         Spacer()
         let fill = Self.buttonFill(for: UserPreferences.shared.accentColor, scheme: environment.colorScheme)
         Button { [request = animation] in save(request) } label: {
-          Text(insertion.failed ? "Retry" : "Done")
+          Text(insertion.failed ? "Retry" : "Add")
             .font(.headline).lineLimit(1).minimumScaleFactor(0.6)
             .padding(.horizontal, 20)
             .frame(minWidth: 80, minHeight: 44)
