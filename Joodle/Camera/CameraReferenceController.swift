@@ -45,6 +45,28 @@ extension Notification.Name {
   static let cameraSessionConfigurationDidChange = Notification.Name("CameraSessionConfigurationDidChange")
 }
 
+protocol ReferenceCamera {
+  var position: AVCaptureDevice.Position { get }
+  @MainActor func rotationAngle(for orientation: AVCaptureVideoOrientation) -> CGFloat?
+  @MainActor func previewAngle(in session: AVCaptureSession) -> CGFloat?
+}
+
+extension AVCaptureDevice: ReferenceCamera {
+  @MainActor func rotationAngle(for orientation: AVCaptureVideoOrientation) -> CGFloat? {
+    guard #available(iOS 27, *) else { return nil }
+    let coordinator = AVCaptureDevice.RotationCoordinator(device: self, previewLayer: nil)
+    return coordinator.videoRotationAngleRelative(toDeviceOrientation: orientation)
+  }
+
+  @MainActor func previewAngle(in session: AVCaptureSession) -> CGFloat? {
+    session.connections.first { connection in
+      connection.videoPreviewLayer != nil && connection.inputPorts.contains {
+        ($0.input as? AVCaptureDeviceInput)?.device === self
+      }
+    }?.videoRotationAngle
+  }
+}
+
 final class CameraReferenceController: NSObject, ObservableObject, @unchecked Sendable {
   @Published var position: AVCaptureDevice.Position = .back
   @Published var permissionState: CameraPermissionState = .unknown
@@ -76,7 +98,7 @@ final class CameraReferenceController: NSObject, ObservableObject, @unchecked Se
   private let frameLock = NSLock()
   private struct Frame {
     let buffer: CVPixelBuffer
-    let device: AVCaptureDevice?
+    let device: (any ReferenceCamera)?
     let rotation: CGFloat
   }
   private var latestFrame: Frame?
@@ -265,8 +287,7 @@ final class CameraReferenceController: NSObject, ObservableObject, @unchecked Se
     // Copy the pieces we need into local constants marked nonisolated(unsafe),
     // then reference those inside the dispatched work item.
     nonisolated(unsafe) let buffer = frame.buffer
-    let orientation = Self.frameOrientation(
-      interface: interfaceOrientation, device: frame.device, bufferRotation: frame.rotation)
+    let orientation = frameOrientation(frame, interface: interfaceOrientation)
     let context = self.backdropContext
 
     return await withCheckedContinuation { continuation in
@@ -309,25 +330,14 @@ final class CameraReferenceController: NSObject, ObservableObject, @unchecked Se
   }
 
   @MainActor
-  private static func frameOrientation(
-    interface: UIInterfaceOrientation?, device: AVCaptureDevice?, bufferRotation: CGFloat
-  ) -> CGImagePropertyOrientation {
-    let front = device?.position == .front
-    guard let interface, interface != .unknown else { return front ? .leftMirrored : .right }
-    let angle: CGFloat
-    if #available(iOS 27, *), let device,
-       let orientation = AVCaptureVideoOrientation(rawValue: interface.rawValue) {
-      let coordinator = AVCaptureDevice.RotationCoordinator(device: device, previewLayer: nil)
-      angle = coordinator.videoRotationAngleRelative(toDeviceOrientation: orientation)
-    } else {
-      switch interface {
-      case .landscapeRight: angle = front ? 180 : 0
-      case .landscapeLeft: angle = front ? 0 : 180
-      case .portraitUpsideDown: angle = 270
-      default: angle = 90
-      }
-    }
-    switch Int(angle - bufferRotation + 360) % 360 {
+  private func frameOrientation(_ frame: Frame, interface: UIInterfaceOrientation?) -> CGImagePropertyOrientation {
+    let front = frame.device?.position == .front
+    guard let interface, let device = frame.device,
+          let orientation = AVCaptureVideoOrientation(rawValue: interface.rawValue),
+          let angle = device.rotationAngle(for: orientation) ?? device.previewAngle(in: session)
+    else { return front ? .leftMirrored : .right }
+
+    switch Int(angle - frame.rotation + 360) % 360 {
     case 0: return front ? .upMirrored : .up
     case 90: return front ? .leftMirrored : .right
     case 180: return front ? .downMirrored : .down
@@ -583,7 +593,7 @@ extension CameraReferenceController: AVCaptureVideoDataOutputSampleBufferDelegat
     storeFrame(buffer, device: device, rotation: connection.videoRotationAngle)
   }
 
-  func storeFrame(_ buffer: CVPixelBuffer, device: AVCaptureDevice?, rotation: CGFloat) {
+  func storeFrame(_ buffer: CVPixelBuffer, device: (any ReferenceCamera)?, rotation: CGFloat) {
     frameLock.lock()
     latestFrame = Frame(buffer: buffer, device: device, rotation: rotation)
     frameLock.unlock()
@@ -621,7 +631,7 @@ extension CameraReferenceController: AVCaptureVideoDataOutputSampleBufferDelegat
   /// back as a shrunken photo ringed in white, since the import path treats the
   /// whole image as the frame. Falls back to the un-graded image if the grade
   /// fails.
-  private static func makeCapturedPhotoData(from squareImage: CGImage) -> Data? {
+  static func makeCapturedPhotoData(from squareImage: CGImage) -> Data? {
     let graded = FujifilmFilter.apply(to: squareImage, grade: .classicNegative) ?? squareImage
     let side = CGFloat(min(graded.width, graded.height))
     guard side > 0 else { return nil }

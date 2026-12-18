@@ -34,7 +34,6 @@ struct InteractiveTutorialView: View {
 
     // Scroll state for auto-scrolling to doodle
     @State private var scrollProxy: ScrollViewProxy?
-    @State private var hasScrolledToEntry = false
 
     // Move mode confirmation alert state
     @State private var moveTutorialTargetDate: Date?
@@ -508,7 +507,15 @@ struct InteractiveTutorialView: View {
                                 )
 
                                 // Extra space at bottom for scrolling
-                                Spacer().frame(height: 200)
+                                Spacer().frame(height: isScrubbingStep ? max(200, geometry.size.height) : 200)
+                            }
+                            .onGeometryChange(for: CGSize.self) { $0.size } action: { _ in
+                                guard isTransitionComplete, isScrubbingStep, !isScrubbing else { return }
+                                if mockStore.selectedDateItem == nil {
+                                    scrollToTodayEntry()
+                                } else {
+                                    scrollToSelectedEntry()
+                                }
                             }
                         }
                         .background(Color.backgroundColor)
@@ -537,6 +544,7 @@ struct InteractiveTutorialView: View {
                         },
                         disableDrawingTap: isMoveDrawingStep
                     )
+                    .allowsHitTesting(!isScrubbingStep)
                     .padding(.top, layoutSpec.splitAxis == .horizontal ? layoutContext.safeArea.top : 0)
                     .background(Color.backgroundColor)
                 },
@@ -545,13 +553,7 @@ struct InteractiveTutorialView: View {
                     mockStore.clearSelection()
                 },
                 onPrimarySizeChange: { _ in
-                    // When bottom view appears/resizes, scroll to keep selected entry visible
-                    if isScrubbingStep && mockStore.selectedDateItem == nil {
-                        hasScrolledToEntry = false
-                        scrollToTodayEntry()
-                    } else {
-                        scrollToSelectedEntry()
-                    }
+                    scrollToSelectedEntry()
                 },
                 tutorialMode: true,
                 allowHandleDrag: isGestureHintStep  // Allow dragging during gesture hint steps
@@ -565,6 +567,7 @@ struct InteractiveTutorialView: View {
                 highlightedItemId: highlightedId,
                 entries: mockEntriesToDayEntries()
             )
+            .allowsHitTesting(!isScrubbingStep)
             // On a side-by-side split the header belongs to the grid column.
             .frame(
                 width: layoutSpec.splitAxis == .horizontal
@@ -725,8 +728,7 @@ struct InteractiveTutorialView: View {
     }
 
     private func scrollToTodayEntry() {
-        guard !hasScrolledToEntry else { return }
-        hasScrolledToEntry = true
+        guard !isScrubbing else { return }
 
         let calendar = Calendar.current
         let today = Date()
@@ -741,7 +743,8 @@ struct InteractiveTutorialView: View {
 
     /// Scroll to the currently selected entry (used when bottom view appears)
     private func scrollToSelectedEntry() {
-        guard let selectedItem = mockStore.selectedDateItem, let row = mockStore.gridRow(for: selectedItem.id) else { return }
+        guard !isScrubbing, let selectedItem = mockStore.selectedDateItem,
+              let row = mockStore.gridRow(for: selectedItem.id) else { return }
         withAnimation(.easeInOut(duration: 0.4)) {
             scrollProxy?.scrollTo(row, anchor: .center)
         }
@@ -775,7 +778,6 @@ struct InteractiveTutorialView: View {
         case .navigateToToday:
             // Simulate the effect of double-tapping the center handle
             // Scroll to today's entry and select it
-            hasScrolledToEntry = false
             scrollToTodayEntry()
             // Small delay to let scroll complete, then select today
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
@@ -798,7 +800,6 @@ struct InteractiveTutorialView: View {
                 mockStore.selectedYear = Calendar.current.component(.year, from: Date())
                 mockStore.clearSelection()
             }
-            hasScrolledToEntry = false
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
                 scrollToTodayEntry()
             }
@@ -930,7 +931,6 @@ struct InteractiveTutorialView: View {
             }
             // Re-scroll to today's entry after dismissing the bottom view
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                hasScrolledToEntry = false
                 scrollToTodayEntry()
             }
         }
@@ -1075,8 +1075,9 @@ private struct TutorialCameraAnchor: UIViewRepresentable {
     func makeUIView(context: Context) -> UIView {
         let view = UIView()
         view.isUserInteractionEnabled = false
-        camera.captureOrientation = { [weak view] in
-            view?.window?.windowScene?.effectiveGeometry.interfaceOrientation
+        camera.tutorialScene = { [weak view] in
+            guard let scene = view?.window?.windowScene else { return nil }
+            return (UIDevice.current.userInterfaceIdiom, scene.effectiveGeometry.interfaceOrientation)
         }
         return view
     }

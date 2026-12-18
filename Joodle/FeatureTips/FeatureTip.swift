@@ -54,9 +54,6 @@ struct FeatureTip: Identifiable {
     /// stage (e.g. touching a toggle) also clears the earlier guiding tips.
     let featureKey: String
 
-    /// Localizable message shown in the bubble. `LocalizedStringResource`
-    /// literals are auto-extracted into `Localizable.xcstrings`, matching the
-    /// existing `TooltipBubble` convention.
     let message: LocalizedStringResource
 
     /// Eligibility + positioning strategy. See `FeatureTipBehavior`.

@@ -93,7 +93,6 @@ struct TutorialOverlayView: View {
                                 )
                                 // For scrubbing step, allow all gestures to pass through to the grid
                                 // For other steps, block gestures outside the cutout
-                                .allowsHitTesting(!isScrubbingStep)
                                 .contentShape(
                                     InvertedRoundedRectangle(
                                         cutoutFrame: paddedFrame,
@@ -101,6 +100,7 @@ struct TutorialOverlayView: View {
                                     ),
                                     eoFill: true
                                 )
+                                .allowsHitTesting(!isScrubbingStep)
 
                                 // Pulsing highlight ring
                                 HighlightRing(frame: paddedFrame, cornerRadius: highlightCornerRadius)

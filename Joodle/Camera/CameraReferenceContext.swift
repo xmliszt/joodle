@@ -472,14 +472,15 @@ final class CameraReferenceContext: ObservableObject {
     #endif
   }
 
-  var captureOrientation: () -> UIInterfaceOrientation? = { nil }
+  var tutorialScene: () -> (idiom: UIUserInterfaceIdiom, orientation: UIInterfaceOrientation)? = { nil }
 
   func capture() async {
     // `isCapturing` doubles as the re-entrancy guard: the on-screen shutter, the
     // volume buttons and the Camera Control click all land here, so without it a
     // double-fire could run two full-frame Core Image renders at once.
     guard mode == .live, !isCapturing else { return }
-    let orientation = captureOrientation()
+    let scene = tutorialScene()
+    let orientation = scene?.idiom == .pad ? scene?.orientation : nil
     captureFlashID = UUID()
     #if targetEnvironment(simulator)
     // No camera to capture from — synthesize a placeholder reference photo so
