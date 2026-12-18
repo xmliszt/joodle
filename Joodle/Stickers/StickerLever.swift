@@ -132,9 +132,9 @@ struct StickerLever: View {
   private func endpoint(_ value: Bool) -> some View {
     Button { select(value) } label: {
       Text(value ? "Animated" : "Still")
-        .font(.subheadline.weight(.medium))
+        .font(.subheadline.weight(value == animated ? .bold : .medium))
         .lineLimit(1).minimumScaleFactor(0.55)
-        .foregroundStyle(value == animated ? Color.appAccent : .secondary)
+        .foregroundStyle(value == animated ? Color.primary : .secondary)
         .overlay(alignment: .bottom) {
           if value == animated {
             Capsule().fill(Color.appAccent).frame(width: 20, height: 3).offset(y: 7)

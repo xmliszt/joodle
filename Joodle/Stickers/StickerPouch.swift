@@ -18,6 +18,110 @@ struct StickerPile {
   }
 }
 
+struct StickerMouth {
+  let frame: CGRect
+  static let tilt = -2.0
+  static let rear = -0.035
+  static let front = 0.16
+
+  static func bow(_ fraction: CGFloat) -> CGFloat {
+    4 * fraction * (1 - fraction)
+  }
+
+  private func rotate(_ point: CGPoint, by degrees: Double) -> CGPoint {
+    point.applying(CGAffineTransform(translationX: frame.midX, y: frame.midY)
+      .rotated(by: degrees * .pi / 180)
+      .translatedBy(x: -frame.midX, y: -frame.midY))
+  }
+
+  func center(at fraction: CGFloat = 0.5) -> CGPoint {
+    let depth = (Self.front + Self.rear) / 2 * Self.bow(fraction)
+    return rotate(CGPoint(x: frame.minX + fraction * frame.width, y: frame.minY + frame.height * depth), by: Self.tilt)
+  }
+
+  func approaches(_ point: CGPoint) -> Bool {
+    let height = frame.height * 0.25
+    return !frame.isEmpty && CGRect(x: frame.minX, y: frame.minY - height / 2, width: frame.width, height: height * 1.6)
+      .contains(rotate(point, by: -Self.tilt))
+  }
+
+  func contains(_ point: CGPoint) -> Bool {
+    guard !frame.isEmpty else { return false }
+    let local = rotate(point, by: -Self.tilt)
+    let x = (local.x - frame.minX) / frame.width
+    guard x > 0.035, x < 0.965 else { return false }
+    let depth = frame.height * Self.bow(x)
+    return local.y > frame.minY + depth * Self.rear && local.y < frame.minY + depth * Self.front
+  }
+}
+
+private struct PouchLip: View, Animatable {
+  var separation: CGFloat
+  let front: Bool
+
+  var animatableData: CGFloat {
+    get { separation }
+    set { separation = newValue }
+  }
+
+  var body: some View {
+    GeometryReader { proxy in
+      let padding = proxy.size.height * 0.05
+      film(size: proxy.size, padding: padding)
+        .frame(height: proxy.size.height + padding)
+        .offset(y: -padding)
+    }
+  }
+
+  private func film(size: CGSize, padding: CGFloat) -> some View {
+    Canvas { context, _ in
+      context.translateBy(x: 0, y: padding)
+      let w = size.width
+      let h = size.height
+      let rise = separation * h * (front ? StickerMouth.front : StickerMouth.rear)
+      func edge(_ y: CGFloat) -> Path {
+        Path { path in
+          path.move(to: CGPoint(x: 0, y: y))
+          path.addQuadCurve(to: CGPoint(x: w, y: y), control: CGPoint(x: w / 2, y: y + 2 * rise * (1 - y / h)))
+        }
+      }
+      let image = context.resolve(Image(decorative: "StickerPlastic"))
+      let strips = separation == 0 ? 1 : 128
+      for i in 0..<strips {
+        let x = CGFloat(i) / CGFloat(strips)
+        let top = rise * StickerMouth.bow(x + 0.5 / CGFloat(strips))
+        var slice = context
+        slice.clip(to: Path(CGRect(x: x * w, y: -h * 0.05, width: w / CGFloat(strips), height: h * 1.05)),
+                   style: FillStyle(antialiased: false))
+        slice.draw(image, in: CGRect(x: 0, y: top, width: w, height: h - top))
+      }
+      let gloss = GraphicsContext.Shading.linearGradient(
+        Gradient(colors: [.white, .white.opacity(0.32), .white, .white.opacity(0.5), .white]),
+        startPoint: .zero, endPoint: CGPoint(x: w, y: 0))
+      context.stroke(edge(0), with: .color(.blue.opacity(0.16 * separation)), lineWidth: 4)
+      context.stroke(edge(0), with: gloss, lineWidth: 2.2)
+      context.stroke(edge(h * 0.102), with: .color(.blue.opacity(0.58)), lineWidth: 1.6)
+      context.stroke(edge(h * 0.112), with: gloss, lineWidth: 1.4)
+      if front {
+        var film = edge(0)
+        film.addLine(to: CGPoint(x: w, y: h))
+        film.addLine(to: CGPoint(x: 0, y: h))
+        film.closeSubpath()
+        context.fill(film, with: .linearGradient(Gradient(colors: [.white.opacity(0.65 * separation), .clear]),
+                                                startPoint: .zero, endPoint: CGPoint(x: 0, y: h * 0.47)))
+        for (x, label) in [(0.106, "joodle"), (0.91, "⌃⌃⌃")] {
+          var stamp = context
+          stamp.translateBy(x: x * w, y: h * 0.055 + rise * StickerMouth.bow(x) * 0.945)
+          stamp.rotate(by: .radians(atan(4 * rise * (1 - 2 * x) / w)))
+          let text = Text(verbatim: label).font(.system(size: w * 0.05, weight: .bold, design: .rounded))
+            .foregroundColor(Color(red: 0.14, green: 0.35, blue: 0.52))
+          stamp.draw(text, at: .zero)
+        }
+      }
+    }
+  }
+}
+
 struct StickerPouch: View {
   let open: Bool
   let settled: Bool
@@ -50,15 +154,10 @@ struct StickerPouch: View {
       .clipped()
       .shadow(color: .black.opacity(0.13), radius: 7, y: 6)
       .animation(moving ? .spring(duration: 0.36, bounce: 0.21) : nil, value: gravity)
-      .overlay(alignment: .top) {
-        if open && !reduceMotion {
-          Ellipse()
-            .fill(LinearGradient(colors: [.gray, .black.opacity(0.76), .blue.opacity(0.25)], startPoint: .top, endPoint: .bottom))
-            .stroke(.white.opacity(0.92), lineWidth: 2)
-            .frame(height: h * 0.14)
-            .offset(y: -h * 0.055)
-            .transition(.scale(scale: 0.1, anchor: .center).combined(with: .opacity))
-        }
+      .overlay {
+        PouchLip(separation: open && !reduceMotion ? 1 : 0, front: false)
+          .opacity(open && !reduceMotion ? 0.95 : 0)
+          .animation(reduceMotion ? nil : .smooth(duration: 0.17), value: open)
       }
       .overlay {
         if moving {
@@ -81,31 +180,15 @@ struct StickerSeal: View {
     GeometryReader { proxy in
       let w = proxy.size.width
       let h = proxy.size.height
-      let top = open ? h * 0.075 : 0
-      ZStack(alignment: .top) {
-        Image(decorative: "StickerPlastic").resizable()
+      ZStack {
+        PouchLip(separation: open ? 1 : 0, front: true)
+          .animation(.smooth(duration: 0.17), value: open)
         RadialGradient(colors: [.white.opacity(0.29), .clear],
                        center: StickerPile(gravity: moving ? gravity : .zero).highlight,
                        startRadius: 0, endRadius: w * 0.45)
-        HStack {
-          Text(verbatim: "joodle").font(.system(size: w * 0.054, weight: .bold, design: .rounded)).accessibilityHidden(true)
-          Spacer()
-          HStack(spacing: 2) {
-            ForEach(0..<3, id: \.self) { _ in
-              Image(systemName: "chevron.up").font(.system(size: w * 0.03, weight: .bold)).accessibilityHidden(true)
-            }
-          }
-        }
-        .padding(.horizontal, w * 0.04)
-        .frame(height: h * 0.102)
-        .foregroundStyle(Color(red: 0.14, green: 0.35, blue: 0.52))
-        .overlay(alignment: .bottom) {
-          Rectangle().fill(.blue.opacity(0.6)).frame(height: 1.5).padding(.horizontal, 4)
-        }
         if moving { PouchMotion(gravity: $gravity) }
       }
-      .frame(width: w, height: h - top)
-      .offset(y: top)
+      .frame(width: w, height: h)
     }
     .accessibilityElement(children: .ignore)
     .accessibilityHidden(true)

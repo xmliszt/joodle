@@ -748,6 +748,89 @@ struct StickerTests {
     }
   }
 
+  @Test func dropRequiresAnActiveLiftInsideTheRotatedSeam() throws {
+    let mouth = StickerMouth(frame: CGRect(x: 64, y: 95, width: 280, height: 330))
+    let point = mouth.center()
+    let air = CGPoint(x: point.x, y: mouth.frame.minY - 20)
+    let side = CGPoint(x: mouth.frame.maxX + 4, y: point.y)
+    #expect(mouth.approaches(air))
+    #expect(!mouth.contains(air))
+    #expect(!mouth.contains(side))
+    #expect(!mouth.contains(CGPoint(x: point.x, y: mouth.frame.midY)))
+    #expect(!StickerMouth(frame: .zero).contains(.zero))
+    #expect(mouth.contains(mouth.center(at: 0.76)))
+    #expect(mouth.contains(mouth.center(at: 0.24)))
+    #expect(mouth.center(at: 0.24).y > mouth.center(at: 0.76).y)
+    let container = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    let preferences = try #require(UserDefaults(suiteName: container.lastPathComponent))
+    defer {
+      preferences.removePersistentDomain(forName: container.lastPathComponent)
+      try? FileManager.default.removeItem(at: container)
+    }
+    let store = try StickerCollection(container: container)
+    let image = try renderer().image(for: .original)
+    let preview = StickerAnimationPreview()
+    var insertion = StickerInsertion()
+    func release(_ location: CGPoint?) {
+      insertion.save(preview, trigger: .release(location, mouth), image: image, store: { store }, preferences: preferences)
+    }
+    for miss in [air, side, nil] {
+      insertion.lift(preview)
+      release(miss)
+      #expect(insertion.phase == .editing)
+      #expect(!insertion.failed)
+      #expect(insertion.addition == nil)
+    }
+    insertion.lift(preview)
+    insertion.cancel()
+    release(point)
+    #expect(try store.stickers().isEmpty)
+    insertion.lift(preview)
+    release(point)
+    release(point)
+    insertion.save(preview, image: image, store: { store }, preferences: preferences)
+    #expect(try store.stickers().count == 1)
+    let id = try #require(insertion.addition?.sticker.id)
+    for phase in [ScenePhase.inactive, .background] {
+      #expect(insertion.feedbackID(visible: true, scenePhase: phase) == nil)
+      insertion.cancel()
+      #expect(insertion.phase == .flying)
+    }
+    #expect(insertion.feedbackID(visible: false, scenePhase: .active) == nil)
+    #expect(insertion.feedbackID(visible: true, scenePhase: .active) == id)
+  }
+
+  @Test func compactTipOnlyCountsVisibleVisits() {
+    var tip = StickerTip()
+    #expect(!tip.fits(available: 250, visits: 2))
+    #expect(tip.present(visible: false, visits: 2) == 2)
+    #expect(tip.fits(available: 350, visits: 2))
+    #expect(tip.present(visible: true, visits: 2) == 3)
+    #expect(tip.fits(available: 700, visits: 3))
+    #expect(tip.present(visible: true, visits: 3) == 3)
+    #expect(!StickerTip().fits(available: 700, visits: 3))
+  }
+
+  @Test func curlFacesAndAnchorsFollowTheCurrentSpread() {
+    let phone = StickerPages(stickers: 19, page: 3, spread: false)
+    #expect(phone.firstFace == 6)
+    #expect(phone.contentIndex(face: 6) == 3)
+    #expect(phone.contentIndex(face: 5) == nil)
+    #expect(phone.contentIndex(face: 7) == nil)
+    let wide = StickerPages(stickers: 19, page: 3, spread: true)
+    #expect(wide.firstFace == 2)
+    #expect(wide.contentIndex(face: 2) == 2)
+    #expect(wide.contentIndex(face: 3) == 3)
+    let spread = CGRect(x: 22, y: 84, width: 900, height: 620)
+    let right = StickerPageLayout.anchor(index: 18, pages: wide, book: spread)
+    #expect(abs(right.midX - (spread.midX + 450 * 0.27)) < 0.001)
+    #expect(abs(right.midY - (spread.minY + spread.height * 0.18)) < 0.001)
+    let single = CGRect(x: 24, y: 70, width: 400, height: 660)
+    let rotated = StickerPageLayout.anchor(index: 18, pages: phone, book: single)
+    #expect(abs(rotated.midX - (single.minX + single.width * 0.27)) < 0.001)
+    #expect(abs(rotated.midY - (single.minY + single.height * 0.18)) < 0.001)
+  }
+
   @Test func insertionKeepsLiftIntentAcrossFailurePreflightAndRepeatedRelease() async throws {
     let source = try animationSource(lines)
     let images = try await StickerPreviews.render(source)
@@ -769,7 +852,21 @@ struct StickerTests {
     let result = await preview.check(source)
     preview.complete(result, for: preview.id)
     let animated = try #require(preview.selected)
-    insertion.save(preview, image: image, store: { try StickerCollection(container: nil) }, preferences: preferences)
+    let mouth = StickerMouth(frame: CGRect(x: 20, y: 40, width: 240, height: 260))
+    let release = StickerInsertion.Trigger.release(mouth.center(), mouth)
+    #expect(insertion.controls(preview).eligibility == nil)
+    insertion.save(preview, trigger: release, image: image,
+                   store: { try StickerCollection(container: nil) }, preferences: preferences)
+    #expect(insertion.controls(preview).ready)
+    #expect(insertion.selection?.ready == false)
+    var rejected = StickerAnimationPreview(finish: .comic, enabled: true)
+    var limited = StickerInsertion()
+    limited.lift(rejected)
+    limited.save(rejected, trigger: release, image: image,
+                 store: { try StickerCollection(container: nil) }, preferences: preferences)
+    rejected.complete(.failure(.tooComplex), for: rejected.id)
+    #expect(limited.controls(rejected).unavailableRequest == rejected.id)
+    #expect(limited.selection?.ready == false)
     #expect(insertion.failed)
     #expect(insertion.addition == nil)
     #expect(try store.stickers().isEmpty)

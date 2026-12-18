@@ -63,23 +63,47 @@ struct StickerDragCue: View {
 
   var body: some View {
     TimelineView(.animation(minimumInterval: 1 / 9, paused: !moving)) { timeline in
-      Canvas { context, _ in
+      Canvas { context, contextSize in
         let phase = moving ? timeline.date.timeIntervalSinceReferenceDate * 5 : 0
         let side = min(sticker.width, sticker.height)
         let first = CGPoint(x: wide ? label.minX - 14 : label.maxX + 6, y: label.midY - 2)
-        let seal = wide
-          ? CGPoint(x: pouch.maxX - pouch.width * 0.28, y: pouch.minY + 4)
-          : CGPoint(x: pouch.maxX - 3, y: pouch.maxY - 43)
+        let seal = StickerMouth(frame: pouch).center(at: wide ? 0.72 : 0.76)
         let second = CGPoint(x: wide ? label.maxX + 10 : max(label.minX + 8, label.midX - 88), y: label.maxY - 5)
         let tip = CGPoint(x: sticker.midX - side * 0.15, y: sticker.midY - side * 0.4)
         for (start, end) in [(first, seal), (second, tip)] {
-          let path = arrow(start: start, end: end, phase: phase)
+          let path = !wide && end == seal && pouch.maxX >= start.x
+            ? pouchArrow(start: start, end: end, phase: phase, right: contextSize.width - 11)
+            : arrow(start: start, end: end, phase: phase)
           context.stroke(path, with: .color(.primary.opacity(0.85)),
                          style: StrokeStyle(lineWidth: 2.15, lineCap: .round, lineJoin: .round))
         }
       }
     }
     .accessibilityHidden(true).allowsHitTesting(false)
+  }
+
+  private func pouchArrow(start: CGPoint, end: CGPoint, phase: Double, right: CGFloat) -> Path {
+    let space = min(72, right - pouch.maxX)
+    let x = pouch.maxX + space * 0.55
+    let y = start.y - pouch.height * 0.43 + 2 * sin(phase)
+    let r = min(14, space * 0.20, pouch.height / 12) + cos(phase)
+    var path = Path()
+    path.move(to: start)
+    path.addCurve(to: CGPoint(x: x, y: y),
+                  control1: CGPoint(x: x + 2 * r, y: start.y),
+                  control2: CGPoint(x: x + 2 * r, y: y + 3 * r))
+    path.addCurve(to: CGPoint(x: x - 1.8 * r, y: y + 0.45 * r),
+                  control1: CGPoint(x: x - r, y: y - 1.3 * r),
+                  control2: CGPoint(x: x - 2.2 * r, y: y - 0.55 * r))
+    path.addCurve(to: CGPoint(x: x, y: y),
+                  control1: CGPoint(x: x - 1.48 * r, y: y + 1.4 * r),
+                  control2: CGPoint(x: x - 0.49 * r, y: y + r))
+    path.addCurve(to: end, control1: CGPoint(x: x + 2 * r, y: y - 4 * r),
+                  control2: CGPoint(x: x + r, y: end.y - min(54, pouch.height * 0.19)))
+    path.addLine(to: CGPoint(x: end.x + 9, y: end.y - 10))
+    path.move(to: end)
+    path.addLine(to: CGPoint(x: end.x + 13, y: end.y + 3))
+    return path
   }
 
   private func arrow(start: CGPoint, end: CGPoint, phase: Double) -> Path {

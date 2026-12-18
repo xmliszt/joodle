@@ -15,10 +15,40 @@ struct StickerPages: Equatable {
   var previous: Int? { first > 0 ? first - stride : nil }
   var next: Int? { first + stride < count ? first + stride : nil }
 
+  var firstFace: Int { first * 2 / stride }
+  var faceCount: Int { (count + stride - 1) / stride * 2 }
+
+  func contentIndex(face: Int) -> Int? {
+    guard face >= 0, face < faceCount else { return nil }
+    if stride == 1 { return face.isMultiple(of: 2) ? face / 2 : nil }
+    return face < count ? face : nil
+  }
+
   var label: String {
     let start = (first + 1).formatted()
     let range = stride == 2 && first + 1 < count ? "\(start) – \((first + 2).formatted())" : start
     return String(localized: "\(range) of \(count)")
+  }
+}
+
+struct StickerPageLayout {
+  let size: CGSize
+
+  var side: CGFloat { min(size.width * 0.435, size.height * 0.30) }
+
+  func center(slot: Int) -> CGPoint {
+    let column = slot.isMultiple(of: 2) ? 0.27 : 0.73
+    let row = [0.18, 0.19, 0.48, 0.5, 0.79, 0.8][slot]
+    return CGPoint(x: size.width * column, y: size.height * row)
+  }
+
+  static func anchor(index: Int, pages: StickerPages, book: CGRect) -> CGRect {
+    let layout = StickerPageLayout(size: CGSize(width: book.width / CGFloat(pages.stride), height: book.height))
+    let column = index / StickerPages.capacity - pages.first
+    let point = layout.center(slot: index % StickerPages.capacity)
+    let x = book.minX + CGFloat(column) * layout.size.width + point.x
+    return CGRect(x: x - layout.side / 2, y: book.minY + point.y - layout.side / 2,
+                  width: layout.side, height: layout.side).intersection(book)
   }
 }
 
@@ -61,6 +91,7 @@ struct StickerBinding: View {
 struct StickerBook<Content: View>: UIViewControllerRepresentable {
   let pages: StickerPages
   @Binding var page: Int
+  @Binding var obscured: Bool
   @ViewBuilder let content: (Int) -> Content
 
   func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -69,10 +100,11 @@ struct StickerBook<Content: View>: UIViewControllerRepresentable {
     let spine: UIPageViewController.SpineLocation = pages.stride == 2 ? .mid : .min
     let book = UIPageViewController(transitionStyle: .pageCurl, navigationOrientation: .horizontal,
                                     options: [.spineLocation: spine.rawValue])
-    book.isDoubleSided = pages.stride == 2
+    book.isDoubleSided = true
     book.delegate = context.coordinator
     book.dataSource = context.coordinator
-    book.setViewControllers(context.coordinator.controllers, direction: .forward, animated: false)
+    let visible = context.coordinator.controllers.prefix(pages.stride)
+    book.setViewControllers(Array(visible), direction: .forward, animated: false)
     for gesture in book.gestureRecognizers where gesture is UITapGestureRecognizer {
       gesture.isEnabled = false
     }
@@ -93,27 +125,39 @@ struct StickerBook<Content: View>: UIViewControllerRepresentable {
   @MainActor
   final class Coordinator: NSObject, UIPageViewControllerDataSource, UIPageViewControllerDelegate {
     var parent: StickerBook
-    private var turning = false
+    private var turning = false {
+      didSet {
+        DispatchQueue.main.async { [weak self] in
+          guard let self else { return }
+          parent.obscured = turning
+        }
+      }
+    }
 
     init(_ parent: StickerBook) { self.parent = parent }
 
     var controllers: [UIViewController] {
       let pages = parent.pages
-      return (pages.first..<(pages.first + pages.stride)).map(controller)
+      return [controller(pages.firstFace), controller(pages.firstFace + 1)]
     }
 
     private func controller(_ index: Int) -> UIViewController {
-      let page = UIHostingController(rootView: parent.content(index))
+      let page: UIViewController
+      if let contentIndex = parent.pages.contentIndex(face: index) {
+        page = UIHostingController(rootView: parent.content(contentIndex))
+      } else {
+        page = UIHostingController(rootView: StickerPaper())
+      }
       page.view.tag = index
       page.view.backgroundColor = .clear
       return page
     }
 
     func display(_ book: UIPageViewController) {
-      guard !turning, let current = book.viewControllers?.first?.view.tag, current != parent.pages.first else { return }
+      guard !turning, let current = book.viewControllers?.first?.view.tag, current != parent.pages.firstFace else { return }
       turning = true
       book.view.isUserInteractionEnabled = false
-      book.setViewControllers(controllers, direction: current < parent.pages.first ? .forward : .reverse,
+      book.setViewControllers(controllers, direction: current < parent.pages.firstFace ? .forward : .reverse,
                               animated: true) { [weak self, weak book] _ in
         guard let self, let book else { return }
         book.view.isUserInteractionEnabled = true
@@ -129,9 +173,7 @@ struct StickerBook<Content: View>: UIViewControllerRepresentable {
 
     func pageViewController(_ book: UIPageViewController, viewControllerAfter page: UIViewController) -> UIViewController? {
       let index = page.view.tag + 1
-      let pages = parent.pages
-      let end = pages.count + (pages.stride == 2 && !pages.count.isMultiple(of: 2) ? 1 : 0)
-      return index < end ? controller(index) : nil
+      return index < parent.pages.faceCount ? controller(index) : nil
     }
 
     func pageViewController(_ book: UIPageViewController, willTransitionTo pending: [UIViewController]) {
@@ -141,7 +183,7 @@ struct StickerBook<Content: View>: UIViewControllerRepresentable {
     func pageViewController(_ book: UIPageViewController, didFinishAnimating finished: Bool,
                             previousViewControllers: [UIViewController], transitionCompleted completed: Bool) {
       turning = false
-      if completed, let first = book.viewControllers?.first?.view.tag { parent.page = first }
+      if completed, let first = book.viewControllers?.first?.view.tag { parent.page = first / 2 * parent.pages.stride }
       else { display(book) }
     }
   }

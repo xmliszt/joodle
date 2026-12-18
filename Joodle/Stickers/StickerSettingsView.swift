@@ -10,12 +10,22 @@ struct StickerSettingsView: View {
   @State private var collection: StickerCollection?
   @State private var pending: SavedSticker?
   @State private var share: StickerShare?
-  @State private var shareBounds = CGRect.zero
+  @State private var sharedID: UUID?
+  @State private var bookBounds = CGRect.zero
+  @State private var obscured = false
   @State private var shareFailed = false
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.layoutContext) private var layoutContext
   @State private var page = 0
   @State private var revision = UUID()
+
+  private var shareBounds: CGRect {
+    guard let sharedID, let stickers = pack?.savedStickers,
+          let index = stickers.firstIndex(where: { $0.id == sharedID }) else { return bookBounds }
+    let pages = StickerPages(stickers: stickers.count, page: page, spread: bookBounds.width > bookBounds.height)
+    let anchor = StickerPageLayout.anchor(index: index, pages: pages, book: bookBounds)
+    return anchor.isEmpty ? bookBounds : anchor
+  }
 
   var body: some View {
     GeometryReader { proxy in
@@ -53,12 +63,13 @@ struct StickerSettingsView: View {
                   page = (delta.width < 0 ? pages.next : pages.previous) ?? pages.first
                 })
               } else {
-                StickerBook(pages: pages, page: $page) { index in
+                StickerBook(pages: pages, page: $page, obscured: $obscured) { index in
                   paper(index, pages: pages, pack: pack, collection: collection)
                 }
                 .id(revision)
                 .id(retryID)
                 .id(wide)
+                .onDisappear { obscured = false }
               }
             } else {
               StickerPaper()
@@ -88,7 +99,11 @@ struct StickerSettingsView: View {
             .background(Color(red: 0.14, green: 0.33, blue: 0.59), in: RoundedRectangle(cornerRadius: 14).inset(by: -6))
             .shadow(color: .black.opacity(0.24), radius: 12, y: 9)
           }
-          .overlay { StickerBinding(spread: wide && pack?.savedStickers.isEmpty == false) }
+          .overlay {
+            StickerBinding(spread: wide && pack?.savedStickers.isEmpty == false)
+              .opacity(obscured ? 0 : 1)
+          }
+          .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("stickerBook")) } action: { bookBounds = $0 }
           .position(x: space.size.width / 2, y: space.size.height / 2)
         }
         HStack(spacing: 24) {
@@ -104,6 +119,7 @@ struct StickerSettingsView: View {
       .padding(.vertical, 8)
       .onChange(of: pages) { page = pages.first }
     }
+    .coordinateSpace(name: "stickerBook")
     .background(StickerSurface())
     .task(id: reloadID) { await load() }
     .onReceive(NotificationCenter.default.publisher(for: .stickerCollectionDidChange)) { _ in reload() }
@@ -165,17 +181,13 @@ struct StickerSettingsView: View {
         GeometryReader { proxy in
           let width = proxy.size.width
           let height = proxy.size.height
-          let side = min(width * 0.435, height * 0.30)
+          let layout = StickerPageLayout(size: proxy.size)
           let stickers = pack.savedStickers.dropFirst(index * StickerPages.capacity).prefix(StickerPages.capacity)
           ForEach(Array(stickers.enumerated()), id: \.element.id) { slot, sticker in
-            let column = slot.isMultiple(of: 2) ? 0.27 : 0.73
-            let row = [0.18, 0.19, 0.48, 0.5, 0.79, 0.8][slot]
-            GeometryReader { tileProxy in
-              tile(sticker, in: collection, bounds: tileProxy.frame(in: .global))
-            }
-            .frame(width: side, height: side)
-            .rotationEffect(.degrees([-7, 9, -13, 7, -8, 9][slot]))
-            .position(x: width * column, y: height * row)
+            tile(sticker, in: collection)
+              .frame(width: layout.side, height: layout.side)
+              .rotationEffect(.degrees([-7, 9, -13, 7, -8, 9][slot]))
+              .position(layout.center(slot: slot))
           }
           if index < pages.count {
             Text((index + 1).formatted()).font(.system(size: 14, weight: .medium))
@@ -190,10 +202,10 @@ struct StickerSettingsView: View {
     pack?.isAnimated(sticker) == true ? String(localized: "Animated sticker") : String(localized: "Still sticker")
   }
 
-  private func tile(_ sticker: SavedSticker, in collection: StickerCollection, bounds: CGRect) -> some View {
+  private func tile(_ sticker: SavedSticker, in collection: StickerCollection) -> some View {
     func presentShare() {
       do {
-        shareBounds = bounds
+        sharedID = sticker.id
         share = try StickerShare(sticker, from: collection)
       } catch {
         shareFailed = true

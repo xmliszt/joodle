@@ -1,11 +1,38 @@
 import SwiftUI
 
+struct StickerTip {
+  private(set) var shown = false
+
+  func fits(available: CGFloat, visits: Int) -> Bool {
+    (shown || visits < 3) && available >= 280
+  }
+
+  mutating func present(visible: Bool, visits: Int) -> Int {
+    guard visible, !shown, visits < 3 else { return visits }
+    shown = true
+    return visits + 1
+  }
+}
+
 struct StickerInsertion {
+  enum Trigger {
+    case add
+    case release(CGPoint?, StickerMouth)
+  }
+
   enum Phase { case editing, lifting, flying, inserting, settled }
   private(set) var phase = Phase.editing
   private(set) var addition: StickerAddition?
   private(set) var failed = false
   private(set) var selection: StickerAnimationPreview?
+
+  func controls(_ live: StickerAnimationPreview) -> StickerAnimationPreview {
+    phase == .lifting ? selection ?? live : live
+  }
+
+  func feedbackID(visible: Bool, scenePhase: ScenePhase) -> UUID? {
+    visible && scenePhase == .active ? addition?.sticker.id : nil
+  }
 
   mutating func lift(_ request: StickerAnimationPreview) {
     guard phase == .editing else { return }
@@ -19,9 +46,15 @@ struct StickerInsertion {
   }
 
   @MainActor
-  mutating func save(_ request: StickerAnimationPreview, image: UIImage, store: () throws -> StickerCollection,
+  mutating func save(_ request: StickerAnimationPreview, trigger: Trigger = .add, image: UIImage, store: () throws -> StickerCollection,
                      preferences: UserDefaults = .standard) {
-    guard phase == .editing || phase == .lifting else { return }
+    switch trigger {
+    case .add:
+      guard phase == .editing else { return }
+    case let .release(point, mouth):
+      guard phase == .lifting else { return }
+      guard let point, mouth.contains(point) else { cancel(); return }
+    }
     let snapshot = selection ?? request
     guard request.id == snapshot.id else { cancel(); return }
     do {
@@ -56,7 +89,7 @@ struct StickerPreview: View {
   @AppStorage("stickerPackVisits") private var visits = 0
   @Environment(\.layoutContext) private var layoutContext
   @State private var cue = CGRect.zero
-  @State private var showTip: Bool?
+  @State private var tip = StickerTip()
   @State private var hasLifted = false
   @State private var previews: StickerPreviews?
   @State private var animation = StickerAnimationPreview()
@@ -73,7 +106,8 @@ struct StickerPreview: View {
 
   private var active: Bool { previewVisible && scenePhase == .active && insertion.addition == nil }
   private var editing: Bool { active && insertion.phase == .editing }
-  private var cueVisible: Bool { editing && !hasLifted && !insertion.failed && swipe == 0 }
+  private var cueVisible: Bool { previews != nil && editing && !hasLifted && !insertion.failed && swipe == 0 }
+  private var feedbackID: UUID? { insertion.feedbackID(visible: previewVisible, scenePhase: scenePhase) }
   private var finish: StickerFinish { animation.finish }
   private var playbackID: UUID? {
     animation.shouldAutoplay(visible: editing, reduceMotion: reduceMotion, scenePhase: scenePhase) ? animation.id : nil
@@ -97,7 +131,7 @@ struct StickerPreview: View {
       let wide = size.width > size.height && (size.width >= 560 || layoutContext.verticalSizeClass == .compact)
       let layout = wide ? AnyLayout(HStackLayout(spacing: 20)) : AnyLayout(VStackLayout(spacing: 6))
       let available = max(200, size.height - 64)
-      let tipVisible = showTip == true && available > 370
+      let tipVisible = tip.fits(available: available, visits: visits)
       let editorHeight = min(600, wide ? available - (tipVisible ? 42 : 0) : max(min(306, available * 0.71), available * 0.53))
       ZStack {
         VStack(spacing: 8) {
@@ -149,13 +183,7 @@ struct StickerPreview: View {
       .onChange(of: size) { cancel() }
     }
     .background(StickerSurface())
-    .onAppear {
-      previewVisible = true
-      if showTip == nil {
-        showTip = visits < 3
-        if visits < 3 { visits += 1 }
-      }
-    }
+    .onAppear { previewVisible = true }
     .onDisappear { previewVisible = false; cancel() }
     .onChange(of: scenePhase) {
       if scenePhase != .active { cancel() }
@@ -174,7 +202,7 @@ struct StickerPreview: View {
       let result = await request.check(source)
       animation.complete(result, for: request.id)
     }
-    .task(id: insertion.addition?.sticker.id) { await insert() }
+    .task(id: feedbackID) { await insert() }
     .onChange(of: animation.unavailableRequest) { _, request in
       guard request == animation.id, case .failure(let reason) = animation.eligibility else { return }
       UIAccessibility.post(notification: .announcement, argument: reason.message)
@@ -213,6 +241,9 @@ struct StickerPreview: View {
       .padding(.horizontal, 46)
       .opacity(cueVisible ? 0.8 : 0)
       .accessibilityHidden(!cueVisible)
+      .onChange(of: cueVisible, initial: true) {
+        visits = tip.present(visible: cueVisible, visits: visits)
+      }
   }
 
   private var editor: some View {
@@ -235,7 +266,8 @@ struct StickerPreview: View {
       }
       .padding(.horizontal, 20)
       if insertion.failed {
-        Text("Couldn’t add sticker.").font(.caption)
+        Text("Couldn’t add sticker.")
+          .font(.caption).minimumScaleFactor(0.65)
       }
       if let previews, let image = previews.images[finish] {
         carousel(previews, image: image)
@@ -278,7 +310,8 @@ struct StickerPreview: View {
               .frame(width: 52, height: max(44, side * 0.7))
               .contentShape(Rectangle())
           }
-          .accessibilityLabel(adjacent.title)
+          .accessibilityLabel(delta < 0 ? "Previous finish" : "Next finish")
+          .accessibilityValue(adjacent.title)
           .buttonStyle(.plain).disabled(!editing)
           .offset(x: CGFloat(delta) * (w / 2 - 38))
         }
@@ -312,8 +345,8 @@ struct StickerPreview: View {
             if insertion.phase == .lifting { drag = position(point) }
           }, release: { point in
             guard insertion.phase == .lifting else { return }
-            guard let point, target.contains(position(point)), active else { cancel(); return }
-            save(animation)
+            guard active else { cancel(); return }
+            save(animation, trigger: .release(point.map(position), mouth))
           }, swipe: { value in
             guard editing, !reduceMotion else { return }
             withAnimation(value == 0 ? .smooth(duration: 0.18) : nil) {
@@ -336,7 +369,7 @@ struct StickerPreview: View {
           Button(option.title) { select(option) }
         }
       } label: {
-        Label(finish.title, systemImage: "chevron.up.chevron.down")
+        Label(finish.title, systemImage: "chevron.up.chevron.down").foregroundStyle(.primary)
           .lineLimit(1).minimumScaleFactor(0.6).frame(minHeight: 44)
       }
     } else {
@@ -344,8 +377,8 @@ struct StickerPreview: View {
         ForEach(StickerFinish.allCases, id: \.self) { option in
           Button { select(option) } label: {
             Text(option.title)
-              .font(.subheadline.weight(.medium)).lineLimit(1).minimumScaleFactor(0.55)
-              .foregroundStyle(option == finish ? Color.appAccent : .secondary)
+              .font(.subheadline.weight(option == finish ? .bold : .medium)).lineLimit(1).minimumScaleFactor(0.55)
+              .foregroundStyle(option == finish ? Color.primary : .secondary)
               .frame(maxWidth: .infinity, minHeight: 36)
               .background(Color.appAccent.opacity(option == finish ? 0.14 : 0), in: Capsule())
               .frame(minHeight: 44).contentShape(Rectangle())
@@ -359,14 +392,10 @@ struct StickerPreview: View {
 
   @ViewBuilder
   private func controls(_ previews: StickerPreviews) -> some View {
-    switch (insertion.selection ?? animation).eligibility {
+    switch insertion.controls(animation).eligibility {
     case nil:
-      VStack(spacing: 2) {
-        Text("Checking if sticker can be animated…")
-        if animation.enabled { Text((insertion.selection ?? animation).addHint).bold() }
-      }
-      .font(.caption).minimumScaleFactor(0.6)
-      .accessibilityElement(children: .combine)
+      Text("Checking if sticker can be animated…")
+        .font(.caption).minimumScaleFactor(0.6)
     case .failure(let reason):
       Label(reason.message, systemImage: "info.circle")
         .font(.subheadline).minimumScaleFactor(0.6)
@@ -397,15 +426,12 @@ struct StickerPreview: View {
     Haptic.play()
   }
 
-  private var target: CGRect {
-    pouch.isEmpty ? .null : CGRect(x: pouch.minX, y: pouch.minY - 28, width: pouch.width, height: max(60, pouch.height * 0.25) + 28)
-  }
-
-  private var tilt: Double { insertion.phase == .settled && !reduceMotion ? 1 : -2 }
+  private var mouth: StickerMouth { StickerMouth(frame: pouch) }
+  private var tilt: Double { insertion.phase == .settled && !reduceMotion ? 1 : StickerMouth.tilt }
 
   private var open: Bool {
     switch insertion.phase {
-    case .lifting: drag.map(target.contains) ?? false
+    case .lifting: drag.map(mouth.approaches) ?? false
     case .flying, .inserting: true
     default: false
     }
@@ -420,7 +446,7 @@ struct StickerPreview: View {
     let point: CGPoint = switch insertion.phase {
     case .editing: resting
     case .lifting: drag ?? resting
-    case .flying: CGPoint(x: pouch.midX, y: pouch.minY + pouch.height * 0.06)
+    case .flying: mouth.center()
     case .inserting: CGPoint(x: pouch.midX, y: pouch.minY + pouch.height * 0.23)
     case .settled: CGPoint(x: pouch.midX, y: pouch.midY + pouch.height * 0.08)
     }
@@ -442,11 +468,11 @@ struct StickerPreview: View {
     }
   }
 
-  private func save(_ request: StickerAnimationPreview) {
+  private func save(_ request: StickerAnimationPreview, trigger: StickerInsertion.Trigger = .add) {
     guard active, request.id == animation.id, let image = previews?.images[request.finish] else { return }
     let snapshot = insertion.selection ?? request
     withAnimation(reduceMotion ? nil : .smooth(duration: 0.24)) {
-      insertion.save(snapshot, image: image, store: { try StickerCollection() })
+      insertion.save(snapshot, trigger: trigger, image: image, store: { try StickerCollection() })
       drag = nil
     }
     if insertion.failed {
@@ -456,16 +482,21 @@ struct StickerPreview: View {
   }
 
   private func insert() async {
-    guard let addition = insertion.addition else { return }
-    if !reduceMotion {
-      for delay in [230, 155] {
-        try? await Task.sleep(for: .milliseconds(delay))
-        guard !Task.isCancelled else { return }
-        withAnimation(.spring(duration: 0.32, bounce: 0.13)) { insertion.advance() }
+    guard let addition = insertion.addition, feedbackID != nil else { return }
+    while !reduceMotion {
+      let delay: Int
+      switch insertion.phase {
+      case .flying: delay = 250
+      case .inserting: delay = 270
+      case .settled: delay = 480
+      default: return
       }
-      try? await Task.sleep(for: .milliseconds(480))
-      guard !Task.isCancelled else { return }
+      try? await Task.sleep(for: .milliseconds(delay))
+      guard !Task.isCancelled, feedbackID == addition.sticker.id else { return }
+      if insertion.phase == .settled { break }
+      withAnimation(.spring(duration: 0.32, bounce: 0.13)) { insertion.advance() }
     }
+    guard !Task.isCancelled, feedbackID == addition.sticker.id else { return }
     onAdd(addition)
   }
 
