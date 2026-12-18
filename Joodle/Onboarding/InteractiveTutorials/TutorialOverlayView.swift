@@ -11,6 +11,7 @@ import SwiftUI
 
 struct TutorialOverlayView: View {
     @ObservedObject var coordinator: TutorialCoordinator
+    var windowControlsInset: CGFloat = 0
     /// Fired when the user taps the "Next" pill on a tooltip. Hosts are
     /// expected to perform the step's expected state transition (e.g. open
     /// the canvas, enter camera mode) so the next step's anchor has a real
@@ -31,8 +32,10 @@ struct TutorialOverlayView: View {
 
     var body: some View {
         ZStack {
-            overlayContent
-                .opacity(coordinator.isCompleting ? 0 : 1)
+            GeometryReader { safeArea in
+                overlayContent(safeFrame: safeArea.frame(in: .global))
+            }
+            .opacity(coordinator.isCompleting ? 0 : 1)
 
             // Tutorial completion overlay
             if coordinator.showingCompletion {
@@ -51,14 +54,20 @@ struct TutorialOverlayView: View {
     }
 
     @ViewBuilder
-    private var overlayContent: some View {
+    private func overlayContent(safeFrame: CGRect) -> some View {
         GeometryReader { geometry in
+            let origin = geometry.frame(in: .global).origin
+            let localSafeFrame = safeFrame.offsetBy(dx: -origin.x, dy: -origin.y)
+            let bounds = localSafeFrame.divided(
+                atDistance: max(0, windowControlsInset - localSafeFrame.minY), from: .minYEdge
+            ).remainder
             ZStack {
                 if let step = coordinator.currentStep {
                     switch step.highlightAnchor {
                     case .button, .gridEntry, .drawingCanvas, .entryDrawing:
                         // Dimmed overlay with cutout for highlighted element
-                        if let frame = coordinator.getHighlightFrame(for: step.highlightAnchor) {
+                        if let anchor = coordinator.getHighlightFrame(for: step.highlightAnchor) {
+                            let frame = anchor.offsetBy(dx: -origin.x, dy: -origin.y)
                             let paddedFrame = frame.insetBy(
                                 dx: -highlightPadding,
                                 dy: -highlightPadding
@@ -101,7 +110,7 @@ struct TutorialOverlayView: View {
                                     TutorialTooltipView(
                                         tooltip: tooltip,
                                         highlightFrame: frame,
-                                        screenSize: geometry.size,
+                                        bounds: bounds,
                                         onSkip: { (onSkip ?? { coordinator.advance() })() }
                                     )
                                 }
@@ -138,10 +147,9 @@ struct TutorialOverlayView: View {
                             TutorialTooltipView(
                                 tooltip: tooltip,
                                 highlightFrame: nil,
-                                screenSize: geometry.size,
+                                bounds: bounds,
                                 onSkip: { (onSkip ?? { coordinator.advance() })() }
                             )
-                            .offset(y: -64)
                         }
                       }
 
@@ -155,7 +163,7 @@ struct TutorialOverlayView: View {
                             TutorialTooltipView(
                                 tooltip: tooltip,
                                 highlightFrame: nil,
-                                screenSize: geometry.size,
+                                bounds: bounds,
                                 onSkip: { (onSkip ?? { coordinator.advance() })() }
                             )
                         } else {

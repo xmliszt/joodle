@@ -14,10 +14,8 @@ struct InteractiveTutorialView: View {
     // Tutorial state
     @StateObject private var coordinator: TutorialCoordinator
     @StateObject private var mockStore: MockDataStore
+    @Environment(\.layoutContext) private var layoutContext
     @Environment(\.layoutSpec) private var layoutSpec
-    /// Width of the grid panel as the split last reported it; sizes the header
-    /// on a side-by-side split.
-    @State private var gridPanelWidth: CGFloat = 0
 
     // Animation state
     @State private var hasAnimatedIn = false
@@ -30,7 +28,6 @@ struct InteractiveTutorialView: View {
     // View state
     @State private var showDrawingCanvas = false
     @State private var showReminderSheet = false
-    /// Stub camera context — feature is fully gated behind isMockMode and never activates here.
     @StateObject private var tutorialCameraContext = CameraReferenceContext()
     @State private var isScrubbing = false
     @State private var highlightedId: String?
@@ -129,6 +126,10 @@ struct InteractiveTutorialView: View {
         _mockStore = StateObject(wrappedValue: MockDataStore())
     }
 
+    private var windowControlsInset: CGFloat {
+        layoutContext.idiom == .pad ? 44 : 0
+    }
+
     // MARK: - Body
 
     var body: some View {
@@ -171,6 +172,13 @@ struct InteractiveTutorialView: View {
                             // canvas out of band and wedge the flow.
                             dismissOnTapOutside: false
                         )
+                        .transformEnvironment(\.layoutContext) { context in
+                            if context.idiom == .pad && layoutSpec.canvasPlacement == .top {
+                                let tutorialControlsHeight: CGFloat = 120
+                                context.safeArea.top = max(windowControlsInset, context.safeArea.top)
+                                context.safeArea.bottom += tutorialControlsHeight
+                            }
+                        }
 
                         // Gesture-blocking overlay during transition (before tutorial overlay is ready)
                         // This prevents accidental taps on the grid during the scroll animation
@@ -234,6 +242,7 @@ struct InteractiveTutorialView: View {
                         if coordinator.isActive && hasAnimatedIn && !mockStore.isInMoveMode {
                             TutorialOverlayView(
                                 coordinator: coordinator,
+                                windowControlsInset: windowControlsInset,
                                 onSkip: { skipCurrentStep() }
                             )
                             .opacity(overlayOpacity)
@@ -265,6 +274,7 @@ struct InteractiveTutorialView: View {
                 .id(forceRefresh)  // Force view recreation on refresh (standalone mode)
             }
         }
+        .background(TutorialCameraAnchor(camera: tutorialCameraContext))
         .navigationBarBackButtonHidden(true)
         .onAppear {
             setupInitialState()
@@ -312,6 +322,9 @@ struct InteractiveTutorialView: View {
             }
         }
         .onChange(of: coordinator.currentStepIndex) { _, _ in
+            handleStepChange()
+        }
+        .onChange(of: layoutSpec.splitIsResizable) { _, _ in
             handleStepChange()
         }
         // Safety: If bottom view appears during scrubbing step transition, dismiss it and re-scroll
@@ -524,20 +537,26 @@ struct InteractiveTutorialView: View {
                         },
                         disableDrawingTap: isMoveDrawingStep
                     )
+                    .padding(.top, layoutSpec.splitAxis == .horizontal ? layoutContext.safeArea.top : 0)
+                    .background(Color.backgroundColor)
                 },
                 hasBottomView: mockStore.selectedDateItem != nil,
                 onBottomDismissed: {
                     mockStore.clearSelection()
                 },
-                onPrimarySizeChange: { size in
-                    gridPanelWidth = size.width
+                onPrimarySizeChange: { _ in
                     // When bottom view appears/resizes, scroll to keep selected entry visible
-                    scrollToSelectedEntry()
+                    if isScrubbingStep && mockStore.selectedDateItem == nil {
+                        hasScrolledToEntry = false
+                        scrollToTodayEntry()
+                    } else {
+                        scrollToSelectedEntry()
+                    }
                 },
                 tutorialMode: true,
                 allowHandleDrag: isGestureHintStep  // Allow dragging during gesture hint steps
             )
-            .ignoresSafeArea(.container, edges: .bottom)
+            .ignoresSafeArea(.container, edges: layoutSpec.splitAxis == .horizontal ? [.top, .bottom] : .bottom)
 
             // Header - using custom tutorial header that only shows year
             TutorialHeaderView(
@@ -548,8 +567,16 @@ struct InteractiveTutorialView: View {
             )
             // On a side-by-side split the header belongs to the grid column.
             .frame(
-                width: layoutSpec.splitAxis == .horizontal && gridPanelWidth > 0
-                    ? gridPanelWidth : nil)
+                width: layoutSpec.splitAxis == .horizontal
+                    ? layoutSpec.fixedSplitGridWidth(
+                        sharedWidth: max(0, geometry.size.width - layoutSpec.splitHandleThickness),
+                        in: layoutContext)
+                    : nil)
+            .clipShape(UnevenRoundedRectangle(
+                topTrailingRadius: layoutSpec.splitAxis == .horizontal
+                    ? layoutSpec.splitPanelCornerRadii(in: layoutContext).topTrailing : 0,
+                style: .continuous))
+            .ignoresSafeArea(edges: .top)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         // Reminder sheet - using real view with mock store
@@ -1042,6 +1069,21 @@ struct InteractiveTutorialView: View {
     }
 }
 
+private struct TutorialCameraAnchor: UIViewRepresentable {
+    let camera: CameraReferenceContext
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.isUserInteractionEnabled = false
+        camera.captureOrientation = { [weak view] in
+            view?.window?.windowScene?.effectiveGeometry.interfaceOrientation
+        }
+        return view
+    }
+
+    func updateUIView(_ uiView: UIView, context: Context) {}
+}
+
 // MARK: - Tutorial Header View (Year Only)
 
 /// Custom header view for tutorial that only shows year selector (not date)
@@ -1151,7 +1193,6 @@ private struct TutorialHeaderView: View {
             .padding(.bottom, 50)
         }
         .background(headerBackground)
-        .ignoresSafeArea(edges: .top)
     }
 
     private var headerBackground: some View {

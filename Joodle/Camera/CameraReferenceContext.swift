@@ -472,18 +472,22 @@ final class CameraReferenceContext: ObservableObject {
     #endif
   }
 
+  var captureOrientation: () -> UIInterfaceOrientation? = { nil }
+
   func capture() async {
     // `isCapturing` doubles as the re-entrancy guard: the on-screen shutter, the
     // volume buttons and the Camera Control click all land here, so without it a
     // double-fire could run two full-frame Core Image renders at once.
     guard mode == .live, !isCapturing else { return }
+    let orientation = captureOrientation()
     captureFlashID = UUID()
     #if targetEnvironment(simulator)
     // No camera to capture from — synthesize a placeholder reference photo so
     // the "trace over your reference" step is reachable on the simulator.
     isCapturing = true
     resetBackdropTransform()
-    self.backdropImage = Self.makeSimulatorPlaceholderImage(zoom: displayZoomFactor)
+    let rendered = await controller.latestSquareFrame(maxPixelDimension: 1024, interfaceOrientation: orientation)
+    self.backdropImage = rendered?.backdrop ?? Self.makeSimulatorPlaceholderImage(zoom: displayZoomFactor)
     isCapturing = false
     withAnimation(.easeInOut(duration: 0.2)) { self.mode = .idle }
     #else
@@ -500,7 +504,8 @@ final class CameraReferenceContext: ObservableObject {
     // still shows visual feedback rather than a frozen-looking UI.
     let shouldSave = UserPreferences.shared.saveCapturedPhotoToAlbum
     isCapturing = true
-    let rendered = await controller.latestSquareFrame(maxPixelDimension: shouldSave ? 2048 : 1024)
+    let rendered = await controller.latestSquareFrame(
+      maxPixelDimension: shouldSave ? 2048 : 1024, interfaceOrientation: orientation)
     if let rendered {
       resetBackdropTransform()
       self.backdropImage = rendered.backdrop

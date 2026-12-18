@@ -74,11 +74,12 @@ final class CameraReferenceController: NSObject, ObservableObject, @unchecked Se
   private let videoDataOutput = AVCaptureVideoDataOutput()
   private let frameQueue = DispatchQueue(label: "dev.liyuxuan.joodle.camera.frames")
   private let frameLock = NSLock()
-  private var latestPixelBuffer: CVPixelBuffer?
-  /// Camera position of `latestPixelBuffer`, derived from the delivering
-  /// connection so the orientation correction matches the active camera even
-  /// across a flip. Guarded by `frameLock`.
-  private var latestFramePosition: AVCaptureDevice.Position = .back
+  private struct Frame {
+    let buffer: CVPixelBuffer
+    let device: AVCaptureDevice?
+    let rotation: CGFloat
+  }
+  private var latestFrame: Frame?
   private let backdropContext = CIContext(options: [
     .workingColorSpace: CGColorSpace(name: CGColorSpace.sRGB) as Any,
   ])
@@ -172,14 +173,9 @@ final class CameraReferenceController: NSObject, ObservableObject, @unchecked Se
 
   /// The teardown itself. Call on `sessionQueue`.
   private func performStop() {
-    // Detach the frame delegate and release the retained frame BEFORE
-    // stopping: `stopRunning()` blocks until every buffer vended by the
-    // video data output is returned to its pool, so a held `latestPixelBuffer`
-    // would stall the stop — which in turn stalled preview/session teardown
-    // and left the canvas black for seconds on dismiss.
     videoDataOutput.setSampleBufferDelegate(nil, queue: nil)
     frameLock.lock()
-    latestPixelBuffer = nil
+    latestFrame = nil
     frameLock.unlock()
     if session.isRunning {
       session.stopRunning()
@@ -260,20 +256,24 @@ final class CameraReferenceController: NSObject, ObservableObject, @unchecked Se
   /// hundreds of ms on full-resolution back-camera frames (~48 MB at the
   /// `.photo` preset) — runs off-main. Returns nil if no frame has been
   /// delivered yet.
-  func latestSquareFrame(maxPixelDimension: CGFloat) async -> (backdrop: UIImage, square: CGImage)? {
+  @MainActor
+  func latestSquareFrame(
+    maxPixelDimension: CGFloat, interfaceOrientation: UIInterfaceOrientation?
+  ) async -> (backdrop: UIImage, square: CGImage)? {
     guard let frame = grabLatestFrame() else { return nil }
     // Avoid capturing non-Sendable values (like CVPixelBuffer and CIContext) in a @Sendable closure.
     // Copy the pieces we need into local constants marked nonisolated(unsafe),
     // then reference those inside the dispatched work item.
     nonisolated(unsafe) let buffer = frame.buffer
-    let position = frame.position
+    let orientation = Self.frameOrientation(
+      interface: interfaceOrientation, device: frame.device, bufferRotation: frame.rotation)
     let context = self.backdropContext
 
     return await withCheckedContinuation { continuation in
       DispatchQueue.global(qos: .userInitiated).async {
         guard let cg = Self.squareImage(
           from: buffer,
-          position: position,
+          orientation: orientation,
           context: context,
           maxPixelDimension: maxPixelDimension
         ) else {
@@ -302,16 +302,37 @@ final class CameraReferenceController: NSObject, ObservableObject, @unchecked Se
     }
   }
 
-  /// Snapshots the most-recent frame — pixel buffer plus the camera that
-  /// produced it — under the frame lock. Cheap (just a retain), so it's safe to
-  /// call on the main thread; the retained buffer survives a concurrent `stop()`
-  /// clearing `latestPixelBuffer`, letting the expensive render run afterwards
-  /// off-main.
-  private func grabLatestFrame() -> (buffer: CVPixelBuffer, position: AVCaptureDevice.Position)? {
+  private func grabLatestFrame() -> Frame? {
     frameLock.lock()
     defer { frameLock.unlock() }
-    guard let buffer = latestPixelBuffer else { return nil }
-    return (buffer, latestFramePosition)
+    return latestFrame
+  }
+
+  @MainActor
+  private static func frameOrientation(
+    interface: UIInterfaceOrientation?, device: AVCaptureDevice?, bufferRotation: CGFloat
+  ) -> CGImagePropertyOrientation {
+    let front = device?.position == .front
+    guard let interface, interface != .unknown else { return front ? .leftMirrored : .right }
+    let angle: CGFloat
+    if #available(iOS 27, *), let device,
+       let orientation = AVCaptureVideoOrientation(rawValue: interface.rawValue) {
+      let coordinator = AVCaptureDevice.RotationCoordinator(device: device, previewLayer: nil)
+      angle = coordinator.videoRotationAngleRelative(toDeviceOrientation: orientation)
+    } else {
+      switch interface {
+      case .landscapeRight: angle = front ? 180 : 0
+      case .landscapeLeft: angle = front ? 0 : 180
+      case .portraitUpsideDown: angle = 270
+      default: angle = 90
+      }
+    }
+    switch Int(angle - bufferRotation + 360) % 360 {
+    case 0: return front ? .upMirrored : .up
+    case 90: return front ? .leftMirrored : .right
+    case 180: return front ? .downMirrored : .down
+    default: return front ? .rightMirrored : .left
+    }
   }
 
   /// Orients a frame buffer upright (per camera position), center-crops it to a
@@ -320,18 +341,11 @@ final class CameraReferenceController: NSObject, ObservableObject, @unchecked Se
   /// `createCGImage` is a synchronous GPU render + readback.
   private static func squareImage(
     from buffer: CVPixelBuffer,
-    position: AVCaptureDevice.Position,
+    orientation: CGImagePropertyOrientation,
     context: CIContext,
     maxPixelDimension: CGFloat
   ) -> CGImage? {
-    var ciImage = CIImage(cvPixelBuffer: buffer)
-    // Frames arrive in raw landscape sensor orientation (we leave the
-    // connection's rotation/mirroring untouched — setting them on the video
-    // data output both inverts the rotation under mirroring and can stall the
-    // front-camera connection after a flip). Rotate to upright portrait in
-    // code: back → 90° CW, front → 90° CW + horizontal mirror (selfie).
-    let orientation: CGImagePropertyOrientation = (position == .front) ? .leftMirrored : .right
-    ciImage = ciImage.oriented(orientation)
+    var ciImage = CIImage(cvPixelBuffer: buffer).oriented(orientation)
     let extent = ciImage.extent
     let side = min(extent.width, extent.height)
     guard side > 0 else { return nil }
@@ -565,20 +579,13 @@ extension CameraReferenceController: AVCaptureVideoDataOutputSampleBufferDelegat
     from connection: AVCaptureConnection
   ) {
     guard let buffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
-    // Resolve the camera position from the delivering connection so a frame is
-    // always oriented for the camera that actually produced it.
-    var position: AVCaptureDevice.Position = .back
-    for port in connection.inputPorts {
-      if let deviceInput = port.input as? AVCaptureDeviceInput {
-        position = deviceInput.device.position
-        break
-      }
-    }
-    // Keep only the most-recent frame. `alwaysDiscardsLateVideoFrames` plus
-    // holding a single buffer keeps us from starving the output's pool.
+    let device = connection.inputPorts.lazy.compactMap { ($0.input as? AVCaptureDeviceInput)?.device }.first
+    storeFrame(buffer, device: device, rotation: connection.videoRotationAngle)
+  }
+
+  func storeFrame(_ buffer: CVPixelBuffer, device: AVCaptureDevice?, rotation: CGFloat) {
     frameLock.lock()
-    latestPixelBuffer = buffer
-    latestFramePosition = position
+    latestFrame = Frame(buffer: buffer, device: device, rotation: rotation)
     frameLock.unlock()
   }
 

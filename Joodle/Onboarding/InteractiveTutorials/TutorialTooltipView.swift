@@ -12,112 +12,72 @@ import SwiftUI
 struct TutorialTooltipView: View {
     let tooltip: TutorialTooltip
     let highlightFrame: CGRect?
-    let screenSize: CGSize
-    /// When set, the tooltip renders a small "Next" pill beside the bubble.
-    /// Tapping it lets the user skip the current step without performing the
-    /// real interaction — replaces the old bottom-of-screen "Skip tutorial"
-    /// button which used to block underlying UI.
+    let bounds: CGRect
     var onSkip: (() -> Void)? = nil
 
-    @State private var tooltipSize: CGSize = .zero
-
-    // MARK: - Computed Properties
-
-    private var calculatedPosition: TooltipPosition {
-        guard tooltip.position == .auto, let frame = highlightFrame else {
-            return tooltip.position == .auto ? .below : tooltip.position
-        }
-
-        let spaceAbove = frame.minY
-        let spaceBelow = screenSize.height - frame.maxY
-
-        // Prefer below if there's more space, otherwise above
-        return spaceBelow > spaceAbove + 50 ? .below : .above
-    }
-
-    private var tooltipY: CGFloat {
-        guard let frame = highlightFrame else {
-            // Center vertically if no highlight
-            return screenSize.height / 2
-        }
-
-        let padding: CGFloat = 16
-
-        switch calculatedPosition {
-        case .above:
-            return frame.minY - tooltipSize.height - padding
-        case .below:
-            return frame.maxY + padding
-        case .leading:
-            return frame.midY - tooltipSize.height / 2
-        case .trailing:
-            return frame.midY - tooltipSize.height / 2
-        case .auto:
-            return frame.maxY + padding
-        }
-    }
-
-    private var tooltipX: CGFloat {
-        guard let frame = highlightFrame else {
-            // Center horizontally if no highlight
-            return screenSize.width / 2
-        }
-
-        let padding: CGFloat = 16
-
-        switch calculatedPosition {
-        case .above, .below, .auto:
-            // Center horizontally relative to highlight, but clamp to screen
-            let idealX = frame.midX
-            let minX = padding + tooltipSize.width / 2
-            let maxX = screenSize.width - padding - tooltipSize.width / 2
-            return max(minX, min(idealX, maxX))
-        case .leading:
-            return frame.minX - tooltipSize.width / 2 - padding
-        case .trailing:
-            return frame.maxX + tooltipSize.width / 2 + padding
-        }
-    }
-
-    // Arrow pointing direction (opposite of tooltip position)
-    private var arrowDirection: ArrowDirection {
-        switch calculatedPosition {
-        case .above: return .down
-        case .below: return .up
-        case .leading: return .right
-        case .trailing: return .left
-        case .auto: return .up
-        }
-    }
-
-    // MARK: - Body
+    @State private var messageHeight: CGFloat = 0
 
     var body: some View {
-        HStack(alignment: .center, spacing: 8) {
-            TooltipBubble(
-                message: tooltip.message,
-                arrowDirection: arrowDirection,
-                maxWidth: tooltip.maxWidth
-            )
-            .layoutPriority(1)
+        let buttonSpace: CGFloat = onSkip == nil ? 0 : 52
+        let frame = Self.placement(
+            in: bounds, target: highlightFrame, position: tooltip.position,
+            size: CGSize(width: tooltip.maxWidth + buttonSpace, height: max(44, messageHeight))
+        )
+
+        HStack(spacing: 8) {
+            ScrollView {
+                Text(tooltip.message)
+                    .font(.appBody())
+                    .foregroundColor(.appAccentContrast)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+                    .frame(maxWidth: .infinity)
+                    .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { messageHeight = $0 }
+            }
+            .id(tooltip.message.key)
+            .scrollBounceBehavior(.basedOnSize)
+            .background(Color.appAccent)
+            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .shadow(color: .black.opacity(0.15), radius: 12, x: 0, y: 4)
 
             if let onSkip {
                 TooltipSkipButton(action: onSkip)
             }
         }
-        .background(
-            GeometryReader { geo in
-                Color.clear
-                    .onAppear {
-                        tooltipSize = geo.size
-                    }
-                    .onChange(of: geo.size) { _, newSize in
-                        tooltipSize = newSize
-                    }
-            }
-        )
-        .position(x: tooltipX, y: tooltipY + tooltipSize.height / 2)
-        .animation(.spring(response: 0.4, dampingFraction: 0.8), value: highlightFrame)
+        .frame(width: frame.width, height: frame.height)
+        .position(x: frame.midX, y: frame.midY)
+    }
+
+    static func placement(in bounds: CGRect, target: CGRect?, position: TooltipPosition, size: CGSize) -> CGRect {
+        let area = bounds.insetBy(dx: 12, dy: 12)
+        let width = min(size.width, area.width)
+        let height = min(size.height, area.height)
+        let anchor = target ?? CGRect(origin: CGPoint(x: area.midX, y: area.midY), size: .zero)
+        let x = min(max(anchor.midX - width / 2, area.minX), area.maxX - width)
+        let y = min(max(anchor.midY - height / 2, area.minY), area.maxY - height)
+        guard target != nil else { return CGRect(x: x, y: y, width: width, height: height) }
+
+        let gap = anchor.insetBy(dx: -16, dy: -16)
+        let above = gap.minY - area.minY
+        let below = area.maxY - gap.maxY
+        let left = gap.minX - area.minX
+        let right = area.maxX - gap.maxX
+        if (position == .leading && left >= width) || (position == .trailing && right >= width)
+            || (max(above, below) < height && max(left, right) >= width) {
+            let useLeft = left >= width && (position == .leading || right < width)
+            let sideX = useLeft ? gap.minX - width : gap.maxX
+            return CGRect(x: min(max(sideX, area.minX), area.maxX - width), y: y, width: width, height: height)
+        }
+
+        let useAbove = (position == .above && above >= height)
+            || ((position != .below || below < height) && above > below)
+        let available = max(44, useAbove ? above : below)
+        let fittedHeight = min(height, available)
+        let top = useAbove ? gap.minY - fittedHeight : gap.maxY
+        return CGRect(x: x, y: min(max(top, area.minY), area.maxY - fittedHeight),
+                      width: width, height: fittedHeight)
     }
 }
 
@@ -130,49 +90,15 @@ struct TooltipSkipButton: View {
 
     var body: some View {
         Button(action: action) {
-            HStack {
-                Image(systemName: "chevron.right.dotted.chevron.right")
-                    .font(.appCaption(weight: .bold))
-            }
-            .foregroundColor(.appAccentContrast)
-            .padding()
-            .background(
-                Circle().fill(Color.appAccent)
-            )
+            Image(systemName: "chevron.right.dotted.chevron.right")
+                .font(.appCaption(weight: .bold))
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                .foregroundColor(.appAccentContrast)
+                .frame(width: 44, height: 44)
+                .background(Circle().fill(Color.appAccent))
         }
+        .accessibilityLabel(Text("Next"))
         .shadow(color: .black.opacity(0.15), radius: 8, x: 0, y: 2)
-    }
-}
-
-// MARK: - Arrow Direction
-
-enum ArrowDirection {
-    case up, down, left, right
-}
-
-// MARK: - Tooltip Bubble
-
-struct TooltipBubble: View {
-    let message: LocalizedStringResource
-    let arrowDirection: ArrowDirection
-    let maxWidth: CGFloat
-
-    private let cornerRadius: CGFloat = 16
-    private let backgroundColor = Color.appAccent
-
-    var body: some View {
-        Text(message)
-            .font(.appBody())
-            .foregroundColor(.appAccentContrast)
-            .multilineTextAlignment(.center)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-            .frame(maxWidth: maxWidth)
-            .background(
-                RoundedRectangle(cornerRadius: cornerRadius)
-                    .fill(backgroundColor)
-            )
-            .shadow(color: .black.opacity(0.15), radius: 12, x: 0, y: 4)
     }
 }
 
@@ -194,7 +120,7 @@ struct TooltipBubble: View {
                 position: .below
             ),
             highlightFrame: CGRect(x: 171, y: 175, width: 50, height: 50),
-            screenSize: CGSize(width: 393, height: 852)
+            bounds: CGRect(x: 0, y: 0, width: 393, height: 852)
         )
     }
 }
@@ -215,7 +141,7 @@ struct TooltipBubble: View {
                 position: .above
             ),
             highlightFrame: CGRect(x: 171, y: 575, width: 50, height: 50),
-            screenSize: CGSize(width: 393, height: 852)
+            bounds: CGRect(x: 0, y: 0, width: 393, height: 852)
         )
     }
 }
@@ -235,7 +161,7 @@ struct TooltipBubble: View {
                 position: .auto
             ),
             highlightFrame: CGRect(x: 171, y: 75, width: 50, height: 50),
-            screenSize: CGSize(width: 393, height: 852)
+            bounds: CGRect(x: 0, y: 0, width: 393, height: 852)
         )
     }
 }
@@ -255,7 +181,7 @@ struct TooltipBubble: View {
                 position: .auto
             ),
             highlightFrame: CGRect(x: 171, y: 725, width: 50, height: 50),
-            screenSize: CGSize(width: 393, height: 852)
+            bounds: CGRect(x: 0, y: 0, width: 393, height: 852)
         )
     }
 }
@@ -276,17 +202,9 @@ struct TooltipBubble: View {
                 position: .below
             ),
             highlightFrame: CGRect(x: 8, y: 378, width: 44, height: 44),
-            screenSize: CGSize(width: 393, height: 852)
+            bounds: CGRect(x: 0, y: 0, width: 393, height: 852)
         )
     }
-}
-
-#Preview("Tooltip Bubble") {
-    VStack(spacing: 40) {
-        TooltipBubble(message: "Simple tooltip bubble", arrowDirection: .up, maxWidth: 200)
-        TooltipBubble(message: "Another tooltip message", arrowDirection: .down, maxWidth: 250)
-    }
-    .padding()
 }
 
 #Preview("Tooltip Skip Button") {

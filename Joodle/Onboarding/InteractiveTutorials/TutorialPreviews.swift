@@ -163,7 +163,7 @@ struct MockUIElementsView: View {
                 position: .above
             ),
             highlightFrame: CGRect(x: 171, y: 575, width: 50, height: 50),
-            screenSize: PreviewMockFrames.screenSize
+            bounds: CGRect(origin: .zero, size: PreviewMockFrames.screenSize)
         )
     }
 }
@@ -183,7 +183,7 @@ struct MockUIElementsView: View {
                 position: .below
             ),
             highlightFrame: CGRect(x: 171, y: 175, width: 50, height: 50),
-            screenSize: PreviewMockFrames.screenSize
+            bounds: CGRect(origin: .zero, size: PreviewMockFrames.screenSize)
         )
     }
 }
@@ -202,7 +202,7 @@ struct MockUIElementsView: View {
             TutorialTooltipView(
                 tooltip: TutorialTooltip(message: "Near top → below", position: .auto),
                 highlightFrame: CGRect(x: 155, y: 40, width: 40, height: 40),
-                screenSize: CGSize(width: 350, height: 200)
+                bounds: CGRect(x: 0, y: 0, width: 350, height: 200)
             )
         }
         .frame(height: 200)
@@ -221,7 +221,7 @@ struct MockUIElementsView: View {
             TutorialTooltipView(
                 tooltip: TutorialTooltip(message: "Near bottom → above", position: .auto),
                 highlightFrame: CGRect(x: 155, y: 120, width: 40, height: 40),
-                screenSize: CGSize(width: 350, height: 200)
+                bounds: CGRect(x: 0, y: 0, width: 350, height: 200)
             )
         }
         .frame(height: 200)
