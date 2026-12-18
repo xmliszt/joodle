@@ -736,8 +736,11 @@ struct StickerTests {
     #expect(tilt.gravity(in: .portraitUpsideDown) == CGPoint(x: -0.6, y: -0.8))
     let down = StickerPile(gravity: tilt.gravity(in: .portrait))
     let up = StickerPile(gravity: tilt.gravity(in: .portraitUpsideDown))
-    #expect(down.highlight.x > up.highlight.x)
-    #expect(down.highlight.y > up.highlight.y)
+    let light = tilt.pouchLight(in: .portrait)
+    #expect(light.x > tilt.pouchLight(in: .portraitUpsideDown).x)
+    #expect(light == StickerTilt(x: 0.8, y: 0.6, z: 0).pouchLight(in: .landscapeLeft))
+    #expect(StickerTilt(x: 0, y: -0.8, z: 0.6).pouchLight(in: .portrait).y > 0)
+    #expect(StickerTilt(x: 0, y: -0.8, z: -0.6).pouchLight(in: .portrait).y < 0)
     for index in 0..<6 {
       let a = down.center(index: index, count: 6)
       let b = up.center(index: index, count: 6)

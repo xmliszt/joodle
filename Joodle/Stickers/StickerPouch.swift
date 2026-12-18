@@ -3,10 +3,6 @@ import SwiftUI
 struct StickerPile {
   let gravity: CGPoint
 
-  var highlight: UnitPoint {
-    UnitPoint(x: 0.5 + 0.38 * gravity.x, y: 0.5 + 0.36 * gravity.y)
-  }
-
   func center(index: Int, count: Int) -> UnitPoint {
     let row = index / 2
     let single = index == count - 1 && count % 2 == 1
@@ -71,6 +67,7 @@ struct StickerMouth {
 private struct PouchLip: View, Animatable {
   var separation: CGFloat
   let front: Bool
+  var light: CGPoint = .zero
 
   var animatableData: CGFloat {
     get { separation }
@@ -88,7 +85,6 @@ private struct PouchLip: View, Animatable {
 
   private func film(size: CGSize, padding: CGFloat) -> some View {
     Canvas { context, _ in
-      context.translateBy(x: 0, y: padding)
       let w = size.width
       let h = size.height
       let rise = separation * StickerMouth.rise(height: h, front: front)
@@ -98,16 +94,11 @@ private struct PouchLip: View, Animatable {
           path.addQuadCurve(to: CGPoint(x: w, y: y), control: CGPoint(x: w / 2, y: y + 2 * rise * (1 - y / h)))
         }
       }
-      let image = context.resolve(Image(decorative: "StickerPlastic"))
-      let strips = separation == 0 ? 1 : 128
-      for i in 0..<strips {
-        let x = CGFloat(i) / CGFloat(strips)
-        let top = rise * StickerMouth.bow(x + 0.5 / CGFloat(strips))
-        var slice = context
-        slice.clip(to: Path(CGRect(x: x * w, y: -h * 0.05, width: w / CGFloat(strips), height: h * 1.05)),
-                   style: FillStyle(antialiased: false))
-        slice.draw(image, in: CGRect(x: 0, y: top, width: w, height: h - top))
-      }
+      let plastic = ShaderLibrary.stickerPlastic(
+        .image(Image(decorative: "StickerPlastic")), .float2(size),
+        .float(padding), .float(rise), .float2(light), .float(front ? 1 : 0))
+      context.fill(Path(CGRect(x: 0, y: 0, width: w, height: h + padding)), with: .shader(plastic))
+      context.translateBy(x: 0, y: padding)
       let gloss = GraphicsContext.Shading.linearGradient(
         Gradient(colors: [.white, .white.opacity(0.32), .white, .white.opacity(0.5), .white]),
         startPoint: .zero, endPoint: CGPoint(x: w, y: 0))
@@ -184,7 +175,7 @@ struct StickerPouch: View {
       }
       .overlay {
         if moving {
-          PouchMotion(gravity: $gravity)
+          PouchMotion(value: $gravity, projection: StickerTilt.gravity)
             .onAppear { MotionManager.shared.startUpdates() }
             .onDisappear { MotionManager.shared.stopUpdates() }
         }
@@ -197,29 +188,28 @@ struct StickerPouch: View {
 struct StickerSeal: View {
   let open: Bool
   let moving: Bool
-  @State private var gravity = CGPoint.zero
+  @State private var light = CGPoint.zero
 
   var body: some View {
-    GeometryReader { proxy in
-      let w = proxy.size.width
-      let h = proxy.size.height
-      ZStack {
-        PouchLip(separation: open ? 1 : 0, front: true)
-        RadialGradient(colors: [.white.opacity(0.29), .clear],
-                       center: StickerPile(gravity: moving ? gravity : .zero).highlight,
-                       startRadius: 0, endRadius: w * 0.45)
-        if moving { PouchMotion(gravity: $gravity) }
+    PouchLip(separation: open ? 1 : 0, front: true, light: moving ? light : .zero)
+      .overlay {
+        if moving { PouchMotion(value: $light, projection: StickerTilt.pouchLight) }
       }
-      .frame(width: w, height: h)
-    }
-    .accessibilityElement(children: .ignore)
-    .accessibilityHidden(true)
-    .allowsHitTesting(false)
+      .accessibilityHidden(true)
+      .allowsHitTesting(false)
+  }
+}
+
+extension StickerTilt {
+  func pouchLight(in orientation: UIInterfaceOrientation) -> CGPoint {
+    let screen = gravity(in: orientation)
+    return CGPoint(x: screen.x, y: z + 0.35 * (screen.y - 1))
   }
 }
 
 private struct PouchMotion: UIViewRepresentable {
-  @Binding var gravity: CGPoint
+  @Binding var value: CGPoint
+  let projection: (StickerTilt) -> (UIInterfaceOrientation) -> CGPoint
   @ObservedObject private var motion = MotionManager.shared
 
   func makeUIView(context: Context) -> UIView { UIView() }
@@ -227,7 +217,7 @@ private struct PouchMotion: UIViewRepresentable {
   func updateUIView(_ view: UIView, context: Context) {
     guard motion.isActive, let scene = view.window?.windowScene else { return }
     let sample = StickerTilt(x: motion.gravityX, y: motion.gravityY, z: motion.gravityZ)
-    let value = sample.gravity(in: scene.effectiveGeometry.interfaceOrientation)
-    if value != gravity { DispatchQueue.main.async { gravity = value } }
+    let next = projection(sample)(scene.effectiveGeometry.interfaceOrientation)
+    if next != value { DispatchQueue.main.async { value = next } }
   }
 }

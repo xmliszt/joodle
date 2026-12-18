@@ -198,7 +198,7 @@ struct StickerPreview: View {
       .coordinateSpace(name: "pack")
       .onChange(of: size) { cancel() }
     }
-    .background(StickerSurface())
+    .background(StickerSurface(pack: true))
     .onAppear { previewVisible = true }
     .onDisappear { previewVisible = false; cancel() }
     .onChange(of: scenePhase) {
