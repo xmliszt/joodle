@@ -204,14 +204,102 @@ struct StickerPackTests {
       _ = pile.advance(gravity: CGPoint(x: cos(angle), y: sin(angle)), elapsed: 1 / 60)
       #expect(pile.bodies.allSatisfy {
         ($0.limits.minX...$0.limits.maxX).contains($0.center.x) && ($0.limits.minY...$0.limits.maxY).contains($0.center.y)
-          && abs($0.angle) <= 15 && $0.angularVelocity.isFinite
+          && abs($0.angle) <= 48 && abs($0.angularVelocity) <= 360
       })
+    }
+  }
+
+  private func roundPiece() -> StickerFootprint {
+    let renderer = UIGraphicsImageRenderer(size: CGSize(width: 128, height: 128))
+    let image = renderer.image { $0.cgContext.fillEllipse(in: CGRect(x: 8, y: 8, width: 112, height: 112)) }
+    return StickerFootprint(image: image.cgImage)
+  }
+
+  @Test func neighboringCardsMoveOneSlotThroughEitherWrap() {
+    for direction in [-1, 1] {
+      var track = StickerCarousel()
+      for _ in 0..<11 {
+        let origin = track.position
+        let page = track.target + direction
+        let incoming = track.finish(at: page)
+        track.select(page, reduceMotion: false)
+        track.settle(from: origin, fraction: 0.25)
+        #expect((track.position - origin) * CGFloat(direction) > 0)
+        #expect(abs(track.position - origin) < 1)
+        track.settle(from: origin, fraction: 1)
+        #expect(track.position == origin + CGFloat(direction))
+        #expect(track.finish(at: track.target) == incoming)
+      }
+    }
+  }
+
+  @Test func grabbingUsesInkBoundsAndReleasesWithoutMomentumWhenMotionIsOff() {
+    var pile = StickerSimulation()
+    pile.resize([roundPiece()])
+    let body = pile.bodies[0]
+    let far = CGPoint(x: -2, y: 2)
+    pile.grab(at: CGPoint(x: body.center.x + 0.18, y: body.center.y + 0.15))
+    let miss = pile.drag(to: far, velocity: far, moving: false)
+    #expect(!miss)
+    #expect(pile.bodies[0] == body)
+    pile.grab(at: CGPoint(x: body.center.x + 0.05, y: body.center.y))
+    let drag = pile.drag(to: CGPoint(x: 0.55, y: 0.5), velocity: far, moving: false)
+    #expect(!drag)
+    #expect(pile.bodies[0].center == CGPoint(x: 0.5, y: 0.5))
+    let clamp = pile.drag(to: far, velocity: far, moving: false)
+    #expect(!clamp)
+    pile.release()
+    #expect(pile.bodies[0].center == CGPoint(x: body.limits.minX, y: body.limits.maxY))
+    #expect(pile.bodies[0].velocity == .zero)
+    #expect(pile.bodies[0].angularVelocity == 0)
+  }
+
+  @Test func offCenterFlickSpinsTransfersMomentumAndSettles() {
+    var pile = StickerSimulation()
+    pile.resize(Array(repeating: roundPiece(), count: 2))
+    let start = pile.bodies[0].center
+    pile.grab(at: CGPoint(x: start.x, y: start.y - 0.08))
+    _ = pile.drag(to: CGPoint(x: start.x, y: start.y - 0.15), velocity: .zero, moving: true)
+    pile.release(velocity: CGPoint(x: 90, y: 0))
+    #expect(pile.bodies[0].velocity.x == 3)
+    #expect(pile.bodies[0].angularVelocity > 0)
+    var impacts = 0
+    var spun = false
+    for _ in 0..<180 {
+      if pile.advance(gravity: .zero, elapsed: 1 / 60) { impacts += 1 }
+      if abs(pile.bodies[1].angularVelocity) > 5 { spun = true }
+    }
+    #expect(spun)
+    #expect(impacts == 1)
+    #expect(pile.isResting(gravity: .zero))
+    #expect(pile.bodies.allSatisfy { $0.velocity == .zero && $0.angularVelocity == 0 })
+  }
+
+  @Test func offCenterWallContactAndTiltFollowInterfaceOrientation() {
+    for orientation in [UIInterfaceOrientation.portrait, .landscapeLeft, .landscapeRight] {
+      var pile = StickerSimulation()
+      pile.resize([StickerFootprint()])
+      let tilt = StickerTilt(x: 0, y: -1, z: 0)
+      let gravity = tilt.gravity(in: orientation)
+      let start = pile.bodies[0].center
+      pile.grab(at: start)
+      pile.release(velocity: CGPoint(x: gravity.x * 2, y: gravity.y * 2))
+      var impactSpin: CGFloat = 0
+      for _ in 0..<180 {
+        if pile.advance(gravity: gravity, elapsed: 1 / 60) { impactSpin = pile.bodies[0].angularVelocity }
+      }
+      #expect(abs(impactSpin) > 20)
+      #expect(pile.isResting(gravity: gravity))
+      let settled = pile.bodies[0]
+      if orientation == .portrait { #expect(settled.center.y == settled.limits.maxY) }
+      if orientation == .landscapeLeft { #expect(settled.center.x == settled.limits.minX) }
+      if orientation == .landscapeRight { #expect(settled.center.x == settled.limits.maxX) }
     }
   }
 
   @Test func paperTurnsIndependentlyAndCoastsAfterImpact() {
     var pile = StickerSimulation()
-    pile.resize(Array(repeating: StickerFootprint(), count: 2))
+    pile.resize(Array(repeating: roundPiece(), count: 2))
     let down = CGPoint(x: 0, y: 1)
     let up = CGPoint(x: 0, y: -1)
     for _ in 0..<120 { _ = pile.advance(gravity: down, elapsed: 1 / 60) }
@@ -222,7 +310,7 @@ struct StickerPackTests {
     #expect(falling[0].angle > start[0].angle + 3)
     #expect(falling[1].angle < start[1].angle - 3)
     #expect(falling[0].angularVelocity > 0 && falling[1].angularVelocity < 0)
-    for _ in 0..<12 { _ = pile.advance(gravity: up, elapsed: 1 / 60) }
+    for _ in 0..<18 { _ = pile.advance(gravity: up, elapsed: 1 / 60) }
     let contact = pile.bodies
     #expect(contact[0].angularVelocity < 0 && contact[1].angularVelocity > 0)
     for _ in 0..<90 { _ = pile.advance(gravity: up, elapsed: 1 / 60) }
@@ -235,10 +323,12 @@ struct StickerPackTests {
     var pile = StickerSimulation()
     pile.resize(Array(repeating: StickerFootprint(), count: 6))
     let down = CGPoint(x: 0, y: 1)
+    pile.grab(at: pile.bodies[4].center)
+    pile.release(velocity: CGPoint(x: 0.75, y: 1.2))
     var sideways = false
     for _ in 0..<180 {
       _ = pile.advance(gravity: down, elapsed: 1 / 60)
-      if pile.bodies.contains(where: { abs($0.velocity.x) > 0.05 }) { sideways = true }
+      if pile.bodies.prefix(4).contains(where: { abs($0.velocity.x) > 0.05 }) { sideways = true }
     }
     #expect(sideways)
     #expect(pile.isResting(gravity: down))

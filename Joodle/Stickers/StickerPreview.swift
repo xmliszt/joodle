@@ -98,6 +98,7 @@ struct StickerPreview: View {
   let source: StickerSource
   let onAdd: (StickerAddition) -> Void
 
+  @Environment(\.dismiss) private var dismiss
   @Environment(\.self) private var environment
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.dynamicTypeSize) private var typeSize
@@ -110,6 +111,7 @@ struct StickerPreview: View {
   @State private var previews: StickerPreviews?
   @State private var animation = StickerAnimationPreview()
   @State private var previewVisible = false
+  @State private var showingBook = false
   @State private var frame: UIImage?
   @State private var unreadable = false
   @State private var insertion = StickerInsertion()
@@ -120,10 +122,10 @@ struct StickerPreview: View {
   @State private var posters: [StickerPiece] = []
   @State private var refresh = 0
 
-  private var active: Bool { previewVisible && scenePhase == .active && insertion.addition == nil }
+  private var active: Bool { previewVisible && !showingBook && scenePhase == .active && insertion.addition == nil }
   private var editing: Bool { active && insertion.phase == .editing }
   private var cueVisible: Bool { previews != nil && editing && !hasLifted && !insertion.failed && !track.dragging }
-  private var feedbackID: UUID? { insertion.feedbackID(visible: previewVisible, scenePhase: scenePhase) }
+  private var feedbackID: UUID? { insertion.feedbackID(visible: previewVisible && !showingBook, scenePhase: scenePhase) }
   private var finish: StickerFinish { animation.finish }
   private var playbackID: UUID? {
     animation.shouldAutoplay(visible: editing, reduceMotion: reduceMotion, scenePhase: scenePhase) ? animation.id : nil
@@ -150,7 +152,7 @@ struct StickerPreview: View {
       let editorHeight = min(600, wide ? available - (tipVisible ? 42 : 0) : max(min(306, available * 0.71), available * 0.53))
       ZStack {
         VStack(spacing: 8) {
-          StickerHeader(book: false)
+          header
             .disabled(insertion.addition != nil)
             .padding(.horizontal, 6)
           if wide && tipVisible { dragTip }
@@ -159,7 +161,7 @@ struct StickerPreview: View {
               Color.clear
                 .overlay {
                   Color.clear.aspectRatio(StickerFootprint.pouchAspect, contentMode: .fit)
-                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("pack")) } action: { restingPouch = $0 }
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("pack")) } action: { restingPouch = $0.offsetBy(dx: 0, dy: -10) }
                     .padding(6)
                 }
               if !wide && tipVisible { dragTip }
@@ -176,11 +178,11 @@ struct StickerPreview: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
-        StickerPouch(open: open, moving: active && !reduceMotion, posters: posters)
+        StickerPouch(open: open, moving: active && !reduceMotion, interactive: editing, posters: posters)
           .frame(width: pouch.width, height: pouch.height)
           .rotationEffect(.degrees(tilt))
           .position(x: pouch.midX, y: pouch.midY)
-          .allowsHitTesting(false)
+          .allowsHitTesting(editing)
         if tipVisible, cueVisible, !cue.isEmpty, !origin.isEmpty, !pouch.isEmpty {
           StickerDragCue(label: cue, pouch: pouch, sticker: origin, wide: wide, moving: !reduceMotion)
             .zIndex(3)
@@ -199,6 +201,7 @@ struct StickerPreview: View {
       .onChange(of: size) { cancel() }
     }
     .background(StickerSurface(pack: true))
+    .fullScreenCover(isPresented: $showingBook) { StickerSettingsView() }
     .onAppear { previewVisible = true }
     .onDisappear { previewVisible = false; cancel() }
     .onChange(of: scenePhase) {
@@ -244,6 +247,31 @@ struct StickerPreview: View {
         if let deadline { try? await clock.sleep(until: deadline) }
       }
     }
+  }
+
+  private var header: some View {
+    HStack {
+      Button { dismiss() } label: {
+        Image(systemName: "xmark")
+          .frame(width: 44, height: 44)
+          .background(.background.opacity(0.86), in: Circle())
+      }
+      .accessibilityLabel("Cancel")
+      .keyboardShortcut(.cancelAction)
+      Spacer()
+      Button {
+        cancel()
+        showingBook = true
+      } label: {
+        Image(systemName: "book")
+          .frame(width: 44, height: 44)
+          .background(.background.opacity(0.86), in: Circle())
+      }
+      .accessibilityLabel("Sticker Book")
+      .disabled(!editing)
+    }
+    .font(.system(size: 19, weight: .medium))
+    .buttonStyle(.plain)
   }
 
   private var dragTip: some View {
@@ -363,6 +391,8 @@ struct StickerPreview: View {
       let w = proxy.size.width
       let side = min(proxy.size.height, w * 0.58)
       let stride = max(1, w * 0.5)
+      let centerWidth = w * 0.58
+      let edgeWidth = (w - centerWidth) / 2
       ZStack {
         ForEach(Array(StickerFinish.allCases.enumerated()), id: \.element) { index, option in
           let distance = StickerCarousel.distance(index, from: track.position)
@@ -372,7 +402,7 @@ struct StickerPreview: View {
             .allowsHitTesting(false)
         }
         Color.clear
-          .frame(width: w * 0.58, height: proxy.size.height)
+          .frame(width: centerWidth, height: proxy.size.height)
           .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("pack")) } action: { origin = $0 }
           .overlay {
             StickerGesture(lift: {
@@ -399,22 +429,18 @@ struct StickerPreview: View {
           }
           .accessibilityElement(children: .ignore)
           .accessibilityLabel(finish.label)
-          .accessibilityAdjustableAction { select(neighbor($0 == .increment ? 1 : -1)) }
+          .accessibilityAdjustableAction { select(page: track.target + ($0 == .increment ? 1 : -1)) }
         ForEach([-1, 1], id: \.self) { delta in
-          let adjacent = neighbor(delta)
-          Button { select(adjacent) } label: {
-            Image(systemName: delta < 0 ? "chevron.left" : "chevron.right")
-              .font(.system(size: 13, weight: .bold))
-              .frame(width: 28, height: 28)
-              .background(.background, in: Circle())
-              .shadow(color: .black.opacity(0.18), radius: 3, y: 2)
-              .frame(width: 52, height: max(44, side * 0.7))
+          let page = track.target + delta
+          Button { select(page: page) } label: {
+            Color.clear
+              .frame(width: edgeWidth, height: max(44, side * 0.72))
               .contentShape(Rectangle())
           }
           .accessibilityLabel(delta < 0 ? "Previous finish" : "Next finish")
-          .accessibilityValue(adjacent.title)
+          .accessibilityValue(track.finish(at: page).title)
           .buttonStyle(.plain).disabled(!editing).allowsHitTesting(!track.dragging)
-          .offset(x: CGFloat(delta) * (w / 2 - 38))
+          .offset(x: CGFloat(delta) * (w - edgeWidth) / 2)
         }
       }
       .frame(width: w, height: proxy.size.height)
@@ -477,11 +503,8 @@ struct StickerPreview: View {
     case nil:
       Text("Checking if sticker can be animated…")
         .font(.caption).minimumScaleFactor(0.6)
-    case .failure(let reason):
-      Label(reason.message, systemImage: "info.circle")
-        .font(.subheadline).minimumScaleFactor(0.6)
-        .padding(.horizontal, 12).padding(.vertical, 6)
-        .background(.quaternary, in: Capsule())
+    case .failure:
+      Color.clear.accessibilityHidden(true)
     case .success:
       if let image = previews.images[.original] {
         StickerLever(animated: Binding(get: { animation.enabled }, set: { [id = animation.id] value in
@@ -491,10 +514,6 @@ struct StickerPreview: View {
         }), image: image, moving: editing)
       }
     }
-  }
-
-  private func neighbor(_ delta: Int) -> StickerFinish {
-    track.finish(at: track.target + delta)
   }
 
   private func select(_ option: StickerFinish) {
