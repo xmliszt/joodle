@@ -18,6 +18,13 @@ struct StickerPreview: View {
 
   private var finish: StickerFinish { animation.finish }
 
+  static func buttonFill(for theme: ThemeColor, scheme: ColorScheme) -> Color {
+    if theme == .orange && scheme == .light {
+      return Color(red: 0.8, green: 0.27, blue: 0.05)
+    }
+    return theme.color
+  }
+
   static func foreground(for fill: Color.Resolved) -> Color {
     let luminance = 0.2126 * fill.linearRed + 0.7152 * fill.linearGreen + 0.0722 * fill.linearBlue
     return luminance > 0.179 ? .black : .white
@@ -64,8 +71,6 @@ struct StickerPreview: View {
               animation.complete(result, for: request.id)
             }
           saveButton
-            .disabled(!animation.canSave)
-            .opacity(animation.canSave ? 1 : 0.5)
         }
       }
       .multilineTextAlignment(.center)
@@ -77,19 +82,28 @@ struct StickerPreview: View {
     .safeAreaInset(edge: .top, spacing: 0) { header }
     .background(Color.backgroundColor)
     .task(id: source.id) { await prepare() }
-    .onChange(of: animation.ready) {
+    .onChange(of: animation.unavailableRequest) { _, request in
+      guard request == animation.id, case .failure(let reason) = animation.eligibility else { return }
+      UIAccessibility.post(notification: .announcement, argument: reason.message)
+    }
+    .onChange(of: animation.ready ? animation.id : nil) {
       playing = animation.shouldAutoplay(reduceMotion: reduceMotion, scenePhase: scenePhase)
     }
-    .task(id: playing) {
+    .task(id: playing ? animation.id : nil) { [id = animation.id] in
       guard playing, let result = animation.selected else { return }
       if let playback = StickerAnimation.Playback(result) {
+        let clock = ContinuousClock()
+        var deadline: ContinuousClock.Instant?
         for index in 0..<result.frameCount {
-          guard let image = await playback.frame(at: index), !Task.isCancelled else { break }
+          guard let image = await playback.frame(at: index) else { break }
+          if let deadline { try? await clock.sleep(until: deadline) }
+          guard !Task.isCancelled, playing, animation.id == id else { return }
           frame = image
-          try? await Task.sleep(for: .seconds(result.frameDuration))
+          deadline = (deadline ?? clock.now) + .seconds(result.frameDuration)
         }
+        if let deadline { try? await clock.sleep(until: deadline) }
       }
-      if !Task.isCancelled { playing = false }
+      if !Task.isCancelled, animation.id == id { playing = false }
     }
     .onChange(of: playing) { if !playing { frame = nil } }
     .onChange(of: scenePhase) { playing = false }
@@ -100,17 +114,21 @@ struct StickerPreview: View {
   private var animationControls: some View {
     switch animation.eligibility {
     case nil:
-      ProgressView()
-        .accessibilityLabel("Checking animation availability")
+      HStack {
+        ProgressView().accessibilityLabel("Checking animation availability")
+        Text("Adds a still sticker").font(.subheadline)
+      }
+      .accessibilityElement(children: .combine)
     case .failure(let reason):
-      Label(reason.message, systemImage: "info.circle")
-        .font(.subheadline)
-        .foregroundStyle(.primary)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        .background(.quaternary, in: RoundedRectangle(cornerRadius: 14))
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(reason.message)
+      VStack(spacing: 2) {
+        Label(reason.message, systemImage: "info.circle")
+          .font(.subheadline)
+        Text("Adds a still sticker").font(.caption)
+      }
+      .padding(.horizontal, 12)
+      .padding(.vertical, 4)
+      .background(.quaternary, in: RoundedRectangle(cornerRadius: 14))
+      .accessibilityElement(children: .combine)
     case .success:
       HStack {
         Toggle("Animate strokes", isOn: Binding(
@@ -144,7 +162,7 @@ struct StickerPreview: View {
           guard option != finish else { return }
           playing = false
           frame = nil
-          animation = StickerAnimationPreview(finish: option, enabled: animation.enabled)
+          animation.select(option)
           saveFailed = false
         } label: {
           VStack(spacing: 5) {
@@ -186,15 +204,20 @@ struct StickerPreview: View {
     if saveFailed {
       Text("Couldn’t add sticker.").foregroundStyle(.red)
     }
-    Button(action: save) {
-      Text(saveFailed ? "Retry" : animation.addTitle)
+    let fill = Self.buttonFill(for: UserPreferences.shared.accentColor, scheme: environment.colorScheme)
+    Button { [request = animation] in
+      save(request)
+    } label: {
+      Text(saveFailed ? "Retry" : "Add sticker")
         .font(.headline)
         .padding(.horizontal, 20)
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity, minHeight: 54)
-        .background(Color.appAccent, in: Capsule())
-        .foregroundStyle(Self.foreground(for: Color.appAccent.resolve(in: environment)))
+        .background(fill, in: Capsule())
+        .foregroundStyle(Self.foreground(for: fill.resolve(in: environment)))
     }
+    .accessibilityHint(animation.addHint)
+    .id(animation.ready)
   }
 
   private var header: some View {
@@ -239,19 +262,13 @@ struct StickerPreview: View {
     }
   }
 
-  private func save() {
-    guard let image = previews?.images[finish] else { return }
+  private func save(_ request: StickerAnimationPreview) {
+    guard animation.id == request.id, let image = previews?.images[request.finish] else { return }
     do {
-      let collection = try StickerCollection()
-      let sticker: SavedSticker
-      if animation.enabled {
-        guard let result = animation.selected else { return }
-        sticker = try collection.add(result)
-      } else {
-        sticker = try collection.add(image, finish: finish)
-      }
+      let sticker = try request.add(image, to: StickerCollection())
       onAdd(StickerAddition(sticker: sticker, image: image))
     } catch {
+      animation.enabled = request.ready
       saveFailed = true
       UIAccessibility.post(notification: .announcement, argument: String(localized: "Couldn’t add sticker."))
     }
@@ -261,14 +278,23 @@ struct StickerPreview: View {
 struct StickerAnimationPreview {
   typealias Eligibility = Result<StickerAnimation, StickerAnimation.Failure>
 
-  let id = UUID()
-  let finish: StickerFinish
+  private(set) var id = UUID()
+  private(set) var finish: StickerFinish
   var enabled: Bool
   private(set) var eligibility: Eligibility?
+  private var cache: [StickerFinish: Eligibility] = [:]
 
   init(finish: StickerFinish = .original, enabled: Bool = false) {
     self.finish = finish
     self.enabled = enabled
+  }
+
+  mutating func select(_ option: StickerFinish) {
+    guard option != finish else { return }
+    id = UUID()
+    finish = option
+    eligibility = cache[finish]
+    if case .failure = eligibility { enabled = false }
   }
 
   func check(_ source: StickerSource) async -> Eligibility {
@@ -284,10 +310,17 @@ struct StickerAnimationPreview {
   }
 
   mutating func complete(_ result: Eligibility, for request: UUID) {
-    guard !Task.isCancelled, request == id else { return }
+    guard !Task.isCancelled, request == id, eligibility == nil else { return }
     if case .success(let animation) = result, animation.finish != finish { return }
     if case .failure = result { enabled = false }
     eligibility = result
+    if case .failure(.encoding) = result { return }
+    cache[finish] = result
+  }
+
+  var unavailableRequest: UUID? {
+    if case .failure = eligibility { return id }
+    return nil
   }
 
   var selected: StickerAnimation? {
@@ -296,11 +329,15 @@ struct StickerAnimationPreview {
   }
 
   var ready: Bool { selected != nil }
-  var canSave: Bool { !enabled || ready }
 
-  var addTitle: LocalizedStringKey {
-    if case .failure = eligibility { return "Add still sticker" }
-    return "Add to Joodle Stickers"
+  var addHint: LocalizedStringKey {
+    ready ? "Adds an animated sticker" : "Adds a still sticker"
+  }
+
+  @MainActor
+  func add(_ image: UIImage, to collection: StickerCollection, preferences: UserDefaults = .standard) throws -> SavedSticker {
+    if let selected { return try collection.add(selected, preferences: preferences) }
+    return try collection.add(image, finish: finish, preferences: preferences)
   }
 
   func shouldAutoplay(reduceMotion: Bool, scenePhase: ScenePhase) -> Bool {

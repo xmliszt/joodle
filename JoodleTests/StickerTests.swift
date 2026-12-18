@@ -145,6 +145,9 @@ struct StickerTests {
     #expect(StickerSource(doodles: [Doodle(drawingData: Data())], index: 0, ink: .blue) == nil)
     let selected = try #require(StickerSource(doodles: drawings, index: 1, ink: .blue))
     #expect(selected.id == drawings[1].id)
+    #expect(selected != StickerSource(doodles: drawings, index: 1, ink: .red))
+    drawings[1].drawingData = drawings[0].drawingData
+    #expect(selected != StickerSource(doodles: drawings, index: 1, ink: .blue))
     drawings.removeLast()
     let previews = try await StickerPreviews.render(selected)
     let original = try #require(previews.images[.original])
@@ -247,11 +250,16 @@ struct StickerTests {
       var environment = EnvironmentValues()
       environment.colorScheme = scheme
       for theme in ThemeColor.allCases {
-        let fill = theme.color.resolve(in: environment)
+        let fill = StickerPreview.buttonFill(for: theme, scheme: scheme).resolve(in: environment)
         let luminance = 0.2126 * fill.linearRed + 0.7152 * fill.linearGreen + 0.0722 * fill.linearBlue
         let foreground = StickerPreview.foreground(for: fill)
         let contrast = foreground == .white ? 1.05 / (0.05 + luminance) : (luminance + 0.05) / 0.05
         #expect(contrast >= 4.5)
+        if theme == .orange && scheme == .light {
+          #expect(foreground == .white)
+        } else {
+          #expect(fill == theme.color.resolve(in: environment))
+        }
       }
     }
   }
@@ -532,7 +540,6 @@ struct StickerTests {
   @Test func preflightReusesTheSelectedAPNGAndRespectsMotionAtOptIn() async throws {
     let source = try animationSource(lines)
     var preview = StickerAnimationPreview(finish: .shiny)
-    #expect(preview.canSave)
     #expect(preview.selected == nil)
     let result = await preview.check(source)
     let animation = try result.get()
@@ -546,9 +553,75 @@ struct StickerTests {
     #expect(preview.shouldAutoplay(reduceMotion: false, scenePhase: .active))
     preview.enabled = false
     #expect(preview.selected == nil)
-    #expect(preview.canSave)
     preview.enabled = true
     #expect(preview.selected?.png == animation.png)
+  }
+
+  @Test func pendingStillAddKeepsItsFinishAndFormatAfterAnimationBecomesReady() async throws {
+    let source = try animationSource(lines)
+    let stills = try await StickerPreviews.render(source)
+    let image = try #require(stills.images[.outline])
+    var preview = StickerAnimationPreview()
+    let original = await preview.check(source)
+    preview.complete(original, for: preview.id)
+    preview.enabled = true
+    #expect(preview.ready)
+    preview.select(.outline)
+    let pending = preview
+    #expect(pending.addHint == "Adds a still sticker")
+    #expect(pending.selected == nil)
+    let result = await preview.check(source)
+    preview.complete(result, for: preview.id)
+    #expect(preview.ready)
+    #expect(preview.addHint == "Adds an animated sticker")
+
+    let container = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    let preferences = try #require(UserDefaults(suiteName: container.lastPathComponent))
+    defer {
+      preferences.removePersistentDomain(forName: container.lastPathComponent)
+      try? FileManager.default.removeItem(at: container)
+    }
+    let store = try StickerCollection(container: container)
+    let still = try pending.add(image, to: store, preferences: preferences)
+    #expect(still.finish == .outline)
+    let data = try Data(contentsOf: store.url(for: still))
+    #expect(data == image.pngData())
+    let decoded = try #require(CGImageSourceCreateWithData(data as CFData, nil))
+    #expect(CGImageSourceGetCount(decoded) == 1)
+    let animated = try preview.add(image, to: store, preferences: preferences)
+    #expect(animated.finish == .outline)
+    #expect(try Data(contentsOf: store.url(for: animated)) == result.get().png)
+  }
+
+  @Test func revisitingFinishesReusesAPNGsAndLimitsButRetriesEncodingFailures() async throws {
+    let source = try animationSource(lines)
+    var preview = StickerAnimationPreview()
+    let original = await preview.check(source)
+    preview.complete(original, for: preview.id)
+    preview.enabled = true
+    let first = preview.id
+    preview.select(.shiny)
+    let superseded = preview.id
+    preview.select(.original)
+    preview.complete(.failure(.tooComplex), for: superseded)
+    #expect(preview.id != first)
+    #expect(try preview.selected?.png == original.get().png)
+    #expect(preview.unavailableRequest == nil)
+    preview.select(.shiny)
+    #expect(preview.eligibility == nil)
+    preview.complete(.failure(.tooComplex), for: preview.id)
+    let rejected = preview.id
+    #expect(preview.unavailableRequest == rejected)
+    preview.select(.shiny)
+    #expect(preview.unavailableRequest == rejected)
+    preview.select(.comic)
+    preview.complete(.failure(.encoding), for: preview.id)
+    preview.select(.shiny)
+    #expect(preview.id != rejected)
+    #expect(preview.unavailableRequest == preview.id)
+    preview.select(.comic)
+    #expect(preview.eligibility == nil)
+    #expect(preview.unavailableRequest == nil)
   }
 
   @Test func onlyTheCurrentRequestCanEnableAnimationOrExplainALimit() async throws {
@@ -562,15 +635,14 @@ struct StickerTests {
     current.complete(.failure(.tooComplex), for: shiny.id)
     current.complete(result, for: original.id)
     #expect(current.eligibility == nil)
-    #expect(!current.canSave)
+    #expect(current.addHint == "Adds a still sticker")
     #expect(current.selected == nil)
     current.complete(result, for: current.id)
     #expect(current.ready)
-    #expect(current.canSave)
     var replacement = StickerAnimationPreview()
     replacement.complete(result, for: current.id)
     #expect(replacement.eligibility == nil)
-    #expect(replacement.canSave)
+    #expect(replacement.selected == nil)
   }
 
   @Test func cancelledPreflightCannotPublishASuccessOrFailure() async throws {
@@ -586,7 +658,6 @@ struct StickerTests {
     cancelled.cancel()
     let current = await cancelled.value
     #expect(current.eligibility == nil)
-    #expect(current.canSave)
   }
 
   @Test func preflightRejectsOversizedShinyButKeepsOriginalAndStill() async throws {
@@ -602,7 +673,7 @@ struct StickerTests {
     #expect(throws: StickerAnimation.Failure.tooComplex) { try result.get() }
     shiny.complete(result, for: shiny.id)
     #expect(!shiny.enabled)
-    #expect(shiny.canSave)
+    #expect(shiny.addHint == "Adds a still sticker")
     #expect(shiny.selected == nil)
     let still = try await StickerPreviews.render(source)
     let image = try #require(still.images[.shiny])
