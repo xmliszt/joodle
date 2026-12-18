@@ -25,15 +25,14 @@ struct StickerLeverTests {
   @Test func renderedGripStaysCenteredOnBothStopsAndAtMidpoint() async throws {
     let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
     let window = UIWindow(windowScene: scene)
-    let handles = VStack(spacing: 0) {
+    let latches = VStack(spacing: 0) {
       ForEach(0..<3) { step in
-        StickerHandle(progress: CGFloat(step) / 2, width: 180)
-          .frame(width: 180, height: 180 * 0.32)
+        StickerLatch(width: 180, image: UIImage(), progress: CGFloat(step) / 2, light: .zero, moving: false)
           .frame(height: 64)
       }
     }
     .background(Color.green)
-    let host = UIHostingController(rootView: handles)
+    let host = UIHostingController(rootView: latches)
     host.safeAreaRegions = []
     window.rootViewController = host
     window.isHidden = false
@@ -53,16 +52,28 @@ struct StickerLeverTests {
       bytesPerRow: raster.width * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
     bitmap.draw(raster, in: CGRect(x: 0, y: 0, width: raster.width, height: raster.height))
     let pixels = try #require(bitmap.data?.assumingMemoryBound(to: UInt8.self))
-    for (step, x) in [25, 98, 155].enumerated() {
-      let center = (step * 64 + 32) * 3
-      func grip(at y: Int) -> Bool {
-        let pixel = ((center + y) * raster.width + x * 3) * 4
-        let red = Int(pixels[pixel])
-        let green = Int(pixels[pixel + 1])
-        return step == 1 ? red < 80 : green - red < 20
+    for (step, x) in [27, 98, 153].enumerated() {
+      let row = (step * 64 + 32) * 3
+      func pixel(_ y: Int) -> (red: Int, green: Int, blue: Int) {
+        let index = (y * raster.width + x * 3) * 4
+        return (Int(pixels[index]), Int(pixels[index + 1]), Int(pixels[index + 2]))
       }
-      let above = (0..<90).prefix { grip(at: -$0) }.count
-      let below = (0..<90).prefix { grip(at: $0) }.count
+      let plate = (row - 96)..<(row + 96)
+      func onPlate(_ y: Int) -> Bool {
+        let color = pixel(y)
+        return color.green - color.red < 20
+      }
+      let top = try #require(plate.first(where: onPlate))
+      let bottom = try #require(plate.last(where: onPlate))
+      let center = (top + bottom + 1) / 2
+      let above = try #require((20...50).first {
+        let color = pixel(center - $0)
+        return step == 2 ? color.red - color.blue > 40 : color.red > 85
+      })
+      let below = try #require((20...50).last {
+        let color = pixel(center + $0)
+        return color.blue - color.red > 2
+      })
       #expect((30...46).contains(above))
       #expect((30...46).contains(below))
       #expect(abs(above - below) <= 6, "Grip at step \(step) extends \(above) pixels up and \(below) down")

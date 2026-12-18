@@ -39,27 +39,49 @@ struct StickerFootprint: Equatable {
     edges = points
   }
 
-  func containsInk(at offset: CGPoint, angle: CGFloat) -> Bool {
+  private func maskPoint(at offset: CGPoint, angle: CGFloat) -> CGPoint {
     let radians = -angle * .pi / 180
     let x = offset.x / width
     let y = offset.y / (width * Self.pouchAspect)
     let u = x * cos(radians) - y * sin(radians) + 0.5
     let v = x * sin(radians) + y * cos(radians) + 0.5
-    guard (0..<1).contains(u), (0..<1).contains(v) else { return false }
+    return CGPoint(x: u * CGFloat(Self.maskSide), y: v * CGFloat(Self.maskSide))
+  }
+
+  func containsInk(at offset: CGPoint, angle: CGFloat) -> Bool {
+    let point = maskPoint(at: offset, angle: angle)
     let side = Self.maskSide
-    let pixel = Int(v * CGFloat(side)) * side + Int(u * CGFloat(side))
+    guard (0..<CGFloat(side)).contains(point.x), (0..<CGFloat(side)).contains(point.y) else { return false }
+    let pixel = Int(point.y) * side + Int(point.x)
     return mask[pixel / UInt64.bitWidth] & (1 << (pixel % UInt64.bitWidth)) != 0
   }
 
-  func expandedHitDistance(at offset: CGPoint, bounds: Bounds, size: CGSize) -> CGFloat? {
+  func expandedTarget(center: CGPoint, bounds: Bounds, size: CGSize) -> CGRect? {
     let target: CGFloat = 44
     let low = bounds.low
     let high = bounds.high
     guard !edges.isEmpty, (high.x - low.x) * size.width < target, (high.y - low.y) * size.height < target else { return nil }
-    let dx = (offset.x - (low.x + high.x) / 2) * size.width
-    let dy = (offset.y - (low.y + high.y) / 2) * size.height
-    guard abs(dx) <= target / 2, abs(dy) <= target / 2 else { return nil }
-    return hypot(dx, dy)
+    let x = (center.x + (low.x + high.x) / 2) * size.width
+    let y = (center.y + (low.y + high.y) / 2) * size.height
+    return CGRect(x: max(0, min(x - target / 2, size.width - target)),
+                  y: max(0, min(y - target / 2, size.height - target)),
+                  width: min(target, size.width), height: min(target, size.height))
+  }
+
+  func inkDistance(at offset: CGPoint, angle: CGFloat, size: CGSize) -> CGFloat {
+    let point = maskPoint(at: offset, angle: angle)
+    var nearestSquared = CGFloat.infinity
+    for (index, word) in mask.enumerated() where word != 0 {
+      var remaining = word
+      while remaining != 0 {
+        let pixel = index * UInt64.bitWidth + remaining.trailingZeroBitCount
+        let dx = max(0, abs(point.x - CGFloat(pixel % Self.maskSide) - 0.5) - 0.5)
+        let dy = max(0, abs(point.y - CGFloat(pixel / Self.maskSide) - 0.5) - 0.5)
+        nearestSquared = min(nearestSquared, dx * dx + dy * dy)
+        remaining &= remaining - 1
+      }
+    }
+    return sqrt(nearestSquared) * width * size.width / CGFloat(Self.maskSide)
   }
 
   struct Bounds: Equatable {
@@ -192,6 +214,7 @@ struct StickerSimulation {
 
   mutating func grab(at point: CGPoint, size: CGSize) {
     guard grip == nil else { return }
+    let finger = CGPoint(x: point.x * size.width, y: point.y * size.height)
     var nearest = CGFloat.infinity
     for (index, body) in bodies.enumerated() {
       let offset = CGPoint(x: point.x - body.center.x, y: point.y - body.center.y)
@@ -199,8 +222,10 @@ struct StickerSimulation {
         grip = Grip(index: index, offset: offset)
         break
       }
-      if let distance = body.footprint.expandedHitDistance(at: offset, bounds: body.bounds, size: size),
-         distance < nearest {
+      guard let target = body.footprint.expandedTarget(center: body.center, bounds: body.bounds, size: size),
+            target.contains(finger) else { continue }
+      let distance = body.footprint.inkDistance(at: offset, angle: body.angle, size: size)
+      if distance < nearest {
         grip = Grip(index: index, offset: offset)
         nearest = distance
       }

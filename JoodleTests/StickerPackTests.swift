@@ -260,6 +260,39 @@ struct StickerPackTests {
     #expect(pile.bodies[0].velocity == velocity)
   }
 
+  @Test func releasedDotKeepsItsFullTargetAtTheBottomLeftCorner() {
+    var pile = StickerSimulation()
+    pile.resize([dot()])
+    pile.grab(at: pile.bodies[0].center, size: pouchSize)
+    _ = pile.drag(to: CGPoint(x: 0, y: 1), velocity: .zero, moving: false)
+    pile.release()
+    let body = pile.bodies[0]
+    let velocity = CGPoint(x: 1, y: 0)
+    for point in [CGPoint(x: 45, y: 270), CGPoint(x: 30, y: 255)] {
+      pile.grab(at: CGPoint(x: point.x / pouchSize.width, y: point.y / pouchSize.height), size: pouchSize)
+      pile.release(velocity: velocity)
+      #expect(pile.bodies[0] == body)
+    }
+    let touch = CGPoint(x: body.center.x + 30 / pouchSize.width, y: body.center.y - 30 / pouchSize.height)
+    pile.grab(at: touch, size: pouchSize)
+    _ = pile.drag(to: CGPoint(x: touch.x + 0.1, y: touch.y - 0.1), velocity: velocity, moving: false)
+    pile.release()
+    #expect(abs(pile.bodies[0].center.x - body.center.x - 0.1) < 0.001)
+    #expect(abs(pile.bodies[0].center.y - body.center.y + 0.1) < 0.001)
+    #expect(pile.bodies[0].velocity == .zero)
+  }
+
+  @Test func nearerInkBeatsTheNearerCenter() {
+    var pile = StickerSimulation()
+    pile.resize([roundPiece(), dot()])
+    let size = CGSize(width: 68, height: 80)
+    let right = pile.bodies[1].center
+    pile.grab(at: CGPoint(x: right.x - 12 / size.width, y: right.y), size: size)
+    pile.release(velocity: CGPoint(x: 1, y: 0))
+    #expect(pile.bodies[0].velocity.x == 1)
+    #expect(pile.bodies[1].velocity == .zero)
+  }
+
   @Test func overlappingTargetsPreferTheNearestInkInPoints() {
     var pile = StickerSimulation()
     pile.resize([dot(), dot()])
@@ -352,7 +385,7 @@ struct StickerPackTests {
     }
   }
 
-  @Test func grabbingUsesInkBoundsAndReleasesWithoutMomentumWhenMotionIsOff() {
+  @Test func transparentCornerMissesAndInkReleasesWithoutMomentumWhenMotionIsOff() {
     var pile = StickerSimulation()
     pile.resize([roundPiece()])
     let body = pile.bodies[0]
