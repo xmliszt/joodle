@@ -5,7 +5,7 @@ struct StickerGesture: UIViewRepresentable {
   let move: (CGPoint) -> Void
   let release: (CGPoint?) -> Void
   let swipe: (CGFloat) -> Void
-  let cycle: (Int) -> Void
+  let endSwipe: (CGFloat?) -> Void
 
   func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -14,6 +14,8 @@ struct StickerGesture: UIViewRepresentable {
     let hold = UILongPressGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.hold))
     hold.minimumPressDuration = 0.32
     let pan = UIPanGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.pan))
+    pan.delegate = context.coordinator
+    pan.maximumNumberOfTouches = 1
     pan.require(toFail: hold)
     view.addGestureRecognizer(hold)
     view.addGestureRecognizer(pan)
@@ -23,7 +25,7 @@ struct StickerGesture: UIViewRepresentable {
   func updateUIView(_ view: UIView, context: Context) { context.coordinator.input = self }
 
   @MainActor
-  final class Coordinator {
+  final class Coordinator: NSObject, UIGestureRecognizerDelegate {
     var input: StickerGesture
     init(_ input: StickerGesture) { self.input = input }
 
@@ -38,16 +40,19 @@ struct StickerGesture: UIViewRepresentable {
       }
     }
 
+    func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+      guard let pan = recognizer as? UIPanGestureRecognizer else { return false }
+      let delta = pan.translation(in: pan.view)
+      return abs(delta.x) > abs(delta.y)
+    }
+
     @objc func pan(_ sender: UIPanGestureRecognizer) {
-      let delta = sender.translation(in: sender.view)
       switch sender.state {
-      case .changed: input.swipe(delta.x)
+      case .began, .changed: input.swipe(sender.translation(in: sender.view).x)
       case .ended:
-        if abs(delta.x) > abs(delta.y), abs(delta.x) > 38 || abs(sender.velocity(in: sender.view).x) > 480 {
-          input.cycle(delta.x < 0 ? 1 : -1)
-        }
-        input.swipe(0)
-      case .failed, .cancelled: input.swipe(0)
+        input.swipe(sender.translation(in: sender.view).x)
+        input.endSwipe(sender.velocity(in: sender.view).x)
+      case .cancelled: input.endSwipe(nil)
       default: break
       }
     }

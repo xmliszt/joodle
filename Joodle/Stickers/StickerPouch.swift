@@ -137,35 +137,47 @@ private struct PouchLip: View, Animatable {
 
 struct StickerPouch: View {
   let open: Bool
-  let settled: Bool
   let moving: Bool
   let posters: [StickerPoster]
   @State private var gravity = CGPoint(x: 0, y: 1)
+  @State private var simulation = StickerSimulation()
 
   var body: some View {
     GeometryReader { proxy in
       let w = proxy.size.width
       let h = proxy.size.height
-      let pile = StickerPile(gravity: moving ? gravity : CGPoint(x: 0, y: 1))
       ZStack {
         RoundedRectangle(cornerRadius: 5)
           .fill(.white.opacity(0.22))
           .shadow(color: .black.opacity(0.35), radius: 12, y: 9)
-        ForEach(posters.indices.reversed(), id: \.self) { index in
-          let center = pile.center(index: index, count: posters.count)
+        ForEach(simulation.bodies.indices.prefix(posters.count).reversed(), id: \.self) { index in
+          let center = simulation.bodies[index].center
           let angle = index.isMultiple(of: 2) ? -11.0 : 9.0
-          let shift = settled ? (index.isMultiple(of: 2) ? -0.04 : 0.04) : 0
           Image(uiImage: posters[index].image)
             .resizable().scaledToFit()
-            .frame(width: w * 0.48, height: w * 0.48)
+            .frame(width: w * 0.43, height: w * 0.43)
             .shadow(color: posters[index].backing ?? .black.opacity(0.3), radius: 3, y: 3)
-            .rotationEffect(.degrees(angle + Double(index) + pile.gravity.x * 12 + shift * 120))
-            .position(x: w * (center.x + shift), y: h * center.y)
+            .rotationEffect(.degrees(angle + Double(index)))
+            .position(x: w * center.x, y: h * center.y)
         }
       }
       .clipped()
       .shadow(color: .black.opacity(0.13), radius: 7, y: 6)
-      .animation(moving ? .spring(duration: 0.36, bounce: 0.21) : nil, value: gravity)
+      .onChange(of: posters.count, initial: true) { simulation.resize(count: posters.count) }
+      .task(id: moving && !posters.isEmpty) {
+        guard moving, !posters.isEmpty else { return }
+        var last = CACurrentMediaTime()
+        while !Task.isCancelled {
+          try? await Task.sleep(for: .milliseconds(16))
+          guard !Task.isCancelled else { return }
+          let now = CACurrentMediaTime()
+          if simulation.advance(gravity: gravity, elapsed: now - last),
+             UIDevice.current.userInterfaceIdiom == .phone {
+            Haptic.play(with: .soft)
+          }
+          last = now
+        }
+      }
       .overlay {
         PouchLip(separation: open ? 1 : 0, front: false)
           .opacity(open ? 0.95 : 0)

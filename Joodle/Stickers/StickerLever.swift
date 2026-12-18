@@ -5,7 +5,7 @@ struct StickerLever: View {
   let image: UIImage
   let moving: Bool
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  @GestureState private var drag: CGFloat?
+  @GestureState(resetTransaction: Transaction(animation: .smooth(duration: 0.2))) private var drag: CGFloat?
   @State private var offset: CGFloat = 0
 
   private var progress: CGFloat { drag ?? (animated ? 1 : 0) }
@@ -40,23 +40,18 @@ struct StickerLever: View {
             .stroke(.black.opacity(0.6))
             .frame(width: width * 0.13)
             .overlay(Circle().fill(.gray.gradient).frame(width: width * 0.055))
-          Image(decorative: "StickerHandle")
-            .resizable()
-            .frame(width: width * 0.5, height: width * 0.132)
-            .clipShape(Capsule())
-            .offset(x: -width * 0.184)
-            .rotation3DEffect(.degrees(180 * progress), axis: (0, 1, 0), perspective: 0.18)
-            .shadow(color: .black.opacity(0.6), radius: 2, y: 2)
+          StickerHandle(progress: progress, width: width)
         }
         .frame(width: width, height: width * 0.32)
         .frame(minHeight: 44)
         .contentShape(Rectangle())
-        .gesture(DragGesture(minimumDistance: 0)
+        .gesture(DragGesture(minimumDistance: 4)
           .updating($drag) { value, state, _ in
             guard !reduceMotion else { return }
             state = min(1, max(0, (value.location.x / width - 0.14) / 0.72))
           }
           .onEnded { value in select(value.location.x >= width / 2) })
+        .onTapGesture { point in select(point.x >= width / 2) }
         .accessibilityElement(children: .ignore)
         .accessibilityHidden(true)
         endpoint(true)
@@ -125,7 +120,7 @@ struct StickerLever: View {
 
   private func select(_ value: Bool) {
     guard value != animated else { return }
-    withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) { animated = value }
+    withAnimation(reduceMotion ? nil : .smooth(duration: 0.2)) { animated = value }
     Haptic.play()
   }
 
@@ -145,5 +140,50 @@ struct StickerLever: View {
     }
     .buttonStyle(.plain)
     .accessibilityAddTraits(value == animated ? .isSelected : [])
+  }
+}
+
+struct StickerHandle: View, Animatable {
+  var progress: CGFloat
+  let width: CGFloat
+
+  var animatableData: CGFloat {
+    get { progress }
+    set { progress = newValue }
+  }
+
+  private var reach: CGFloat { progress * 2 - 1 }
+  var depth: CGFloat { sqrt(max(0, 1 - reach * reach)) }
+  var tip: CGPoint {
+    CGPoint(x: width * 0.36 * reach, y: -width * 0.09 * depth)
+  }
+  var diameter: CGFloat { width * (0.132 + depth * 0.046) }
+
+  var body: some View {
+    let length = hypot(tip.x, tip.y)
+    let angle = atan2(tip.y, tip.x)
+    let light = UnitPoint(x: 0.5 - sin(angle) / 2, y: 0.5 - cos(angle) / 2)
+    let shade = UnitPoint(x: 1 - light.x, y: 1 - light.y)
+    ZStack {
+      Capsule()
+        .fill(LinearGradient(colors: [.brown, .white, .brown, .black], startPoint: light, endPoint: shade))
+        .frame(width: length + diameter * 0.35, height: diameter * 0.53)
+        .offset(x: length / 2)
+      Capsule()
+        .fill(LinearGradient(colors: [Color(white: 0.12), Color(white: 0.46), Color(white: 0.17),
+          Color(white: 0.06), .black, Color(white: 0.16)], startPoint: light, endPoint: shade))
+        .stroke(.black.opacity(0.75), lineWidth: 0.7)
+        .frame(width: length * 0.6 + diameter, height: diameter)
+        .offset(x: length * 0.7)
+      Ellipse()
+        .fill(RadialGradient(colors: [Color(white: 0.36), Color(white: 0.14), .black],
+                             center: light, startRadius: 0, endRadius: diameter))
+        .stroke(LinearGradient(colors: [.white.opacity(0.48), .black], startPoint: light, endPoint: shade), lineWidth: 1)
+        .frame(width: diameter * (0.18 + depth * 0.77), height: diameter * 0.95)
+        .offset(x: length + diameter * 0.4 * (1 - depth))
+    }
+    .rotationEffect(.radians(angle))
+    .compositingGroup()
+    .shadow(color: .black.opacity(0.65), radius: 1.5 + 3 * depth, y: 2 + 5 * depth)
   }
 }

@@ -255,7 +255,7 @@ struct StickerTests {
         let foreground = StickerPreview.foreground(for: fill)
         let contrast = foreground == .white ? 1.05 / (0.05 + luminance) : (luminance + 0.05) / 0.05
         #expect(contrast >= 4.5)
-        if theme == .orange && scheme == .light {
+        if (theme == .orange || theme == .rainbow) && scheme == .light {
           #expect(foreground == .white)
         } else {
           #expect(fill == theme.color.resolve(in: environment))
