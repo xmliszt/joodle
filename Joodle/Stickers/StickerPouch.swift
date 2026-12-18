@@ -4,9 +4,21 @@ struct StickerPile {
   let gravity: CGPoint
 
   func center(index: Int, count: Int) -> UnitPoint {
+    if count > 6 {
+      let columns = count > 12 ? 4 : 3
+      let rows = (count + columns - 1) / columns
+      let row = index / columns
+      let length = min(columns, count - row * columns)
+      let column = index % columns
+      let stagger = CGFloat((row * (rows - 1)) % rows) / CGFloat(rows - 1) - 0.5
+      let x = (CGFloat(column) + 0.5) / CGFloat(length) + stagger * 0.1
+      let y = 0.85 - CGFloat(row) * 0.59 / CGFloat(rows - 1)
+      return UnitPoint(x: x, y: y + (column.isMultiple(of: 2) ? -0.02 : 0.02))
+    }
     let row = index / 2
     let single = index == count - 1 && count % 2 == 1
-    let x = single ? 0.5 : (index.isMultiple(of: 2) ? 0.28 : 0.72)
+    let offset = Double(row) * 0.024
+    let x = single ? 0.5 : (index.isMultiple(of: 2) ? 0.28 + offset : 0.72 - offset)
     let y = 0.68 - Double(row) * (count <= 4 ? 0.32 : 0.16)
     let weight = 0.09 + Double(index % 3) * 0.035
     return UnitPoint(x: min(0.755, max(0.245, x + gravity.x * weight)),
@@ -209,7 +221,7 @@ struct StickerPouch: View {
       .updating($dragging) { value, state, _ in
         if !state { simulation.grab(at: point(value.startLocation), size: size) }
         state = true
-        feedback(simulation.drag(to: point(value.location), velocity: velocity(value), moving: moving))
+        simulation.drag(to: point(value.location))
       }
       .onEnded { value in
         simulation.release(velocity: moving ? velocity(value) : .zero)

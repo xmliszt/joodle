@@ -6,20 +6,69 @@ import Testing
 struct StickerLeverTests {
   @Test func filmMovesAtThreeAndAHalfTimesTheOriginalRate() {
     var film = StickerFilmstrip()
-    film.advance(elapsed: 0.033, progress: 1)
+    film.advance(elapsed: 0.033)
     #expect(abs(film.offset - 0.168) < 0.000001)
-    film.advance(elapsed: 0.165, progress: 1)
+    film.advance(elapsed: 0.165)
     #expect(abs(film.offset - 0.008) < 0.000001)
   }
 
-  @Test func missedTicksAndPartialTravelUseElapsedTime() {
+  @Test func missedTicksUseElapsedTimeAtFullSpeed() {
     var film = StickerFilmstrip()
     for elapsed in [0.022, 0.046, 0.13] {
-      film.advance(elapsed: elapsed, progress: 0.5)
+      film.advance(elapsed: elapsed)
     }
-    #expect(abs(film.offset - 0.504) < 0.000001)
-    film.advance(elapsed: 0.1, progress: 0)
-    #expect(film.offset == 0)
+    #expect(abs(film.offset - 0.008) < 0.000001)
+  }
+
+  @Test(arguments: [false, true])
+  func onlyASeatedHandleChangesPower(powered: Bool) throws {
+    var travel = StickerLeverTravel()
+    let nearStop: CGFloat = powered ? 0.001 : 0.999
+    for position in [0.5, 0.5, nearStop, 0.5, nearStop] {
+      let change = travel.track(position)
+      #expect(change == nil)
+      #expect(travel.position == position)
+    }
+    let release = travel.select(!powered, powered: powered, reduceMotion: false)
+    #expect(release == nil)
+    let snap = try #require(travel.snap)
+    for fraction in [0.2, 0.5, 0.99, 0.9999] {
+      let change = travel.advance(snap, fraction: fraction)
+      #expect(change == nil)
+      let position = try #require(travel.position)
+      #expect(position > 0 && position < 1)
+    }
+    let seated = travel.advance(snap, fraction: 1)
+    #expect(seated == !powered)
+    #expect(travel.snap == nil)
+    let reverse = travel.track(powered ? 1.1 : -0.1)
+    #expect(reverse == powered)
+  }
+
+  @Test(arguments: [false, true])
+  func retapDragAndDeactivationInvalidatePendingSnaps(powered: Bool) throws {
+    var travel = StickerLeverTravel()
+    _ = travel.select(!powered, powered: powered, reduceMotion: false)
+    let first = try #require(travel.snap)
+    _ = travel.advance(first, fraction: 0.4)
+    let intermediate = travel.position
+    _ = travel.select(powered, powered: powered, reduceMotion: false)
+    let returning = try #require(travel.snap)
+    #expect(returning.start == intermediate)
+    let stale = travel.advance(first, fraction: 1)
+    #expect(stale == nil)
+    _ = travel.track(0.45)
+    let interrupted = travel.advance(returning, fraction: 1)
+    #expect(interrupted == nil)
+    #expect(travel.position == 0.45)
+    _ = travel.select(!powered, powered: powered, reduceMotion: false)
+    let repeated = try #require(travel.snap)
+    travel = StickerLeverTravel()
+    let dismissed = travel.advance(repeated, fraction: 1)
+    #expect(dismissed == nil)
+    let reduced = travel.select(!powered, powered: powered, reduceMotion: true)
+    #expect(reduced == !powered)
+    #expect(travel.snap == nil)
   }
 
   @Test func renderedGripStaysCenteredOnBothStopsAndAtMidpoint() async throws {
@@ -27,7 +76,7 @@ struct StickerLeverTests {
     let window = UIWindow(windowScene: scene)
     let latches = VStack(spacing: 0) {
       ForEach(0..<3) { step in
-        StickerLatch(width: 180, image: UIImage(), progress: CGFloat(step) / 2, light: .zero, moving: false)
+        StickerLatch(width: 180, image: UIImage(), progress: CGFloat(step) / 2, powered: step == 2, light: .zero, moving: false)
           .frame(height: 64)
       }
     }

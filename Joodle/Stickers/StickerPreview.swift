@@ -512,7 +512,8 @@ struct StickerPreview: View {
           guard editing, !track.dragging, animation.id == id else { return }
           insertion = StickerInsertion()
           animation.enabled = value
-        }), image: image, moving: editing)
+        }), image: image, moving: editing && !track.dragging)
+        .id(animation.id)
       }
     }
   }
@@ -623,12 +624,22 @@ struct StickerPreview: View {
   }
 
   @concurrent
-  private static func loadPile() async -> [StickerPiece] {
-    guard let store = try? StickerCollection(), let stickers = try? store.stickers() else { return [] }
+  static func loadPile(store: StickerCollection? = try? StickerCollection()) async -> [StickerPiece] {
+    guard let store, let stickers = try? store.stickers() else { return [] }
+    let limit = 20
+    let options = [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                   kCGImageSourceThumbnailMaxPixelSize: 256,
+                   kCGImageSourceShouldCacheImmediately: true] as CFDictionary
     var pile: [StickerPiece] = []
-    for sticker in stickers.prefix(6) {
-      guard !Task.isCancelled else { break }
-      if let poster = await StickerPoster.load(url: store.url(for: sticker), finish: sticker.finish) {
+    for sticker in stickers.prefix(limit * 2) {
+      guard !Task.isCancelled, pile.count < limit else { break }
+      guard let source = CGImageSourceCreateWithURL(store.url(for: sticker) as CFURL, nil) else { continue }
+      let poster = StickerPoster(finish: sticker.finish, frameCount: CGImageSourceGetCount(source)) { index in
+        guard let frame = CGImageSourceCreateThumbnailAtIndex(source, index, options),
+              CGImageSourceGetStatusAtIndex(source, index) == .statusComplete else { return nil }
+        return frame
+      }
+      if let poster {
         pile.append(StickerPiece(poster: poster, footprint: StickerFootprint(image: poster.image.cgImage)))
       }
     }

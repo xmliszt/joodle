@@ -85,14 +85,12 @@ struct StickerFootprint: Equatable {
   }
 
   struct Bounds: Equatable {
-    static let axes = [CGPoint(x: 1, y: 0), CGPoint(x: 0, y: 1),
-                       CGPoint(x: 1, y: 1), CGPoint(x: 1, y: -1)]
-    var low = SIMD4<Double>(repeating: .infinity)
-    var high = SIMD4<Double>(repeating: -.infinity)
-    var left = CGPoint.zero
-    var right = CGPoint.zero
-    var top = CGPoint.zero
-    var bottom = CGPoint.zero
+    var left = CGPoint(x: CGFloat.infinity, y: 0)
+    var right = CGPoint(x: -CGFloat.infinity, y: 0)
+    var top = CGPoint(x: 0, y: CGFloat.infinity)
+    var bottom = CGPoint(x: 0, y: -CGFloat.infinity)
+    var low: CGPoint { CGPoint(x: left.x, y: top.y) }
+    var high: CGPoint { CGPoint(x: right.x, y: bottom.y) }
 
     var limits: CGRect {
       let inset: CGFloat = 0.005
@@ -102,13 +100,10 @@ struct StickerFootprint: Equatable {
     }
 
     mutating func include(_ point: CGPoint) {
-      if point.x < low.x { left = point }
-      if point.x > high.x { right = point }
-      if point.y < low.y { top = point }
-      if point.y > high.y { bottom = point }
-      let projection = SIMD4<Double>(point.x, point.y, point.x + point.y, point.x - point.y)
-      low = pointwiseMin(low, projection)
-      high = pointwiseMax(high, projection)
+      if point.x < left.x { left = point }
+      if point.x > right.x { right = point }
+      if point.y < top.y { top = point }
+      if point.y > bottom.y { bottom = point }
     }
   }
 
@@ -173,7 +168,7 @@ struct StickerSimulation {
     let count = footprints.count
     let footprints = footprints.map { piece in
       var footprint = piece
-      if count > 4 { footprint.width = 0.29 }
+      if count > 4 { footprint.width = count > 12 ? 0.25 : 0.29 }
       return footprint
     }
     guard bodies.map(\.footprint) != footprints else { return }
@@ -189,11 +184,10 @@ struct StickerSimulation {
     while bodies.count < count {
       let index = bodies.count
       let point = pile.center(index: index, count: count)
-      let angle = (index.isMultiple(of: 2) ? -11.0 : 9.0) + CGFloat(index)
+      let angle = (index.isMultiple(of: 2) ? -11.0 : 9.0) + CGFloat(index % 7)
       let balance = (index.isMultiple(of: 2) ? 1.0 : -1.0) * (1 - CGFloat(index % 3) * 0.16)
-      let offset = CGFloat(index / 2) * 0.024 * balance
       let footprint = footprints[index]
-      var body = Body(center: CGPoint(x: point.x + offset, y: point.y), angle: angle, balance: balance,
+      var body = Body(center: CGPoint(x: point.x, y: point.y), angle: angle, balance: balance,
                       footprint: footprint, bounds: footprint.bounds(angle: angle))
       _ = collideWithWalls(&body)
       bodies.append(body)
@@ -236,25 +230,13 @@ struct StickerSimulation {
     wake()
   }
 
-  mutating func drag(to point: CGPoint, velocity: CGPoint, moving: Bool) -> Bool {
-    guard let grip else { return false }
+  mutating func drag(to point: CGPoint) {
+    guard let grip else { return }
     let index = grip.index
     let limits = bodies[index].limits
-    let origin = bodies[index].center
     let x = min(limits.maxX, max(limits.minX, point.x - grip.offset.x))
     let y = min(limits.maxY, max(limits.minY, point.y - grip.offset.y))
-    let steps = max(1, Int(ceil(hypot(x - origin.x, y - origin.y) / 0.04)))
-    bodies[index].velocity = moving ? bounded(velocity) : .zero
-    var impact: CGFloat = 0
-    for step in 1..<steps {
-      let t = CGFloat(step) / CGFloat(steps)
-      bodies[index].center = CGPoint(x: origin.x + (x - origin.x) * t, y: origin.y + (y - origin.y) * t)
-      impact = max(impact, resolveContacts())
-    }
     bodies[index].center = CGPoint(x: x, y: y)
-    impact = max(impact, resolveContacts())
-    bodies[index].velocity = .zero
-    return feedback(impact)
   }
 
   mutating func release(velocity: CGPoint = .zero) {
@@ -290,12 +272,10 @@ struct StickerSimulation {
         body.velocity.y = velocity(body.velocity.y, gravity: gravity.y, dt: dt, damping: damping)
         body.center.x += body.velocity.x * dt
         body.center.y += body.velocity.y * dt
+        impact = max(impact, collideWithWalls(&body))
+        body.rotate(dt: dt)
+        impact = max(impact, collideWithWalls(&body))
         bodies[index] = body
-      }
-      impact = max(impact, resolveContacts())
-      for index in bodies.indices where index != grip?.index {
-        bodies[index].rotate(dt: dt)
-        impact = max(impact, collideWithWalls(&bodies[index]))
       }
     }
     let still = grip == nil && zip(stillStart, bodies).allSatisfy { before, after in
@@ -350,64 +330,5 @@ struct StickerSimulation {
     position = min(bounds.upperBound, max(bounds.lowerBound, position))
     if impact > 0 { speed = impact > bounceThreshold ? -speed * 0.16 : 0 }
     return impact
-  }
-
-  private mutating func resolveContacts() -> CGFloat {
-    var impact: CGFloat = 0
-    for _ in 0..<3 {
-      for i in bodies.indices {
-        for j in 0..<i {
-          impact = max(impact, separate(i, j))
-        }
-      }
-      for index in bodies.indices where index != grip?.index {
-        impact = max(impact, collideWithWalls(&bodies[index]))
-      }
-    }
-    return impact
-  }
-
-  private mutating func separate(_ i: Int, _ j: Int) -> CGFloat {
-    let a = bodies[i]
-    let b = bodies[j]
-    let dx = a.center.x - b.center.x
-    let dy = a.center.y - b.center.y
-    var depth = CGFloat.infinity
-    var normal = CGPoint.zero
-    for (index, axis) in StickerFootprint.Bounds.axes.enumerated() {
-      let distance = dx * axis.x + dy * axis.y
-      let positive = b.bounds.high[index] - a.bounds.low[index] - distance
-      let negative = a.bounds.high[index] - b.bounds.low[index] + distance
-      guard positive > 0, negative > 0 else { return 0 }
-      let scale: CGFloat = index < 2 ? 1 : 1 / sqrt(2)
-      let overlap = min(positive, negative) * scale
-      if overlap < depth {
-        depth = overlap
-        let sign = positive < negative ? scale : -scale
-        normal = CGPoint(x: axis.x * sign, y: axis.y * sign)
-      }
-    }
-    let distance = max(hypot(dx, dy), 0.001)
-    let x = normal.x + 0.4 * dx / distance
-    let y = normal.y + 0.4 * dy / distance
-    let length = hypot(x, y)
-    let nx = x / length
-    let ny = y / length
-    let closing = (b.velocity.x - a.velocity.x) * nx + (b.velocity.y - a.velocity.y) * ny
-    let share: CGFloat = grip?.index == i || grip?.index == j ? 1 : 0.5
-    let impulse = max(0, closing) * share * (closing > bounceThreshold ? 1.18 : 1)
-    let slip = (a.velocity.y - b.velocity.y) * nx - (a.velocity.x - b.velocity.x) * ny
-    let friction = min(impulse * 0.3, max(-impulse * 0.3, slip * 0.12))
-    let arm = (dy * nx - dx * ny) / 2
-    for (index, sign) in [(i, 1.0), (j, -1.0)] where index != grip?.index {
-      bodies[index].center.x += sign * nx * depth * share
-      bodies[index].center.y += sign * ny * depth * share
-      bodies[index].velocity.x += sign * (nx * impulse + ny * friction)
-      bodies[index].velocity.y += sign * (ny * impulse - nx * friction)
-      if closing > bounceThreshold {
-        bodies[index].spin(friction * 360 + impulse * arm * 850)
-      }
-    }
-    return closing
   }
 }

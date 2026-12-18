@@ -134,11 +134,62 @@ struct StickerPackTests {
     }
   }
 
+  @Test func recentPileSkipsUnreadablePostersAndKeepsTwentyThumbnailsInOrder() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    let store = try StickerCollection(container: directory)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 1
+    let renderer = UIGraphicsImageRenderer(size: CGSize(width: 408, height: 408), format: format)
+    for index in 0..<22 {
+      let sticker = SavedSticker(finish: .outline, number: index)
+      let data = renderer.pngData { context in
+        context.fill(CGRect(x: 0, y: 0, width: 50 + index * 12, height: 408))
+      }
+      try data.write(to: store.url(for: sticker))
+    }
+    let recent = try store.stickers()
+    try Data().write(to: store.url(for: recent[1]))
+    let pile = await StickerPreview.loadPile(store: store)
+    #expect(pile.count == 20)
+    for (piece, sticker) in zip(pile, recent.filter({ $0.id != recent[1].id })) {
+      let number = try #require(sticker.number)
+      let width = piece.footprint.bounds(angle: 0).high.x / piece.footprint.width + 0.5
+      #expect(abs(width - CGFloat(50 + number * 12) / 408) < 0.02)
+      #expect(piece.poster.image.size.width == 256)
+    }
+  }
+
+  @Test func twentyPiecesStartSpreadAcrossThePouchAndDragThroughEachOther() {
+    var pile = StickerSimulation()
+    pile.resize(Array(repeating: roundPiece(), count: 20))
+    let start = pile.bodies
+    #expect(start.count == 20)
+    #expect(Set(start.map { Int($0.center.x * 4) }).count == 4)
+    #expect(Set(start.map { Int($0.center.y * 6) }).count >= 4)
+    #expect(start.allSatisfy { $0.footprint.width >= 0.24 })
+    pile.grab(at: start[0].center, size: pouchSize)
+    for other in start.dropFirst() {
+      pile.drag(to: other.center)
+      #expect(pile.bodies[0].center == other.center)
+      let impact = pile.advance(gravity: .zero, elapsed: 1 / 60)
+      #expect(!impact)
+      #expect(pile.bodies.dropFirst() == start.dropFirst())
+    }
+    pile.release()
+    let resting = pile.bodies
+    for _ in 0..<60 {
+      let impact = pile.advance(gravity: .zero, elapsed: 1 / 60)
+      #expect(!impact)
+    }
+    #expect(pile.bodies == resting)
+  }
+
   @Test func steadyAndDiagonalPilesSettleAndWake() {
     let down = CGPoint(x: 0, y: 1)
     let up = CGPoint(x: 0, y: -1)
     let diagonal = CGPoint(x: 0.6, y: 0.8)
-    for count in [4, 6] {
+    for count in [4, 6, 20] {
       var pile = StickerSimulation()
       pile.resize(Array(repeating: StickerFootprint(), count: count))
       let path = [down, up, .zero, CGPoint(x: 1, y: 0), .zero, CGPoint(x: -1, y: 0), .zero, diagonal]
@@ -200,7 +251,7 @@ struct StickerPackTests {
       if pile.advance(gravity: up, elapsed: 1 / 60) { impacts += 1 }
     }
     #expect(impacts == 1)
-    pile.resize(Array(repeating: StickerFootprint(), count: 6))
+    pile.resize(Array(repeating: StickerFootprint(), count: 20))
     for frame in 0..<360 {
       let angle = Double(frame) / 40
       _ = pile.advance(gravity: CGPoint(x: cos(angle), y: sin(angle)), elapsed: 1 / 60)
@@ -247,7 +298,7 @@ struct StickerPackTests {
     #expect(pile.bodies[0] == body)
     let touch = CGPoint(x: body.center.x + 10 / pouchSize.width, y: body.center.y)
     pile.grab(at: touch, size: pouchSize)
-    _ = pile.drag(to: CGPoint(x: touch.x, y: touch.y - 0.2), velocity: velocity, moving: false)
+    pile.drag(to: CGPoint(x: touch.x, y: touch.y - 0.2))
     pile.release()
     #expect(abs(pile.bodies[0].center.x - body.center.x) < 0.001)
     #expect(abs(pile.bodies[0].center.y - body.center.y + 0.2) < 0.001)
@@ -264,7 +315,7 @@ struct StickerPackTests {
     var pile = StickerSimulation()
     pile.resize([dot()])
     pile.grab(at: pile.bodies[0].center, size: pouchSize)
-    _ = pile.drag(to: CGPoint(x: 0, y: 1), velocity: .zero, moving: false)
+    pile.drag(to: CGPoint(x: 0, y: 1))
     pile.release()
     let body = pile.bodies[0]
     let velocity = CGPoint(x: 1, y: 0)
@@ -275,7 +326,7 @@ struct StickerPackTests {
     }
     let touch = CGPoint(x: body.center.x + 30 / pouchSize.width, y: body.center.y - 30 / pouchSize.height)
     pile.grab(at: touch, size: pouchSize)
-    _ = pile.drag(to: CGPoint(x: touch.x + 0.1, y: touch.y - 0.1), velocity: velocity, moving: false)
+    pile.drag(to: CGPoint(x: touch.x + 0.1, y: touch.y - 0.1))
     pile.release()
     #expect(abs(pile.bodies[0].center.x - body.center.x - 0.1) < 0.001)
     #expect(abs(pile.bodies[0].center.y - body.center.y + 0.1) < 0.001)
@@ -353,7 +404,7 @@ struct StickerPackTests {
     pile.resize([tiny, tiny])
     let second = pile.bodies[1].center
     pile.grab(at: pile.bodies[0].center, size: pouchSize)
-    _ = pile.drag(to: CGPoint(x: second.x - 0.06, y: second.y), velocity: .zero, moving: false)
+    pile.drag(to: CGPoint(x: second.x - 0.06, y: second.y))
     pile.release()
     pile.resize([ring(), tiny])
     pile.grab(at: second, size: pouchSize)
@@ -391,37 +442,40 @@ struct StickerPackTests {
     let body = pile.bodies[0]
     let far = CGPoint(x: -2, y: 2)
     pile.grab(at: CGPoint(x: body.center.x + 0.18, y: body.center.y + 0.15), size: pouchSize)
-    let miss = pile.drag(to: far, velocity: far, moving: false)
-    #expect(!miss)
+    pile.drag(to: far)
     #expect(pile.bodies[0] == body)
     pile.grab(at: CGPoint(x: body.center.x + 0.05, y: body.center.y), size: pouchSize)
-    let drag = pile.drag(to: CGPoint(x: 0.55, y: 0.5), velocity: far, moving: false)
-    #expect(!drag)
+    pile.drag(to: CGPoint(x: 0.55, y: 0.5))
     #expect(pile.bodies[0].center == CGPoint(x: 0.5, y: 0.5))
-    let clamp = pile.drag(to: far, velocity: far, moving: false)
-    #expect(!clamp)
+    pile.drag(to: far)
     pile.release()
     #expect(pile.bodies[0].center == CGPoint(x: body.limits.minX, y: body.limits.maxY))
     #expect(pile.bodies[0].velocity == .zero)
     #expect(pile.bodies[0].angularVelocity == 0)
   }
 
-  @Test func offCenterFlickSpinsTransfersMomentumAndSettles() {
+  @Test func offCenterFlickSpinsPassesThroughAndBouncesOnlyAtTheWall() {
     var pile = StickerSimulation()
     pile.resize(Array(repeating: roundPiece(), count: 2))
     let start = pile.bodies[0].center
     pile.grab(at: CGPoint(x: start.x, y: start.y - 0.08), size: pouchSize)
-    _ = pile.drag(to: CGPoint(x: start.x, y: start.y - 0.15), velocity: .zero, moving: true)
+    pile.drag(to: CGPoint(x: start.x, y: start.y - 0.15))
     pile.release(velocity: CGPoint(x: 90, y: 0))
     #expect(pile.bodies[0].velocity.x == 3)
     #expect(pile.bodies[0].angularVelocity > 0)
     var impacts = 0
-    var spun = false
+    let other = pile.bodies[1]
+    var crossed = false
     for _ in 0..<180 {
-      if pile.advance(gravity: .zero, elapsed: 1 / 60) { impacts += 1 }
-      if abs(pile.bodies[1].angularVelocity) > 5 { spun = true }
+      if pile.advance(gravity: .zero, elapsed: 1 / 60) {
+        #expect(crossed)
+        #expect(pile.bodies[0].velocity.x < 0)
+        impacts += 1
+      }
+      if pile.bodies[0].center.x > other.center.x { crossed = true }
+      #expect(pile.bodies[1] == other)
     }
-    #expect(spun)
+    #expect(crossed)
     #expect(impacts == 1)
     #expect(pile.isResting(gravity: .zero))
     #expect(pile.bodies.allSatisfy { $0.velocity == .zero && $0.angularVelocity == 0 })
@@ -471,9 +525,9 @@ struct StickerPackTests {
     #expect(pile.bodies.allSatisfy { $0.angularVelocity == 0 && $0.center.y == $0.limits.minY })
   }
 
-  @Test func fullPileSettlesAfterGlancingContactsAndWakesForNewGravity() {
+  @Test func fullPileSettlesAfterFlickAndWakesForNewGravity() {
     var pile = StickerSimulation()
-    pile.resize(Array(repeating: StickerFootprint(), count: 6))
+    pile.resize(Array(repeating: StickerFootprint(), count: 20))
     let down = CGPoint(x: 0, y: 1)
     pile.grab(at: pile.bodies[4].center, size: pouchSize)
     pile.release(velocity: CGPoint(x: 0.75, y: 1.2))
@@ -482,7 +536,7 @@ struct StickerPackTests {
       _ = pile.advance(gravity: down, elapsed: 1 / 60)
       if pile.bodies.prefix(4).contains(where: { abs($0.velocity.x) > 0.05 }) { sideways = true }
     }
-    #expect(sideways)
+    #expect(!sideways)
     #expect(pile.isResting(gravity: down))
     let stopped = pile.bodies
     var impacts = 0

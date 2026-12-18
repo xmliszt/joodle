@@ -70,7 +70,7 @@ float3 normal(float3 p, float3 axis) {
 }
 
 [[ stitchable ]]
-half4 stickerPlate(float2 position, float width, float2 tilt, float progress) {
+half4 stickerPlate(float2 position, float width, float2 tilt, float power) {
     using namespace latch;
     float2 p = position * (180.0 / width) - float2(90, 28.8);
     float rim = bevel(p, float2(89.7, 28.5), 10.5);
@@ -97,9 +97,9 @@ half4 stickerPlate(float2 position, float width, float2 tilt, float progress) {
         metal = screw(bolt * sign(p), light, p.x * p.y > 0 ? 0.61 : -0.84) + 0.066 * noise;
     }
     float lens = length(p - float2(79.6, 0));
-    metal += progress * float3(0.42, 0.19, 0.01) * exp(-lens * 0.21);
+    metal += power * float3(0.42, 0.19, 0.01) * exp(-lens * 0.21);
     if (lens < 4.7) {
-        metal = mix(float3(0.18, 0.12, 0.065) + progress * float3(1, 0.63, 0.056),
+        metal = mix(float3(0.18, 0.12, 0.065) + power * float3(1, 0.63, 0.056),
                     float3(0.058), smoothstep(2.4, 3.5, lens));
         metal += 0.46 * (1.0 - smoothstep(0.4, 1.5, length(p - float2(78.9, -1.2))));
     }
