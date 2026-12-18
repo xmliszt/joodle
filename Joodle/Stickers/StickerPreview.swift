@@ -101,6 +101,7 @@ struct StickerPreview: View {
   @Environment(\.self) private var environment
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.dynamicTypeSize) private var typeSize
+  @ScaledMetric(relativeTo: .headline) private var addLabelSize: CGFloat = 19
   @Environment(\.scenePhase) private var scenePhase
   @AppStorage("stickerPackVisits") private var visits = 0
   @Environment(\.layoutContext) private var layoutContext
@@ -129,15 +130,14 @@ struct StickerPreview: View {
     animation.shouldAutoplay(visible: editing, reduceMotion: reduceMotion, scenePhase: scenePhase) ? animation.id : nil
   }
 
-  static func buttonFill(for theme: ThemeColor, scheme: ColorScheme) -> Color {
-    if (theme == .orange || theme == .rainbow) && scheme == .light {
-      return Color(red: 0.8, green: 0.27, blue: 0.05)
-    }
-    return theme.color
-  }
+  private let sheetCornerRadius: CGFloat = 32
+  private let addButtonInset: CGFloat = 12
 
-  static func foreground(for fill: Color.Resolved) -> Color {
+  static func buttonFill(for theme: ThemeColor) -> Color { theme.color }
+
+  static func foreground(for fill: Color.Resolved, largeText: Bool = false) -> Color {
     let luminance = 0.2126 * fill.linearRed + 0.7152 * fill.linearGreen + 0.0722 * fill.linearBlue
+    if largeText, 1.05 / (luminance + 0.05) >= 3 { return .white }
     return luminance > 0.179 ? .black : .white
   }
 
@@ -169,8 +169,8 @@ struct StickerPreview: View {
             editor
               .frame(maxWidth: wide ? 560 : 530)
               .frame(height: editorHeight)
-              .background(.background, in: RoundedRectangle(cornerRadius: 32))
-              .clipShape(.rect(cornerRadius: 32))
+              .background(.background, in: RoundedRectangle(cornerRadius: sheetCornerRadius))
+              .clipShape(.rect(cornerRadius: sheetCornerRadius))
               .shadow(color: .black.opacity(0.18), radius: 18, y: 8)
           }
           .frame(maxWidth: 1140, maxHeight: .infinity)
@@ -267,21 +267,32 @@ struct StickerPreview: View {
     VStack(spacing: 2) {
       HStack {
         Spacer()
-        let fill = Self.buttonFill(for: UserPreferences.shared.accentColor, scheme: environment.colorScheme)
+        let theme = UserPreferences.shared.accentColor
+        let fill = Self.buttonFill(for: theme)
+        let resolvedFill = fill.resolve(in: environment)
+        let largeOrangeLabel = addLabelSize >= 19 && environment.colorScheme == .light
+          && (theme == .orange || theme == .rainbow)
         Button { [request = animation] in save(request) } label: {
-          Text(insertion.failed ? "Retry" : "Add")
-            .font(.headline).lineLimit(1).minimumScaleFactor(0.6)
-            .padding(.horizontal, 20)
-            .frame(minWidth: 80, minHeight: 44)
-            .background(fill, in: Capsule())
-            .foregroundStyle(Self.foreground(for: fill.resolve(in: environment)))
+          ViewThatFits(in: .horizontal) {
+            Text(insertion.failed ? "Retry" : "Add")
+              .font(.system(size: addLabelSize, weight: .bold))
+              .fixedSize(horizontal: true, vertical: false)
+              .foregroundStyle(Self.foreground(for: resolvedFill, largeText: largeOrangeLabel))
+            Text(insertion.failed ? "Retry" : "Add")
+              .font(.headline).lineLimit(1).minimumScaleFactor(0.6)
+              .foregroundStyle(Self.foreground(for: resolvedFill))
+          }
+          .padding(.horizontal, 20)
+          .frame(minWidth: 80, minHeight: 44)
+          .background(fill, in: RoundedRectangle(cornerRadius: sheetCornerRadius - addButtonInset))
         }
         .accessibilityHint((insertion.selection ?? animation).addHint)
         .id(animation.ready)
         .disabled(!editing || previews == nil)
         .allowsHitTesting(!track.dragging)
       }
-      .padding(.horizontal, 20)
+      .padding(.trailing, addButtonInset)
+      .padding(.top, addButtonInset)
       if insertion.failed {
         Text("Couldn’t add sticker.")
           .font(.caption).minimumScaleFactor(0.65)
@@ -299,7 +310,7 @@ struct StickerPreview: View {
         Spacer()
       }
     }
-    .padding(.vertical, 10)
+    .padding(.bottom, 10)
     .multilineTextAlignment(.center)
     .dynamicTypeSize(...DynamicTypeSize.accessibility1)
   }

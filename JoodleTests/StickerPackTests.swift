@@ -216,12 +216,16 @@ struct StickerPackTests {
     #expect(middle.diameter > left.diameter && middle.diameter > right.diameter)
   }
 
-  @Test func rainbowDoneUsesWhiteOnOrangeInLightMode() {
+  @Test(arguments: [ThemeColor.orange, .rainbow])
+  func addUsesTheOrangeAccentWithSizeAppropriateContrast(theme: ThemeColor) {
     var environment = EnvironmentValues()
     environment.colorScheme = .light
-    let fill = StickerPreview.buttonFill(for: .rainbow, scheme: .light).resolve(in: environment)
-    #expect(StickerPreview.foreground(for: fill) == .white)
+    let fill = StickerPreview.buttonFill(for: theme).resolve(in: environment)
+    #expect(fill == ThemeColor.orange.color.resolve(in: environment))
     let luminance = 0.2126 * fill.linearRed + 0.7152 * fill.linearGreen + 0.0722 * fill.linearBlue
-    #expect(1.05 / (0.05 + luminance) >= 4.5)
+    #expect(StickerPreview.foreground(for: fill, largeText: true) == .white)
+    #expect(1.05 / (0.05 + luminance) >= 3)
+    #expect(StickerPreview.foreground(for: fill) == .black)
+    #expect((luminance + 0.05) / 0.05 >= 4.5)
   }
 }
