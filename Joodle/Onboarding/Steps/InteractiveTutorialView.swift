@@ -514,7 +514,7 @@ struct InteractiveTutorialView: View {
                                 if mockStore.selectedDateItem == nil {
                                     scrollToTodayEntry()
                                 } else {
-                                    scrollToSelectedEntry()
+                                    scrollToSelectedEntry(in: gridGeometry.size)
                                 }
                             }
                         }
@@ -552,8 +552,8 @@ struct InteractiveTutorialView: View {
                 onBottomDismissed: {
                     mockStore.clearSelection()
                 },
-                onPrimarySizeChange: { _ in
-                    scrollToSelectedEntry()
+                onPrimarySizeChange: { size in
+                    scrollToSelectedEntry(in: size)
                 },
                 tutorialMode: true,
                 allowHandleDrag: isGestureHintStep  // Allow dragging during gesture hint steps
@@ -742,9 +742,17 @@ struct InteractiveTutorialView: View {
     }
 
     /// Scroll to the currently selected entry (used when bottom view appears)
-    private func scrollToSelectedEntry() {
+    private func scrollToSelectedEntry(in gridSize: CGSize) {
         guard !isScrubbing, let selectedItem = mockStore.selectedDateItem,
-              let row = mockStore.gridRow(for: selectedItem.id) else { return }
+              var row = mockStore.gridRow(for: selectedItem.id) else { return }
+        if isScrubbingStep {
+            let todayRow = CalendarGridHelper.gridPosition(
+                forItemIndex: getTodayIndex(), columns: CalendarGridHelper.columns, year: mockStore.selectedYear
+            ).row
+            let rowHeight = CalendarGridHelper.dotSize + calculateSpacing(containerWidth: gridSize.width)
+            let visibleRowsFromCenter = Int(max(0, gridSize.height / 2 - layoutSpec.headerHeight) / rowHeight)
+            row = min(max(row, todayRow - visibleRowsFromCenter), todayRow + visibleRowsFromCenter)
+        }
         withAnimation(.easeInOut(duration: 0.4)) {
             scrollProxy?.scrollTo(row, anchor: .center)
         }
@@ -937,16 +945,10 @@ struct InteractiveTutorialView: View {
     }
 
     private func handleScrubbingChange(from oldValue: Bool, to newValue: Bool) {
-        guard let step = coordinator.currentStep else { return }
-
-        // Scrubbing ended
-        if oldValue == true && newValue == false {
-            if case .scrubEnded = step.endCondition {
-                // Small delay to let selection happen
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                    coordinator.advance()
-                }
-            }
+        guard oldValue, !newValue, isScrubbingStep, mockStore.selectedDateItem != nil else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+            guard !isScrubbing, mockStore.selectedDateItem != nil else { return }
+            _ = coordinator.checkEndCondition(.scrubEnded)
         }
     }
 
