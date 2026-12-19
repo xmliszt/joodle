@@ -255,7 +255,7 @@ struct AnniversaryProvider: AppIntentTimelineProvider {
     let fifteenMinutesLater = currentDate.addingTimeInterval(900)
     let nextUpdate = min(nextMidnight, fifteenMinutesLater)
 
-    let timeline = Timeline(entries: [entry], policy: .after(nextUpdate))
+    let timeline = Timeline(entries: WidgetDataManager.shared.subscriptionStatus.timeline(startingWith: entry), policy: .after(nextUpdate))
     return timeline
   }
 
@@ -330,11 +330,11 @@ struct AnniversaryProvider: AppIntentTimelineProvider {
 
 // MARK: - Timeline Entry
 
-struct AnniversaryEntry: TimelineEntry {
-  let date: Date
+struct AnniversaryEntry: TimelineEntry, PremiumWidgetEntry {
+  var date: Date
   let anniversaryData: AnniversaryData?
   let configuration: AnniversaryConfigurationIntent
-  let hasPremiumAccess: Bool
+  var hasPremiumAccess: Bool
 }
 
 struct AnniversaryData {

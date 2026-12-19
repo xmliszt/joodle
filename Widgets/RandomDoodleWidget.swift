@@ -127,7 +127,7 @@ struct RandomJoodleProvider: TimelineProvider {
     // fresh doodle over the course of the day (capped at midnight to flip days).
     let nextUpdate = nextDoodleRotation(after: currentDate)
 
-    let timeline = Timeline(entries: [entry], policy: .after(nextUpdate))
+    let timeline = Timeline(entries: WidgetDataManager.shared.subscriptionStatus.timeline(startingWith: entry), policy: .after(nextUpdate))
     completion(timeline)
   }
 
@@ -219,11 +219,11 @@ struct RandomJoodleProvider: TimelineProvider {
   }
 }
 
-struct RandomJoodleEntry: TimelineEntry {
-  let date: Date
+struct RandomJoodleEntry: TimelineEntry, PremiumWidgetEntry {
+  var date: Date
   let Joodle: JoodleData?
   let prompt: String
-  let hasPremiumAccess: Bool
+  var hasPremiumAccess: Bool
 }
 
 struct JoodleData {

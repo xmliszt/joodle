@@ -103,7 +103,8 @@ final class RemoteAlertService: ObservableObject {
                 return
             }
 
-            guard !alert.opensProPaywall || TrialOfferManager.shared.phase != .trialActive else { return }
+            guard !Self.shouldDefer(alert, claim: GracePeriodManager.shared.claimedTrialStartDate,
+                                    paid: SubscriptionManager.shared.isSubscribed) else { return }
 
             // Show the alert
             print("📢 Remote alert: Showing alert '\(alert.id)'")
@@ -118,8 +119,14 @@ final class RemoteAlertService: ObservableObject {
         }
     }
 
-    func deferPurchaseAlertDuringTrial() {
-        if currentAlert?.opensProPaywall == true { currentAlert = nil }
+    static func shouldDefer(_ alert: RemoteAlert, claim: Date?, paid: Bool, now: Date = Date()) -> Bool {
+        alert.opensProPaywall && !paid && GracePeriodManager.hasAccess(start: claim, now: now)
+    }
+
+    func deferPurchaseAlertDuringTrial(claim: Date?) {
+        if let currentAlert, Self.shouldDefer(currentAlert, claim: claim, paid: SubscriptionManager.shared.isSubscribed) {
+            self.currentAlert = nil
+        }
     }
 
     // MARK: - Preference Checking

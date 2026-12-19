@@ -35,9 +35,37 @@ final class LaunchModalCoordinator: ObservableObject {
   /// Which modal owns the launch; nil when the slot is free.
   @Published private(set) var owner: Modal?
   private var displayedClaim: TrialInvitation?
+  private var declinedClaim = false
+  private var foregroundStart = Date()
+  private var displayedPaidOffer = false
+
+  func beginVisit(at date: Date = Date()) {
+    foregroundStart = date
+    displayedPaidOffer = false
+  }
+
+  func canOfferPurchase(trialEnd: Date?) -> Bool {
+    guard !displayedPaidOffer else { return false }
+    return trialEnd.map { $0 <= foregroundStart } ?? true
+  }
+
+  func paidOfferDidAppear() {
+    displayedPaidOffer = true
+  }
+
+  func userDeclinedClaim(presenter: UUID) {
+    guard owner == .trialClaim(presenter), displayedClaim != nil else { return }
+    declinedClaim = true
+  }
+
+  func invalidateClaim(presenter: UUID) {
+    guard owner == .trialClaim(presenter) else { return }
+    displayedClaim = nil
+  }
 
   func registerClaim(_ invitation: TrialInvitation, presenter: UUID) -> Bool {
     guard owner == .trialClaim(presenter), displayedClaim == nil else { return false }
+    declinedClaim = false
     displayedClaim = invitation
     return true
   }
@@ -45,7 +73,7 @@ final class LaunchModalCoordinator: ObservableObject {
   func dismissClaim(presenter: UUID) -> TrialInvitation? {
     guard owner == .trialClaim(presenter) else { return nil }
     defer { release(.trialClaim(presenter)) }
-    return displayedClaim
+    return declinedClaim ? displayedClaim : nil
   }
 
   /// True once the changelog has either taken the slot or given up on it.
@@ -114,5 +142,6 @@ final class LaunchModalCoordinator: ObservableObject {
     displayedClaim = nil
     owner = nil
     changelogSettled = false
+    beginVisit()
   }
 }

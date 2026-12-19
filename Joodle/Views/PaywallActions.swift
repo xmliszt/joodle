@@ -73,6 +73,11 @@ final class PaywallActions: Identifiable {
     return id
   }
 
+  func displayLifetime(_ id: String?) {
+    guard let selectedProductID, JoodleProducts.lifetimeIDs.contains(selectedProductID) else { return }
+    self.selectedProductID = id
+  }
+
   func promotionChanged(active: Bool) {
     guard let slideProductID, Self.eligibleProductID(slideProductID, promoActive: active) == nil else { return }
     invalidateSlide()
@@ -169,6 +174,19 @@ final class PaywallActions: Identifiable {
                 celebrate: @escaping @MainActor () -> Void = {},
                 buy: @escaping @MainActor () async -> Bool) async {
     guard let verify = configuration.verifyStickerPurchase else {
+      if let request {
+        await perform(request) {
+          guard self.beginPurchase(request, productID: productID, selection: selection()) else { return false }
+          if active {
+            configuration.onPurchaseComplete?()
+          } else {
+            guard await buy() else { return false }
+            celebrate()
+          }
+          return true
+        }
+        return
+      }
       guard !busy else { return }
       if active {
         configuration.onPurchaseComplete?()

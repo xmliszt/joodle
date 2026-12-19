@@ -82,8 +82,12 @@ final class LimitedTimeOfferManager: ObservableObject {
     guard TrialOfferManager.shared.isEligibleForPostTrialOffer else { return false }
     // Both SKUs must be purchasable/displayable right now.
     guard promoProduct != nil, fullPriceProduct != nil else { return false }
-    guard let endDate, Date() < endDate else { return false }
-    return true
+    return Self.windowIsOpen(anchor: anchorDate, now: Date())
+  }
+
+  static func windowIsOpen(anchor: Date?, now: Date) -> Bool {
+    guard let anchor else { return false }
+    return now < anchor.addingTimeInterval(windowHours * 3600)
   }
 
   /// Real discount derived from the two live prices (e.g. 50).
@@ -117,13 +121,20 @@ final class LimitedTimeOfferManager: ObservableObject {
   /// Whether the offer sheet should pop up on its own. The Settings banner
   /// stays visible regardless — this only gates the one-time auto-presentation.
   var shouldAutoPresent: Bool {
-    isActive && dismissedCampaignId != Self.offerID
+    isActive && dismissedCampaignId != Self.offerID && TrialOfferManager.shared.canAutomaticallyOfferPurchase
   }
 
-  /// Records that the user has seen the auto-presented sheet for this offer,
-  /// so it won't pop again (they can still reopen it from the Settings banner).
-  func markCurrentCampaignSeen() {
+  func recordDisplayedPromotion(productID: String, context: PaywallContext) {
+    guard Self.displaysPromotion(productID: productID, context: context, active: isActive) else { return }
     dismissedCampaignId = Self.offerID
+  }
+
+  static func displaysPromotion(productID: String, context: PaywallContext, active: Bool) -> Bool {
+    guard active, productID == JoodleProducts.lifetimePromo else { return false }
+    switch context {
+    case .limitedTimeOffer, .trialEnded: return true
+    default: return false
+    }
   }
 
   // MARK: - Refresh
@@ -144,7 +155,7 @@ final class LimitedTimeOfferManager: ObservableObject {
     guard UserDefaults.standard.bool(forKey: "hasCompletedOnboarding"),
           !SubscriptionManager.shared.isSubscribed,
           TrialOfferManager.shared.isEligibleForPostTrialOffer,
-          promoProduct != nil else {
+          promoProduct != nil, fullPriceProduct != nil else {
       scheduleExpiry()
       return
     }

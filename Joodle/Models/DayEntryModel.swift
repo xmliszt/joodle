@@ -602,9 +602,13 @@ extension DayEntry {
       return source
     }
 
-    func save(_ bytes: Data?, in context: ModelContext) throws -> DrawingSlot? {
+    func save(_ bytes: Data?, in context: ModelContext, requireEmptySlot: Bool = false) throws -> DrawingSlot? {
       guard bytes != data else { return nil }
       let records = try DayEntry.records(on: date, in: context)
+      if requireEmptySlot {
+        guard data == nil, records.count <= 1,
+              records.first.map(matches) ?? (entryID == nil && index == 0) else { return nil }
+      }
       let target: DayEntry
       let savedIndex: Int
       if let current = records.first(where: matches) {

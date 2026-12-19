@@ -11,10 +11,25 @@ extension EnvironmentValues {
   @Entry var trialTraceRequest: Binding<TrialTraceRequest?>? = nil
 }
 
+struct TrialTraceSource {
+  private(set) var id = UUID()
+
+  mutating func reset() { id = UUID() }
+
+  func accepts(_ selection: UUID) -> Bool { id == selection }
+}
+
 struct TrialTraceRequest {
   let id = UUID()
   let target: TrialTraceTarget
   let result: AutoTraceResult
+
+  static func consume(_ pending: inout Self?, active: Bool, target: TrialTraceTarget?, in context: ModelContext) -> Self? {
+    guard active, let request = pending else { return nil }
+    pending = nil
+    guard request.target == target, request.target.isAvailable(in: context) else { return nil }
+    return request
+  }
 
   static func prepare(image: UIImage, target: TrialTraceTarget, detail: AutoTraceDetail) async -> Self? {
     let outcome = await AutoTraceEngine.trace(AutoTraceRequest(
@@ -38,6 +53,14 @@ struct TrialTraceTarget: Equatable {
     self.date = date
     entryID = entry?.persistentModelID
     doodles = entry?.doodles.map(\.id) ?? []
+  }
+
+  func save(_ bytes: Data, slot: DayEntry.DrawingSlot, current: Self?, in context: ModelContext) throws -> DayEntry.DrawingSlot? {
+    guard self == current, matches(slot) else { return nil }
+    let writer = ModelContext(context.container)
+    let rows = try DayEntry.records(on: date, in: writer)
+    guard rows.count <= 1, self == Self(scene: scene, date: date, year: date.year, entry: rows.first) else { return nil }
+    return try slot.save(bytes, in: writer, requireEmptySlot: true)
   }
 
   func matches(_ slot: DayEntry.DrawingSlot) -> Bool {
@@ -66,6 +89,7 @@ struct TrialClaimPaywallView: View {
   @State private var buying = false
   @State private var choosingPhoto = false
   @State private var pickingPhoto = false
+  @State private var source = TrialTraceSource()
   @State private var photo: PhotosPickerItem?
   @State private var photoFailed = false
   @State private var imageToTrace: UIImage?
@@ -109,14 +133,21 @@ struct TrialClaimPaywallView: View {
       presented = true
       trialOfferManager.markPresented(invitation)
     }
+    .onDisappear {
+      source.reset()
+    }
     .onChange(of: ownsSheet) { _, owns in
       if !owns { dismiss() }
     }
     .onChange(of: validOffer) { _, valid in
-      if !valid && !claimed && !buying { dismiss() }
+      if !valid && !claimed && !buying {
+        modals.invalidateClaim(presenter: presenter)
+        dismiss()
+      }
     }
     .onChange(of: target) { _, current in
       if current != pickedTarget {
+        source.reset()
         pickedTarget = nil
         photo = nil
         imageToTrace = nil
@@ -130,22 +161,28 @@ struct TrialClaimPaywallView: View {
     }
     .confirmationDialog("Trace a photo into a doodle", isPresented: $choosingPhoto, titleVisibility: .visible) {
       Button("Photo library") { pickingPhoto = true }
-      Button("Use sample photo") { trace(UIImage(named: "AutoTraceSample")) }
+      Button("Use sample photo") {
+        source.reset()
+        photo = nil
+        trace(UIImage(named: "AutoTraceSample"))
+      }
       Button("Cancel", role: .cancel) {}
     }
     .photosPicker(isPresented: $pickingPhoto, selection: $photo, matching: .images)
     .task(id: photo) {
       guard let photo else { return }
+      let selection = source.id
       let data = try? await photo.loadTransferable(type: Data.self)
       let image = await ReferencePhotoImporter.squareReference(from: data)
-      guard !Task.isCancelled else { return }
+      guard !Task.isCancelled, source.accepts(selection), self.photo == photo else { return }
       trace(image)
     }
     .task(id: imageToTrace) {
       guard let imageToTrace, let pickedTarget else { return }
+      let selection = source.id
       let request = await TrialTraceRequest.prepare(
         image: imageToTrace, target: pickedTarget, detail: UserPreferences.shared.autoTraceDefaultDetail)
-      guard !Task.isCancelled else { return }
+      guard !Task.isCancelled, source.accepts(selection), self.imageToTrace === imageToTrace else { return }
       self.imageToTrace = nil
       guard ownsSheet, claimed, self.pickedTarget == pickedTarget, target == pickedTarget,
             subscription.hasPremiumAccess, pickedTarget.isAvailable(in: modelContext) else {
@@ -255,14 +292,14 @@ struct TrialClaimPaywallView: View {
             }
               .foregroundStyle(Color.appAccent)
             Spacer()
-            Button { dismiss() } label: {
+            Button(action: decline) {
               Text("Continue Free").frame(minHeight: 44)
             }
               .foregroundStyle(.primary)
           }
           .font(.appSubheadline(weight: .medium))
         } else {
-          Button("Maybe later") { dismiss() }
+          Button("Maybe later", action: decline)
             .font(.appSubheadline())
             .foregroundColor(.secondary)
             .padding(.vertical, 6)
@@ -312,10 +349,13 @@ struct TrialClaimPaywallView: View {
       },
       onTryAutoTrace: imageToTrace != nil || target == nil || trialTraceRequest == nil || !trialOfferManager.usesFirstSessionTrial
         ? nil : {
+          source.reset()
+          photo = nil
           pickedTarget = target
           choosingPhoto = true
         },
       onContinue: {
+        source.reset()
         pickedTarget = nil
         photo = nil
         imageToTrace = nil
@@ -325,6 +365,12 @@ struct TrialClaimPaywallView: View {
     .overlay(alignment: .top) {
       if imageToTrace != nil { ProgressView().padding() }
     }
+  }
+
+  private func decline() {
+    guard presented, validOffer, scenePhase == .active else { return }
+    modals.userDeclinedClaim(presenter: presenter)
+    dismiss()
   }
 
   private func claim() {

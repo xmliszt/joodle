@@ -247,6 +247,7 @@ struct JoodleApp: App {
     // 7-doodle installs) before anything reads the free limit, then reconcile
     // trial state. Trials are claim-based now — nothing auto-starts here.
     TrialOfferManager.migrateFunnelStateIfNeeded()
+    LaunchModalCoordinator.shared.beginVisit()
     GracePeriodManager.shared.onAppLaunch()
 
     // DEBUG: Seed test entries for 2023 and 2024
@@ -589,11 +590,12 @@ struct JoodleApp: App {
               }) {
                 StandalonePaywallView(source: "lto_auto", context: .limitedTimeOffer, onDisplay: {
                   guard LaunchModalCoordinator.shared.owner == .limitedTimeOffer,
-                        LimitedTimeOfferManager.shared.shouldAutoPresent else {
+                        TrialOfferManager.shared.canAutomaticallyOfferPurchase,
+                        LimitedTimeOfferManager.shared.isActive else {
                     showLimitedTimeOffer = false
                     return
                   }
-                  LimitedTimeOfferManager.shared.markCurrentCampaignSeen()
+                  LaunchModalCoordinator.shared.paidOfferDidAppear()
                 })
                   .presentationDetents([.large])
               }

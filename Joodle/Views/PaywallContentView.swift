@@ -336,7 +336,6 @@ struct PaywallContentView: View {
 
   @State private var showError = false
   @State private var errorMessage: String?
-  @State private var useProMode = true
   @State private var showRedeemCode = false
   @State private var showEarlyUpgrade = false
   /// Non-nil once a purchase lands, flipping the whole surface to the
@@ -388,22 +387,17 @@ struct PaywallContentView: View {
     }
     .onDisappear {
       if configuration.verifyStickerPurchase != nil { actions.dismiss() }
+      else { actions.invalidateSlide() }
     }
     .onChange(of: storeManager.products) { _, newProducts in
-      if configuration.verifyStickerPurchase != nil, stickerSelection == nil { actions.invalidateSlide() }
+      if eligibleSelection == nil { actions.invalidateSlide() }
       if selectedProductID == nil, !newProducts.isEmpty {
         selectedProductID = displayedLifetimeProduct?.id ?? storeManager.yearlyProduct?.id
       }
     }
     .onChange(of: ltoManager.isActive) { _, active in
       actions.promotionChanged(active: active)
-      // The window can lapse while the sheet is open — hand the selection
-      // back to the full-price SKU so the expired promo can't be bought.
-      if !active, selectedProductID == JoodleProducts.lifetimePromo {
-        selectedProductID = storeManager.lifetimeProduct?.id
-      } else if active, configuration.verifyStickerPurchase != nil, selectedProductID == JoodleProducts.lifetime {
-        selectedProductID = displayedLifetimeProduct?.id
-      }
+      actions.displayLifetime(displayedLifetimeProduct?.id)
     }
     .offerCodeRedemption(isPresented: $showRedeemCode) { [redemptionID] result in
       Task {
@@ -751,6 +745,10 @@ struct PaywallContentView: View {
           }
         )
         .frame(maxWidth: .infinity)
+        .id(lifetime.id)
+        .onAppear {
+          if isPromo { ltoManager.recordDisplayedPromotion(productID: lifetime.id, context: configuration.context) }
+        }
       }
 
       // Bottom row: Yearly + Monthly side by side. Hidden on the offer sheet —
@@ -836,14 +834,16 @@ struct PaywallContentView: View {
 
   @ViewBuilder
   private var mainCTAButton: some View {
+    let displayed = eligibleSelection
     SliderCTAButton(
       isProMode: .constant(true),
       allowModeToggle: false,
       isLoading: actions.sliderLoading(configuration, active: storeManager.hasActiveSubscription),
       trialPeriodText: selectedTrialPeriodText,
       fallbackButtonText: selectedProductIsLifetime ? String(localized: "Buy Joodle Pro") : String(localized: "Continue with Pro"),
-      prepareSlide: prepareSlide
+      prepareSlide: { prepareSlide(displayed: displayed) }
     )
+    .id(displayed)
   }
 
   /// Whether the currently selected product is the lifetime purchase
@@ -887,44 +887,16 @@ struct PaywallContentView: View {
     return formatter.string(from: components) ?? String(localized: "Free")
   }
 
-  private var stickerSelection: String? {
+  private var eligibleSelection: String? {
     guard let selectedProductID, storeManager.products.contains(where: { $0.id == selectedProductID }) else { return nil }
     return PaywallActions.eligibleProductID(selectedProductID, promoActive: ltoManager.isActive)
   }
 
-  private func prepareSlide() -> () -> Void {
-    guard configuration.verifyStickerPurchase != nil else { return handleSlideComplete }
-    guard let id = stickerSelection, let product = storeManager.products.first(where: { $0.id == id }),
-          let request = actions.reserveSlide(id) else { return {} }
+  private func prepareSlide(displayed: String?) -> () -> Void {
+    guard let displayed, displayed == eligibleSelection,
+          let product = storeManager.products.first(where: { $0.id == displayed }),
+          let request = actions.reserveSlide(displayed) else { return {} }
     return { handlePurchase(product, request: request) }
-  }
-
-  private func handleSlideComplete() {
-    if useProMode {
-      // Handle purchase
-      if let selectedID = selectedProductID,
-         let product = storeManager.products.first(where: { $0.id == selectedID }) {
-        // The offer genuinely expires: if the window lapsed between render
-        // and slide, buy the full-price SKU instead of the stale promo.
-        if product.id == JoodleProducts.lifetimePromo, !ltoManager.isActive,
-           let full = storeManager.lifetimeProduct {
-          selectedProductID = full.id
-          handlePurchase(full)
-        } else {
-          handlePurchase(product)
-        }
-      } else if let lifetime = displayedLifetimeProduct {
-        // Auto-select lifetime if nothing selected
-        selectedProductID = lifetime.id
-        handlePurchase(lifetime)
-      } else if let yearly = storeManager.yearlyProduct {
-        selectedProductID = yearly.id
-        handlePurchase(yearly)
-      }
-    } else {
-      // Handle continue for free
-      configuration.onContinueFree?()
-    }
   }
 
   // MARK: - Legal Links Section
@@ -993,14 +965,15 @@ struct PaywallContentView: View {
     }
   }
 
-  private func handlePurchase(_ product: Product, request: UUID? = nil) {
+  private func handlePurchase(_ product: Product, request: UUID) {
     Task {
       await actions.purchase(configuration, request: request, productID: product.id,
-                             selection: { stickerSelection }, active: storeManager.hasActiveSubscription, celebrate: {
+                             selection: { eligibleSelection }, active: storeManager.hasActiveSubscription, celebrate: {
         Haptic.play(with: .medium)
         celebration = JoodleProducts.lifetimeIDs.contains(product.id) ? .lifetime : .subscription
       }) {
-        await buy(product, request: request)
+        guard eligibleSelection == product.id else { return false }
+        return await buy(product, request: configuration.verifyStickerPurchase == nil ? nil : request)
       }
     }
   }
@@ -1010,7 +983,7 @@ struct PaywallContentView: View {
       let transaction = try await storeManager.purchase(
         product, paywallSource: configuration.paywallSource,
         stickerRequest: request.map { id in
-          { actions.beginPurchase(id, productID: product.id, selection: stickerSelection) }
+          { actions.beginPurchase(id, productID: product.id, selection: eligibleSelection) }
         }
       )
       if transaction != nil {

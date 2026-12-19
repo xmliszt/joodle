@@ -32,9 +32,12 @@ struct DrawingCanvasView: View {
   /// (i.e. one past the last existing doodle) means "create a new doodle".
   var doodleIndex: Int = 0
   var traceTarget: TrialTraceTarget?
+  var currentTraceTarget: () -> TrialTraceTarget? = { nil }
   var openingTrace: Binding<TrialTraceRequest?> = .constant(nil)
   @State private var presenter = UUID()
   @State private var canvasTrace: TrialTraceRequest?
+  @State private var preparedTrace: TrialTraceTarget?
+  @State private var traceSaveFailed = false
   let onDismiss: () -> Void
   /// We need this external state as DrawingCanvasView is rendered when an entry is selected
   /// But that doesn't make it visible yet as controlled by DynamicIslandExpandedView
@@ -641,7 +644,8 @@ struct DrawingCanvasView: View {
       // Safety net: persist drawing if the app backgrounds mid-session.
       // Guard by isShowing so a hidden canvas (DI devices) doesn't accidentally
       // re-save stale paths for an entry that was deleted in EntryEditingView.
-      if newPhase == .background, !isMockMode, isShowing {
+      if newPhase == .active, !showTrialClaim { consumeTrialTrace() }
+      if newPhase == .background, !isMockMode, isShowing, preparedTrace == nil {
         beginBackgroundSaveTaskIfNeeded()
         saveDrawingToStore(generateThumbnails: false, scheduleWidgetSync: false)
         endBackgroundSaveTaskIfNeeded()
@@ -661,20 +665,28 @@ struct DrawingCanvasView: View {
     .sheet(isPresented: $showPaywall) {
       StandalonePaywallView(source: "entry_limit")
     }
-    .sheet(isPresented: $showTrialClaim, onDismiss: {
-      defer {
-        canvasTrace = nil
-        trialOfferManager.handleClaimSheetDismissed(presenter: presenter)
-      }
+    .sheet(isPresented: Binding(get: { showTrialClaim }, set: { shown in
+      if !shown, scenePhase == .active { LaunchModalCoordinator.shared.userDeclinedClaim(presenter: presenter) }
+      showTrialClaim = shown
+    }), onDismiss: {
+      if LaunchModalCoordinator.shared.owner != .trialClaim(presenter) { canvasTrace = nil }
+      trialOfferManager.handleClaimSheetDismissed(presenter: presenter)
       checkAccessState()
-      if LaunchModalCoordinator.shared.owner == .trialClaim(presenter), let canvasTrace,
-         canvasTrace.target == emptyCanvasTarget, let drawingSlot {
-        applyTrialTrace(canvasTrace, to: drawingSlot)
-      }
+      consumeTrialTrace()
     }) {
       TrialClaimPaywallView(invitation: .canvas, presenter: presenter)
         .environment(\.trialTraceTarget, emptyCanvasTarget)
         .environment(\.trialTraceRequest, $canvasTrace)
+    }
+    .alert("Couldn’t Save Doodle", isPresented: $traceSaveFailed) {
+      Button("Keep Editing", role: .cancel) {}
+      Button("Discard Drawing", role: .destructive) {
+        didSaveOnDismiss = true
+        clearInMemoryDrawingState()
+        onDismiss()
+      }
+    } message: {
+      Text("Your drawing is still on the canvas. Check that this day has space and try saving again.")
     }
     .alert("Camera Access Needed", isPresented: cameraPermissionAlertBinding) {
       Button("Cancel", role: .cancel) {}
@@ -970,9 +982,11 @@ struct DrawingCanvasView: View {
     return traceTarget
   }
 
-  private func applyTrialTrace(_ request: TrialTraceRequest, to slot: DayEntry.DrawingSlot) {
-    guard isShowing, request.target == traceTarget, request.target.matches(slot),
-          request.target.isAvailable(in: modelContext), subscriptionManager.hasPremiumAccess else { return }
+  private func consumeTrialTrace() {
+    guard let request = TrialTraceRequest.consume(&canvasTrace, active: scenePhase == .active,
+                                                target: emptyCanvasTarget, in: modelContext),
+          let slot = drawingSlot, request.target.matches(slot), subscriptionManager.hasPremiumAccess else { return }
+    preparedTrace = request.target
     applyAutoTrace(request.result)
     trialOfferManager.recordCompletedTrace()
   }
@@ -1235,8 +1249,9 @@ struct DrawingCanvasView: View {
 
     // Load the drawing for the requested slot. A new slot (index == count) or a
     // missing entry starts blank.
-    let request = openingTrace.wrappedValue
+    canvasTrace = openingTrace.wrappedValue
     openingTrace.wrappedValue = nil
+    preparedTrace = nil
     let slot = DayEntry.DrawingSlot(date: .from(date), entry: entry, index: doodleIndex)
     drawingSlot = slot
     savedPaths = []
@@ -1255,7 +1270,7 @@ struct DrawingCanvasView: View {
       currentPath = Path()
       isDrawing = false
       currentPathIsDot = false
-      if let request { applyTrialTrace(request, to: slot) }
+      consumeTrialTrace()
       return
     }
 
@@ -1412,6 +1427,12 @@ struct DrawingCanvasView: View {
         // Persist drawing data now (masked by the saving state); hold the
         // thumbnail write until after the collapse so it can't stutter it.
         saveDrawingToStore(thumbnailSaveDelay: 0.5)
+        if traceSaveFailed {
+          didSaveOnDismiss = false
+          isSaving = false
+          isDismissing = false
+          return
+        }
       }
 
       // Collapse now — the note prompt sees the freshly-saved drawing data,
@@ -1444,6 +1465,7 @@ struct DrawingCanvasView: View {
     redoStack.removeAll()
     drawingStateLoaded = false
     drawingSlot = nil
+    preparedTrace = nil
     savedPaths = []
     isSaving = false
     isDismissing = false
@@ -1506,7 +1528,19 @@ struct DrawingCanvasView: View {
           return PathData(points: path.extractPoints(), isDot: isDot)
         }
         let bytes = pathsData.isEmpty ? nil : try JSONEncoder().encode(pathsData)
-        guard let saved = try slot.save(bytes, in: modelContext) else { return }
+        let saved: DayEntry.DrawingSlot
+        if let target = preparedTrace, let bytes {
+          guard subscriptionManager.hasPremiumAccess,
+                let result = try target.save(bytes, slot: slot, current: currentTraceTarget(), in: modelContext) else {
+            traceSaveFailed = true
+            return
+          }
+          saved = result
+          preparedTrace = nil
+        } else {
+          guard let result = try slot.save(bytes, in: modelContext) else { return }
+          saved = result
+        }
         slot = saved
         drawingSlot = saved
         savedPaths = paths
@@ -1515,6 +1549,7 @@ struct DrawingCanvasView: View {
           WidgetHelper.shared.scheduleWidgetDataUpdate(in: modelContext)
         }
       } catch {
+        if preparedTrace != nil { traceSaveFailed = true }
         NSLog("Failed to save drawing: %@", error.localizedDescription)
         return
       }

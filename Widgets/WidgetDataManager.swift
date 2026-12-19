@@ -186,39 +186,16 @@ struct WidgetDataManager {
 
   // MARK: - Subscription Status
 
-  /// Check if user has premium access for widget features
+  var subscriptionStatus: WidgetSubscriptionStatus {
+    guard let data = UserDefaults(suiteName: appGroupIdentifier)?.data(forKey: subscriptionKey),
+          let status = try? JSONDecoder().decode(WidgetSubscriptionStatus.self, from: data) else {
+      return WidgetSubscriptionStatus(hasPremiumAccess: false)
+    }
+    return status
+  }
+
   func hasPremiumAccess() -> Bool {
-    guard let sharedDefaults = UserDefaults(suiteName: appGroupIdentifier) else {
-      return false
-    }
-
-    guard let data = sharedDefaults.data(forKey: subscriptionKey) else {
-      return false
-    }
-
-    do {
-      let status = try JSONDecoder().decode(WidgetSubscriptionStatus.self, from: data)
-
-      // If not marked as having premium access, return false immediately
-      guard status.hasPremiumAccess else {
-        return false
-      }
-
-      // If we have an expiration date, use it to determine validity
-      // This handles regular subscriptions and trials
-      if let expirationDate = status.expirationDate {
-        return Date() < expirationDate
-      }
-
-      // No expiration date but marked as premium — this means lifetime purchase
-      // or grace period. Trust the cached status unconditionally.
-      // The main app is responsible for writing hasPremiumAccess=false when
-      // access is actually revoked.
-      return true
-    } catch {
-      print("Failed to decode subscription status: \(error)")
-      return false
-    }
+    subscriptionStatus.allowsAccess(at: Date())
   }
 
   // MARK: - Theme Color

@@ -238,6 +238,7 @@ struct SettingsView: View {
     trialInvitation = invitation
   }
 
+  @Environment(\.scenePhase) private var scenePhase
   @State private var trialInvitation: TrialInvitation?
   @State private var currentJoodleCount: Int = 0
 
@@ -395,13 +396,14 @@ struct SettingsView: View {
         context: .trialStatus(daysLeft: GracePeriodManager.shared.gracePeriodDaysRemaining)
       )
     }
-    .sheet(isPresented: $showLimitedTimeOffer, onDismiss: {
-      ltoManager.markCurrentCampaignSeen()
-    }) {
+    .sheet(isPresented: $showLimitedTimeOffer) {
       StandalonePaywallView(source: "lto_settings", context: .limitedTimeOffer)
         .presentationDetents([.large])
     }
-    .sheet(item: $trialInvitation, onDismiss: {
+    .sheet(item: Binding(get: { trialInvitation }, set: { invitation in
+      if invitation == nil, scenePhase == .active { LaunchModalCoordinator.shared.userDeclinedClaim(presenter: presenter) }
+      trialInvitation = invitation
+    }), onDismiss: {
       trialOfferManager.handleClaimSheetDismissed(presenter: presenter)
     }) { invitation in
       TrialClaimPaywallView(invitation: invitation, presenter: presenter)
@@ -505,8 +507,8 @@ struct SettingsView: View {
       // Countdown banner slot — the persistent re-entry point while a clock
       // is running. The claim window and the 50%-off offer are mutually
       // exclusive funnel phases, so at most one banner renders here.
-      if trialOfferManager.canClaimEarly {
-        Button("Start Free Trial") { presentTrial(.settings) }
+      if let invitation = trialOfferManager.manualInvitation {
+        Button("Start Free Trial") { presentTrial(invitation) }
           .foregroundStyle(Color.appAccent)
       } else if case .claimWindow(let end) = trialOfferManager.phase {
         LimitedTimeOfferBanner(

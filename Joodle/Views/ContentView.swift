@@ -93,7 +93,6 @@ struct ContentView: View {
   @State private var pendingTrace: TrialTraceRequest?
   @State private var openingTrace: TrialTraceRequest?
   @State private var displayedPostTrial = false
-  @State private var expiredOnVisit = false
   @State private var entryModalPresented = false
   @State private var subscriptionChecked = false
   @ObservedObject private var launchModals = LaunchModalCoordinator.shared
@@ -404,7 +403,7 @@ struct ContentView: View {
     }
   }
 
-  var body: some View {
+  private var calendarContent: some View {
     ZStack {
       GeometryReader { geometry in
         ZStack(alignment: .top) {
@@ -582,6 +581,7 @@ struct ContentView: View {
               entry: selectedEntry,
               doodleIndex: editingDoodleIndex,
               traceTarget: traceTarget,
+              currentTraceTarget: { traceTarget },
               openingTrace: $openingTrace,
               // Called by the canvas only after its save flow completes, so the
               // collapse animation runs against an already-persisted entry.
@@ -949,6 +949,10 @@ struct ContentView: View {
     } message: {
       Text("Your Joodle Pro subscription has ended. Some features are now limited.")
     }
+  }
+
+  private var calendarWithOffers: some View {
+    calendarContent
     .sheet(isPresented: $showPostTrialSheet, onDismiss: {
       launchModals.release(.postTrial(presenter))
       if displayedPostTrial && !postTrialOfferExpired {
@@ -965,7 +969,16 @@ struct ContentView: View {
         if owner != .postTrial(presenter) { showPostTrialSheet = false }
       }
     }
-    .sheet(item: $trialInvitation, onDismiss: {
+    .onChange(of: trialOfferManager.postTrialReason) { _, reason in
+      let expected: TrialFunnelPhase.PostTrialReason = postTrialOfferExpired ? .offerExpired : .trialEnded
+      if showPostTrialSheet, !subscriptionManager.isSubscribed, reason != expected {
+        showPostTrialSheet = false
+      }
+    }
+    .sheet(item: Binding<TrialInvitation?>(get: { trialInvitation }, set: { invitation in
+      if invitation == nil, scenePhase == .active { LaunchModalCoordinator.shared.userDeclinedClaim(presenter: presenter) }
+      trialInvitation = invitation
+    }), onDismiss: {
       trialOfferManager.handleClaimSheetDismissed(presenter: presenter)
     }) { invitation in
       TrialClaimPaywallView(invitation: invitation, presenter: presenter) {
@@ -991,9 +1004,10 @@ struct ContentView: View {
       guard owner == nil else { pendingTrace = nil; return }
       navigateToSettings = false
     }
-    .onChange(of: quietCalendar, initial: true) { _, quiet in
-      expiredOnVisit = quiet && trialOfferManager.postTrialReason == .trialEnded
-    }
+  }
+
+  var body: some View {
+    calendarWithOffers
     .alert(String(localized: "Move Doodle"), isPresented: $showMoveConfirmation) {
       Button(String(localized: "Move"), role: .none) {
         executeMoveDrawing()
@@ -1021,26 +1035,9 @@ struct ContentView: View {
     .onChange(of: drawnDays.count, initial: true) { _, count in
       trialOfferManager.updateDoodleCount(count)
     }
-    .task(id: readyTrace?.id) {
-      guard let request = readyTrace else { return }
-      defer { if request.id == pendingTrace?.id { pendingTrace = nil } }
-      try? await Task.sleep(for: .milliseconds(850))
-      guard !Task.isCancelled, request.id == readyTrace?.id, quietCalendar,
-            launchModals.owner == nil, subscriptionManager.hasPremiumAccess,
-            request.target == traceTarget, request.target.isAvailable(in: modelContext) else { return }
-      openingTrace = request
-      editingDoodleIndex = request.target.index
-      entryHadDoodleOnCanvasOpen = selectedEntry?.drawingData != nil
-      showDrawingCanvas = true
-    }
-    .task(id: calendarAction) {
-      guard let action = calendarAction else { return }
-      try? await Task.sleep(for: .milliseconds(850))
-      guard !Task.isCancelled, calendarAction == action else { return }
-      await performCalendarAction(action)
-    }
+    .task(id: readyTrace?.id) { await openPendingTrace() }
+    .task(id: calendarAction) { await scheduleCalendarAction() }
     .onChange(of: scenePhase) { _, newPhase in
-      if newPhase != .active { pendingTrace = nil }
       switch newPhase {
       case .background:
         // Avoid extra fetch/write contention if CloudKit is actively syncing while backgrounding.
@@ -1125,6 +1122,26 @@ struct ContentView: View {
 
   // MARK: - Conversion Funnel
 
+  private func openPendingTrace() async {
+    guard let request = readyTrace else { return }
+    try? await Task.sleep(for: .milliseconds(850))
+    guard !Task.isCancelled, request.id == readyTrace?.id else { return }
+    guard let validated = TrialTraceRequest.consume(&pendingTrace, active: scenePhase == .active,
+                                                   target: traceTarget, in: modelContext),
+          subscriptionManager.hasPremiumAccess else { return }
+    openingTrace = validated
+    editingDoodleIndex = request.target.index
+    entryHadDoodleOnCanvasOpen = selectedEntry?.drawingData != nil
+    showDrawingCanvas = true
+  }
+
+  private func scheduleCalendarAction() async {
+    guard let action = calendarAction else { return }
+    try? await Task.sleep(for: .milliseconds(850))
+    guard !Task.isCancelled, calendarAction == action else { return }
+    await performCalendarAction(action)
+  }
+
   private enum CalendarAction: Equatable {
     case activate
     case invite(TrialInvitation)
@@ -1142,7 +1159,7 @@ struct ContentView: View {
   }
 
   private var readyTrace: TrialTraceRequest? {
-    guard !hideDynamicIslandView, !navigateToSettings, launchModals.owner == nil else { return nil }
+    guard quietCalendar, launchModals.owner == nil else { return nil }
     return pendingTrace
   }
 
@@ -1174,7 +1191,6 @@ struct ContentView: View {
           !subscriptionManager.isSubscribed, !grace.isInGracePeriod else { return nil }
 
     if trialOfferManager.shouldPresentPostTrialSheet {
-      if trialOfferManager.usesFirstSessionTrial && trialOfferManager.isTrialClaimed && !expiredOnVisit { return nil }
       return .postTrial
     }
     if let invitation = trialOfferManager.automaticInvitation {
@@ -1214,9 +1230,6 @@ struct ContentView: View {
       .trialEndedSheetShown,
       properties: [.source: postTrialOfferExpired ? "offer_expired" : "trial_ended"]
     )
-    if LimitedTimeOfferManager.shared.shouldAutoPresent {
-      LimitedTimeOfferManager.shared.markCurrentCampaignSeen()
-    }
   }
 
   // MARK: - Grid Interaction Callbacks

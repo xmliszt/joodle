@@ -40,8 +40,16 @@ class GracePeriodManager: ObservableObject {
 
     // MARK: - Published Properties
 
-    /// Whether the user is currently in the grace period (has Pro access for free)
-    @Published private(set) var isInGracePeriod: Bool = false
+    @Published private(set) var lastGraceState = false
+
+    var isInGracePeriod: Bool {
+        Self.hasAccess(start: effectiveTrialStartDate, now: Date())
+    }
+
+    nonisolated static func hasAccess(start: Date?, now: Date) -> Bool {
+        guard let start else { return false }
+        return now < start.addingTimeInterval(gracePeriodDuration)
+    }
 
     /// Number of days remaining in the grace period
     @Published private(set) var gracePeriodDaysRemaining: Int = 0
@@ -87,8 +95,6 @@ class GracePeriodManager: ObservableObject {
     // MARK: - Public Methods
 
     /// Reconciles stored trial state and reschedules the reminder on launch.
-    /// Never creates a start date — trials start only via `claimTrial()`
-    /// (or, for legacy installs, started under the old auto-grant behavior).
     func onAppLaunch() {
         guard !hasAttemptedStart else { return }
         hasAttemptedStart = true
@@ -98,12 +104,14 @@ class GracePeriodManager: ObservableObject {
 
     /// Starts the 7-day trial the user just claimed. Idempotent: a second
     /// claim (e.g. from another device racing KVS) keeps the earliest date.
-    func claimTrial() {
+    func claimTrial(originKey: String?) -> Bool {
+        reconcileWithCloud()
         guard claimedTrialStartDate == nil else {
             updateState()
-            return
+            return false
         }
         let now = Date()
+        if let originKey { cloudStore.set(now, forKey: originKey) }
         UserDefaults.standard.set(now, forKey: Self.claimedStartDateKey)
         cloudStore.set(now, forKey: Self.claimedStartDateKey)
         cloudStore.synchronize()
@@ -111,6 +119,7 @@ class GracePeriodManager: ObservableObject {
         scheduleTrialReminderIfNeeded()
         AnalyticsManager.shared.trackGracePeriodStarted(startDate: now)
         print("🎉 Claimed trial started: \(now) — expires \(now.addingTimeInterval(Self.gracePeriodDuration))")
+        return true
     }
 
     /// The date when the trial expires (nil if never started/claimed)
@@ -209,7 +218,7 @@ class GracePeriodManager: ObservableObject {
     /// Recalculate the published state from the stored start date
     private func updateState() {
         guard let startDate = effectiveTrialStartDate else {
-            isInGracePeriod = false
+            lastGraceState = false
             hasGracePeriodExpired = false
             gracePeriodDaysRemaining = 0
             return
@@ -219,14 +228,14 @@ class GracePeriodManager: ObservableObject {
         let remaining = Self.gracePeriodDuration - elapsed
 
         if remaining > 0 {
-            isInGracePeriod = true
-            RemoteAlertService.shared.deferPurchaseAlertDuringTrial()
+            lastGraceState = true
+            RemoteAlertService.shared.deferPurchaseAlertDuringTrial(claim: claimedTrialStartDate)
             hasGracePeriodExpired = false
             // Ceiling: even 0.1 days remaining shows as "1 day"
             gracePeriodDaysRemaining = max(1, Int(ceil(remaining / (24 * 60 * 60))))
         } else {
-            let wasInGracePeriod = isInGracePeriod
-            isInGracePeriod = false
+            let wasInGracePeriod = lastGraceState
+            lastGraceState = false
             hasGracePeriodExpired = true
             gracePeriodDaysRemaining = 0
 

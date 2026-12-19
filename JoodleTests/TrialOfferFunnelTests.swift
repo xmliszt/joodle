@@ -235,13 +235,25 @@ struct TrialOfferFunnelTests {
     let result = request.result
     try #require(!result.strokes.isEmpty)
     let bytes = try JSONEncoder().encode(result.strokes)
-    let saved = try #require(try slot.save(bytes, in: context))
+    var pending: TrialTraceRequest? = request
+    for _ in 0...1 {
+      #expect(TrialTraceRequest.consume(&pending, active: false, target: target, in: context) == nil)
+      #expect(pending?.id == request.id)
+      let opened = TrialTraceRequest.consume(&pending, active: true, target: target, in: context)
+      #expect(opened?.id == request.id)
+      #expect(pending == nil)
+      pending = opened
+    }
+    let saved = try #require(try target.save(bytes, slot: slot, current: target, in: context))
     let restored = try JSONDecoder().decode([PathData].self, from: #require(saved.data))
     #expect(restored.count == result.strokes.count)
     #expect(entry.drawingData == original)
-    #expect(entry.entryForSharingDoodle(at: 1).drawingData == bytes)
+    let reader = ModelContext(container)
+    let persisted = try #require(try DayEntry.records(on: date, in: reader).first)
+    #expect(persisted.entryForSharingDoodle(at: 1).drawingData == bytes)
     let edited = try JSONEncoder().encode(restored + restored.prefix(1))
-    #expect(try saved.save(edited, in: context)?.data == edited)
+    #expect(try saved.save(edited, in: reader)?.data == edited)
+    #expect(try DayEntry.records(on: date, in: ModelContext(container)).count == 1)
   }
 }
 
@@ -263,10 +275,17 @@ extension TrialOfferFunnelTests {
     #expect(coordinator.registerClaim(.limit, presenter: owner))
     #expect(!coordinator.registerClaim(.limit, presenter: owner))
     #expect(coordinator.dismissClaim(presenter: other) == nil)
+    #expect(coordinator.dismissClaim(presenter: owner) == nil)
+    #expect(TrialOfferManager.manualInvitation(phase: .offerAvailable, activated: true) == .banner)
+    #expect(TrialOfferManager.manualInvitation(phase: .dormant, activated: true) == .settings)
+    #expect(coordinator.take(.trialClaim(owner)))
+    #expect(coordinator.registerClaim(.banner, presenter: owner))
+    coordinator.userDeclinedClaim(presenter: owner)
     #expect(coordinator.dismissClaim(presenter: owner)?.startsCountdown(in: .offerAvailable) == true)
     #expect(coordinator.dismissClaim(presenter: owner) == nil)
     #expect(coordinator.take(.trialClaim(other)))
     #expect(coordinator.registerClaim(.canvas, presenter: other))
+    coordinator.userDeclinedClaim(presenter: other)
     coordinator.takeOverriding(.widgetPaywall)
     #expect(coordinator.dismissClaim(presenter: other) == nil)
     #expect(coordinator.owner == .widgetPaywall)
@@ -391,14 +410,14 @@ extension TrialOfferFunnelTests {
     #expect(defaults.bool(forKey: "post_trial_sheet_shown"))
   }
 
-  @Test func trialWidgetDeadlineSurvivesEncodingAndPaidAccessWins() throws {
+  @Test func trialWidgetDeadlineSurvivesEncodingAndLaterAccessWins() throws {
     let end = now.addingTimeInterval(day)
-    let trial = WidgetHelper.subscriptionStatus(paid: false, lifetime: false, paidEnd: now, trialEnd: end)
+    let trial = WidgetHelper.subscriptionStatus(paid: false, lifetime: false, paidEnd: now, trialEnd: end, now: now)
     let data = try JSONEncoder().encode(trial)
     let decoded = try JSONDecoder().decode(WidgetSubscriptionStatus.self, from: data)
     #expect(decoded.hasPremiumAccess && decoded.expirationDate == end)
     #expect(String(decoding: data, as: UTF8.self).contains("isSubscribed"))
-    #expect(WidgetHelper.subscriptionStatus(paid: true, lifetime: false, paidEnd: now, trialEnd: end).expirationDate == now)
+    #expect(WidgetHelper.subscriptionStatus(paid: true, lifetime: false, paidEnd: now, trialEnd: end, now: now).expirationDate == end)
     #expect(WidgetHelper.subscriptionStatus(paid: true, lifetime: true, paidEnd: now, trialEnd: end).expirationDate == .distantFuture)
     #expect(!WidgetHelper.subscriptionStatus(paid: false, lifetime: false, paidEnd: nil, trialEnd: nil).hasPremiumAccess)
   }
@@ -414,9 +433,182 @@ extension TrialOfferFunnelTests {
     func alert(_ type: RemoteAlert.AnnouncementType, _ url: String) -> RemoteAlert {
       RemoteAlert(id: "1", title: "", message: "", primaryButton: .init(text: "", url: url), type: type)
     }
-    #expect(alert(.promo, "joodle://paywall?source=alert").opensProPaywall)
+    let sale = alert(.promo, "joodle://paywall?source=alert")
+    #expect(sale.opensProPaywall)
+    #expect(RemoteAlertService.shouldDefer(sale, claim: now, paid: false, now: now))
+    #expect(!RemoteAlertService.shouldDefer(sale, claim: now, paid: true, now: now))
+    #expect(!RemoteAlertService.shouldDefer(sale, claim: nil, paid: false, now: now))
+    #expect(!RemoteAlertService.shouldDefer(sale, claim: now.addingTimeInterval(-7 * day), paid: false, now: now))
     #expect(!alert(.promo, "https://example.org").opensProPaywall)
     #expect(!alert(.community, "joodle://paywall").opensProPaywall)
     #expect(!alert(.tips, "joodle://paywall").opensProPaywall)
+  }
+
+  @Test func lateHistoryOutranksThisInstallsActivationAndInvite() throws {
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let flags = ["first_doodle_on_calendar": true, "first_calendar_invited": true]
+    let cohort = TrialOfferManager.firstSessionKey
+    for history: [String: Any] in [
+      ["free_joodle_limit": 7], ["claimed_trial_start_date": now],
+      ["trial_offer_autopresented": true], ["trial_claim_window_end": now], ["post_trial_sheet_shown": true]
+    ] {
+      defaults.removePersistentDomain(forName: suite)
+      defaults.set(true, forKey: cohort)
+      let merged = history.merging(flags) { original, _ in original }
+      TrialOfferManager.reconcileCohort(defaults: defaults, remote: merged, now: now)
+      #expect(!defaults.bool(forKey: cohort))
+      TrialOfferManager.reconcileCohort(defaults: defaults, remote: flags, now: now)
+      #expect(!defaults.bool(forKey: cohort))
+      #expect(!TrialOfferManager.isFirstSessionInstall(local: [:], remote: merged))
+    }
+    defaults.removePersistentDomain(forName: suite)
+    defaults.set(false, forKey: cohort)
+    TrialOfferManager.reconcileCohort(defaults: defaults, remote: flags)
+    #expect(!defaults.bool(forKey: cohort))
+    let claim: [String: Any] = ["claimed_trial_start_date": now, "first_session_claim_date": now]
+    let restored = claim.merging(flags) { value, _ in value }
+    defaults.set(TrialOfferManager.isFirstSessionInstall(local: [:], remote: restored), forKey: cohort)
+    TrialOfferManager.reconcileCohort(defaults: defaults, remote: restored, now: now)
+    #expect(defaults.bool(forKey: cohort))
+    #expect(defaults.bool(forKey: "first_calendar_invited"))
+    let earlier = now.addingTimeInterval(-8 * day)
+    TrialOfferManager.reconcileCohort(defaults: defaults, remote: ["claimed_trial_start_date": earlier], now: now)
+    TrialOfferManager.reconcileCohort(defaults: defaults, remote: restored, now: now)
+    #expect(defaults.object(forKey: "claimed_trial_start_date") as? Date == earlier)
+    #expect(!defaults.bool(forKey: cohort))
+  }
+
+  @Test(arguments: [true, false])
+  func oldPresentationFlagKeepsItsReasonAfterClaimRestore(active: Bool) throws {
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let start = now.addingTimeInterval(active ? -day : -8 * day)
+    let remote: [String: Any] = ["post_trial_sheet_shown": true, "claimed_trial_start_date": start,
+                                 "trial_claim_window_end": start.addingTimeInterval(60)]
+    TrialOfferManager.reconcileCohort(defaults: defaults, remote: remote, now: now)
+    TrialOfferManager.reconcileCohort(defaults: defaults, remote: remote, now: now.addingTimeInterval(10 * day))
+    #expect(defaults.bool(forKey: "offer_expired_sheet_shown") == active)
+    #expect(defaults.bool(forKey: "trial_ended_sheet_shown") == !active)
+  }
+
+  @Test(arguments: [true, false])
+  func competingThirdSlotOrReplacementNeverCreatesAnotherDay(replace: Bool) throws {
+    let context = try journal()
+    let date = CalendarDate.today()
+    let entry = DayEntry(body: "", calendarDate: date, drawingData: Data([1]))
+    context.insert(entry)
+    try context.save()
+    _ = try DayEntry.DrawingSlot(date: date, entry: entry, index: 1).save(Data([2]), in: context)
+    let slot = DayEntry.DrawingSlot(date: date, entry: entry, index: 2)
+    let target = try #require(TrialTraceTarget(scene: UUID(), date: date, year: date.year, entry: entry))
+    let other = TrialTraceTarget(scene: UUID(), date: date, year: date.year, entry: entry)
+    #expect(try target.save(Data([8]), slot: slot, current: other, in: context) == nil)
+    let writer = ModelContext(context.container)
+    let concurrent = try #require(try DayEntry.records(on: date, in: writer).first)
+    if replace {
+      writer.delete(concurrent)
+      writer.insert(DayEntry(body: "", calendarDate: date, drawingData: Data([3])))
+      try writer.save()
+    } else {
+      _ = try DayEntry.DrawingSlot(date: date, entry: concurrent, index: 2).save(Data([3]), in: writer)
+    }
+    #expect(try target.save(Data([9]), slot: slot, current: target, in: context) == nil)
+    let rows = try DayEntry.records(on: date, in: ModelContext(context.container))
+    #expect(rows.count == 1)
+    #expect(rows.first?.doodles.last?.drawingData == Data([3]))
+  }
+
+  @Test func switchingSourceOrCancellingRejectsThePriorPhoto() {
+    var source = TrialTraceSource()
+    let photo = source.id
+    source.reset()
+    #expect(!source.accepts(photo))
+    let sample = source.id
+    #expect(source.accepts(sample))
+    source.reset()
+    #expect(!source.accepts(sample))
+    #expect(!source.accepts(photo))
+  }
+
+  @Test func paidVisitRequiresExpiryBeforeForegroundAndOnePresentation() {
+    let coordinator = LaunchModalCoordinator()
+    coordinator.beginVisit(at: now)
+    let end = now.addingTimeInterval(1)
+    #expect(!coordinator.canOfferPurchase(trialEnd: end))
+    coordinator.beginVisit(at: end)
+    #expect(coordinator.canOfferPurchase(trialEnd: end))
+    coordinator.paidOfferDidAppear()
+    #expect(!coordinator.canOfferPurchase(trialEnd: end))
+    #expect(!coordinator.canOfferPurchase(trialEnd: nil))
+    coordinator.beginVisit(at: end.addingTimeInterval(day))
+    #expect(coordinator.canOfferPurchase(trialEnd: end))
+    let context = PaywallContext.trialEnded(offerExpired: false)
+    #expect(!LimitedTimeOfferManager.displaysPromotion(productID: JoodleProducts.lifetime, context: context, active: true))
+    #expect(!LimitedTimeOfferManager.displaysPromotion(productID: JoodleProducts.lifetimePromo, context: context, active: false))
+    #expect(LimitedTimeOfferManager.displaysPromotion(productID: JoodleProducts.lifetimePromo, context: context, active: true))
+  }
+
+  @Test(arguments: [true, false])
+  func delayedPromotionCancelsStaleSlideAndOnlyBuysTheDisplayedSKU(sticker: Bool) async throws {
+    let actions = PaywallActions()
+    let configuration = sticker ? PaywallConfiguration(verifyStickerPurchase: { _ in .free }) : PaywallConfiguration()
+    let full = JoodleProducts.lifetime
+    let promo = JoodleProducts.lifetimePromo
+    var calls: [String] = []
+    actions.selectedProductID = full
+    let stale = try #require(actions.reserveSlide(full))
+    #expect(!LimitedTimeOfferManager.windowIsOpen(anchor: nil, now: now))
+    await Task.yield()
+    let active = LimitedTimeOfferManager.windowIsOpen(anchor: now, now: now)
+    actions.promotionChanged(active: active)
+    actions.displayLifetime(active ? promo : full)
+    @MainActor func slide(_ request: UUID, _ product: String, active: Bool) async {
+      await actions.purchase(configuration, request: request, productID: product, selection: {
+        actions.selectedProductID.flatMap { PaywallActions.eligibleProductID($0, promoActive: active) }
+      }, active: false) {
+        if !sticker || actions.beginPurchase(request, productID: product, selection: actions.selectedProductID) {
+          calls.append(product)
+        }
+        return false
+      }
+    }
+    await slide(stale, full, active: true)
+    #expect(calls.isEmpty)
+    #expect(actions.selectedProductID == promo)
+    let valid = try #require(actions.reserveSlide(promo))
+    await slide(valid, promo, active: true)
+    #expect(calls == [promo])
+    let expired = try #require(actions.reserveSlide(promo))
+    let expiredWindow = LimitedTimeOfferManager.windowIsOpen(anchor: now, now: now.addingTimeInterval(day))
+    await slide(expired, promo, active: expiredWindow)
+    #expect(calls == [promo])
+    #expect(!actions.busy)
+  }
+
+  @Test func widgetTimelineLocksAtLastVerifiedDeadline() throws {
+    struct Entry: PremiumWidgetEntry {
+      var date: Date
+      var hasPremiumAccess: Bool
+    }
+    let start = now.addingTimeInterval(-7 * day)
+    #expect(GracePeriodManager.hasAccess(start: start, now: now.addingTimeInterval(-1)))
+    #expect(!GracePeriodManager.hasAccess(start: start, now: now))
+    let paidEnd = now.addingTimeInterval(2 * day)
+    let fallback = StoreKitManager.verifiedExpiry(status: nil, entitlement: paidEnd)
+    #expect(fallback == paidEnd)
+    let entry = Entry(date: now, hasPremiumAccess: true)
+    for end in [nil, now.addingTimeInterval(day), paidEnd, now.addingTimeInterval(3 * day)] {
+      let status = WidgetHelper.subscriptionStatus(paid: true, lifetime: false, paidEnd: fallback, trialEnd: end, now: now)
+      let entries = status.timeline(startingWith: entry)
+      #expect(entries.map(\.hasPremiumAccess) == [true, false])
+      #expect(entries.last?.date == max(end ?? now, paidEnd))
+    }
+    #expect(!WidgetSubscriptionStatus(hasPremiumAccess: true).allowsAccess(at: now))
+    #expect(!WidgetHelper.subscriptionStatus(paid: true, lifetime: false, paidEnd: nil, trialEnd: nil, now: now).hasPremiumAccess)
+    let lifetime = WidgetHelper.subscriptionStatus(paid: true, lifetime: true, paidEnd: nil, trialEnd: nil)
+    #expect(lifetime.timeline(startingWith: entry).count == 1)
   }
 }

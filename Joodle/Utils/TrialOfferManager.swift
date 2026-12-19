@@ -166,6 +166,11 @@ final class TrialOfferManager: ObservableObject {
   private nonisolated static let traceCompletedKey = "trial_trace_completed"
   private nonisolated static let claimWindowEndKey = "trial_claim_window_end"
   private nonisolated static let offerAutoPresentedKey = "trial_offer_autopresented"
+  private nonisolated static let firstClaimKey = "first_session_claim_date"
+  private nonisolated static let firstWindowKey = "first_session_window_end"
+  private nonisolated static let firstLimitKey = "first_session_limit_shown"
+  private nonisolated static let endedKey = "trial_ended_sheet_shown"
+  private nonisolated static let expiredKey = "offer_expired_sheet_shown"
   private nonisolated static let postTrialSheetShownKey = "post_trial_sheet_shown"
 
   // MARK: - Phase Resolution
@@ -213,7 +218,11 @@ final class TrialOfferManager: ObservableObject {
     foregroundObserver = NotificationCenter.default
       .publisher(for: UIApplication.willEnterForegroundNotification)
       .sink { [weak self] _ in
-        Task { @MainActor [weak self] in self?.refresh() }
+        let start = Date()
+        Task { @MainActor [weak self] in
+          LaunchModalCoordinator.shared.beginVisit(at: start)
+          self?.refresh()
+        }
       }
 
     NotificationCenter.default.addObserver(
@@ -263,11 +272,26 @@ final class TrialOfferManager: ObservableObject {
   }
 
   nonisolated static func isFirstSessionInstall(local: [String: Any], remote: [String: Any]) -> Bool {
+    guard local[firstSessionKey] as? Bool != false, remote[firstSessionKey] as? Bool != false else { return false }
     let priorKeys = [migrationVersionKey, freeJoodleLimitKey, legacyInstallKey, "grace_period_start_date",
                      "claimed_trial_start_date", claimWindowEndKey, offerAutoPresentedKey, postTrialSheetShownKey,
                      "subscriptionProductID", "subscriptionExpirationDate"]
     return local["hasCompletedOnboarding"] as? Bool != true && local["isRevisitFromSettings"] as? Bool != true
-      && !priorKeys.contains { local[$0] != nil || remote[$0] != nil }
+      && !priorKeys.contains { local[$0] != nil }
+      && !priorKeys.contains { key in
+        guard remote[key] != nil else { return false }
+        switch key {
+        case "claimed_trial_start_date": return !matchesDate(remote, key, firstClaimKey)
+        case claimWindowEndKey: return !matchesDate(remote, key, firstWindowKey)
+        case offerAutoPresentedKey: return remote[firstLimitKey] as? Bool != true
+        default: return true
+        }
+      }
+  }
+
+  private nonisolated static func matchesDate(_ state: [String: Any], _ key: String, _ origin: String) -> Bool {
+    guard let date = state[key] as? Date else { return false }
+    return date == state[origin] as? Date
   }
 
   var usesFirstSessionTrial: Bool {
@@ -292,13 +316,24 @@ final class TrialOfferManager: ObservableObject {
       UserDefaults.standard.set(firstDrawing.dateString, forKey: Self.firstDrawingDateKey)
     } else {
       UserDefaults.standard.set(false, forKey: Self.firstSessionKey)
+      cloudStore.set(false, forKey: Self.firstSessionKey)
     }
     bumpState()
   }
 
   var needsActivation: Bool { usesFirstSessionTrial && !activated && phase == .dormant }
 
-  var canClaimEarly: Bool { activated && phase == .dormant && !offerAutoPresented }
+  var manualInvitation: TrialInvitation? {
+    Self.manualInvitation(phase: phase, activated: activated)
+  }
+
+  nonisolated static func manualInvitation(phase: TrialFunnelPhase, activated: Bool) -> TrialInvitation? {
+    switch phase {
+    case .dormant where activated: .settings
+    case .offerAvailable: .banner
+    default: nil
+    }
+  }
 
   func calendarDidShowDoodle() {
     guard usesFirstSessionTrial, !activated, phase == .dormant else { return }
@@ -335,6 +370,7 @@ final class TrialOfferManager: ObservableObject {
     set {
       UserDefaults.standard.set(newValue, forKey: Self.claimWindowEndKey)
       if let newValue {
+        if usesFirstSessionTrial { cloudStore.set(newValue, forKey: Self.firstWindowKey) }
         cloudStore.set(newValue, forKey: Self.claimWindowEndKey)
         cloudStore.synchronize()
       }
@@ -383,17 +419,20 @@ final class TrialOfferManager: ObservableObject {
     get { UserDefaults.standard.bool(forKey: Self.offerAutoPresentedKey) }
     set {
       UserDefaults.standard.set(newValue, forKey: Self.offerAutoPresentedKey)
+      if usesFirstSessionTrial { cloudStore.set(newValue, forKey: Self.firstLimitKey) }
       cloudStore.set(newValue, forKey: Self.offerAutoPresentedKey)
       cloudStore.synchronize()
     }
   }
 
   private var postTrialSheetShown: Bool {
-    get { UserDefaults.standard.bool(forKey: Self.postTrialSheetShownKey) }
-    set {
-      UserDefaults.standard.set(newValue, forKey: Self.postTrialSheetShownKey)
-      cloudStore.set(newValue, forKey: Self.postTrialSheetShownKey)
-      cloudStore.synchronize()
+    let defaults = UserDefaults.standard
+    switch postTrialReason {
+    case .trialEnded: return defaults.bool(forKey: Self.endedKey)
+    case .offerExpired: return defaults.bool(forKey: Self.expiredKey)
+    case nil:
+      return defaults.bool(forKey: Self.endedKey) || defaults.bool(forKey: Self.expiredKey)
+        || defaults.bool(forKey: Self.postTrialSheetShownKey)
     }
   }
 
@@ -410,7 +449,7 @@ final class TrialOfferManager: ObservableObject {
   }
 
   func canPresent(_ invitation: TrialInvitation) -> Bool {
-    invitation.isEarly ? canClaimEarly : isClaimOfferAvailable
+    invitation.isEarly ? manualInvitation == .settings : isClaimOfferAvailable
   }
 
   func markPresented(_ invitation: TrialInvitation) {
@@ -426,8 +465,13 @@ final class TrialOfferManager: ObservableObject {
     bumpState()
   }
 
-  /// One-shot: the post-trial comparison sheet on next app open.
+  var canAutomaticallyOfferPurchase: Bool {
+    let end = GracePeriodManager.shared.claimedTrialStartDate?.addingTimeInterval(GracePeriodManager.gracePeriodDuration)
+    return LaunchModalCoordinator.shared.canOfferPurchase(trialEnd: end)
+  }
+
   var shouldPresentPostTrialSheet: Bool {
+    guard canAutomaticallyOfferPurchase else { return false }
     guard !postTrialSheetShown else { return false }
     guard UserDefaults.standard.bool(forKey: "hasCompletedOnboarding") else { return false }
     return isEligibleForPostTrialOffer
@@ -439,15 +483,24 @@ final class TrialOfferManager: ObservableObject {
   }
 
   func markPostTrialSheetShown() {
-    postTrialSheetShown = true
+    guard let postTrialReason else { return }
+    LaunchModalCoordinator.shared.paidOfferDidAppear()
+    let key = postTrialReason == .trialEnded ? Self.endedKey : Self.expiredKey
+    UserDefaults.standard.set(true, forKey: key)
+    cloudStore.set(true, forKey: key)
+    cloudStore.synchronize()
     bumpState()
   }
 
   // MARK: - Actions
 
   func claimTrial(from invitation: TrialInvitation) -> Bool {
+    reconcileWithCloud()
     guard !isTrialClaimed, canPresent(invitation) else { return false }
-    GracePeriodManager.shared.claimTrial()
+    guard GracePeriodManager.shared.claimTrial(originKey: usesFirstSessionTrial ? Self.firstClaimKey : nil) else {
+      refresh()
+      return false
+    }
     windowExpiryTimer?.invalidate()
     AnalyticsManager.shared.track(.trialClaimed, properties: [.source: invitation.rawValue])
     WidgetHelper.shared.updateSubscriptionStatus()
@@ -456,6 +509,7 @@ final class TrialOfferManager: ObservableObject {
   }
 
   func handleClaimSheetDismissed(presenter: UUID) {
+    reconcileWithCloud()
     guard let invitation = LaunchModalCoordinator.shared.dismissClaim(presenter: presenter),
           canPresent(invitation) else { return }
     AnalyticsManager.shared.track(.trialOfferDismissed, properties: [.source: invitation.rawValue])
@@ -504,22 +558,30 @@ final class TrialOfferManager: ObservableObject {
   /// Cross-device / reinstall reconciliation. Earliest window end wins (a
   /// reinstall can't restart the countdown); a higher cloud free limit wins
   /// (a legacy user reinstalling before KVS syncs must get 30 back, never 7).
-  nonisolated static func reconcileCohort(defaults: UserDefaults, remote: [String: Any]) {
-    if remote[invitedKey] as? Bool == true && remote[activatedKey] as? Bool == true {
-      if !defaults.bool(forKey: legacyInstallKey) && defaults.object(forKey: firstSessionKey) != nil {
-        defaults.set(true, forKey: firstSessionKey)
-        defaults.set(true, forKey: activatedKey)
-        defaults.set(true, forKey: invitedKey)
-      }
-    } else if !isFirstSessionInstall(local: [:], remote: remote) {
+  nonisolated static func reconcileCohort(defaults: UserDefaults, remote: [String: Any], now: Date = Date()) {
+    if !isFirstSessionInstall(local: [:], remote: remote) || defaults.bool(forKey: legacyInstallKey) {
       defaults.set(false, forKey: firstSessionKey)
+    } else if defaults.bool(forKey: firstSessionKey), remote[activatedKey] as? Bool == true {
+      defaults.set(true, forKey: activatedKey)
+    }
+    let claimKey = "claimed_trial_start_date"
+    let claim = [defaults.object(forKey: claimKey) as? Date, remote[claimKey] as? Date].compactMap { $0 }.min()
+    if let claim, claim != defaults.object(forKey: claimKey) as? Date {
+      defaults.set(claim, forKey: claimKey)
     }
     if let end = remote[claimWindowEndKey] as? Date {
       let local = defaults.object(forKey: claimWindowEndKey) as? Date
       if end < (local ?? .distantFuture) { defaults.set(end, forKey: claimWindowEndKey) }
     }
-    for key in [postTrialSheetShownKey, offerAutoPresentedKey, invitedKey] where remote[key] as? Bool == true {
+    for key in [endedKey, expiredKey, postTrialSheetShownKey, offerAutoPresentedKey, invitedKey] where remote[key] as? Bool == true {
       defaults.set(true, forKey: key)
+    }
+    if defaults.bool(forKey: postTrialSheetShownKey),
+       !defaults.bool(forKey: endedKey), !defaults.bool(forKey: expiredKey) {
+      let ended = claim.map { $0.addingTimeInterval(GracePeriodManager.gracePeriodDuration) <= now } ?? false
+      if claim != nil || defaults.object(forKey: claimWindowEndKey) != nil {
+        defaults.set(true, forKey: ended ? endedKey : expiredKey)
+      }
     }
   }
 
@@ -541,7 +603,11 @@ final class TrialOfferManager: ObservableObject {
                    forKey: Self.freeJoodleLimitKey)
     }
     Self.reconcileCohort(defaults: defaults, remote: cloudStore.dictionaryRepresentation)
-    for key in [Self.paidTraceCompletedKey, Self.postTrialSheetShownKey, Self.offerAutoPresentedKey, Self.invitedKey, Self.traceCompletedKey] {
+    if let end = claimWindowEnd, end < (cloudStore.object(forKey: Self.claimWindowEndKey) as? Date ?? .distantFuture) {
+      cloudStore.set(end, forKey: Self.claimWindowEndKey)
+    }
+    for key in [Self.endedKey, Self.expiredKey, Self.paidTraceCompletedKey, Self.postTrialSheetShownKey,
+                Self.offerAutoPresentedKey, Self.invitedKey, Self.traceCompletedKey] {
       if cloudStore.bool(forKey: key) {
         defaults.set(true, forKey: key)
       } else if defaults.bool(forKey: key) {
@@ -558,7 +624,9 @@ final class TrialOfferManager: ObservableObject {
     guard AppEnvironment.isActuallyNonProduction else { return }
     let defaults = UserDefaults.standard
     defaults.removeObject(forKey: Self.firstDrawingDateKey)
-    for key in [Self.paidTraceCompletedKey, Self.activatedKey, Self.invitedKey, Self.traceCompletedKey, Self.claimWindowEndKey, Self.offerAutoPresentedKey, Self.postTrialSheetShownKey] {
+    for key in [Self.endedKey, Self.expiredKey, Self.firstSessionKey, Self.firstLimitKey, Self.firstClaimKey,
+                Self.firstWindowKey, Self.paidTraceCompletedKey, Self.activatedKey, Self.invitedKey,
+                Self.traceCompletedKey, Self.claimWindowEndKey, Self.offerAutoPresentedKey, Self.postTrialSheetShownKey] {
       defaults.removeObject(forKey: key)
       cloudStore.removeObject(forKey: key)
     }
@@ -592,9 +660,9 @@ final class TrialOfferManager: ObservableObject {
     let day: TimeInterval = 24 * 60 * 60
 
     // Clean slate: trial dates, claim window, one-shots, review flags.
-    defaults.set(false, forKey: Self.firstSessionKey)
     grace.resetGracePeriod()
     resetFunnelState()
+    defaults.set(false, forKey: Self.firstSessionKey)
     ReviewRequestManager.shared.resetForTesting()
     defaults.set(true, forKey: "hasCompletedOnboarding")
 

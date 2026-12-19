@@ -81,7 +81,8 @@ enum PremiumFeature: String, CaseIterable, Identifiable {
 final class PremiumAccessController: ObservableObject {
     static let shared = PremiumAccessController()
 
-    @Published private(set) var hasPremiumAccess: Bool = false
+    @Published private var lastPremiumState = false
+    var hasPremiumAccess: Bool { SubscriptionManager.shared.hasPremiumAccess }
     @Published private(set) var subscriptionExpired: Bool = false
 
     private var cancellables = Set<AnyCancellable>()
@@ -98,8 +99,8 @@ final class PremiumAccessController: ObservableObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 let newValue = SubscriptionManager.shared.hasPremiumAccess
-                let wasSubscribed = self?.hasPremiumAccess ?? false
-                self?.hasPremiumAccess = newValue
+                let wasSubscribed = self?.lastPremiumState ?? false
+                self?.lastPremiumState = newValue
 
                 // Detect subscription expiry (only if grace period also expired)
                 if wasSubscribed && !newValue {
@@ -109,12 +110,12 @@ final class PremiumAccessController: ObservableObject {
             .store(in: &cancellables)
 
         // Also observe grace period changes
-        GracePeriodManager.shared.$isInGracePeriod
+        GracePeriodManager.shared.$lastGraceState
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 let newValue = SubscriptionManager.shared.hasPremiumAccess
-                let wasSubscribed = self?.hasPremiumAccess ?? false
-                self?.hasPremiumAccess = newValue
+                let wasSubscribed = self?.lastPremiumState ?? false
+                self?.lastPremiumState = newValue
 
                 if wasSubscribed && !newValue {
                     self?.handleSubscriptionExpired()
@@ -123,7 +124,7 @@ final class PremiumAccessController: ObservableObject {
             .store(in: &cancellables)
 
         // Initial state
-        hasPremiumAccess = SubscriptionManager.shared.hasPremiumAccess
+        lastPremiumState = SubscriptionManager.shared.hasPremiumAccess
     }
 
     // MARK: - Feature Access Checks

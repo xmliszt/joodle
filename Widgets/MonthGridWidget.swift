@@ -43,7 +43,7 @@ struct MonthGridWidgetProvider: TimelineProvider {
     let fifteenMinutesLater = now.addingTimeInterval(900)
     let nextUpdate = min(nextMidnight, fifteenMinutesLater)
 
-    let timeline = Timeline(entries: [entry], policy: .after(nextUpdate))
+    let timeline = Timeline(entries: WidgetDataManager.shared.subscriptionStatus.timeline(startingWith: entry), policy: .after(nextUpdate))
     completion(timeline)
   }
 
@@ -91,13 +91,13 @@ struct MonthGridWidgetProvider: TimelineProvider {
 
 // MARK: - Timeline Entry
 
-struct MonthGridTimelineEntry: TimelineEntry {
-  let date: Date
+struct MonthGridTimelineEntry: TimelineEntry, PremiumWidgetEntry {
+  var date: Date
   let year: Int
   let month: Int
   let startOfWeek: String
   let dayEntries: [WidgetDayEntry]
-  let hasPremiumAccess: Bool
+  var hasPremiumAccess: Bool
 }
 
 // MARK: - Widget View

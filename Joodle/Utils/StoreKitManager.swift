@@ -347,6 +347,10 @@ class StoreKitManager: NSObject, ObservableObject {
 
     // MARK: - Check Subscription Status
 
+    nonisolated static func verifiedExpiry(status: Date?, entitlement: Date?) -> Date? {
+        [status, entitlement].compactMap { $0 }.max()
+    }
+
     func updatePurchasedProducts() async {
         #if DEBUG
         guard !isPreviewMode else { return }
@@ -455,9 +459,9 @@ class StoreKitManager: NSObject, ObservableObject {
                     if JoodleProducts.lifetimeIDs.contains(transaction.productID) {
                         foundLifetimeProductID = transaction.productID
                         currentProduct = transaction.productID
-                    } else if currentProduct == nil {
-                        // Only set subscription as current if we don't have one yet
+                    } else if currentProduct == nil || currentProduct == transaction.productID {
                         currentProduct = transaction.productID
+                        expirationDate = Self.verifiedExpiry(status: expirationDate, entitlement: transaction.expirationDate)
                     }
                 }
             } catch {

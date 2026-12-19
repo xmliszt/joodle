@@ -161,10 +161,11 @@ class WidgetHelper {
     }
   }
 
-  static func subscriptionStatus(paid: Bool, lifetime: Bool, paidEnd: Date?, trialEnd: Date?) -> WidgetSubscriptionStatus {
-    WidgetSubscriptionStatus(
-      hasPremiumAccess: lifetime || paid || trialEnd != nil,
-      expirationDate: lifetime ? .distantFuture : paid ? paidEnd : trialEnd
+  static func subscriptionStatus(paid: Bool, lifetime: Bool, paidEnd: Date?, trialEnd: Date?, now: Date = Date()) -> WidgetSubscriptionStatus {
+    let end = [paid ? paidEnd : nil, trialEnd].compactMap { $0 }.filter { $0 > now }.max()
+    return WidgetSubscriptionStatus(
+      hasPremiumAccess: lifetime || end != nil,
+      expirationDate: lifetime ? .distantFuture : end
     )
   }
 

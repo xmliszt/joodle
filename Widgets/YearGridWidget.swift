@@ -57,7 +57,7 @@ struct YearGridProvider: TimelineProvider {
     let fifteenMinutesLater = currentDate.addingTimeInterval(900)
     let nextUpdate = min(nextMidnight, fifteenMinutesLater)
 
-    let timeline = Timeline(entries: [entry], policy: .after(nextUpdate))
+    let timeline = Timeline(entries: WidgetDataManager.shared.subscriptionStatus.timeline(startingWith: entry), policy: .after(nextUpdate))
     completion(timeline)
   }
 
@@ -99,12 +99,12 @@ struct YearGridProvider: TimelineProvider {
   }
 }
 
-struct YearGridEntry: TimelineEntry {
-  let date: Date
+struct YearGridEntry: TimelineEntry, PremiumWidgetEntry {
+  var date: Date
   let year: Int
   let percentage: Double
   let entries: [WidgetDayEntry]
-  let hasPremiumAccess: Bool
+  var hasPremiumAccess: Bool
 }
 
 struct WidgetDayEntry {

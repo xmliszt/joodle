@@ -43,7 +43,7 @@ struct WeekGridWidgetProvider: TimelineProvider {
     let fifteenMinutesLater = now.addingTimeInterval(900)
     let nextUpdate = min(nextMidnight, fifteenMinutesLater)
 
-    let timeline = Timeline(entries: [entry], policy: .after(nextUpdate))
+    let timeline = Timeline(entries: WidgetDataManager.shared.subscriptionStatus.timeline(startingWith: entry), policy: .after(nextUpdate))
     completion(timeline)
   }
 
@@ -115,13 +115,13 @@ struct WeekGridWidgetProvider: TimelineProvider {
 
 // MARK: - Timeline Entry
 
-struct WeekGridTimelineEntry: TimelineEntry {
-  let date: Date
+struct WeekGridTimelineEntry: TimelineEntry, PremiumWidgetEntry {
+  var date: Date
   let year: Int
   let weekDayDateStrings: [String]
   let startOfWeek: String
   let dayEntries: [WidgetDayEntry]
-  let hasPremiumAccess: Bool
+  var hasPremiumAccess: Bool
 }
 
 // MARK: - Widget View
