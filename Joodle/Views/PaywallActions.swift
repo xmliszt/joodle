@@ -30,11 +30,19 @@ final class PaywallActions: Identifiable {
     self.ready = ready
   }
 
+  static func matchesProduct(_ productID: String, currentProductID: String?, purchasedProductIDs: Set<String>) -> Bool {
+    guard let currentProductID, purchasedProductIDs.contains(currentProductID),
+          purchasedProductIDs.contains(productID) else { return false }
+    return productID == currentProductID ||
+      (JoodleProducts.lifetimeIDs.contains(productID) && JoodleProducts.lifetimeIDs.contains(currentProductID))
+  }
+
   private static func planReady(_ productID: String, inBillingGrace: Bool) -> Bool {
     let subscriptions = SubscriptionManager.shared
     let store = StoreKitManager.shared
-    guard subscriptions.isSubscribed, store.currentProduct?.id == productID,
-          store.purchasedProductIDs.contains(productID) else { return false }
+    guard subscriptions.isSubscribed,
+          matchesProduct(productID, currentProductID: store.currentProductID, purchasedProductIDs: store.purchasedProductIDs)
+    else { return false }
     if JoodleProducts.lifetimeIDs.contains(productID) {
       return subscriptions.isLifetimeUser && store.hasLifetimePurchase
     }
@@ -114,6 +122,7 @@ final class PaywallActions: Identifiable {
   }
 
   private func waitForPlan(_ productID: String, inBillingGrace: Bool = false, request: UUID?) async -> Bool {
+    if awaitingPlan, isCurrent(request), ready(productID, inBillingGrace) { return true }
     awaitingPlan = true
     let deadline = ContinuousClock.now + timeout
     let (results, continuation) = AsyncStream<Void>.makeStream()
@@ -127,13 +136,21 @@ final class PaywallActions: Identifiable {
     }
     refreshWaiter = continuation
     let timer = Task {
-      try await Task.sleep(until: deadline, clock: .continuous)
+      while ContinuousClock.now < deadline {
+        try await Task.sleep(until: min(.now + .milliseconds(250), deadline), clock: .continuous)
+        continuation.yield(())
+      }
       continuation.finish()
     }
-    defer { timer.cancel() }
-    var iterator = results.makeAsyncIterator()
-    guard await iterator.next() != nil, isCurrent(request), ContinuousClock.now < deadline else { return false }
-    return ready(productID, inBillingGrace)
+    defer {
+      timer.cancel()
+      continuation.finish()
+    }
+    for await _ in results {
+      guard isCurrent(request), ContinuousClock.now < deadline else { return false }
+      if ready(productID, inBillingGrace) { return true }
+    }
+    return false
   }
 
   func retry(_ configuration: PaywallConfiguration) async {
@@ -164,7 +181,7 @@ final class PaywallActions: Identifiable {
     }
     await perform(request) {
       guard !self.awaitingPlan, selection() == productID else { return false }
-      let purchase = await verify(false)
+      let purchase = await verify(true)
       guard self.isCurrent(request) else { return false }
       switch purchase {
       case .premium(let purchase):
@@ -194,7 +211,7 @@ final class PaywallActions: Identifiable {
     await perform(request) {
       do {
         try result.get()
-        let purchase = await verify(false)
+        let purchase = await verify(true)
         guard self.isCurrent(request) else { return false }
         switch purchase {
         case .premium(let purchase):

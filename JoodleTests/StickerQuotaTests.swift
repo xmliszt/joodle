@@ -316,7 +316,7 @@ struct StickerQuotaTests {
     var reads = 0
     var purchases: [String] = []
     let configuration = PaywallConfiguration(verifyStickerPurchase: { preferLifetime in
-      #expect(!preferLifetime)
+      #expect(preferLifetime)
       reads += 1
       if reads == 1 {
         if product == JoodleProducts.yearly { selected = JoodleProducts.monthly }
@@ -485,8 +485,20 @@ struct StickerQuotaTests {
     #expect(restored == 1)
   }
 
+  @Test(arguments: [JoodleProducts.lifetime, JoodleProducts.lifetimePromo])
+  func lifetimeOwnershipUsesVerifiedIDsWithoutACatalog(plan: String) {
+    let other = plan == JoodleProducts.lifetime ? JoodleProducts.lifetimePromo : JoodleProducts.lifetime
+    #expect(PaywallActions.matchesProduct(plan, currentProductID: plan, purchasedProductIDs: [plan]))
+    #expect(PaywallActions.matchesProduct(plan, currentProductID: other, purchasedProductIDs: [plan, other]))
+    #expect(!PaywallActions.matchesProduct(plan, currentProductID: other, purchasedProductIDs: [plan]))
+    #expect(!PaywallActions.matchesProduct(plan, currentProductID: other, purchasedProductIDs: [other]))
+    #expect(!PaywallActions.matchesProduct(plan, currentProductID: nil, purchasedProductIDs: [plan]))
+    #expect(!PaywallActions.matchesProduct(JoodleProducts.monthly, currentProductID: plan,
+                                          purchasedProductIDs: [plan, JoodleProducts.monthly]))
+  }
+
   @Test(arguments: ["purchase", "restore", "redemption", "owned"],
-        [JoodleProducts.monthly, JoodleProducts.lifetime])
+        [JoodleProducts.monthly, JoodleProducts.lifetime, JoodleProducts.lifetimePromo])
   func waitsForSharedPlanBeforeSuccess(action: String, plan: String) async throws {
     let (waiting, release) = AsyncStream<Void>.makeStream()
     let (started, signal) = AsyncStream<Void>.makeStream()
@@ -499,9 +511,13 @@ struct StickerQuotaTests {
       ready = true
     }, ready: { ready && $0 == plan && !$1 })
     let configuration = PaywallConfiguration(verifyStickerPurchase: { preferLifetime in
-      #expect(preferLifetime == (action == "restore"))
+      #expect(preferLifetime)
       if action == "purchase" { return .free }
-      return await Self.verified(plan)
+      return await StickerPurchase.read(AsyncStream<Entry> { output in
+        if plan != JoodleProducts.monthly { output.yield(.verified(Purchase(productID: JoodleProducts.monthly))) }
+        output.yield(.verified(Purchase(productID: plan)))
+        output.finish()
+      }, preferLifetime: preferLifetime)
     }, onPurchaseComplete: { completed.append("owned") }, onRestoreComplete: { completed.append("restore") })
     let work = Task {
       defer { signal.finish() }
@@ -548,13 +564,17 @@ struct StickerQuotaTests {
     var completed = 0
     var access = StickerPurchase.free
     var refreshes = 0
+    let (checking, checked) = AsyncStream<Void>.makeStream()
     let actions = PaywallActions(timeout: outcome == "timeout" ? .zero : .seconds(8), refresh: {
       refreshes += 1
       signal.finish()
       if outcome != "missing" { for await _ in waiting {} }
       #expect(!Task.isCancelled)
       finish.finish()
-    }, ready: { _, _ in ready })
+    }, ready: { id, _ in
+      if case .premium = access { checked.finish() }
+      return ready && id == plan
+    })
     let configuration = PaywallConfiguration(verifyStickerPurchase: { _ in access }, onPurchaseComplete: {
       Issue.record("Unexpected completion")
     }, onRestoreComplete: { completed += 1 })
@@ -585,13 +605,25 @@ struct StickerQuotaTests {
       await actions.retry(configuration)
       #expect(refreshes == 1 && !actions.busy)
     }
+    access = await Self.verified(plan)
+    if outcome == "cancel" {
+      let retry = Task {
+        defer { checked.finish() }
+        await actions.retry(configuration)
+      }
+      for await _ in checking {}
+      #expect(actions.busy && completed == 0)
+      ready = true
+      await retry.value
+    } else {
+      ready = true
+      await actions.retry(configuration)
+    }
+    #expect(completed == (outcome == "dismiss" ? 0 : 1))
+    #expect(refreshes == 1)
     release.finish()
     for await _ in finished {}
-    #expect(!actions.busy && completed == 0)
-    ready = true
-    access = await Self.verified(plan)
-    await actions.retry(configuration)
-    #expect(completed == (outcome == "cancel" || outcome == "missing" ? 1 : 0))
+    #expect(completed == (outcome == "dismiss" ? 0 : 1))
     #expect(attempts == 1 && actions.errorMessage == nil)
   }
 
