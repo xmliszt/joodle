@@ -27,6 +27,10 @@ import UIKit
 /// The helper waits for dismissal animations to complete before setting the selected date.
 /// This ensures the view hierarchy is ready to handle year changes and scrolling.
 struct NavigationHelper {
+  static func destination(_ date: Date?, canvasOpen: Bool) -> Date? {
+    canvasOpen ? nil : date
+  }
+
 
   /// Navigates to a specific date, dismissing any presented views and playing haptic feedback
   /// - Parameters:

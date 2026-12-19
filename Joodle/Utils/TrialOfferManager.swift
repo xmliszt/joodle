@@ -166,7 +166,8 @@ final class TrialOfferManager: ObservableObject {
   private nonisolated static let traceCompletedKey = "trial_trace_completed"
   private nonisolated static let claimWindowEndKey = "trial_claim_window_end"
   private nonisolated static let offerAutoPresentedKey = "trial_offer_autopresented"
-  private nonisolated static let firstClaimKey = "first_session_claim_date"
+  private nonisolated static let pendingOriginKey = "first_session_pending_origin"
+  nonisolated static let firstClaimKey = "first_session_claim_date"
   private nonisolated static let firstWindowKey = "first_session_window_end"
   private nonisolated static let firstLimitKey = "first_session_limit_shown"
   private nonisolated static let endedKey = "trial_ended_sheet_shown"
@@ -261,7 +262,8 @@ final class TrialOfferManager: ObservableObject {
     let limit = max(defaults.integer(forKey: freeJoodleLimitKey), Int(cloud.longLong(forKey: freeJoodleLimitKey)),
                     isLegacy ? SubscriptionManager.legacyFreeJoodlesAllowed : SubscriptionManager.baseFreeJoodlesAllowed)
 
-    defaults.set(isFirstSessionInstall(local: local, remote: remote), forKey: firstSessionKey)
+    defaults.set(isFirstSessionInstall(local: local, remote: [:]), forKey: firstSessionKey)
+    reconcileCohort(defaults: defaults, remote: remote)
     defaults.set(isLegacy, forKey: legacyInstallKey)
     defaults.set(limit, forKey: freeJoodleLimitKey)
     defaults.set(2, forKey: migrationVersionKey)
@@ -370,7 +372,10 @@ final class TrialOfferManager: ObservableObject {
     set {
       UserDefaults.standard.set(newValue, forKey: Self.claimWindowEndKey)
       if let newValue {
-        if usesFirstSessionTrial { cloudStore.set(newValue, forKey: Self.firstWindowKey) }
+        if usesFirstSessionTrial {
+          UserDefaults.standard.set(newValue, forKey: Self.firstWindowKey)
+          cloudStore.set(newValue, forKey: Self.firstWindowKey)
+        }
         cloudStore.set(newValue, forKey: Self.claimWindowEndKey)
         cloudStore.synchronize()
       }
@@ -419,17 +424,25 @@ final class TrialOfferManager: ObservableObject {
     get { UserDefaults.standard.bool(forKey: Self.offerAutoPresentedKey) }
     set {
       UserDefaults.standard.set(newValue, forKey: Self.offerAutoPresentedKey)
-      if usesFirstSessionTrial { cloudStore.set(newValue, forKey: Self.firstLimitKey) }
+      if usesFirstSessionTrial {
+        UserDefaults.standard.set(newValue, forKey: Self.firstLimitKey)
+        cloudStore.set(newValue, forKey: Self.firstLimitKey)
+      }
       cloudStore.set(newValue, forKey: Self.offerAutoPresentedKey)
       cloudStore.synchronize()
     }
   }
 
   private var postTrialSheetShown: Bool {
-    let defaults = UserDefaults.standard
-    switch postTrialReason {
+    Self.hasPresented(postTrialReason, defaults: .standard)
+  }
+
+  nonisolated static func hasPresented(_ reason: TrialFunnelPhase.PostTrialReason?, defaults: UserDefaults) -> Bool {
+    switch reason {
     case .trialEnded: return defaults.bool(forKey: Self.endedKey)
-    case .offerExpired: return defaults.bool(forKey: Self.expiredKey)
+    case .offerExpired:
+      return defaults.bool(forKey: expiredKey) || defaults.bool(forKey: endedKey)
+        || defaults.bool(forKey: postTrialSheetShownKey)
     case nil:
       return defaults.bool(forKey: Self.endedKey) || defaults.bool(forKey: Self.expiredKey)
         || defaults.bool(forKey: Self.postTrialSheetShownKey)
@@ -559,29 +572,40 @@ final class TrialOfferManager: ObservableObject {
   /// reinstall can't restart the countdown); a higher cloud free limit wins
   /// (a legacy user reinstalling before KVS syncs must get 30 back, never 7).
   nonisolated static func reconcileCohort(defaults: UserDefaults, remote: [String: Any], now: Date = Date()) {
-    if !isFirstSessionInstall(local: [:], remote: remote) || defaults.bool(forKey: legacyInstallKey) {
-      defaults.set(false, forKey: firstSessionKey)
-    } else if defaults.bool(forKey: firstSessionKey), remote[activatedKey] as? Bool == true {
-      defaults.set(true, forKey: activatedKey)
-    }
     let claimKey = "claimed_trial_start_date"
-    let claim = [defaults.object(forKey: claimKey) as? Date, remote[claimKey] as? Date].compactMap { $0 }.min()
-    if let claim, claim != defaults.object(forKey: claimKey) as? Date {
-      defaults.set(claim, forKey: claimKey)
+    for (key, origin) in [(claimKey, firstClaimKey), (claimWindowEndKey, firstWindowKey)] {
+      let dates = [defaults.object(forKey: key), remote[key], remote[origin]].compactMap { $0 as? Date }
+      if let earliest = dates.min(), earliest != defaults.object(forKey: key) as? Date {
+        defaults.set(earliest, forKey: key)
+      }
+      if let date = remote[origin] as? Date, date == defaults.object(forKey: key) as? Date {
+        defaults.set(date, forKey: origin)
+      }
     }
-    if let end = remote[claimWindowEndKey] as? Date {
-      let local = defaults.object(forKey: claimWindowEndKey) as? Date
-      if end < (local ?? .distantFuture) { defaults.set(end, forKey: claimWindowEndKey) }
-    }
-    for key in [endedKey, expiredKey, postTrialSheetShownKey, offerAutoPresentedKey, invitedKey] where remote[key] as? Bool == true {
+    for key in [endedKey, expiredKey, postTrialSheetShownKey, offerAutoPresentedKey, firstLimitKey] where remote[key] as? Bool == true {
       defaults.set(true, forKey: key)
     }
+    if defaults.bool(forKey: firstLimitKey) { defaults.set(true, forKey: offerAutoPresentedKey) }
+    if remote[activatedKey] as? Bool == true || remote[invitedKey] as? Bool == true {
+      defaults.set(true, forKey: activatedKey)
+      defaults.set(true, forKey: invitedKey)
+    }
+
+    let provenance = [claimKey, firstClaimKey, claimWindowEndKey, firstWindowKey, offerAutoPresentedKey, firstLimitKey]
+    let history = remote.filter { !provenance.contains($0.key) }
+    let candidate = defaults.bool(forKey: firstSessionKey) || defaults.bool(forKey: pendingOriginKey)
+    let eligible = candidate && !defaults.bool(forKey: legacyInstallKey) && isFirstSessionInstall(local: [:], remote: history)
+    var restored: [String: Any] = [:]
+    for key in provenance { restored[key] = defaults.object(forKey: key) }
+    let pending = eligible && !isFirstSessionInstall(local: [:], remote: restored)
+    defaults.set(pending, forKey: pendingOriginKey)
+    defaults.set(eligible && !pending, forKey: firstSessionKey)
+
     if defaults.bool(forKey: postTrialSheetShownKey),
-       !defaults.bool(forKey: endedKey), !defaults.bool(forKey: expiredKey) {
-      let ended = claim.map { $0.addingTimeInterval(GracePeriodManager.gracePeriodDuration) <= now } ?? false
-      if claim != nil || defaults.object(forKey: claimWindowEndKey) != nil {
-        defaults.set(true, forKey: ended ? endedKey : expiredKey)
-      }
+       !defaults.bool(forKey: endedKey), !defaults.bool(forKey: expiredKey),
+       let claim = defaults.object(forKey: claimKey) as? Date {
+      let ended = claim.addingTimeInterval(GracePeriodManager.gracePeriodDuration) <= now
+      defaults.set(true, forKey: ended ? endedKey : expiredKey)
     }
   }
 
@@ -624,7 +648,7 @@ final class TrialOfferManager: ObservableObject {
     guard AppEnvironment.isActuallyNonProduction else { return }
     let defaults = UserDefaults.standard
     defaults.removeObject(forKey: Self.firstDrawingDateKey)
-    for key in [Self.endedKey, Self.expiredKey, Self.firstSessionKey, Self.firstLimitKey, Self.firstClaimKey,
+    for key in [Self.endedKey, Self.expiredKey, Self.firstSessionKey, Self.pendingOriginKey, Self.firstLimitKey, Self.firstClaimKey,
                 Self.firstWindowKey, Self.paidTraceCompletedKey, Self.activatedKey, Self.invitedKey,
                 Self.traceCompletedKey, Self.claimWindowEndKey, Self.offerAutoPresentedKey, Self.postTrialSheetShownKey] {
       defaults.removeObject(forKey: key)

@@ -351,6 +351,10 @@ class StoreKitManager: NSObject, ObservableObject {
         [status, entitlement].compactMap { $0 }.max()
     }
 
+    nonisolated static func verifiedSubscriptionExpiry(transactionEnd: Date?, inBillingGrace: Bool, graceEnd: Date?) -> Date? {
+        verifiedExpiry(status: transactionEnd, entitlement: inBillingGrace ? graceEnd : nil)
+    }
+
     func updatePurchasedProducts() async {
         #if DEBUG
         guard !isPreviewMode else { return }
@@ -400,10 +404,10 @@ class StoreKitManager: NSObject, ObservableObject {
                         }
                     }
 
-                    // Get expiration date from the current transaction
-                    if let expiration = transactionInfo.expirationDate {
-                        expirationDate = expiration
-                    }
+                    expirationDate = Self.verifiedSubscriptionExpiry(
+                        transactionEnd: transactionInfo.expirationDate, inBillingGrace: status.state == .inGracePeriod,
+                        graceEnd: renewalInfo.gracePeriodExpirationDate
+                    )
 
                     // Check auto-renewal status
                     // renewalInfo.currentProductID shows what they'll renew to (could be different if they changed plans)

@@ -1055,43 +1055,8 @@ struct ContentView: View {
         break
       }
     }
-    .onChange(of: selectedDateFromWidget) { _, newDate in
-      // Handle deep link from widget
-      guard let date = newDate, let scrollProxy = scrollProxy else { return }
-      guard !isMovingDrawing else { return }
-
-      // Clear the binding after handling
-      DispatchQueue.main.async {
-        selectedDateFromWidget = nil
-      }
-
-      // Update selected year if needed
-      let calendar = Calendar.current
-      let year = calendar.component(.year, from: date)
-      let yearChanged = year != dataProvider.selectedYear
-      if yearChanged {
-        dataProvider.selectedYear = year
-      }
-
-      // Calculate item ID directly from date (ID = timestamp of start of day)
-      // This avoids dependency on itemsInYear which may not be updated yet after year change
-      let startOfDay = calendar.startOfDay(for: date)
-      let itemId = "\(Int(startOfDay.timeIntervalSince1970))"
-      let dateItem = DateItem(id: itemId, date: startOfDay)
-
-      // Use longer delay if year changed to allow view to re-render with new items
-      let delay = yearChanged ? 0.3 : 0.1
-      DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-        dataProvider.selectDateItem(dateItem)
-        scrollToRelevantDate(itemId: dateItem.id, scrollProxy: scrollProxy, anchor: .center)
-
-        if pendingOpenCanvasFromShortcut || ShortcutActionState.pendingOpenCanvas {
-          pendingOpenCanvasFromShortcut = false
-          ShortcutActionState.pendingOpenCanvas = false
-          entryHadDoodleOnCanvasOpen = selectedEntry?.drawingData != nil
-          showDrawingCanvas = true
-        }
-      }
+    .task(id: pendingWidgetDate) {
+      await navigateToWidgetDate()
     }
 #if DEBUG
     .onReceive(NotificationCenter.default.publisher(for: .loadReferencePhotoFromDebug)) { _ in
@@ -1117,6 +1082,34 @@ struct ContentView: View {
       } else {
         pendingOpenCanvasFromShortcut = true
       }
+    }
+  }
+
+  private var pendingWidgetDate: Date? {
+    guard scrollProxy != nil, !isMovingDrawing else { return nil }
+    return NavigationHelper.destination(selectedDateFromWidget, canvasOpen: showDrawingCanvas)
+  }
+
+  private func navigateToWidgetDate() async {
+    guard let date = pendingWidgetDate, let scrollProxy else { return }
+    let calendar = Calendar.current
+    let year = calendar.component(.year, from: date)
+    let yearChanged = year != dataProvider.selectedYear
+    if yearChanged { dataProvider.selectedYear = year }
+    let start = calendar.startOfDay(for: date)
+    let item = DateItem(id: "\(Int(start.timeIntervalSince1970))", date: start)
+
+    try? await Task.sleep(for: .milliseconds(yearChanged ? 300 : 100))
+    guard !Task.isCancelled, pendingWidgetDate == date else { return }
+    selectedDateFromWidget = nil
+    dataProvider.selectDateItem(item)
+    scrollToRelevantDate(itemId: item.id, scrollProxy: scrollProxy, anchor: .center)
+
+    if pendingOpenCanvasFromShortcut || ShortcutActionState.pendingOpenCanvas {
+      pendingOpenCanvasFromShortcut = false
+      ShortcutActionState.pendingOpenCanvas = false
+      entryHadDoodleOnCanvasOpen = selectedEntry?.drawingData != nil
+      showDrawingCanvas = true
     }
   }
 
@@ -1561,6 +1554,7 @@ struct ContentView: View {
 
     // Close the drawing canvas first
     showDrawingCanvas = false
+    guard selectedDateFromWidget == nil else { return }
 
     // Check if we should show note prompt popup
     // Conditions: setting is enabled, entry didn't have doodle when canvas opened, and now has doodle

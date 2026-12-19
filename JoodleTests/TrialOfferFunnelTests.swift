@@ -515,7 +515,12 @@ extension TrialOfferFunnelTests {
     } else {
       _ = try DayEntry.DrawingSlot(date: date, entry: concurrent, index: 2).save(Data([3]), in: writer)
     }
-    #expect(try target.save(Data([9]), slot: slot, current: target, in: context) == nil)
+    let requested = now.addingTimeInterval(-day)
+    #expect(NavigationHelper.destination(requested, canvasOpen: true) == nil)
+    let result = try target.save(Data([9]), slot: slot, current: target, in: context)
+    #expect(result == nil)
+    #expect(NavigationHelper.destination(requested, canvasOpen: result == nil) == nil)
+    #expect(NavigationHelper.destination(requested, canvasOpen: false) == requested)
     let rows = try DayEntry.records(on: date, in: ModelContext(context.container))
     #expect(rows.count == 1)
     #expect(rows.first?.doodles.last?.drawingData == Data([3]))
@@ -610,5 +615,92 @@ extension TrialOfferFunnelTests {
     #expect(!WidgetHelper.subscriptionStatus(paid: true, lifetime: false, paidEnd: nil, trialEnd: nil, now: now).hasPremiumAccess)
     let lifetime = WidgetHelper.subscriptionStatus(paid: true, lifetime: true, paidEnd: nil, trialEnd: nil)
     #expect(lifetime.timeline(startingWith: entry).count == 1)
+  }
+
+  @Test func trialReminderRemovalRunsOffTheMainThread() async {
+    let delivery = TrialReminderDelivery()
+    let usedMainThread = await withCheckedContinuation { continuation in
+      delivery.cancel { continuation.resume(returning: Thread.isMainThread) }
+    }
+    #expect(!usedMainThread)
+  }
+
+  @Test(arguments: [true, false])
+  func splitCloudClaimWindowAndLimitRestoreWithoutLosingCohort(originFirst: Bool) throws {
+    for (key, origin, value): (String, String, Any) in [
+      ("claimed_trial_start_date", "first_session_claim_date", now),
+      ("trial_claim_window_end", "first_session_window_end", now.addingTimeInterval(day)),
+      ("trial_offer_autopresented", "first_session_limit_shown", true)
+    ] {
+      let suite = UUID().uuidString
+      let defaults = try #require(UserDefaults(suiteName: suite))
+      defer { defaults.removePersistentDomain(forName: suite) }
+      let cohort = TrialOfferManager.firstSessionKey
+      defaults.set(true, forKey: cohort)
+      let first = originFirst ? origin : key
+      let second = originFirst ? key : origin
+      TrialOfferManager.reconcileCohort(defaults: defaults, remote: [first: value], now: now)
+      #expect(defaults.bool(forKey: cohort) == originFirst)
+      if let date = value as? Date {
+        #expect(defaults.object(forKey: key) as? Date == date)
+      } else {
+        #expect(defaults.bool(forKey: key))
+      }
+      TrialOfferManager.reconcileCohort(defaults: defaults, remote: [second: value], now: now)
+      #expect(defaults.bool(forKey: cohort))
+      TrialOfferManager.reconcileCohort(defaults: defaults, remote: ["free_joodle_limit": 7], now: now)
+      TrialOfferManager.reconcileCohort(defaults: defaults, remote: [key: value, origin: value], now: now)
+      #expect(!defaults.bool(forKey: cohort))
+    }
+  }
+
+  @Test(arguments: ["first_doodle_on_calendar", "first_calendar_invited"])
+  func eitherHalfOfRestoredInvitationAllowsManualReentryOnly(first: String) throws {
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    defaults.set(true, forKey: TrialOfferManager.firstSessionKey)
+    TrialOfferManager.reconcileCohort(defaults: defaults, remote: [first: true])
+    let activated = defaults.bool(forKey: "first_doodle_on_calendar")
+    let invited = defaults.bool(forKey: "first_calendar_invited")
+    #expect(TrialInvitation.automatic(phase: .dormant, activated: activated, invited: invited, limitShown: false) == nil)
+    #expect(TrialOfferManager.manualInvitation(phase: .dormant, activated: activated) == .settings)
+  }
+
+  @Test(arguments: [true, false], [true, false])
+  func splitLegacyPresentationFollowsRestoredClaim(claimFirst: Bool, active: Bool) throws {
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let start = now.addingTimeInterval(active ? -day : -8 * day)
+    let claim = ["claimed_trial_start_date": start]
+    let window: [String: Any] = ["trial_claim_window_end": start.addingTimeInterval(120), "post_trial_sheet_shown": true]
+    if claimFirst {
+      TrialOfferManager.reconcileCohort(defaults: defaults, remote: claim, now: now)
+      TrialOfferManager.reconcileCohort(defaults: defaults, remote: window, now: now)
+    } else {
+      TrialOfferManager.reconcileCohort(defaults: defaults, remote: window, now: now)
+      #expect(TrialOfferManager.hasPresented(.offerExpired, defaults: defaults))
+      TrialOfferManager.reconcileCohort(defaults: defaults, remote: claim, now: now)
+    }
+    TrialOfferManager.reconcileCohort(defaults: defaults, remote: window, now: now.addingTimeInterval(10 * day))
+    #expect(TrialOfferManager.hasPresented(.trialEnded, defaults: defaults) == !active)
+    #expect(TrialOfferManager.hasPresented(.offerExpired, defaults: defaults))
+  }
+
+  @Test func onlyVerifiedBillingGraceExtendsWidgetAccess() {
+    let expired = now.addingTimeInterval(-day)
+    let end = now.addingTimeInterval(day)
+    for inGrace in [true, false] {
+      let verified = StoreKitManager.verifiedSubscriptionExpiry(
+        transactionEnd: expired, inBillingGrace: inGrace, graceEnd: end)
+      let paid = StoreKitManager.verifiedExpiry(status: verified, entitlement: expired)
+      let widget = WidgetHelper.subscriptionStatus(paid: true, lifetime: false, paidEnd: paid, trialEnd: nil, now: now)
+      #expect(widget.allowsAccess(at: now) == inGrace)
+      #expect(!widget.allowsAccess(at: end))
+      #expect(widget.expirationDate == (inGrace ? end : nil))
+    }
+    #expect(StoreKitManager.verifiedSubscriptionExpiry(
+      transactionEnd: expired, inBillingGrace: true, graceEnd: nil) == expired)
   }
 }
