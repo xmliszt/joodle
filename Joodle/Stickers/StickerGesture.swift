@@ -79,11 +79,12 @@ struct StickerGesture: UIViewRepresentable {
       let point = touch.location(in: recognizer.view)
       let slot = input.layout.slot(at: point)
       if recognizer is UILongPressGestureRecognizer { return slot == 0 }
-      if recognizer is UITapGestureRecognizer {
-        tappedSlot = slot
-        return slot != 0
-      }
       guard recognizer.numberOfTouches == 0 else { return false }
+      if recognizer is UITapGestureRecognizer {
+        guard slot != 0 else { return false }
+        tappedSlot = slot
+        return true
+      }
       contact = Contact(startInWindow: touch.location(in: window), slot: slot)
       route = nil
       return true
