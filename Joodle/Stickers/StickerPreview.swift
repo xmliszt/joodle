@@ -561,7 +561,7 @@ struct StickerPreview: View {
     let loaded = contents.status == .loaded
     var next = insertion
     next.save(request, trigger: trigger, image: image, strokeCount: previews.strokeCount,
-              store: { try StickerCollection() }, trialEnd: { GracePeriodManager.shared.gracePeriodExpirationDate },
+              store: { try StickerCollection() }, trialEnd: { GracePeriodManager.shared.activeTrialEnd },
               onLimit: { paywall = PaywallActions() })
     if let saved = next.addition {
       contents.didSave(loaded: loaded)

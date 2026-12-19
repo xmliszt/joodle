@@ -144,7 +144,7 @@ class WidgetHelper {
     let status = Self.subscriptionStatus(
       paid: subscription.isSubscribed, lifetime: subscription.isLifetimeUser,
       paidEnd: subscription.subscriptionPeriod.accessEnd,
-      trialEnd: grace.isInGracePeriod ? grace.gracePeriodExpirationDate : nil
+      trialEnd: grace.activeTrialEnd
     )
 
     do {

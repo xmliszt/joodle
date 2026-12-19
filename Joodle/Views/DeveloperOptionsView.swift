@@ -211,6 +211,10 @@ struct DeveloperOptionsView: View {
     switch trialOfferManager.phase {
     case .dormant:
       return "Dormant"
+    case .trialPending:
+      return "Trial starts in the future"
+    case .stickerOffer:
+      return "Sticker Pack trial available"
     case .offerAvailable:
       return "Claim offer available"
     case .claimWindow(let end):

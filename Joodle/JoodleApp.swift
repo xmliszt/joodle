@@ -136,6 +136,10 @@ final class ModelContainerManager {
     let cloudSyncBackup = cloudStore.bool(forKey: "is_cloud_sync_enabled_backup") ||
                           cloudStore.bool(forKey: "cloud_sync_was_enabled")
 
+    if cloudSyncBackup && UserDefaults.standard.object(forKey: StickerTrial.eligibleKey) == nil {
+      UserDefaults.standard.set(true, forKey: StickerTrial.eligibleKey)
+    }
+
     // Determine if this is a reinstall scenario:
     // - Local preference is OFF (fresh install/reinstall clears UserDefaults)
     // - But iCloud KVS says sync WAS enabled (user had sync before)
