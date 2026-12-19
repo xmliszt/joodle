@@ -4,12 +4,9 @@ struct StickerBookPreview: UIViewRepresentable {
   let url: URL
   let image: UIImage
   let darkBacking: Bool
-  let share: () -> Void
-  let delete: () -> Void
+  let shredder: StickerShredder
   var paused: Binding<Bool>?
   var reflectionMask: CGImage?
-
-  func makeCoordinator() -> Coordinator { Coordinator(self) }
 
   func makeUIView(context: Context) -> Tile {
     let view = Tile()
@@ -19,7 +16,10 @@ struct StickerBookPreview: UIViewRepresentable {
     view.art.layer.shadowRadius = darkBacking ? 1 : 2
     view.art.layer.shadowOpacity = darkBacking ? 1 : 0.24
     view.art.layer.shadowOffset = darkBacking ? .zero : CGSize(width: 0, height: 2)
-    view.addInteraction(UIContextMenuInteraction(delegate: context.coordinator))
+    let press = UILongPressGestureRecognizer(target: view, action: #selector(Tile.press))
+    press.minimumPressDuration = 0.27
+    press.allowableMovement = 12
+    view.addGestureRecognizer(press)
     return view
   }
 
@@ -28,18 +28,24 @@ struct StickerBookPreview: UIViewRepresentable {
   }
 
   func updateUIView(_ view: Tile, context: Context) {
-    context.coordinator.parent = self
-    context.coordinator.reduceMotion = context.environment.accessibilityReduceMotion
-    if context.coordinator.activeMenu == nil { view.art.image = image }
-    view.reflectionMask = context.coordinator.reduceMotion ? nil : reflectionMask
+    view.sticker = SavedSticker(url: url)
+    view.shredder = shredder
+    view.paused = paused
+    if !view.lifted { view.art.image = image }
+    view.reflectionMask = context.environment.accessibilityReduceMotion ? nil : reflectionMask
+    shredder.register(view)
   }
 
-  static func dismantleUIView(_ view: Tile, coordinator: Coordinator) {
+  static func dismantleUIView(_ view: Tile, coordinator: ()) {
+    view.shredder?.detach(view)
     view.reflectionMask = nil
   }
 
   final class Tile: UIView {
     let art = ShinyPreview.FoilView()
+    weak var shredder: StickerShredder?
+    var sticker: SavedSticker?
+    var paused: Binding<Bool>?
     private(set) var samples: GravitySamples?
     var reflectionMask: CGImage? {
       didSet {
@@ -47,23 +53,36 @@ struct StickerBookPreview: UIViewRepresentable {
         updateReflection()
       }
     }
-    var preview: UIPreviewParameters? {
-      didSet { updateReflection() }
+    var lifted = false {
+      didSet {
+        paused?.wrappedValue = lifted
+        updateReflection()
+      }
     }
-    var peel: StickerPeel?
-    var dismissing = false
+
+    @objc func press(_ gesture: UILongPressGestureRecognizer) {
+      guard let shredder else { return }
+      let point = gesture.location(in: shredder)
+      switch gesture.state {
+      case .began: shredder.lift(self, at: point)
+      case .changed: shredder.move(self, to: point)
+      case .ended: shredder.release(self, at: point)
+      default: shredder.detach(self)
+      }
+    }
 
     override func didMoveToWindow() {
       super.didMoveToWindow()
+      if window == nil { shredder?.detach(self) }
       updateReflection()
     }
 
     private func updateReflection() {
-      if preview == nil {
+      if !lifted {
         art.showReflection(mask: reflectionMask, foil: reflectionMask == nil ? nil : StickerRenderer.foil)
         if reflectionMask == nil { art.tilt = nil }
       }
-      let tracking = window != nil && reflectionMask != nil && preview == nil
+      let tracking = window != nil && reflectionMask != nil && !lifted
       guard tracking != (samples != nil) else { return }
       if tracking {
         let observer = GravitySamples { [weak self] gravity in
@@ -75,106 +94,23 @@ struct StickerBookPreview: UIViewRepresentable {
       } else {
         samples = nil
         MotionManager.shared.stopUpdates()
-        if preview == nil { art.tilt = nil }
+        if !lifted { art.tilt = nil }
       }
     }
 
     override func layoutSubviews() {
       super.layoutSubviews()
-      art.center = CGPoint(x: bounds.midX, y: bounds.midY)
-      guard preview != nil else {
-        art.bounds.size = bounds.size
-        return
-      }
-      guard art.bounds.size != bounds.size, !dismissing else { return }
-      dismissing = true
-      for case let interaction as UIContextMenuInteraction in interactions {
-        interaction.dismissMenu()
-      }
+      if art.bounds.size != bounds.size { shredder?.detach(self) }
+      art.frame = bounds
     }
 
-    func resetPreview() {
-      peel?.remove()
-      peel = nil
-      preview = nil
-      dismissing = false
-      setNeedsLayout()
-      layoutIfNeeded()
-    }
-  }
-
-  @MainActor
-  final class Coordinator: NSObject, UIContextMenuInteractionDelegate {
-    var parent: StickerBookPreview
-    var reduceMotion = false
-    private(set) var activeMenu: UIContextMenuConfiguration?
-
-    init(_ parent: StickerBookPreview) { self.parent = parent }
-
-    func contextMenuInteraction(_ interaction: UIContextMenuInteraction,
-      configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
-      UIContextMenuConfiguration(actionProvider: { [parent] _ in
-        UIMenu(children: [
-          UIAction(title: String(localized: "Share"), image: UIImage(systemName: "square.and.arrow.up")) { _ in parent.share() },
-          UIAction(title: String(localized: "Delete"), image: UIImage(systemName: "trash"),
-            attributes: .destructive) { _ in parent.delete() },
-        ])
-      })
-    }
-
-    func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configuration: UIContextMenuConfiguration,
-      highlightPreviewForItemWithIdentifier identifier: NSCopying) -> UITargetedPreview? {
-      guard let view = interaction.view as? Tile, let image = view.art.image, view.window != nil else { return nil }
-      if activeMenu !== configuration {
-        view.resetPreview()
-        activeMenu = configuration
-        parent.paused?.wrappedValue = true
-        if !reduceMotion, let sticker = SavedSticker(url: parent.url) {
-          view.peel = StickerPeel(image: image, id: sticker.id, bounds: view.art.bounds)
-        }
-        let parameters = UIPreviewParameters()
-        parameters.backgroundColor = .clear
-        parameters.visiblePath = StickerPeel.visiblePath(image, in: view.art.bounds, peel: view.peel)
-        parameters.shadowPath = UIBezierPath()
-        view.preview = parameters
-        if let peel = view.peel {
-          peel.attach(to: view.art)
-          UIView.animate(withDuration: 0.38, delay: 0, options: [.curveEaseInOut, .beginFromCurrentState]) {
-            peel.setLifted(true)
-          }
-        }
-      }
-      return preview(interaction)
-    }
-
-    func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configuration: UIContextMenuConfiguration,
-      dismissalPreviewForItemWithIdentifier identifier: NSCopying) -> UITargetedPreview? {
-      guard activeMenu === configuration else { return nil }
-      return preview(interaction)
-    }
-
-    func contextMenuInteraction(_ interaction: UIContextMenuInteraction, willEndFor configuration: UIContextMenuConfiguration,
-      animator: UIContextMenuInteractionAnimating?) {
-      guard activeMenu === configuration else { return }
-      let view = interaction.view as? Tile
-      view?.dismissing = true
-      let finish = { [self] in
-        guard activeMenu === configuration else { return }
-        view?.resetPreview()
-        activeMenu = nil
-        parent.paused?.wrappedValue = false
-      }
-      guard let animator else {
-        finish()
-        return
-      }
-      animator.addAnimations { [peel = view?.peel] in peel?.setLifted(false) }
-      animator.addCompletion(finish)
-    }
-
-    private func preview(_ interaction: UIContextMenuInteraction) -> UITargetedPreview? {
-      guard let view = interaction.view as? Tile, let parameters = view.preview, view.window != nil else { return nil }
-      return UITargetedPreview(view: view.art, parameters: parameters)
+    var frozenImage: UIImage? {
+      guard reflectionMask != nil else { return art.image }
+      art.layoutIfNeeded()
+      let opacity = art.layer.shadowOpacity
+      art.layer.shadowOpacity = 0
+      defer { art.layer.shadowOpacity = opacity }
+      return UIGraphicsImageRenderer(bounds: art.bounds).image { art.layer.render(in: $0.cgContext) }
     }
   }
 }

@@ -272,80 +272,6 @@ struct StickerBookTests {
     }
   }
 
-  @Test(arguments: [false, true])
-  func resizingAndReholdingKeepPlaybackPausedUntilTheCurrentMenuEnds(reduceMotion: Bool) throws {
-    let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-    let window = UIWindow(windowScene: scene)
-    let image = UIGraphicsImageRenderer(size: CGSize(width: 100, height: 100)).image { context in
-      context.fill(CGRect(x: 20, y: 20, width: 60, height: 60))
-    }
-    let url = URL(filePath: "/00000000-0000-0000-0000-000000000000.original.png")
-    var paused = false
-    let preview = StickerBookPreview(url: url, image: image, darkBacking: false, share: {}, delete: {},
-      paused: Binding(get: { paused }, set: { paused = $0 }))
-    let host = UIHostingController(rootView: preview.frame(width: 100, height: 100))
-    window.addSubview(host.view)
-    host.view.layoutIfNeeded()
-
-    func tile(in parent: UIView) -> StickerBookPreview.Tile? {
-      if let tile = parent as? StickerBookPreview.Tile { return tile }
-      return parent.subviews.lazy.compactMap { tile(in: $0) }.first
-    }
-
-    let view = try #require(tile(in: host.view))
-    let interaction = try #require(view.interactions.compactMap { $0 as? UIContextMenuInteraction }.first)
-    let coordinator = try #require(interaction.delegate as? StickerBookPreview.Coordinator)
-
-    coordinator.reduceMotion = reduceMotion
-
-    func lift() throws -> UIContextMenuConfiguration {
-      let menu = try #require(coordinator.contextMenuInteraction(interaction, configurationForMenuAtLocation: .zero))
-      let target = coordinator.contextMenuInteraction(interaction, configuration: menu,
-        highlightPreviewForItemWithIdentifier: menu.identifier)
-      #expect(target?.view === view.art)
-      #expect((view.art.mask == nil) == reduceMotion)
-      #expect(paused)
-      return menu
-    }
-
-    let first = try lift()
-    let enlarged = CGSize(width: 160, height: 160)
-    view.bounds.size = enlarged
-    view.layoutIfNeeded()
-    #expect(view.dismissing)
-    #expect(view.art.bounds.size == image.size)
-    #expect(view.art.image === image)
-    #expect(paused)
-    let animator = MenuAnimator()
-    coordinator.contextMenuInteraction(interaction, willEndFor: first, animator: animator)
-    #expect(view.art.bounds.size == image.size)
-    animator.completion?()
-    #expect(view.art.bounds.size == enlarged)
-    #expect(!paused)
-
-    let second = try lift()
-    let stale = MenuAnimator()
-    coordinator.contextMenuInteraction(interaction, willEndFor: second, animator: stale)
-    let third = try lift()
-    stale.completion?()
-    #expect((view.art.mask == nil) == reduceMotion)
-    #expect(paused)
-    view.bounds.size = image.size
-    let target = coordinator.contextMenuInteraction(interaction, configuration: third,
-      dismissalPreviewForItemWithIdentifier: third.identifier)
-    #expect(target?.view.bounds.size == enlarged)
-    view.layoutIfNeeded()
-    #expect(view.dismissing)
-    #expect(view.art.bounds.size == enlarged)
-    #expect(paused)
-    coordinator.contextMenuInteraction(interaction, willEndFor: third, animator: nil)
-    #expect(!paused)
-    #expect(view.art.mask == nil)
-    #expect(view.art.subviews.isEmpty)
-    #expect(view.art.bounds.size == image.size)
-    #expect(view.art.image === image)
-  }
-
   @Test func shinyTracksOnlyWhileVisibleAndResumesAfterThePeelSettles() throws {
     let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
     let window = UIWindow(windowScene: scene)
@@ -355,13 +281,13 @@ struct StickerBookTests {
     #expect(tile.samples == nil)
     window.addSubview(tile)
     #expect(tile.samples != nil)
-    tile.preview = UIPreviewParameters()
+    tile.lifted = true
     #expect(tile.samples == nil)
-    tile.resetPreview()
+    tile.lifted = false
     #expect(tile.samples != nil)
-    tile.preview = UIPreviewParameters()
+    tile.lifted = true
     tile.reflectionMask = nil
-    tile.resetPreview()
+    tile.lifted = false
     #expect(tile.samples == nil)
     tile.reflectionMask = mask
     #expect(tile.samples != nil)
@@ -450,13 +376,5 @@ struct StickerBookTests {
     }
     #expect(bytes <= 2_097_152)
     #expect(try Data(contentsOf: url) == animation.png)
-  }
-
-  private final class MenuAnimator: NSObject, UIContextMenuInteractionAnimating {
-    var previewViewController: UIViewController? { nil }
-    var completion: (() -> Void)?
-
-    func addAnimations(_ animations: @escaping () -> Void) { animations() }
-    func addCompletion(_ completion: @escaping () -> Void) { self.completion = completion }
   }
 }

@@ -27,8 +27,7 @@ struct StickerThumbnail: View {
   let playback: StickerBookPlayback
   let animated: Bool
   let page: Int
-  let share: () -> Void
-  let delete: () -> Void
+  let shredder: StickerShredder
   let onLoad: (Bool) -> Void
   @State private var poster: StickerPoster?
   @State private var failed = false
@@ -40,20 +39,16 @@ struct StickerThumbnail: View {
           Group {
             let playing = playback.pages.contains(page)
             if animated && playing {
-              StickerLoop(poster: poster, url: url, decoder: playback.decoder, share: share, delete: delete)
+              StickerLoop(poster: poster, url: url, decoder: playback.decoder, shredder: shredder)
             } else {
               StickerBookPreview(url: url, image: poster.image, darkBacking: poster.backing == .black,
-                share: share, delete: delete, reflectionMask: playing ? poster.reflectionMask : nil)
+                shredder: shredder, reflectionMask: playing ? poster.reflectionMask : nil)
             }
           }
           .padding(4)
         } else if failed {
           Image(systemName: "exclamationmark.triangle")
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .contextMenu {
-              Button("Share", systemImage: "square.and.arrow.up", action: share)
-              Button("Delete", systemImage: "trash", role: .destructive, action: delete)
-            }
         } else {
           ProgressView()
         }
@@ -190,8 +185,7 @@ private struct StickerLoop: View {
   let poster: StickerPoster
   let url: URL
   let decoder: StickerFrameDecoder
-  let share: () -> Void
-  let delete: () -> Void
+  let shredder: StickerShredder
   @State private var frames: [StickerFrameDecoder.Frame] = []
   @State private var index = 0
   @State private var paused = false
@@ -199,7 +193,7 @@ private struct StickerLoop: View {
   var body: some View {
     let frame = frames.isEmpty ? nil : frames[index]
     StickerBookPreview(url: url, image: frame?.image ?? poster.image,
-      darkBacking: poster.backing == .black, share: share, delete: delete, paused: $paused,
+      darkBacking: poster.backing == .black, shredder: shredder, paused: $paused,
       reflectionMask: frame == nil ? poster.reflectionMask : frame?.reflectionMask)
       .task(id: paused) {
         guard !paused else { return }

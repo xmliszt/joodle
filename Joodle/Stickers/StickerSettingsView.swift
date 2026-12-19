@@ -1,3 +1,4 @@
+import CryptoKit
 import SwiftUI
 
 @Observable
@@ -40,6 +41,7 @@ struct StickerSettingsView: View {
   @Environment(\.layoutContext) private var layoutContext
   @State private var page = 0
   @State private var playback = StickerBookPlayback()
+  @State private var shredder = StickerShredder()
   @State private var posters = StickerBookPosters()
 
   private var shareIndex: Int? {
@@ -100,7 +102,7 @@ struct StickerSettingsView: View {
                 }
                 .simultaneousGesture(DragGesture(minimumDistance: 25).onEnded { value in
                   let delta = value.translation
-                  guard abs(delta.width) > abs(delta.height) else { return }
+                  guard !shredder.busy, abs(delta.width) > abs(delta.height) else { return }
                   page = (delta.width < 0 ? pages.next : pages.previous) ?? pages.first
                 })
               } else {
@@ -184,6 +186,14 @@ struct StickerSettingsView: View {
     }
     .coordinateSpace(name: "stickerBook")
     .background(StickerSurface())
+    .overlay {
+      StickerShredderOverlay(view: shredder,
+        enabled: !turning && scenePhase == .active && sharing.item == nil && sharing.request == nil && pending == nil,
+        remove: shred)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .ignoresSafeArea()
+    }
     .disabled(sharing.request != nil)
     .overlay {
       if sharing.request != nil {
@@ -199,9 +209,19 @@ struct StickerSettingsView: View {
     .task(id: sharing.request?.id) {
       if let request = sharing.request { await prepareShare(request) }
     }
-    .onChange(of: book) { sharing.request = nil }
-    .onChange(of: turning) { if turning { sharing.request = nil } }
+    .onChange(of: book) {
+      shredder.reset()
+      sharing.request = nil
+    }
+    .onChange(of: turning) {
+      if turning {
+        shredder.reset()
+        sharing.request = nil
+      }
+    }
+    .onChange(of: reduceMotion) { shredder.reset() }
     .onDisappear {
+      shredder.reset()
       sharing.request = nil
       playback.pages = 0..<0
     }
@@ -209,7 +229,10 @@ struct StickerSettingsView: View {
     .onReceive(NotificationCenter.default.publisher(for: .stickerCollectionDidChange)) { _ in reload() }
     .onChange(of: scenePhase) {
       if scenePhase == .active { reload() }
-      else { sharing.request = nil }
+      else {
+        shredder.reset()
+        sharing.request = nil
+      }
     }
     .popover(item: $sharing.item, attachmentAnchor: .rect(.rect(shareBounds))) { item in
       StickerShareSheet(share: item) { error in
@@ -241,9 +264,29 @@ struct StickerSettingsView: View {
     }
   }
 
+  private func shred(_ sticker: SavedSticker) -> Bool {
+    guard let collection, let pack, let revision = pack.revision(for: sticker),
+      let index = pack.savedStickers.firstIndex(where: { $0.filename == sticker.filename })
+    else { return false }
+    let pages = pages(spread: book.spread)
+    guard (pages.first..<(pages.first + pages.stride)).contains(index / StickerPages.capacity) else { return false }
+    do {
+      let url = collection.url(for: sticker)
+      guard try url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate == revision.modified,
+        try SHA256.hash(data: Data(contentsOf: url)) == revision.digest
+      else { throw CocoaError(.fileReadUnknown) }
+      try collection.remove(sticker)
+      return true
+    } catch {
+      removalFailed = true
+      reload()
+      return false
+    }
+  }
+
   private func turn(forward: Bool) {
     let pages = pages(spread: book.spread)
-    guard sharing.item == nil, sharing.request == nil, pending == nil,
+    guard !shredder.busy, sharing.item == nil, sharing.request == nil, pending == nil,
       let target = pages.target(forward: forward, turning: turning)
     else { return }
     page = target
@@ -351,7 +394,7 @@ struct StickerSettingsView: View {
   private func tile(_ sticker: SavedSticker, page: Int, slot: Int, in collection: StickerCollection) -> some View {
     let revision = pack?.revision(for: sticker)
     func presentShare() {
-      guard let revision, sharing.item == nil, sharing.request == nil, !turning else { return }
+      guard !shredder.busy, let revision, sharing.item == nil, sharing.request == nil, !turning else { return }
       sharing.request = StickerBookShare.Request(sticker: sticker, revision: revision,
         index: page * StickerPages.capacity + slot, layout: book)
     }
@@ -359,7 +402,7 @@ struct StickerSettingsView: View {
     return Button(action: presentShare) {
       StickerThumbnail(url: collection.url(for: sticker), finish: sticker.finish, retryID: retryID, cache: posters,
         playback: playback, animated: pack?.isAnimated(sticker) == true, page: page,
-        share: presentShare, delete: { pending = sticker }) { loaded in
+        shredder: shredder) { loaded in
         guard let revision, pack?.revision(for: sticker) == revision else { return }
         if !loaded {
           failedPosters.insert(sticker.id)
@@ -399,7 +442,15 @@ struct StickerSettingsView: View {
       }
       if pack?.savedStickers.map(\.filename) != updated.savedStickers.map(\.filename)
         || updated.savedStickers.contains(where: { pack?.revision(for: $0) != updated.revision(for: $0) }) {
-        posters = StickerBookPosters()
+        let next = StickerBookPosters()
+        if let pack {
+          shredder.reflow(from: pack.savedStickers, to: updated.savedStickers, pages: pages(spread: book.spread))
+          for sticker in updated.savedStickers where pack.revision(for: sticker) == updated.revision(for: sticker) {
+            let url = store.url(for: sticker)
+            if let poster = posters.poster(for: url) { next.store(poster, for: url) }
+          }
+        }
+        posters = next
       }
       pack = updated
       if let pending, !updated.savedStickers.contains(where: { $0.id == pending.id }) {
