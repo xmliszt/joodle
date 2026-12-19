@@ -40,32 +40,60 @@ struct StickerLeverTravel {
   }
 }
 
+struct StickerMarquee {
+  static let ignition: TimeInterval = 0.5
+  static let lap: TimeInterval = 3
+  private static let levels = [(0.0, 0.0), (0.07, 0.82), (0.15, 0.58), (0.26, 0.93), (0.37, 0.73), (ignition, 1.0)]
+
+  private(set) var elapsed: TimeInterval = 0
+
+  var phase: CGFloat {
+    max(0, elapsed - Self.ignition).truncatingRemainder(dividingBy: Self.lap) / Self.lap
+  }
+
+  var power: CGFloat {
+    guard elapsed < Self.ignition else { return 1 }
+    for (start, end) in zip(Self.levels, Self.levels.dropFirst()) where elapsed < end.0 {
+      let t = (elapsed - start.0) / (end.0 - start.0)
+      return start.1 + (end.1 - start.1) * t * t * (3 - 2 * t)
+    }
+    return 1
+  }
+
+  mutating func advance(by interval: TimeInterval) {
+    elapsed += max(0, interval)
+  }
+
+  mutating func pause(powered: Bool) {
+    elapsed = powered ? max(elapsed, Self.ignition) : 0
+  }
+}
+
 @Observable
 final class StickerLamp {
   var tilt = CGPoint.zero
   private(set) var power: CGFloat = 0
   private(set) var phase: CGFloat = 0
+  @ObservationIgnored private var marquee = StickerMarquee()
 
   var lighting: Shader.Argument { .float2(power, phase) }
 
   @MainActor
-  func illuminate(powered: Bool, reduceMotion: Bool) async {
-    phase = 0
-    guard powered, !reduceMotion else {
-      power = powered ? 1 : 0
+  func illuminate(powered: Bool, visible: Bool = true, reduceMotion: Bool) async {
+    guard powered, visible, !reduceMotion else {
+      marquee.pause(powered: powered)
+      power = powered && visible ? 0.6 : 0
+      phase = 0
       return
     }
-    for level in [0.58, 0.82, 0.68, 0.94] {
-      guard !Task.isCancelled else { return }
-      power = level
-      try? await Task.sleep(for: .milliseconds(58))
-    }
-    guard !Task.isCancelled else { return }
-    power = 1
-    let start = CACurrentMediaTime()
+    var previous = CACurrentMediaTime()
     while !Task.isCancelled {
-      phase = (CACurrentMediaTime() - start).truncatingRemainder(dividingBy: 8) * .pi / 4
-      try? await Task.sleep(for: .milliseconds(42))
+      let now = CACurrentMediaTime()
+      marquee.advance(by: now - previous)
+      previous = now
+      power = marquee.power
+      phase = marquee.phase
+      try? await Task.sleep(for: .milliseconds(33))
     }
   }
 }

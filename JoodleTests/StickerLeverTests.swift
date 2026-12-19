@@ -7,13 +7,62 @@ struct StickerLeverTests {
   @Test func lampHoldsSteadyWithReducedMotionAndCancelsWarmUp() async {
     let lamp = StickerLamp()
     await lamp.illuminate(powered: true, reduceMotion: true)
-    #expect(lamp.power == 1)
+    #expect(lamp.power == 0.6 && lamp.phase == 0)
+    await lamp.illuminate(powered: true, visible: false, reduceMotion: false)
+    #expect(lamp.power == 0)
     let task = Task { await lamp.illuminate(powered: true, reduceMotion: false) }
     await Task.yield()
     task.cancel()
     await lamp.illuminate(powered: false, reduceMotion: false)
     await task.value
     #expect(lamp.power == 0)
+  }
+
+  @Test func ignitionHasTwoDipsBeforeTheThreeSecondChase() {
+    var lights = StickerMarquee()
+    var peaks = 0
+    var rising = false
+    for sample in 1...500 {
+      let previous = lights.power
+      lights.advance(by: 0.001)
+      if rising && lights.power < previous { peaks += 1 }
+      rising = lights.power > previous
+      #expect(lights.power >= 0 && lights.power <= 1)
+      if sample < 500 { #expect(lights.phase == 0) }
+    }
+    #expect(peaks == 2 && lights.power == 1)
+    lights.advance(by: 1.5)
+    #expect(abs(lights.phase - 0.5) < 0.0001)
+    lights.advance(by: 1.4999)
+    #expect(lights.phase > 0.9999)
+    lights.advance(by: 0.0002)
+    #expect(lights.phase < 0.0001)
+    lights.advance(by: 1.5)
+    let paused = lights.phase
+    lights.pause(powered: true)
+    #expect(lights.phase == paused && lights.power == 1)
+  }
+
+  @Test func onlyTheOffStopResetsIgnition() {
+    var travel = StickerLeverTravel()
+    var lights = StickerMarquee()
+    lights.advance(by: 1.25)
+    #expect(lights.phase == 0.25)
+    let partial = travel.track(0.45)
+    #expect(partial == nil)
+    lights.advance(by: 0.75)
+    #expect(lights.phase == 0.5 && lights.power == 1)
+    let returned = travel.select(true, powered: true, reduceMotion: true)
+    #expect(returned == true)
+    lights.pause(powered: returned == true)
+    lights.advance(by: 0.75)
+    #expect(lights.phase == 0.75 && lights.power == 1)
+    let off = travel.track(0)
+    #expect(off == false)
+    lights.pause(powered: off == true)
+    #expect(lights.phase == 0 && lights.power == 0)
+    lights.advance(by: 0.07)
+    #expect(lights.phase == 0 && lights.power == 0.82)
   }
 
   @Test(arguments: [false, true])

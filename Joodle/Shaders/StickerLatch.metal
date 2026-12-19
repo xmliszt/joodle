@@ -45,7 +45,7 @@ float3 chrome(float3 normal, float2 tilt, float2 lamp, float spread) {
     float band = 1.0 - smoothstep(0.0, 0.25, abs(reflected.x - light.x));
     float3 metal = steel(normal, view, light, float3(0.64, 0.67, 0.71), 14) + 0.44 * band;
     if (lamp.x == 0) return metal;
-    return metal + 0.92 * marquee::glints(reflected, tilt, spread, lamp);
+    return metal + 1.04 * marquee::glints(reflected, tilt, spread, lamp).rgb;
 }
 
 half4 edge(float3 color, float distance) {
@@ -68,7 +68,8 @@ half4 stickerPlate(float2 position, float2 size, float2 tilt, float2 lamp) {
     float slot = bevel(p, float2(7.5, h - 17), 7);
     metal *= 0.13 + 0.87 * smoothstep(0.0, 1.6, slot);
     float groove = 1 - smoothstep(0.0, 1.0, abs(slot + 1.2));
-    metal += groove * (0.18 + lamp.x * marquee::color(lamp.y, p.x < 0 ? 0 : 4.2) * 0.22);
+    float3 lip = normalize(float3(sign(p.x) * 0.48, p.y / h * 0.32, 1));
+    metal += groove * (0.18 + 0.35 * marquee::glints(reflect(float3(0, 0, -1), lip), tilt, 0.51, lamp).rgb);
     float2 bolt = float2(p.x, abs(p.y) - h + 10);
     if (length(bolt) < 4.6) metal = screw(bolt, light, sign(p.y) * 0.68);
     return edge(metal, rim);
@@ -120,7 +121,7 @@ half4 stickerHandle(float2 position, float2 size, float grip, float depth, float
         float3 red = float3(0.34, 0.012, 0.024) + float3(0.72, 0.074, 0.038) * diffuse;
         red += float3(0.94, 0.92, 0.9) * (0.88 * powr(shine, 52.0) + 0.18 * powr(shine, 6.0));
         red += float3(0.54, 0.18, 0.09) * powr(1 - normal.z, 2.0);
-        red += 0.22 * marquee::glints(reflected, tilt, 0.28, lamp);
+        red += 0.22 * marquee::glints(reflected, tilt, 0.28, lamp).rgb;
         color = mix(color, red, 1.0 - smoothstep(-0.45, 0.45, d));
         boundary = min(boundary, d);
     }
@@ -129,11 +130,6 @@ half4 stickerHandle(float2 position, float2 size, float grip, float depth, float
 
 [[ stitchable ]]
 half4 stickerSpill(float2 position, float2 size, float2 lamp) {
-    float2 uv = position / size;
-    float3 distance(uv.x, uv.y, 1 - uv.x);
-    float3 falloff = exp(-distance * distance * 17.0);
-    falloff.xz *= 1.0 - 0.72 * smoothstep(0.22, 1.0, uv.y);
-    float3 spill = marquee::color(lamp.y, 0) * falloff.x + marquee::color(lamp.y, 2.1) * falloff.y +
-                   marquee::color(lamp.y, 4.2) * falloff.z;
-    return half4(half3(spill), half(falloff.x + falloff.y + falloff.z)) * half(lamp.x * 0.22);
+    float2 ray = (position / size - 0.5) * 1.5;
+    return half4(marquee::field(ray, 0.42, lamp) * 0.23);
 }

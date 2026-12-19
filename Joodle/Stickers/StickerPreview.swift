@@ -178,6 +178,7 @@ struct StickerPreview: View {
     return false
   }
 
+  private var lampVisible: Bool { visible && eligible && animation.ready }
   private var canAdd: Bool { editing && !track.dragging && contents.canInsert && previews != nil }
 
   static func buttonFill(for theme: ThemeColor) -> Color { theme.color }
@@ -256,8 +257,8 @@ struct StickerPreview: View {
     }
     .background(StickerSpill(lamp: lamp))
     .background(StickerSurface(pack: true))
-    .task(id: [visible && eligible && animation.ready, reduceMotion]) {
-      await lamp.illuminate(powered: visible && eligible && animation.ready, reduceMotion: reduceMotion)
+    .task(id: [animation.enabled, lampVisible, reduceMotion]) {
+      await lamp.illuminate(powered: animation.enabled, visible: lampVisible, reduceMotion: reduceMotion)
     }
     .fullScreenCover(isPresented: $showingBook) { StickerSettingsView() }
     .sheet(item: Binding(get: { paywall }, set: { next in
