@@ -39,6 +39,7 @@ struct TrialClaimPaywallView: View {
     .presentationDragIndicator(.visible)
     // Same committed dark, premium look as every other paywall surface.
     .preferredColorScheme(.dark)
+    .modifier(PaywallReviewSuppression())
     .postHogScreenView("Trial Claim Paywall")
     .onAppear {
       AnalyticsManager.shared.track(.trialOfferShown, properties: [.source: source])

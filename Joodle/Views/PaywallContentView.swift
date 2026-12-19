@@ -387,6 +387,7 @@ struct PaywallContentView: View {
         Text(String(localized: "\(error)\n\nIf this issue persists, please contact the developer."))
       }
     }
+    .modifier(PaywallReviewSuppression())
     .onAppear {
       handleOnAppear()
     }

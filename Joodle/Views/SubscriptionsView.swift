@@ -110,6 +110,8 @@ struct SubscriptionsView: View {
   ///   Only use for manual "Restore Purchase" - it triggers Apple ID sign-in prompts.
   private func refreshSubscriptionStatus(forceSync: Bool = false) async {
     if forceSync {
+      ReviewRequestManager.shared.storeOperationStarted()
+      defer { ReviewRequestManager.shared.storeOperationEnded() }
       // Only call AppStore.sync() for manual restore - it triggers sign-in prompts
       do {
         try await AppStore.sync()

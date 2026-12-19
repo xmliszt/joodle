@@ -1,79 +1,115 @@
-//
-//  ReviewRequestManager.swift
-//  Joodle
-//
-//  Manages App Store review prompt requests.
-//  Triggers the native review dialog after meaningful milestones.
-//
-
 import Foundation
-import StoreKit
-import SwiftUI
 
-/// Manages when to request an App Store review using Apple's native API.
-///
-/// Apple controls actual display (max 3 times/year), so we only gate *when* to ask.
-/// The prompt fires once, right after the 7-day Pro trial ends — the moment
-/// perceived value peaks (the user just lived with full Pro for a week),
-/// rather than at an arbitrary entry-count milestone weeks later.
 @MainActor
 final class ReviewRequestManager {
+  static let shared = ReviewRequestManager(
+    defaults: .standard, version: AppEnvironment.appVersion,
+    track: { AnalyticsManager.shared.track($0) }
+  )
 
-  static let shared = ReviewRequestManager()
+  private static let activityKey = "review_activity_days"
+  private static let versionsKey = "review_attempted_versions"
+  private static let attemptKey = "review_last_attempt"
+  private static let legacyKeys = ["has_requested_review_for_10_entries", "has_requested_review_trial_end"]
 
-  private let defaults = UserDefaults.standard
+  private let defaults: UserDefaults
+  private let version: String
+  private let now: () -> Date
+  private let track: (AnalyticsManager.Event) -> Void
+  private var suppressed = false
+  private var activeStoreOperations = 0
+  private var pendingScene: UUID?
+  private var onEnd: (() -> Void)?
+  private var idleTask: Task<Void, Never>?
 
-  // MARK: - Keys
-
-  /// Legacy one-shot flag from the entry-count era — respected so users who
-  /// were already prompted never get asked twice.
-  private static let legacyRequestedReviewKey = "has_requested_review_for_10_entries"
-
-  /// Whether the review prompt has been requested for the trial-end milestone
-  private static let hasRequestedTrialEndReviewKey = "has_requested_review_trial_end"
-
-  // MARK: - Init
-
-  private init() {}
-
-  // MARK: - Public
-
-  /// Requests the review once, after the user's 7-day trial has ended.
-  /// Call after the trial-ended sheet is dismissed so the two never stack.
-  func requestReviewAfterTrialEnded() {
-    guard !hasRequestedReview else { return }
-
-    markReviewRequested()
-    requestReview()
-  }
-
-  /// Clears the one-shot flags so the Developer console can replay the
-  /// trial-end review flow. Runtime-gated for non-production builds only.
-  func resetForTesting() {
-    guard AppEnvironment.isActuallyNonProduction else { return }
-    defaults.removeObject(forKey: Self.hasRequestedTrialEndReviewKey)
-    defaults.removeObject(forKey: Self.legacyRequestedReviewKey)
-  }
-
-  // MARK: - Private
-
-  private var hasRequestedReview: Bool {
-    defaults.bool(forKey: Self.hasRequestedTrialEndReviewKey)
-      || defaults.bool(forKey: Self.legacyRequestedReviewKey)
-  }
-
-  private func markReviewRequested() {
-    defaults.set(true, forKey: Self.hasRequestedTrialEndReviewKey)
-  }
-
-  private func requestReview() {
-    guard let scene = UIApplication.shared.connectedScenes
-      .first(where: { $0.activationState == .foregroundActive }) as? UIWindowScene
-    else { return }
-
-    // Small delay to avoid interfering with the save animation
-    DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
-      SKStoreReviewController.requestReview(in: scene)
+  init(
+    defaults: UserDefaults, version: String, now: @escaping () -> Date = Date.init,
+    track: @escaping (AnalyticsManager.Event) -> Void
+  ) {
+    self.defaults = defaults
+    self.version = version
+    self.now = now
+    self.track = track
+    if Self.legacyKeys.contains(where: defaults.bool(forKey:)), defaults.object(forKey: Self.attemptKey) == nil {
+      recordAttempt()
     }
+  }
+
+  private var versions: [String] {
+    defaults.stringArray(forKey: Self.versionsKey) ?? []
+  }
+
+  private var canRequest: Bool {
+    guard !suppressed, !versions.contains(version) else { return false }
+    guard let last = defaults.object(forKey: Self.attemptKey) as? Date else { return true }
+    return now().timeIntervalSince(last) >= 120 * 24 * 60 * 60
+  }
+
+  private func recordAttempt() {
+    defaults.set(now(), forKey: Self.attemptKey)
+    defaults.set(versions + [version], forKey: Self.versionsKey)
+  }
+
+  @discardableResult
+  func doodleSaved(in scene: UUID, onEnd: (() -> Void)? = nil) -> Bool {
+    var days = Set(defaults.stringArray(forKey: Self.activityKey) ?? [])
+    if days.count < 3, days.insert(CalendarDate.from(now()).dateString).inserted {
+      defaults.set(Array(days), forKey: Self.activityKey)
+    }
+    guard days.count >= 3, canRequest, pendingScene == nil else { return false }
+    pendingScene = scene
+    self.onEnd = onEnd
+    track(.reviewEligible)
+    return true
+  }
+
+  func calendarReady(
+    in scene: UUID, stillReady: @escaping () -> Bool, request: @escaping () -> Void
+  ) {
+    guard pendingScene == scene, idleTask == nil else { return }
+    guard stillReady() else { return cancel(in: scene) }
+    idleTask = Task { [weak self] in
+      do {
+        try await Task.sleep(for: .seconds(2))
+      } catch {
+        return
+      }
+      guard let self, !Task.isCancelled, self.pendingScene == scene else { return }
+      self.idleTask = nil
+      self.cancel(in: scene)
+      guard self.canRequest, stillReady() else { return }
+      request()
+      self.recordAttempt()
+      self.track(.reviewRequested)
+    }
+  }
+
+  func cancel(in scene: UUID) {
+    guard pendingScene == scene else { return }
+    idleTask?.cancel()
+    idleTask = nil
+    pendingScene = nil
+    onEnd?()
+    onEnd = nil
+  }
+
+  func suppressForSession() {
+    suppressed = true
+    if let pendingScene { cancel(in: pendingScene) }
+  }
+
+  func storeOperationStarted() {
+    activeStoreOperations += 1
+    suppressForSession()
+  }
+
+  func storeOperationEnded() {
+    activeStoreOperations -= 1
+    suppressForSession()
+  }
+
+  func appEnteredBackground() {
+    if let pendingScene { cancel(in: pendingScene) }
+    suppressed = activeStoreOperations > 0
   }
 }

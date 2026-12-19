@@ -82,6 +82,7 @@ struct ManagePlanSheet: View {
         Text(errorMessage ?? String(localized: "An unexpected error occurred."))
       }
     }
+    .modifier(PaywallReviewSuppression())
     .presentationDetents([.large])
     .presentationDragIndicator(.visible)
   }
