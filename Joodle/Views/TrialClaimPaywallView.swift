@@ -221,7 +221,7 @@ struct TrialClaimPaywallView: View {
   // MARK: - Offer
 
   private var offerTitle: LocalizedStringResource {
-    if invitation == .stickerPack { return "Try Sticker Pack" }
+    if invitation == .stickerPack { return "Try Joodle Pro free for 7 days" }
     return invitation.isEarly ? "Your 7 free days are waiting" : "Want to keep doodling?"
   }
 

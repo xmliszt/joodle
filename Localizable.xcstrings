@@ -1331,42 +1331,42 @@
         }
       }
     },
-    "Try Sticker Pack" : {
+    "Try Joodle Pro free for 7 days" : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Essayez le pack d’autocollants"
+            "value" : "Essayez Joodle Pro gratuitement pendant 7 jours"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ステッカーパックを試そう"
+            "value" : "Joodle Pro を7日間無料で試そう"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "스티커 팩을 사용해 보세요"
+            "value" : "Joodle Pro를 7일간 무료로 사용해 보세요"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Çıkartma paketini dene"
+            "value" : "Joodle Pro’yu 7 gün ücretsiz dene"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "试试贴纸包"
+            "value" : "免费试用 Joodle Pro 7 天"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "試試貼圖包"
+            "value" : "免費試用 Joodle Pro 7 天"
           }
         }
       }
