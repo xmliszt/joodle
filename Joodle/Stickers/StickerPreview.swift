@@ -192,9 +192,10 @@ struct StickerPreview: View {
     GeometryReader { proxy in
       let windowControlsInset = layoutContext.idiom == .pad ? max(0, 44 - proxy.safeAreaInsets.top) : 0
       let size = CGSize(width: proxy.size.width, height: max(0, proxy.size.height - windowControlsInset))
+      let windowOrigin = proxy.frame(in: .global).offsetBy(dx: 0, dy: windowControlsInset).origin
       let tipVisible = tip.fits(available: size.height - 64, visits: visits)
       let layout = StickerEditorLayout(size: size, regular: horizontalSizeClass == .regular,
-                                       eligible: eligible, tip: tipVisible)
+                                       eligible: eligible, tip: tipVisible, windowOrigin: windowOrigin)
       let pouch = layout.pouch
       ZStack {
         header
@@ -211,7 +212,7 @@ struct StickerPreview: View {
           .allowsHitTesting(editing)
         if let previews {
           carousel(previews, layout: layout)
-            .id([size.width, size.height])
+            .id(layout.viewport)
             .frame(width: layout.carousel.width, height: layout.carousel.height)
             .position(x: layout.carousel.midX, y: layout.carousel.midY)
           Text(finish.title)
@@ -243,7 +244,7 @@ struct StickerPreview: View {
           .zIndex(1)
         if eligible {
           lever
-            .id([size.width, size.height])
+            .id(layout.viewport)
             .frame(width: layout.arm.width, height: layout.arm.height)
             .position(x: layout.arm.midX, y: layout.arm.midY)
             .transition(.offset(x: layout.arm.width + 12))
@@ -252,7 +253,7 @@ struct StickerPreview: View {
       .environment(\.layoutDirection, .leftToRight)
       .coordinateSpace(name: "pack")
       .animation(reduceMotion ? nil : .smooth(duration: 0.26), value: eligible)
-      .onChange(of: size) { cancel() }
+      .onChange(of: layout.viewport) { cancel() }
       .padding(.top, windowControlsInset)
     }
     .background(StickerSpill(lamp: lamp))

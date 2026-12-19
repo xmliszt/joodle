@@ -29,6 +29,23 @@ struct StickerGesture: UIViewRepresentable {
 
   func updateUIView(_ view: UIView, context: Context) { context.coordinator.input = self }
 
+  static func dismantleUIView(_ view: UIView, coordinator: Coordinator) {
+    for recognizer in view.gestureRecognizers ?? [] where recognizer.delegate === coordinator {
+      recognizer.removeTarget(coordinator, action: nil)
+      recognizer.delegate = nil
+    }
+    coordinator.reset()
+  }
+
+  struct Contact {
+    let startInWindow: CGPoint
+    let slot: Int
+
+    func translation(to pointInWindow: CGPoint) -> CGPoint {
+      CGPoint(x: pointInWindow.x - startInWindow.x, y: pointInWindow.y - startInWindow.y)
+    }
+  }
+
   enum Route {
     case lift, swipe
 
@@ -45,30 +62,42 @@ struct StickerGesture: UIViewRepresentable {
 
   @MainActor
   final class Coordinator: NSObject, UIGestureRecognizerDelegate {
-    private var start = CGPoint.zero
-    private var neighbor = 0
+    private var contact: Contact?
+    private var tappedSlot = 0
     private var route: Route?
     var input: StickerGesture
     init(_ input: StickerGesture) { self.input = input }
 
+    func reset() {
+      contact = nil
+      tappedSlot = 0
+      route = nil
+    }
+
     func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+      guard let window = recognizer.view?.window else { return false }
       let point = touch.location(in: recognizer.view)
       let slot = input.layout.slot(at: point)
       if recognizer is UILongPressGestureRecognizer { return slot == 0 }
-      if recognizer is UITapGestureRecognizer { return slot != 0 }
+      if recognizer is UITapGestureRecognizer {
+        tappedSlot = slot
+        return slot != 0
+      }
       guard recognizer.numberOfTouches == 0 else { return false }
-      start = point
-      neighbor = slot
+      contact = Contact(startInWindow: touch.location(in: window), slot: slot)
       route = nil
       return true
     }
 
     @objc func tap(_ sender: UITapGestureRecognizer) {
-      if sender.state == .ended { input.tap(neighbor) }
+      defer { reset() }
+      if sender.state == .ended { input.tap(tappedSlot) }
     }
 
     @objc func hold(_ sender: UILongPressGestureRecognizer) {
-      let location = input.layout.position(sender.location(in: sender.view))
+      defer { if sender.state != .began && sender.state != .changed { reset() } }
+      guard let window = sender.view?.window else { return }
+      let location = input.layout.position(inWindow: sender.location(in: window))
       switch sender.state {
       case .began: input.lift()
       case .changed: input.move(location)
@@ -79,13 +108,15 @@ struct StickerGesture: UIViewRepresentable {
     }
 
     @objc func pan(_ sender: UIPanGestureRecognizer) {
+      defer { if sender.state != .began && sender.state != .changed { reset() } }
+      guard let window = sender.view?.window, let contact else { return }
       let layout = input.layout
-      let point = sender.location(in: sender.view)
-      let location = layout.position(point)
-      let delta = CGPoint(x: point.x - start.x, y: point.y - start.y)
+      let point = sender.location(in: window)
+      let location = layout.position(inWindow: point)
+      let delta = contact.translation(to: point)
       let travel = layout.vertical ? delta.y : delta.x
       if sender.state != .cancelled, sender.state != .failed {
-        let next = Route.resolve(delta, vertical: layout.vertical, current: route, fromCenter: neighbor == 0,
+        let next = Route.resolve(delta, vertical: layout.vertical, current: route, fromCenter: contact.slot == 0,
                                  overPouch: StickerMouth(frame: layout.pouch).accepts(location, opened: false))
         if next == .lift, route != .lift {
           input.lift()
@@ -101,7 +132,7 @@ struct StickerGesture: UIViewRepresentable {
         if route == .lift {
           input.release(location)
         } else {
-          let velocity = sender.velocity(in: sender.view)
+          let velocity = sender.velocity(in: window)
           input.swipe(travel)
           input.endSwipe(layout.vertical ? velocity.y : velocity.x)
         }

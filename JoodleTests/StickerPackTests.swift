@@ -1042,6 +1042,52 @@ struct StickerPackTests {
     #expect(pile.bodies != stopped)
   }
 
+  @Test(arguments: [false, true])
+  func tabletPanKeepsItsAxisWhileTheArmMoves(eligible: Bool) {
+    let size = CGSize(width: 820, height: 1116)
+    let origin = CGPoint(x: 0, y: 44)
+    let before = StickerEditorLayout(size: size, regular: true, eligible: eligible, tip: false, windowOrigin: origin)
+    let after = StickerEditorLayout(size: size, regular: true, eligible: !eligible, tip: false, windowOrigin: origin)
+    let resized = StickerEditorLayout(size: CGSize(width: 748, height: 1116), regular: true,
+                                      eligible: eligible, tip: false, windowOrigin: origin)
+    #expect(before.viewport == after.viewport)
+    #expect(resized.viewport != before.viewport)
+    let start = CGPoint(x: 605, y: 625.5)
+    let local = CGPoint(x: start.x - before.carousel.minX, y: start.y - origin.y - before.carousel.minY)
+    let contact = StickerGesture.Contact(startInWindow: start, slot: before.slot(at: local))
+    #expect(contact.slot == 0)
+    #expect(abs(after.carousel.minX - before.carousel.minX) > 50)
+    let point = CGPoint(x: start.x, y: start.y + 41)
+    let delta = contact.translation(to: point)
+    #expect(delta == CGPoint(x: 0, y: 41))
+    #expect(StickerGesture.Route.resolve(delta, vertical: after.vertical, current: nil,
+                                         fromCenter: contact.slot == 0, overPouch: false) == .swipe)
+    let drop = CGPoint(x: 192.5, y: start.y)
+    let location = after.position(inWindow: drop)
+    #expect(location == CGPoint(x: 192.5, y: 581.5))
+    #expect(StickerMouth(frame: after.pouch).accepts(location, opened: false))
+    let travel = contact.translation(to: drop)
+    #expect(travel == CGPoint(x: -412.5, y: 0))
+    #expect(StickerGesture.Route.resolve(travel, vertical: after.vertical, current: nil,
+                                         fromCenter: contact.slot == 0, overPouch: false) == .lift)
+  }
+
+  @Test func phonePanUsesTouchDownEvenWhenUIKitDeliversOnlyTheFinalPoint() {
+    let layout = StickerEditorLayout(size: CGSize(width: 375, height: 647), regular: false, eligible: true,
+                                     tip: false, windowOrigin: CGPoint(x: 0, y: 20))
+    let contact = StickerGesture.Contact(startInWindow: CGPoint(x: 187.5, y: 520.5), slot: 0)
+    let swipe = contact.translation(to: CGPoint(x: 120.5, y: 522))
+    #expect(StickerGesture.Route.resolve(swipe, vertical: layout.vertical, current: nil,
+                                         fromCenter: true, overPouch: false) == .swipe)
+    let release = CGPoint(x: 172.5, y: 213.5)
+    let delta = contact.translation(to: release)
+    let over = StickerMouth(frame: layout.pouch).accepts(layout.position(inWindow: release), opened: false)
+    #expect(delta == CGPoint(x: -15, y: -307))
+    #expect(over)
+    #expect(StickerGesture.Route.resolve(delta, vertical: layout.vertical, current: nil,
+                                         fromCenter: true, overPouch: over) == .lift)
+  }
+
   @Test func centerSwipeCanBecomeADropWithoutChangingTheSelectedFinish() {
     for vertical in [true, false] {
       let layout = StickerEditorLayout(size: vertical ? CGSize(width: 820, height: 1120) : CGSize(width: 375, height: 647),
@@ -1051,7 +1097,7 @@ struct StickerPackTests {
       let local = CGPoint(x: start.x - layout.carousel.minX, y: start.y - layout.carousel.minY)
       #expect(layout.carousel.contains(start))
       #expect(layout.slot(at: local) == 0)
-      #expect(layout.position(local) == start)
+      #expect(layout.position(inWindow: start) == start)
       let mouth = StickerMouth(frame: layout.pouch)
       #expect(mouth.accepts(end, opened: false))
       let delta = CGPoint(x: end.x - start.x, y: end.y - start.y)

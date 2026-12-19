@@ -1,7 +1,13 @@
 import SwiftUI
 
 struct StickerEditorLayout {
-  let vertical: Bool
+  struct Viewport: Hashable {
+    let frame: CGRect
+    let vertical: Bool
+  }
+
+  let viewport: Viewport
+  var vertical: Bool { viewport.vertical }
   let pouch: CGRect
   let arm: CGRect
   let carousel: CGRect
@@ -20,12 +26,13 @@ struct StickerEditorLayout {
     return 0
   }
 
-  func position(_ point: CGPoint) -> CGPoint {
-    CGPoint(x: point.x + carousel.minX, y: point.y + carousel.minY)
+  func position(inWindow point: CGPoint) -> CGPoint {
+    CGPoint(x: point.x - viewport.frame.minX, y: point.y - viewport.frame.minY)
   }
 
-  init(size: CGSize, regular: Bool, eligible: Bool, tip: Bool) {
-    vertical = (regular && size.width >= 600) || (size.width >= 440 && size.height < 500)
+  init(size: CGSize, regular: Bool, eligible: Bool, tip: Bool, windowOrigin: CGPoint = .zero) {
+    let vertical = (regular && size.width >= 600) || (size.width >= 440 && size.height < 500)
+    viewport = Viewport(frame: CGRect(origin: windowOrigin, size: size), vertical: vertical)
     let width = size.width
     let height = max(120, size.height - 64)
     let margin: CGFloat = width < 600 ? 18 : 28
