@@ -73,6 +73,43 @@ struct ReviewRequestTests {
     #expect(saves == 1)
   }
 
+  @Test func onboardingSaveAndRecoveryCountOnlyTheOriginalActivityDay() throws {
+    defer { defaults.removePersistentDomain(forName: suite) }
+    var now = start
+    var events: [AnalyticsManager.Event] = []
+    let manager = ReviewRequestManager(defaults: defaults, version: "1", now: { now }, track: { events.append($0) })
+    let container = try ModelContainer(
+      for: DayEntry.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none)
+    )
+    let context = container.mainContext
+    let firstDay = CalendarDate.from(start)
+    let drawing = Data("[]".utf8)
+    #expect(throws: CocoaError.self) {
+      try OnboardingViewModel.persistDrawing(drawing, context: context, date: firstDay, premium: false,
+          limit: 7, onboardingDefaults: defaults, review: manager) { _ in throw CocoaError(.fileWriteUnknown) }
+    }
+    #expect(defaults.stringArray(forKey: "review_activity_days") == nil)
+    _ = try OnboardingViewModel.persistDrawing(drawing, context: context, date: firstDay, premium: false,
+        limit: 7, onboardingDefaults: defaults, review: manager)
+    #expect(defaults.stringArray(forKey: "review_activity_days") == [firstDay.dateString])
+
+    defaults.removeObject(forKey: "review_activity_days")
+    now = start.addingTimeInterval(day)
+    _ = try OnboardingViewModel.persistDrawing(drawing, context: context, date: .from(now), premium: false,
+        limit: 7, onboardingDefaults: defaults, review: manager)
+    #expect(try context.fetchCount(SubscriptionManager.drawnDays) == 1)
+    #expect(defaults.stringArray(forKey: "review_activity_days") == [firstDay.dateString])
+    #expect(events.isEmpty)
+
+    for offset in [1, 2] {
+      now = start.addingTimeInterval(Double(offset) * day)
+      let slot = DayEntry.DrawingSlot(date: .from(now), entry: nil, index: 0)
+      _ = try DrawingCanvasView.persistDrawing(review: manager, onSaved: nil) { try slot.save(drawing, in: context) }
+      #expect(manager.reserve(in: scene) == (offset == 2))
+    }
+    #expect(events == [.reviewEligible])
+  }
+
   @Test func thirdDistinctDayReservesOnlyTheOriginatingWindowUntilIdle() async throws {
     defer { defaults.removePersistentDomain(forName: suite) }
     var now = start

@@ -54,9 +54,10 @@ final class ReviewRequestManager {
     Set(defaults.stringArray(forKey: Self.activityKey) ?? [])
   }
 
-  func recordActivityDay() {
+  func recordActivityDay(on date: CalendarDate? = nil) {
     var days = activityDays
-    if days.count < 3, days.insert(CalendarDate.from(now()).dateString).inserted {
+    let activityDate = date ?? CalendarDate.from(now())
+    if days.count < 3, days.insert(activityDate.dateString).inserted {
       defaults.set(Array(days), forKey: Self.activityKey)
     }
   }

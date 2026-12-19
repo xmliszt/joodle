@@ -171,7 +171,7 @@ class OnboardingViewModel: ObservableObject {
                 firstJoodleData, context: modelContext, date: .today(),
                 premium: SubscriptionManager.shared.hasPremiumAccess,
                 limit: SubscriptionManager.freeJoodlesAllowed, revisit: isRevisitFromSettings,
-                onboardingDefaults: .standard)
+                onboardingDefaults: .standard, review: .shared)
             if !isRevisitingOnboarding {
                 TrialOfferManager.shared.finishedSetup(firstDrawing: result.firstDrawing)
             }
@@ -239,7 +239,7 @@ class OnboardingViewModel: ObservableObject {
     static func persistDrawing(
         _ data: Data?, context: ModelContext, date: CalendarDate,
         premium: Bool, limit: Int, revisit: Bool = false,
-        onboardingDefaults: UserDefaults? = nil,
+        onboardingDefaults: UserDefaults? = nil, review: ReviewRequestManager? = nil,
         commit: (ModelContext) throws -> Void = { try $0.save() }
     ) throws -> DrawingSave {
         let writer = ModelContext(context.container)
@@ -248,6 +248,7 @@ class OnboardingViewModel: ObservableObject {
         let days = try writer.fetch(SubscriptionManager.drawnDays)
         if !revisit, days.count == 1, let saved = days.first, let original = saved.calendarDate,
            saved.dateString == onboardingDefaults?.string(forKey: pendingFirstDrawingKey) {
+            review?.recordActivityDay(on: original)
             return .saved(original, first: true)
         }
         let occupied = records.contains { $0.drawingData != nil || $0.extraDoodlesData != nil }
@@ -281,6 +282,7 @@ class OnboardingViewModel: ObservableObject {
             onboardingDefaults?.removeObject(forKey: pendingFirstDrawingKey)
             throw error
         }
+        review?.recordActivityDay()
 
         let slot = DayEntry.DrawingSlot(date: date, entry: entry, index: 0)
         Task {
