@@ -41,7 +41,7 @@ struct PaywallConfiguration {
   /// The source/trigger that caused this paywall to be shown (for analytics attribution)
   var paywallSource: String = "unknown"
 
-  typealias StickerVerification = @MainActor () async -> StickerPurchase
+  typealias StickerVerification = @MainActor (_ preferLifetime: Bool) async -> StickerPurchase
   var verifyStickerPurchase: StickerVerification?
 
   /// Called when a purchase is completed successfully
@@ -73,8 +73,7 @@ struct SliderCTAButton: View {
   /// Custom text to show when there's no trial (defaults to "Subscribe to Joodle Pro")
   let fallbackButtonText: String
 
-  /// Called when the user completes the slide action
-  let onSlideComplete: () -> Void
+  let prepareSlide: () -> () -> Void
 
   @State private var dragOffset: CGFloat = 0
   @State private var isDragging = false
@@ -279,7 +278,7 @@ struct SliderCTAButton: View {
             dragOffset = maxOffset
           }
 
-          // Trigger completion after animation
+          let onSlideComplete = prepareSlide()
           DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
             onSlideComplete()
             // Reset after action
@@ -327,7 +326,14 @@ struct PaywallContentView: View {
   @StateObject private var ltoManager = LimitedTimeOfferManager.shared
 
   @State private var selectedProductID: String?
-  @State private var actions = PaywallActions()
+  @State private var actions: PaywallActions
+  @State private var redemptionID: UUID?
+
+  init(configuration: PaywallConfiguration, actions: PaywallActions? = nil) {
+    self.configuration = configuration
+    _actions = State(initialValue: actions ?? PaywallActions())
+  }
+
   @State private var showError = false
   @State private var errorMessage: String?
   @State private var useProMode = true
@@ -380,7 +386,9 @@ struct PaywallContentView: View {
     .onAppear {
       handleOnAppear()
     }
-    .onDisappear { actions.cancelPurchaseCheck() }
+    .onDisappear {
+      if configuration.verifyStickerPurchase != nil { actions.dismiss() }
+    }
     .onChange(of: storeManager.products) { _, newProducts in
       if selectedProductID == nil, !newProducts.isEmpty {
         selectedProductID = displayedLifetimeProduct?.id ?? storeManager.yearlyProduct?.id
@@ -391,12 +399,16 @@ struct PaywallContentView: View {
       // back to the full-price SKU so the expired promo can't be bought.
       if !active, selectedProductID == JoodleProducts.lifetimePromo {
         selectedProductID = storeManager.lifetimeProduct?.id
+      } else if active, configuration.verifyStickerPurchase != nil, selectedProductID == JoodleProducts.lifetime {
+        selectedProductID = displayedLifetimeProduct?.id
       }
     }
-    .offerCodeRedemption(isPresented: $showRedeemCode) { result in
+    .offerCodeRedemption(isPresented: $showRedeemCode) { [redemptionID] result in
       Task {
-        await actions.redeem(result, configuration: configuration, active: storeManager.hasActiveSubscription) {
-          await storeManager.updatePurchasedProducts()
+        let stickerRedemption = configuration.verifyStickerPurchase != nil
+        await actions.redeem(result, request: redemptionID, configuration: configuration,
+                             active: storeManager.hasActiveSubscription) { [storeManager, subscriptionManager] in
+          if !stickerRedemption { await storeManager.updatePurchasedProducts() }
           await subscriptionManager.updateSubscriptionStatus()
         }
       }
@@ -820,7 +832,7 @@ struct PaywallContentView: View {
       isLoading: actions.sliderLoading(configuration, active: storeManager.hasActiveSubscription),
       trialPeriodText: selectedTrialPeriodText,
       fallbackButtonText: selectedProductIsLifetime ? String(localized: "Buy Joodle Pro") : String(localized: "Continue with Pro"),
-      onSlideComplete: handleSlideComplete
+      prepareSlide: prepareSlide
     )
   }
 
@@ -863,6 +875,18 @@ struct PaywallContentView: View {
     }
 
     return formatter.string(from: components) ?? String(localized: "Free")
+  }
+
+  private var stickerSelection: String? {
+    guard let selectedProductID, storeManager.products.contains(where: { $0.id == selectedProductID }) else { return nil }
+    return PaywallActions.eligibleProductID(selectedProductID, promoActive: ltoManager.isActive)
+  }
+
+  private func prepareSlide() -> () -> Void {
+    guard configuration.verifyStickerPurchase != nil else { return handleSlideComplete }
+    guard let id = stickerSelection, let product = storeManager.products.first(where: { $0.id == id }),
+          let request = actions.reserve() else { return {} }
+    return { handlePurchase(product, request: request) }
   }
 
   private func handleSlideComplete() {
@@ -929,6 +953,10 @@ struct PaywallContentView: View {
       
       // Redeem
       Button {
+        if configuration.verifyStickerPurchase != nil {
+          guard let request = actions.reserve() else { return }
+          redemptionID = request
+        }
         showRedeemCode = true
       } label: {
         Text("Redeem")
@@ -955,63 +983,59 @@ struct PaywallContentView: View {
     }
   }
 
-  private func handlePurchase(_ product: Product) {
+  private func handlePurchase(_ product: Product, request: UUID? = nil) {
     Task {
-      guard configuration.verifyStickerPurchase == nil || !showRedeemCode,
-            await actions.beginPurchase(configuration, active: storeManager.hasActiveSubscription) else { return }
-      do {
-        let transaction = try await storeManager.purchase(product, paywallSource: configuration.paywallSource)
+      await actions.purchase(configuration, request: request, productID: product.id,
+                             selection: { stickerSelection }, active: storeManager.hasActiveSubscription) {
+        await buy(product)
+      }
+    }
+  }
 
-        if transaction != nil {
-          // Refresh the entitlement BEFORE the celebration takes over. Presenters
-          // watch subscription state to decide whether their sheet should still
-          // be up — the limited-time-offer sheet dismisses itself the moment the
-          // offer stops being active, which is exactly what a purchase causes —
-          // so a stale `isSubscribed` here would tear the celebration back down.
-          await subscriptionManager.updateSubscriptionStatus()
-          await MainActor.run {
-            Haptic.play(with: .medium)
-            celebration = JoodleProducts.lifetimeIDs.contains(product.id) ? .lifetime : .subscription
-          }
-          return
-        } else {
-          // Transaction is nil - purchase was not completed (e.g., pending approval)
-          await MainActor.run {
-            errorMessage = String(localized: "Purchase could not be completed. It may be pending approval or was cancelled. Please check your subscription status from \"Settings > [Your Name] > Subscriptions\"")
-            showError = true
-          }
-        }
-      } catch {
-        // Show user-friendly error message
-        if let storeKitError = error as? StoreKitError {
-          switch storeKitError {
-          case .userCancelled:
-            // Don't show error for user cancellation
-            break
-          case .networkError:
-            errorMessage = String(localized: "Network error. Please check your internet connection and try again.")
-            showError = true
-          case .systemError:
-            errorMessage = String(localized: "A system error occurred. Please try again later.")
-            showError = true
-          case .notAvailableInStorefront:
-            errorMessage = String(localized: "This product is not available in your region.")
-            showError = true
-          case .notEntitled:
-            errorMessage = String(localized: "You are not entitled to this product.")
-            showError = true
-          default:
-            errorMessage = String(localized: "An unexpected error occurred: \(error.localizedDescription)")
-            showError = true
-          }
-        } else {
-          errorMessage = String(localized: "Purchase failed: \(error.localizedDescription)")
+  private func buy(_ product: Product) async -> Bool {
+    do {
+      let transaction = try await storeManager.purchase(
+        product, paywallSource: configuration.paywallSource, stickerPurchase: configuration.verifyStickerPurchase != nil
+      )
+      guard !Task.isCancelled else { return false }
+
+      if transaction != nil {
+        if configuration.verifyStickerPurchase == nil { await subscriptionManager.updateSubscriptionStatus() }
+        Haptic.play(with: .medium)
+        celebration = JoodleProducts.lifetimeIDs.contains(product.id) ? .lifetime : .subscription
+        return true
+      } else {
+        errorMessage = String(localized: "Purchase could not be completed. It may be pending approval or was cancelled. Please check your subscription status from \"Settings > [Your Name] > Subscriptions\"")
+        showError = true
+      }
+    } catch {
+      guard !Task.isCancelled else { return false }
+      if let storeKitError = error as? StoreKitError {
+        switch storeKitError {
+        case .userCancelled:
+          break
+        case .networkError:
+          errorMessage = String(localized: "Network error. Please check your internet connection and try again.")
+          showError = true
+        case .systemError:
+          errorMessage = String(localized: "A system error occurred. Please try again later.")
+          showError = true
+        case .notAvailableInStorefront:
+          errorMessage = String(localized: "This product is not available in your region.")
+          showError = true
+        case .notEntitled:
+          errorMessage = String(localized: "You are not entitled to this product.")
+          showError = true
+        default:
+          errorMessage = String(localized: "An unexpected error occurred: \(error.localizedDescription)")
           showError = true
         }
+      } else {
+        errorMessage = String(localized: "Purchase failed: \(error.localizedDescription)")
+        showError = true
       }
-
-      actions.purchaseDidNotComplete()
     }
+    return false
   }
 
   private func openFeedback() {
@@ -1085,7 +1109,7 @@ struct PaywallContentView: View {
       isLoading: false,
       trialPeriodText: "3-Month",
       fallbackButtonText: "Subscribe to Joodle Pro",
-      onSlideComplete: {}
+      prepareSlide: { {} }
     )
     .padding(.horizontal, 24)
 
@@ -1095,7 +1119,7 @@ struct PaywallContentView: View {
       isLoading: false,
       trialPeriodText: nil,
       fallbackButtonText: "Subscribe to Joodle Pro",
-      onSlideComplete: {}
+      prepareSlide: { {} }
     )
     .padding(.horizontal, 24)
   }

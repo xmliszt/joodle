@@ -6,90 +6,155 @@ import SwiftUI
 final class PaywallActions {
   private(set) var busy = false
   var errorMessage: String?
-  private var purchaseCheck: Task<StickerPurchase, Never>?
+  private var dismissed = false
+  private var requestID: UUID?
+  private var task: Task<Void, Never>?
 
   func sliderLoading(_ configuration: PaywallConfiguration, active: Bool) -> Bool {
     busy || (configuration.verifyStickerPurchase == nil && active)
   }
 
-  func beginPurchase(_ configuration: PaywallConfiguration, active: Bool) async -> Bool {
-    guard !busy else { return false }
-    guard let verify = configuration.verifyStickerPurchase else {
-      if active { configuration.onPurchaseComplete?() }
-      busy = !active
-      return !active
-    }
+  static func eligibleProductID(_ id: String, promoActive: Bool) -> String? {
+    if JoodleProducts.lifetimeIDs.contains(id), (id == JoodleProducts.lifetimePromo) != promoActive { return nil }
+    return id
+  }
 
+  func reserve() -> UUID? {
+    guard !dismissed, !busy else { return nil }
+    let id = UUID()
+    requestID = id
     busy = true
-    let check = Task { await verify() }
-    purchaseCheck = check
-    let purchase = await check.value
-    purchaseCheck = nil
-    guard !check.isCancelled else { busy = false; return false }
-    switch purchase {
-    case .premium:
-      configuration.onPurchaseComplete?()
-      return false
-    case .free:
-      return true
-    case .unresolved:
-      unavailable()
-      return false
-    }
+    return id
   }
 
-  func cancelPurchaseCheck() {
-    purchaseCheck?.cancel()
+  func dismiss() {
+    dismissed = true
+    task?.cancel()
+    reset()
   }
 
-  func purchaseDidNotComplete() {
+  private func reset() {
+    task = nil
+    requestID = nil
     busy = false
   }
 
-  func redeem(_ result: Result<Void, Error>, configuration: PaywallConfiguration, active: @autoclosure () -> Bool,
-              refresh: () async -> Void) async {
-    await restore(configuration, active: active()) { verify in
+  private func isCurrent(_ id: UUID?) -> Bool {
+    !dismissed && !Task.isCancelled && id != nil && requestID == id
+  }
+
+  private func perform(_ id: UUID?, action: @escaping @MainActor () async -> Bool) async {
+    guard let id, requestID == id, task == nil, !dismissed else { return }
+    let work = Task {
+      let completed = Task.isCancelled ? false : await action()
+      if requestID == id, !completed { reset() }
+    }
+    task = work
+    await withTaskCancellationHandler {
+      await work.value
+    } onCancel: {
+      work.cancel()
+    }
+  }
+
+  func purchase(_ configuration: PaywallConfiguration, request: UUID?, productID: String,
+                selection: @escaping () -> String?, active: Bool,
+                buy: @escaping @MainActor () async -> Bool) async {
+    guard let verify = configuration.verifyStickerPurchase else {
+      guard !busy else { return }
+      if active {
+        configuration.onPurchaseComplete?()
+      } else {
+        busy = true
+        busy = await buy()
+      }
+      return
+    }
+    await perform(request) {
+      guard selection() == productID else { return false }
+      let purchase = await verify(false)
+      guard self.isCurrent(request), selection() == productID else { return false }
+      switch purchase {
+      case .premium:
+        configuration.onPurchaseComplete?()
+        return true
+      case .free:
+        return await buy()
+      case .unresolved:
+        self.unavailable()
+        return false
+      }
+    }
+  }
+
+  func redeem(_ result: Result<Void, Error>, request: UUID?, configuration: PaywallConfiguration,
+              active: @autoclosure () -> Bool, refresh: @escaping @MainActor () async -> Void) async {
+    guard let verify = configuration.verifyStickerPurchase else {
+      await refresh()
+      if active() { configuration.onRestoreComplete?() }
+      return
+    }
+    await perform(request) {
       do {
-        if verify != nil { try result.get() }
-        await refresh()
-        return .success(try await verify?() != nil)
+        try result.get()
+        Task { await refresh() }
+        let purchase = await verify(false)
+        guard self.isCurrent(request) else { return false }
+        switch purchase {
+        case .premium:
+          configuration.onRestoreComplete?()
+          return true
+        case .free:
+          return false
+        case .unresolved:
+          throw StoreError.failedVerification
+        }
       } catch {
-        return .failure(error)
+        return self.failed(error)
       }
     }
   }
 
   func restore(_ configuration: PaywallConfiguration, active: @autoclosure () -> Bool,
-               sync: (StoreKitManager.RestoreVerification?) async -> Result<Bool, Error>) async {
+               sync: @escaping @MainActor (StoreKitManager.RestoreVerification?) async -> Result<Bool, Error>) async {
     guard let verify = configuration.verifyStickerPurchase else {
       _ = await sync(nil)
       if active() { configuration.onRestoreComplete?() }
       return
     }
-    guard !busy else { return }
-    busy = true
-    let result = await sync {
-      switch await verify() {
-      case .premium(let productID): return productID
-      case .free: return nil
-      case .unresolved: throw StoreError.failedVerification
+    let request = reserve()
+    await perform(request) {
+      let result = await sync {
+        try Task.checkCancellation()
+        switch await verify(true) {
+        case .premium(let productID): return productID
+        case .free: return nil
+        case .unresolved: throw StoreError.failedVerification
+        }
+      }
+      guard self.isCurrent(request) else { return false }
+      switch result {
+      case .success(true):
+        configuration.onRestoreComplete?()
+        return true
+      case .success(false):
+        self.errorMessage = String(localized: "No active subscription")
+        return false
+      case .failure(let error):
+        return self.failed(error)
       }
     }
-    switch result {
-    case .success(true):
-      configuration.onRestoreComplete?()
-    case .success(false):
-      errorMessage = String(localized: "No active subscription")
-      busy = false
-    case .failure(StoreKitError.userCancelled), .failure(is CancellationError):
-      busy = false
-    case .failure:
-      unavailable()
+  }
+
+  private func failed(_ error: Error) -> Bool {
+    switch error {
+    case StoreKitError.userCancelled, is CancellationError: break
+    default: unavailable()
     }
+    return false
   }
 
   private func unavailable() {
     errorMessage = String(localized: "A system error occurred. Please try again later.")
-    busy = false
   }
 }

@@ -206,7 +206,7 @@ class StoreKitManager: NSObject, ObservableObject {
 
     // MARK: - Purchase Product
 
-    func purchase(_ product: Product, paywallSource: String? = nil) async throws -> Transaction? {
+    func purchase(_ product: Product, paywallSource: String? = nil, stickerPurchase: Bool = false) async throws -> Transaction? {
         isLoading = true
         errorMessage = nil
 
@@ -220,27 +220,25 @@ class StoreKitManager: NSObject, ObservableObject {
                 // Check if the transaction is verified
                 let transaction = try checkVerified(verification)
 
-                // Update purchased products and sync with SubscriptionManager
-                await updatePurchasedProducts()
-                await SubscriptionManager.shared.refreshSubscriptionFromStoreKit()
-
-                // Track subscription started
-                AnalyticsManager.shared.trackSubscriptionStarted(
-                    productId: product.id,
-                    isTrial: isInTrialPeriod,
-                    isOfferCode: hasRedeemedOfferCode,
-                    offerCodeId: offerCodeId,
-                    paywallSource: paywallSource
-                )
-
-                // Finish the transaction after we've updated our state
-                await transaction.finish()
+                if stickerPurchase {
+                    await transaction.finish()
+                    Task {
+                        await SubscriptionManager.shared.refreshSubscriptionFromStoreKit()
+                        trackPurchase(product, paywallSource: paywallSource)
+                    }
+                } else {
+                    await updatePurchasedProducts()
+                    await SubscriptionManager.shared.refreshSubscriptionFromStoreKit()
+                    trackPurchase(product, paywallSource: paywallSource)
+                    await transaction.finish()
+                }
 
                 return transaction
 
             case .userCancelled:
                 // Track purchase cancelled (user cancelled)
                 AnalyticsManager.shared.trackPaywallDismissed(source: paywallSource ?? "unknown", didPurchase: false)
+                if stickerPurchase { throw StoreKitError.userCancelled }
                 return nil
 
             case .pending:
@@ -251,6 +249,8 @@ class StoreKitManager: NSObject, ObservableObject {
             @unknown default:
                 return nil
             }
+        } catch StoreKitError.userCancelled where stickerPurchase {
+            throw StoreKitError.userCancelled
         } catch {
             // Track purchase failed
             AnalyticsManager.shared.trackPurchaseFailed(
@@ -260,6 +260,16 @@ class StoreKitManager: NSObject, ObservableObject {
             )
             throw error
         }
+    }
+
+    private func trackPurchase(_ product: Product, paywallSource: String?) {
+        AnalyticsManager.shared.trackSubscriptionStarted(
+            productId: product.id,
+            isTrial: isInTrialPeriod,
+            isOfferCode: hasRedeemedOfferCode,
+            offerCodeId: offerCodeId,
+            paywallSource: paywallSource
+        )
     }
 
     // MARK: - Restore Purchase
@@ -274,34 +284,56 @@ class StoreKitManager: NSObject, ObservableObject {
 
         defer { isLoading = false }
 
-        do {
-            // AppStore.sync() forces the app to get fresh transaction data from the App Store
-            // This satisfies App Store Review Guidelines section 3.1.1 requirement for restore mechanism
-            try await AppStore.sync()
-            await updatePurchasedProducts()
-
-            let (success, productID) = try await Self.restoreResult(
-                verify: verify, active: hasActiveSubscription, productID: currentProductID
-            )
+        let result = await Self.restoreResult(
+            verify: verify,
+            sync: { try await AppStore.sync() },
+            refresh: { [stickerRestore = verify != nil] in
+                if !stickerRestore {
+                    await self.updatePurchasedProducts()
+                } else {
+                    await SubscriptionManager.shared.updateSubscriptionStatus()
+                }
+            },
+            sharedStatus: { (hasActiveSubscription, currentProductID) }
+        ) { success, productID in
             AnalyticsManager.shared.trackRestorePurchasesAttempted(success: success)
             if success, let productID {
                 AnalyticsManager.shared.trackSubscriptionRestored(productId: productID, paywallSource: paywallSource)
             }
-            return .success(success)
-        } catch {
+        }
+        if verify == nil, case .failure(let error) = result {
             errorMessage = String(localized: "Failed to restore purchase: \(error.localizedDescription)")
             debugPrint("Failed to restore purchase: \(error)")
-            AnalyticsManager.shared.trackRestorePurchasesAttempted(success: false)
-            return .failure(error)
         }
+        return result
     }
 
-    static func restoreResult(verify: RestoreVerification?, active: Bool, productID: String?) async throws
-        -> (success: Bool, productID: String?) {
-        guard let verify else { return (active, productID) }
-        let verifiedID = try await verify()
-        try Task.checkCancellation()
-        return (verifiedID != nil, verifiedID)
+    static func restoreResult(
+        verify: RestoreVerification?,
+        sync: () async throws -> Void,
+        refresh: @escaping @MainActor () async -> Void,
+        sharedStatus: () -> (active: Bool, productID: String?),
+        record: (Bool, String?) -> Void
+    ) async -> Result<Bool, Error> {
+        do {
+            if verify != nil { try Task.checkCancellation() }
+            try await sync()
+            if let verify {
+                try Task.checkCancellation()
+                Task { await refresh() }
+                let verifiedID = try await verify()
+                try Task.checkCancellation()
+                record(verifiedID != nil, verifiedID)
+                return .success(verifiedID != nil)
+            }
+            await refresh()
+            let status = sharedStatus()
+            record(status.active, status.productID)
+            return .success(status.active)
+        } catch {
+            if verify == nil { record(false, nil) }
+            return .failure(error)
+        }
     }
 
     // MARK: - Check Subscription Status

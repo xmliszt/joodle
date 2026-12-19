@@ -43,7 +43,7 @@ enum StickerPurchase: Sendable, Equatable {
     }
   }
 
-  static func read<Entries: AsyncSequence, Entry: StickerEntitlement>(_ entries: Entries) async -> Self
+  static func read<Entries: AsyncSequence, Entry: StickerEntitlement>(_ entries: Entries, preferLifetime: Bool = false) async -> Self
     where Entries.Element == VerificationResult<Entry> {
     func relevant(_ transaction: Entry) -> Bool {
       let id = transaction.productID
@@ -56,10 +56,11 @@ enum StickerPurchase: Sendable, Equatable {
         switch result {
         case .verified(let transaction):
           if relevant(transaction), transaction.revocationDate == nil, !transaction.isUpgraded {
-            return .premium(transaction.productID)
+            access = .premium(transaction.productID)
+            if !preferLifetime || JoodleProducts.lifetimeIDs.contains(transaction.productID) { return access }
           }
         case .unverified(let transaction, _):
-          if relevant(transaction) { access = .unresolved }
+          if relevant(transaction), access == .free { access = .unresolved }
         }
       }
     } catch {

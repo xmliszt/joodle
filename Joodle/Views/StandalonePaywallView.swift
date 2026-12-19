@@ -14,15 +14,30 @@ struct StandalonePaywallView: View {
     var verifyStickerPurchase: PaywallConfiguration.StickerVerification?
 
     static var stickerLimit: Self {
-        Self(source: "sticker_limit", verifyStickerPurchase: { await StickerPurchase.verify() })
+        Self(source: "sticker_limit", verifyStickerPurchase: { preferLifetime in
+            await StickerPurchase.verify {
+                await StickerPurchase.read(Transaction.currentEntitlements, preferLifetime: preferLifetime)
+            }
+        })
     }
 
     @Environment(\.dismiss) private var dismiss
     @StateObject private var storeManager = StoreKitManager.shared
     @StateObject private var subscriptionManager = SubscriptionManager.shared
     @StateObject private var ltoManager = LimitedTimeOfferManager.shared
-    @State private var isPurchasing = false
+    @State private var actions = PaywallActions()
     @State private var isCheckingSubscription = true
+
+    private func complete() {
+        if verifyStickerPurchase != nil {
+            dismiss()
+        } else {
+            Task { @MainActor in
+                await subscriptionManager.updateSubscriptionStatus()
+                dismiss()
+            }
+        }
+    }
 
     var body: some View {
         NavigationStack {
@@ -37,25 +52,16 @@ struct StandalonePaywallView: View {
                         useOnboardingStyle: false,
                         paywallSource: source,
                         verifyStickerPurchase: verifyStickerPurchase,
-                        onPurchaseComplete: {
-                            Task { @MainActor in
-                                await subscriptionManager.updateSubscriptionStatus()
-                                dismiss()
-                            }
-                        },
+                        onPurchaseComplete: complete,
                         onContinueFree: nil,
-                        onRestoreComplete: {
-                            Task { @MainActor in
-                                await subscriptionManager.updateSubscriptionStatus()
-                                dismiss()
-                            }
-                        }
-                    ))
+                        onRestoreComplete: complete
+                    ), actions: actions)
                 }
             }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
+                        if verifyStickerPurchase != nil { actions.dismiss() }
                         dismiss()
                     } label: {
                         Image(systemName: "xmark")
