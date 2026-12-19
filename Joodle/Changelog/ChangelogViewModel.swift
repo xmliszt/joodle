@@ -45,8 +45,20 @@ final class ChangelogViewModel: ObservableObject {
 
     func fetchChangelogDetail(for row: ChangelogIndexEntry, forceRefresh: Bool = false) async throws -> ChangelogEntry {
         do {
-            let markdown = try await service.fetchChangelogDetail(version: row.version, forceRefresh: forceRefresh)
-            guard let entry = await service.convertToChangelogEntry(row, markdown: markdown) else {
+            let locale = LocaleProvider.currentLanguageCode
+            var metadata = row
+            if forceRefresh && row.parsedDate == nil {
+                let index = try await service.fetchChangelogIndex(forceRefresh: true, locale: locale)
+                guard let replacement = index.first(where: { $0.version == row.version }) else {
+                    throw ChangelogServiceError.notFound
+                }
+                metadata = replacement
+                if locale == LocaleProvider.currentLanguageCode {
+                    changelogIndex = index
+                }
+            }
+            let markdown = try await service.fetchChangelogDetail(version: row.version, forceRefresh: forceRefresh, locale: locale)
+            guard let entry = await service.convertToChangelogEntry(metadata, markdown: markdown) else {
                 throw ChangelogServiceError.decodingError(URLError(.cannotParseResponse))
             }
             return entry
@@ -56,6 +68,10 @@ final class ChangelogViewModel: ObservableObject {
             }
             throw error
         }
+    }
+
+    func fetchLivePreview(for version: String) async throws -> ChangelogEntry {
+        try await service.fetchLivePreview(version: version)
     }
 
     var latestEntry: ChangelogIndexEntry? {

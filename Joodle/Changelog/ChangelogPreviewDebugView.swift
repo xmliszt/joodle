@@ -18,6 +18,7 @@ struct ChangelogPreviewDebugView: View {
 
     /// Version currently being fetched for preview (drives the row spinner).
     @State private var loadingVersion: String?
+    @State private var previewFailed = false
 
     var body: some View {
         List {
@@ -59,6 +60,11 @@ struct ChangelogPreviewDebugView: View {
         .task {
             await viewModel.fetchChangelogIndex()
         }
+        .alert("Failed to Load", isPresented: $previewFailed) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Could not load changelog content.")
+        }
         .sheet(item: $previewEntry) { entry in
             NavigationStack {
                 ChangelogDetailView(entry: entry)
@@ -96,9 +102,12 @@ struct ChangelogPreviewDebugView: View {
     private func previewChangelog(for row: ChangelogIndexEntry) {
         loadingVersion = row.version
         Task {
-            let entry = try? await viewModel.fetchChangelogDetail(for: row, forceRefresh: true)
-            loadingVersion = nil
-            previewEntry = entry
+            defer { loadingVersion = nil }
+            do {
+                previewEntry = try await viewModel.fetchLivePreview(for: row.version)
+            } catch {
+                previewFailed = true
+            }
         }
     }
 }

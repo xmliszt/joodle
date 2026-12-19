@@ -163,7 +163,8 @@ actor RemoteChangelogService {
         }
 
         do {
-            let (data, response) = try await session.data(from: url)
+            let policy: URLRequest.CachePolicy = forceRefresh ? .reloadIgnoringLocalCacheData : .useProtocolCachePolicy
+            let (data, response) = try await session.data(for: URLRequest(url: url, cachePolicy: policy))
 
             guard let httpResponse = response as? HTTPURLResponse else {
                 throw ChangelogServiceError.networkError(URLError(.badServerResponse))
@@ -206,17 +207,41 @@ actor RemoteChangelogService {
     func fetchChangelogDetail(version: String, forceRefresh: Bool = false, locale: String = LocaleProvider.currentLanguageCode) async throws -> String {
         let cacheKey = markdownKey(version: version, locale: locale)
         let cached = markdownCache[cacheKey] ?? loadMarkdownFromDisk(version: version, locale: locale)
-        if !forceRefresh, !pendingRefresh.contains(cacheKey), let cached {
+        let refresh = forceRefresh || pendingRefresh.contains(cacheKey)
+        if !refresh, let cached {
             markdownCache[cacheKey] = cached
             return cached
         }
 
+        do {
+            let policy: URLRequest.CachePolicy = refresh ? .reloadIgnoringLocalCacheData : .useProtocolCachePolicy
+            let detail = try await requestDetail(version: version, locale: locale, cachePolicy: policy)
+            pendingRefresh.remove(cacheKey)
+            markdownCache[cacheKey] = detail.markdown
+            persistMarkdownToDisk(version: version, markdown: detail.markdown, locale: locale)
+            return detail.markdown
+        } catch {
+            if let cached { return cached }
+            throw error
+        }
+    }
+
+    func fetchLivePreview(version: String, locale: String = LocaleProvider.currentLanguageCode) async throws -> ChangelogEntry {
+        let detail = try await requestDetail(version: version, locale: locale, cachePolicy: .reloadIgnoringLocalCacheData)
+        let row = ChangelogIndexEntry(version: detail.version, date: detail.date, headerImageURLs: detail.headerImageURLs)
+        guard let entry = convertToChangelogEntry(row, markdown: detail.markdown) else {
+            throw ChangelogServiceError.decodingError(URLError(.cannotParseResponse))
+        }
+        return entry
+    }
+
+    private func requestDetail(version: String, locale: String, cachePolicy: URLRequest.CachePolicy) async throws -> ChangelogDetailResponse {
         guard let url = localizedURL(locale: locale, pathComponent: version) else {
             throw ChangelogServiceError.invalidURL
         }
 
         do {
-            let (data, response) = try await session.data(from: url)
+            let (data, response) = try await session.data(for: URLRequest(url: url, cachePolicy: cachePolicy))
 
             guard let httpResponse = response as? HTTPURLResponse else {
                 throw ChangelogServiceError.networkError(URLError(.badServerResponse))
@@ -237,18 +262,12 @@ actor RemoteChangelogService {
                   !detailResponse.markdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 throw ChangelogServiceError.decodingError(URLError(.cannotParseResponse))
             }
-
-            pendingRefresh.remove(cacheKey)
-            markdownCache[cacheKey] = detailResponse.markdown
-
-            // Persist to disk
-            persistMarkdownToDisk(version: version, markdown: detailResponse.markdown, locale: locale)
-
-            return detailResponse.markdown
+            return detailResponse
+        } catch let error as ChangelogServiceError {
+            throw error
+        } catch let error as DecodingError {
+            throw ChangelogServiceError.decodingError(error)
         } catch {
-            if let cached { return cached }
-            if let serviceError = error as? ChangelogServiceError { throw serviceError }
-            if let decodingError = error as? DecodingError { throw ChangelogServiceError.decodingError(decodingError) }
             throw ChangelogServiceError.networkError(error)
         }
     }

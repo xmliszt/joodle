@@ -73,6 +73,64 @@ struct ChangelogTests {
         }
     }
 
+    @Test func retryRepairsInvalidSavedDateForExactVersion() async throws {
+        let directory = try makeCacheDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let locale = LocaleProvider.currentLanguageCode
+        let file = directory.appendingPathComponent("index_\(locale).json")
+        let invalid = #"[{"version":"2.10.233","date":"bad-date"}]"#
+        try invalid.write(to: file, atomically: true, encoding: .utf8)
+        let remote = service(directory: directory)
+        let model = ChangelogViewModel(service: remote)
+        let rows = await remote.getCachedIndex()
+        let row = try #require(rows?.first)
+        do {
+            _ = try await model.fetchChangelogDetail(for: row)
+            Issue.record("Accepted an invalid date")
+        } catch {
+            #expect(ChangelogLoadFailure(error) == .unreadable)
+        }
+        let entry = try await model.fetchChangelogDetail(for: row, forceRefresh: true)
+        #expect(entry.version == "2.10.233")
+        #expect(entry.markdownContent == "Notes")
+        #expect(entry.headerImageURLs.first?.absoluteString == "https://example.org/image.webp")
+        #expect(model.changelogIndex.first?.date == "2026-8-27")
+        let restored = service(directory: directory)
+        let saved = await restored.getCachedIndex()
+        #expect(saved?.first?.date == "2026-8-27")
+        let otherBuild = ChangelogIndexEntry(version: "2.10.232", date: "bad-date", headerImageURLs: nil)
+        do {
+            _ = try await model.fetchChangelogDetail(for: otherBuild, forceRefresh: true)
+            Issue.record("Used another build's metadata")
+        } catch {
+            #expect(ChangelogLoadFailure(error) == .missing)
+        }
+    }
+
+    @Test func livePreviewRejectsWarmCacheOnFailureWhileSettingsKeepsIt() async throws {
+        let directory = try makeCacheDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let model = ChangelogViewModel(service: service(directory: directory))
+        for version in ["2.11", "2.12", "2.10.233"] {
+            let file = directory.appendingPathComponent("\(version)_\(LocaleProvider.currentLanguageCode).md")
+            try "Saved".write(to: file, atomically: true, encoding: .utf8)
+            let row = ChangelogIndexEntry(version: version, date: "2026-8-27", headerImageURLs: nil)
+            let cached = try await model.fetchChangelogDetail(for: row)
+            #expect(cached.markdownContent == "Saved")
+            do {
+                let live = try await model.fetchLivePreview(for: version)
+                #expect(version == "2.10.233")
+                #expect(live.markdownContent == "Notes")
+            } catch ChangelogServiceError.notFound {
+                #expect(version == "2.11")
+            } catch ChangelogServiceError.serverError(503) {
+                #expect(version == "2.12")
+            }
+            let saved = try await model.fetchChangelogDetail(for: row)
+            #expect(saved.markdownContent == "Saved")
+        }
+    }
+
     @Test func headerUsesViewLocaleForDateAndVersion() throws {
         let row = ChangelogIndexEntry(version: "2.13", date: "2026-12-14", headerImageURLs: nil)
         let entry = ChangelogEntry(version: row.version, major: 2, minor: 13,
