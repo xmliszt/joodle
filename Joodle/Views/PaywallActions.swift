@@ -3,9 +3,16 @@ import SwiftUI
 
 @MainActor
 @Observable
-final class PaywallActions {
+final class PaywallActions: Identifiable {
   private(set) var busy = false
   var errorMessage: String?
+  var selectedProductID: String? {
+    didSet {
+      if oldValue != selectedProductID { invalidateSlide() }
+    }
+  }
+
+  private var slideProductID: String?
   private var dismissed = false
   private var requestID: UUID?
   private var task: Task<Void, Never>?
@@ -27,6 +34,29 @@ final class PaywallActions {
     return id
   }
 
+  func reserveSlide(_ productID: String) -> UUID? {
+    guard selectedProductID == productID, let id = reserve() else { return nil }
+    slideProductID = productID
+    return id
+  }
+
+  func promotionChanged(active: Bool) {
+    guard let slideProductID, Self.eligibleProductID(slideProductID, promoActive: active) == nil else { return }
+    invalidateSlide()
+  }
+
+  func invalidateSlide() {
+    guard slideProductID != nil else { return }
+    task?.cancel()
+    reset()
+  }
+
+  func beginPurchase(_ request: UUID, productID: String, selection: String?) -> Bool {
+    guard isCurrent(request), slideProductID == productID, selection == productID else { return false }
+    slideProductID = nil
+    return true
+  }
+
   func dismiss() {
     dismissed = true
     task?.cancel()
@@ -35,6 +65,7 @@ final class PaywallActions {
 
   private func reset() {
     task = nil
+    slideProductID = nil
     requestID = nil
     busy = false
   }
@@ -73,12 +104,13 @@ final class PaywallActions {
     await perform(request) {
       guard selection() == productID else { return false }
       let purchase = await verify(false)
-      guard self.isCurrent(request), selection() == productID else { return false }
+      guard self.isCurrent(request) else { return false }
       switch purchase {
       case .premium:
         configuration.onPurchaseComplete?()
         return true
       case .free:
+        guard selection() == productID else { return false }
         return await buy()
       case .unresolved:
         self.unavailable()
@@ -97,8 +129,8 @@ final class PaywallActions {
     await perform(request) {
       do {
         try result.get()
-        Task { await refresh() }
         let purchase = await verify(false)
+        Task { await refresh() }
         guard self.isCurrent(request) else { return false }
         switch purchase {
         case .premium:
@@ -127,7 +159,7 @@ final class PaywallActions {
       let result = await sync {
         try Task.checkCancellation()
         switch await verify(true) {
-        case .premium(let productID): return productID
+        case .premium(let purchase): return purchase.productID
         case .free: return nil
         case .unresolved: throw StoreError.failedVerification
         }

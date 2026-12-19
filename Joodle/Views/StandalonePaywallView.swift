@@ -13,19 +13,21 @@ struct StandalonePaywallView: View {
     var context: PaywallContext = .expired
     var verifyStickerPurchase: PaywallConfiguration.StickerVerification?
 
-    static var stickerLimit: Self {
+    static func stickerLimit(actions: PaywallActions) -> Self {
         Self(source: "sticker_limit", verifyStickerPurchase: { preferLifetime in
-            await StickerPurchase.verify {
-                await StickerPurchase.read(Transaction.currentEntitlements, preferLifetime: preferLifetime)
+            await SubscriptionManager.shared.verifyStickerPurchase {
+                await StickerPurchase.verify {
+                    await StickerPurchase.read(Transaction.currentEntitlements, preferLifetime: preferLifetime)
+                }
             }
-        })
+        }, actions: actions)
     }
 
     @Environment(\.dismiss) private var dismiss
     @StateObject private var storeManager = StoreKitManager.shared
     @StateObject private var subscriptionManager = SubscriptionManager.shared
     @StateObject private var ltoManager = LimitedTimeOfferManager.shared
-    @State private var actions = PaywallActions()
+    @State var actions = PaywallActions()
     @State private var isCheckingSubscription = true
 
     private func complete() {

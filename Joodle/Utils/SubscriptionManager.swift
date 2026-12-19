@@ -13,7 +13,11 @@ import Network
 
 @MainActor
 class SubscriptionManager: ObservableObject {
-    static let shared = SubscriptionManager()
+    static let shared: SubscriptionManager = {
+        let manager = SubscriptionManager()
+        manager.start()
+        return manager
+    }()
 
     // MARK: - Stored Properties (persisted to UserDefaults)
 
@@ -81,11 +85,14 @@ class SubscriptionManager: ObservableObject {
 
     /// Flag to prevent triggering side effects during initialization
     private var isInitializing = true
+    private var stickerPurchase: VerifiedStickerPurchase?
+    private var latestAccessRead = ContinuousClock.now
+    private var lastStickerChange = ContinuousClock.now
 
     /// Whether the user has premium access (subscription OR grace period)
     /// Use this for all feature gating instead of `isSubscribed` directly
     var hasPremiumAccess: Bool {
-        isSubscribed || GracePeriodManager.shared.isInGracePeriod
+        (isSubscribed && !stickerPurchaseExpired) || GracePeriodManager.shared.isInGracePeriod
     }
 
     #if DEBUG
@@ -101,7 +108,7 @@ class SubscriptionManager: ObservableObject {
 
     // MARK: - Initialization
 
-    private init() {
+    private func start() {
         // Set initial subscription state from stored date WITHOUT triggering didSet side effects
         let storedProduct = UserDefaults.standard.string(forKey: "subscriptionProductID")
         if let storedProduct, JoodleProducts.lifetimeIDs.contains(storedProduct) {
@@ -245,6 +252,11 @@ class SubscriptionManager: ObservableObject {
 
     /// Updates isSubscribed based on the stored expiration date (no network call)
     private func updateSubscribedStateFromStoredDate() {
+        if stickerPurchase != nil {
+            if stickerPurchaseExpired { clearStickerPurchase() }
+            return
+        }
+
         // Lifetime users are always subscribed
         if let storedProductID, JoodleProducts.lifetimeIDs.contains(storedProductID) {
             if !isSubscribed {
@@ -267,6 +279,59 @@ class SubscriptionManager: ObservableObject {
                 isSubscribed = false
             }
         }
+    }
+
+    private var stickerPurchaseExpired: Bool {
+        guard let stickerPurchase, !stickerPurchase.inBillingGrace, let expiration = stickerPurchase.expirationDate else { return false }
+        return expiration <= Date()
+    }
+
+    func verifyStickerPurchase(_ read: () async -> StickerPurchase) async -> StickerPurchase {
+        let start = ContinuousClock.now
+        let result = await read()
+        guard !Task.isCancelled, start >= latestAccessRead else { return .unresolved }
+        switch result {
+        case .premium(let purchase):
+            publishStickerPurchase(purchase, readAt: start)
+        case .free:
+            latestAccessRead = start
+            clearStickerPurchase()
+        case .unresolved:
+            break
+        }
+        return result
+    }
+
+    func publishStickerPurchase(_ purchase: VerifiedStickerPurchase, readAt: ContinuousClock.Instant = .now) {
+        latestAccessRead = readAt
+        lastStickerChange = .now
+        guard !isSubscribed || stickerPurchase != nil else { return }
+        stickerPurchase = purchase
+        isSubscribed = true
+    }
+
+    func revokeStickerPurchase(_ transaction: some StickerEntitlement) {
+        guard VerifiedStickerPurchase.matches(transaction.productID),
+              transaction.revocationDate != nil || transaction.isUpgraded else { return }
+        latestAccessRead = .now
+        if transaction.id == stickerPurchase?.id { clearStickerPurchase() }
+    }
+
+    private func clearStickerPurchase() {
+        guard stickerPurchase != nil else { return }
+        lastStickerChange = .now
+        stickerPurchase = nil
+        isSubscribed = false
+    }
+
+    func refreshAccess(read: () async -> Void, apply: () -> Void) async {
+        let start = ContinuousClock.now
+        await read()
+        guard start >= lastStickerChange else { return }
+        latestAccessRead = max(latestAccessRead, start)
+        if stickerPurchase != nil { lastStickerChange = start }
+        stickerPurchase = nil
+        apply()
     }
 
     // MARK: - StoreKit Refresh
@@ -292,14 +357,17 @@ class SubscriptionManager: ObservableObject {
 
         let storeManager = StoreKitManager.shared
 
-        // Ensure products are loaded
-        if storeManager.products.isEmpty {
-            await storeManager.loadProducts()
+        await refreshAccess {
+            if storeManager.products.isEmpty {
+                await storeManager.loadProducts()
+            }
+            await storeManager.updatePurchasedProducts()
+        } apply: {
+            applySubscriptionStatus(storeManager)
         }
+    }
 
-        // Query StoreKit for current subscription status (only when online)
-        await storeManager.updatePurchasedProducts()
-
+    private func applySubscriptionStatus(_ storeManager: StoreKitManager) {
         // Update our stored state from StoreKit
         if storeManager.hasActiveSubscription {
             // Store the expiration date and product ID
@@ -377,6 +445,19 @@ class SubscriptionManager: ObservableObject {
     /// Local check - just compares current time with stored expiration date
     private func checkExpiration() {
         guard isSubscribed else { return }
+        if let stickerPurchase {
+            if stickerPurchaseExpired {
+                clearStickerPurchase()
+            } else if stickerPurchase.inBillingGrace {
+                Task {
+                    guard self.stickerPurchase == stickerPurchase else { return }
+                    let read = latestAccessRead
+                    let result = await verifyStickerPurchase { await StickerPurchase.verify() }
+                    if result == .unresolved, latestAccessRead == read { clearStickerPurchase() }
+                }
+            }
+            return
+        }
         // Lifetime users never expire
         guard !isLifetimeUser else { return }
 

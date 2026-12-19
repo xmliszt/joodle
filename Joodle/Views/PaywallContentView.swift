@@ -325,7 +325,11 @@ struct PaywallContentView: View {
   @StateObject private var subscriptionManager = SubscriptionManager.shared
   @StateObject private var ltoManager = LimitedTimeOfferManager.shared
 
-  @State private var selectedProductID: String?
+  private var selectedProductID: String? {
+    get { actions.selectedProductID }
+    nonmutating set { actions.selectedProductID = newValue }
+  }
+
   @State private var actions: PaywallActions
   @State private var redemptionID: UUID?
 
@@ -390,11 +394,13 @@ struct PaywallContentView: View {
       if configuration.verifyStickerPurchase != nil { actions.dismiss() }
     }
     .onChange(of: storeManager.products) { _, newProducts in
+      if configuration.verifyStickerPurchase != nil, stickerSelection == nil { actions.invalidateSlide() }
       if selectedProductID == nil, !newProducts.isEmpty {
         selectedProductID = displayedLifetimeProduct?.id ?? storeManager.yearlyProduct?.id
       }
     }
     .onChange(of: ltoManager.isActive) { _, active in
+      actions.promotionChanged(active: active)
       // The window can lapse while the sheet is open — hand the selection
       // back to the full-price SKU so the expired promo can't be bought.
       if !active, selectedProductID == JoodleProducts.lifetimePromo {
@@ -885,7 +891,7 @@ struct PaywallContentView: View {
   private func prepareSlide() -> () -> Void {
     guard configuration.verifyStickerPurchase != nil else { return handleSlideComplete }
     guard let id = stickerSelection, let product = storeManager.products.first(where: { $0.id == id }),
-          let request = actions.reserve() else { return {} }
+          let request = actions.reserveSlide(id) else { return {} }
     return { handlePurchase(product, request: request) }
   }
 
@@ -987,15 +993,18 @@ struct PaywallContentView: View {
     Task {
       await actions.purchase(configuration, request: request, productID: product.id,
                              selection: { stickerSelection }, active: storeManager.hasActiveSubscription) {
-        await buy(product)
+        await buy(product, request: request)
       }
     }
   }
 
-  private func buy(_ product: Product) async -> Bool {
+  private func buy(_ product: Product, request: UUID?) async -> Bool {
     do {
       let transaction = try await storeManager.purchase(
-        product, paywallSource: configuration.paywallSource, stickerPurchase: configuration.verifyStickerPurchase != nil
+        product, paywallSource: configuration.paywallSource,
+        stickerRequest: request.map { id in
+          { actions.beginPurchase(id, productID: product.id, selection: stickerSelection) }
+        }
       )
       guard !Task.isCancelled else { return false }
 
@@ -1008,6 +1017,8 @@ struct PaywallContentView: View {
         errorMessage = String(localized: "Purchase could not be completed. It may be pending approval or was cancelled. Please check your subscription status from \"Settings > [Your Name] > Subscriptions\"")
         showError = true
       }
+    } catch is CancellationError where request != nil {
+      return false
     } catch {
       guard !Task.isCancelled else { return false }
       if let storeKitError = error as? StoreKitError {

@@ -152,7 +152,7 @@ struct StickerPreview: View {
   @State private var animation = StickerAnimationPreview()
   @State private var previewVisible = false
   @State private var showingBook = false
-  @State private var showingPaywall = false
+  @State private var paywall: PaywallActions?
   @State private var frame: UIImage?
   @State private var unreadable = false
   @State private var insertion = StickerInsertion()
@@ -162,7 +162,7 @@ struct StickerPreview: View {
   @State private var track = StickerCarousel()
   @State private var contents = StickerContents()
 
-  private var visible: Bool { previewVisible && !showingBook && !showingPaywall && scenePhase == .active }
+  private var visible: Bool { previewVisible && !showingBook && paywall == nil && scenePhase == .active }
   private var active: Bool { visible && insertion.addition == nil }
   private var editing: Bool { active && insertion.phase == .editing && insertion.verificationID == nil }
   private var cueVisible: Bool { previews != nil && editing && !hasLifted && !insertion.failed && !track.dragging }
@@ -242,7 +242,12 @@ struct StickerPreview: View {
     }
     .background(StickerSurface(pack: true))
     .fullScreenCover(isPresented: $showingBook) { StickerSettingsView() }
-    .sheet(isPresented: $showingPaywall) { StandalonePaywallView.stickerLimit }
+    .sheet(item: Binding(get: { paywall }, set: { next in
+      paywall?.dismiss()
+      paywall = next
+    })) { actions in
+      StandalonePaywallView.stickerLimit(actions: actions)
+    }
     .onAppear { previewVisible = true }
     .onDisappear { previewVisible = false; cancel() }
     .onChange(of: scenePhase) {
@@ -641,7 +646,7 @@ struct StickerPreview: View {
     var next = insertion
     next.save(request, trigger: trigger, image: image, strokeCount: previews.strokeCount,
               store: { try StickerCollection() }, trialEnd: { GracePeriodManager.shared.gracePeriodExpirationDate },
-              onLimit: { showingPaywall = true })
+              onLimit: { paywall = PaywallActions() })
     if let saved = next.addition {
       contents.didSave(loaded: loaded)
       animation.enabled = snapshot.ready

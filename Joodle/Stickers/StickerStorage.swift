@@ -15,12 +15,53 @@ extension SavedSticker {
 }
 
 protocol StickerEntitlement {
+  var id: UInt64 { get }
   var productID: String { get }
+  var expirationDate: Date? { get }
+  var stickerOfferType: Transaction.OfferType? { get }
+  var stickerPaymentMode: Transaction.Offer.PaymentMode? { get }
+  var stickerOfferID: String? { get }
   var revocationDate: Date? { get }
   var isUpgraded: Bool { get }
 }
 
-extension Transaction: StickerEntitlement {}
+extension Transaction: StickerEntitlement {
+  var stickerOfferType: OfferType? { offer?.type }
+  var stickerPaymentMode: Offer.PaymentMode? { offer?.paymentMode }
+  var stickerOfferID: String? { offer?.id }
+}
+
+struct VerifiedStickerPurchase: Equatable, Sendable {
+  let id: UInt64
+  let productID: String
+  let expirationDate: Date?
+  let inBillingGrace: Bool
+  let isTrial: Bool
+  let isOfferCode: Bool
+  let offerCodeID: String?
+
+  private init(_ transaction: some StickerEntitlement) {
+    id = transaction.id
+    productID = transaction.productID
+    expirationDate = JoodleProducts.lifetimeIDs.contains(productID) ? nil : transaction.expirationDate
+    inBillingGrace = expirationDate.map { $0 <= Date() } ?? false
+    isTrial = transaction.stickerOfferType == .introductory && transaction.stickerPaymentMode == .freeTrial
+    isOfferCode = transaction.stickerOfferType == .code
+    offerCodeID = isOfferCode ? transaction.stickerOfferID : nil
+  }
+
+  static func matches(_ id: String) -> Bool {
+    id == JoodleProducts.monthly || id == JoodleProducts.yearly || JoodleProducts.lifetimeIDs.contains(id)
+  }
+
+  static func verified<Entry: StickerEntitlement>(_ result: VerificationResult<Entry>) -> Self? {
+    guard case .verified(let transaction) = result, matches(transaction.productID),
+          transaction.revocationDate == nil, !transaction.isUpgraded,
+          JoodleProducts.lifetimeIDs.contains(transaction.productID) || transaction.expirationDate != nil
+    else { return nil }
+    return Self(transaction)
+  }
+}
 
 enum StickerAccess: Sendable {
   case premium, free, unresolved
@@ -33,7 +74,7 @@ enum StickerAccess: Sendable {
 }
 
 enum StickerPurchase: Sendable, Equatable {
-  case premium(String), free, unresolved
+  case premium(VerifiedStickerPurchase), free, unresolved
 
   var access: StickerAccess {
     switch self {
@@ -45,22 +86,18 @@ enum StickerPurchase: Sendable, Equatable {
 
   static func read<Entries: AsyncSequence, Entry: StickerEntitlement>(_ entries: Entries, preferLifetime: Bool = false) async -> Self
     where Entries.Element == VerificationResult<Entry> {
-    func relevant(_ transaction: Entry) -> Bool {
-      let id = transaction.productID
-      return id == JoodleProducts.monthly || id == JoodleProducts.yearly || JoodleProducts.lifetimeIDs.contains(id)
-    }
     var access = Self.free
     do {
       for try await result in entries {
         guard !Task.isCancelled else { return .unresolved }
         switch result {
-        case .verified(let transaction):
-          if relevant(transaction), transaction.revocationDate == nil, !transaction.isUpgraded {
-            access = .premium(transaction.productID)
-            if !preferLifetime || JoodleProducts.lifetimeIDs.contains(transaction.productID) { return access }
+        case .verified:
+          if let purchase = VerifiedStickerPurchase.verified(result) {
+            access = .premium(purchase)
+            if !preferLifetime || JoodleProducts.lifetimeIDs.contains(purchase.productID) { return access }
           }
         case .unverified(let transaction, _):
-          if relevant(transaction), access == .free { access = .unresolved }
+          if VerifiedStickerPurchase.matches(transaction.productID), access == .free { access = .unresolved }
         }
       }
     } catch {
