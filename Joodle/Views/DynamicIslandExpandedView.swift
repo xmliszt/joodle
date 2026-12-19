@@ -542,7 +542,7 @@ struct DynamicIslandExpandedView<Content: View>: View {
     // backdrop-tap dismiss is off: the container still needs to absorb taps in
     // the backdrop region (so they don't fall through to the view behind) and
     // to keep its own content — the canvas and its buttons — interactive.
-    .allowsHitTesting(isExpanded)
+    .allowsHitTesting(isExpanded && !hidden)
     .animation(isExpanded ? DIConfig.expandSpring : DIConfig.collapseSpring, value: isExpanded)
     .onTapGesture {
       onBackdropTap?()
@@ -554,9 +554,8 @@ struct DynamicIslandExpandedView<Content: View>: View {
     }
     // Hide status bar when expanded
     .statusBarHidden(isExpanded && hidesStatusBarWhenExpanded)
-    .if(self.hidden) { view in
-      view.hidden()
-    }
+    .opacity(hidden ? 0 : 1)
+    .accessibilityHidden(hidden)
   }
 }
 

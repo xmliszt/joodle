@@ -139,15 +139,12 @@ class WidgetHelper {
       return
     }
 
-    // For lifetime users, use .distantFuture so the widget always has a concrete
-    // expiration date to check against, avoiding any nil-expiration edge cases.
-    let expirationDate: Date? = SubscriptionManager.shared.isLifetimeUser
-      ? .distantFuture
-      : SubscriptionManager.shared.subscriptionExpirationDate
-
-    let status = WidgetSubscriptionStatus(
-      hasPremiumAccess: SubscriptionManager.shared.hasPremiumAccess,
-      expirationDate: expirationDate
+    let subscription = SubscriptionManager.shared
+    let grace = GracePeriodManager.shared
+    let status = Self.subscriptionStatus(
+      paid: subscription.isSubscribed, lifetime: subscription.isLifetimeUser,
+      paidEnd: subscription.subscriptionExpirationDate,
+      trialEnd: grace.isInGracePeriod ? grace.gracePeriodExpirationDate : nil
     )
 
     do {
@@ -162,6 +159,13 @@ class WidgetHelper {
     } catch {
       print("Failed to encode subscription status: \(error)")
     }
+  }
+
+  static func subscriptionStatus(paid: Bool, lifetime: Bool, paidEnd: Date?, trialEnd: Date?) -> WidgetSubscriptionStatus {
+    WidgetSubscriptionStatus(
+      hasPremiumAccess: lifetime || paid || trialEnd != nil,
+      expirationDate: lifetime ? .distantFuture : paid ? paidEnd : trialEnd
+    )
   }
 
   /// Load subscription status (for widget extension use)

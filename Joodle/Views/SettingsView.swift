@@ -231,7 +231,13 @@ struct SettingsView: View {
   @State private var showTrialStatus = false
   @State private var showLimitedTimeOffer = false
   @ObservedObject private var grace = GracePeriodManager.shared
-  @Environment(\.trialTracePhoto) private var trialTracePhoto
+  @State private var presenter = UUID()
+  private func presentTrial(_ invitation: TrialInvitation) {
+    guard TrialOfferManager.shared.canPresent(invitation),
+          LaunchModalCoordinator.shared.take(.trialClaim(presenter)) else { return }
+    trialInvitation = invitation
+  }
+
   @State private var trialInvitation: TrialInvitation?
   @State private var currentJoodleCount: Int = 0
 
@@ -396,9 +402,9 @@ struct SettingsView: View {
         .presentationDetents([.large])
     }
     .sheet(item: $trialInvitation, onDismiss: {
-      if trialTracePhoto?.wrappedValue != nil { dismiss() }
+      trialOfferManager.handleClaimSheetDismissed(presenter: presenter)
     }) { invitation in
-      TrialClaimPaywallView(invitation: invitation)
+      TrialClaimPaywallView(invitation: invitation, presenter: presenter)
         .presentationDetents([.large])
     }
     .navigationDestination(isPresented: $showSubscriptions) {
@@ -500,14 +506,14 @@ struct SettingsView: View {
       // is running. The claim window and the 50%-off offer are mutually
       // exclusive funnel phases, so at most one banner renders here.
       if trialOfferManager.canClaimEarly {
-        Button("Start Free Trial") { trialInvitation = .settings }
+        Button("Start Free Trial") { presentTrial(.settings) }
           .foregroundStyle(Color.appAccent)
       } else if case .claimWindow(let end) = trialOfferManager.phase {
         LimitedTimeOfferBanner(
           icon: "crown.fill",
           headline: String(localized: "Your 7 free days are waiting"),
           endDate: end,
-          onTap: { trialInvitation = .banner }
+          onTap: { presentTrial(.banner) }
         )
       } else if ltoManager.isActive, let endDate = ltoManager.endDate {
         LimitedTimeOfferBanner(
@@ -2870,10 +2876,7 @@ struct DebugDataSeederView: View {
           }
 
           Button {
-            GracePeriodManager.shared.resetGracePeriod()
-            TrialOfferManager.shared.resetFunnelState()
-            UserDefaults.standard.removeObject(forKey: "isRevisitFromSettings")
-            hasCompletedOnboarding = false
+            TrialOfferManager.shared.restartOnboarding()
             dismiss()
           } label: {
             Label("Restart Onboarding (fresh first-run)", systemImage: "arrow.counterclockwise.circle")
@@ -2912,7 +2915,7 @@ struct DebugDataSeederView: View {
         } header: {
           Text("Paywall & Onboarding")
         } footer: {
-          Text("Restart Onboarding wipes the trial + claim-funnel state and replays the first-time flow including the paywall step. Trial simulations set the trial clock — return to Settings to see the banner/sheet; relaunch to see the post-trial sheet. \"Send Trial Reminder Now\" fires the day-5 reminder notification in 5s — background the app to see it on the lock screen.")
+          Text("Restart Onboarding wipes the trial + claim-funnel state and replays the first-time flow with the calendar invitation. Trial simulations set the trial clock — return to Settings to see the banner/sheet; relaunch to see the post-trial sheet. \"Send Trial Reminder Now\" fires the day-5 reminder notification in 5s — background the app to see it on the lock screen.")
         }
 
         // MARK: Danger Zone

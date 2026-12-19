@@ -4,14 +4,63 @@
 //
 import PhotosUI
 import SwiftUI
+import SwiftData
 
 extension EnvironmentValues {
-  @Entry var trialTracePhoto: Binding<UIImage?>? = nil
+  @Entry var trialTraceTarget: TrialTraceTarget? = nil
+  @Entry var trialTraceRequest: Binding<TrialTraceRequest?>? = nil
+}
+
+struct TrialTraceRequest {
+  let id = UUID()
+  let target: TrialTraceTarget
+  let result: AutoTraceResult
+
+  static func prepare(image: UIImage, target: TrialTraceTarget, detail: AutoTraceDetail) async -> Self? {
+    let outcome = await AutoTraceEngine.trace(AutoTraceRequest(
+      image: image, zoom: 1, rotation: .zero, offset: .zero, detail: detail))
+    guard !Task.isCancelled, !outcome.strokes.isEmpty else { return nil }
+    return Self(target: target, result: AutoTraceResult(strokes: outcome.strokes, detail: detail))
+  }
+}
+
+struct TrialTraceTarget: Equatable {
+  let scene: UUID
+  let date: CalendarDate
+  let entryID: PersistentIdentifier?
+  let doodles: [UUID]
+  var index: Int { doodles.count }
+
+  init?(scene: UUID, date: CalendarDate?, year: Int, entry: DayEntry?) {
+    guard let date, date.year == year, entry?.canAddDoodle != false,
+          entry == nil || (entry?.dateString == date.dateString && entry?.isDeleted == false) else { return nil }
+    self.scene = scene
+    self.date = date
+    entryID = entry?.persistentModelID
+    doodles = entry?.doodles.map(\.id) ?? []
+  }
+
+  func matches(_ slot: DayEntry.DrawingSlot) -> Bool {
+    slot.date == date && slot.entryID == entryID && slot.index == index && slot.data == nil
+  }
+
+  func isAvailable(in context: ModelContext) -> Bool {
+    guard let matches = try? DayEntry.records(on: date, in: ModelContext(context.container)),
+          matches.count <= 1 else { return false }
+    return self == Self(scene: scene, date: date, year: date.year, entry: matches.first)
+  }
 }
 
 struct TrialClaimPaywallView: View {
   let invitation: TrialInvitation
-  @Environment(\.trialTracePhoto) private var trialTracePhoto
+  let presenter: UUID
+  var canShow: () -> Bool = { true }
+  @Environment(\.modelContext) private var modelContext
+  @Environment(\.scenePhase) private var scenePhase
+  @Environment(\.trialTraceTarget) private var target
+  @Environment(\.trialTraceRequest) private var trialTraceRequest
+  @State private var pickedTarget: TrialTraceTarget?
+  @ObservedObject private var modals = LaunchModalCoordinator.shared
   @ObservedObject private var subscription = SubscriptionManager.shared
   @State private var presented = false
   @State private var buying = false
@@ -19,6 +68,8 @@ struct TrialClaimPaywallView: View {
   @State private var pickingPhoto = false
   @State private var photo: PhotosPickerItem?
   @State private var photoFailed = false
+  @State private var imageToTrace: UIImage?
+  @State private var traceFailed = false
 
   @Environment(\.dismiss) private var dismiss
   @StateObject private var trialOfferManager = TrialOfferManager.shared
@@ -26,6 +77,12 @@ struct TrialClaimPaywallView: View {
 
   /// Flips the view from offer to celebration once the claim lands.
   @State private var claimed = false
+
+  private var ownsSheet: Bool { modals.owner == .trialClaim(presenter) }
+
+  private var validOffer: Bool {
+    ownsSheet && trialOfferManager.canPresent(invitation) && !subscription.isSubscribed
+  }
 
   var body: some View {
     ZStack {
@@ -44,16 +101,30 @@ struct TrialClaimPaywallView: View {
     .postHogScreenView("Trial Claim Paywall")
     .onAppear {
       guard !presented else { return }
+      guard scenePhase == .active, validOffer, canShow(),
+            modals.registerClaim(invitation, presenter: presenter) else {
+        dismiss()
+        return
+      }
       presented = true
       trialOfferManager.markPresented(invitation)
     }
-    .onDisappear {
-      if presented && !buying && !claimed {
-        trialOfferManager.handleClaimSheetDismissed(invitation)
+    .onChange(of: ownsSheet) { _, owns in
+      if !owns { dismiss() }
+    }
+    .onChange(of: validOffer) { _, valid in
+      if !valid && !claimed && !buying { dismiss() }
+    }
+    .onChange(of: target) { _, current in
+      if current != pickedTarget {
+        pickedTarget = nil
+        photo = nil
+        imageToTrace = nil
+        choosingPhoto = false
       }
     }
     .sheet(isPresented: $buying, onDismiss: {
-      if subscription.isSubscribed { dismiss() }
+      if !validOffer { dismiss() }
     }) {
       StandalonePaywallView(source: "early_invite_buy")
     }
@@ -70,18 +141,43 @@ struct TrialClaimPaywallView: View {
       guard !Task.isCancelled else { return }
       trace(image)
     }
+    .task(id: imageToTrace) {
+      guard let imageToTrace, let pickedTarget else { return }
+      let request = await TrialTraceRequest.prepare(
+        image: imageToTrace, target: pickedTarget, detail: UserPreferences.shared.autoTraceDefaultDetail)
+      guard !Task.isCancelled else { return }
+      self.imageToTrace = nil
+      guard ownsSheet, claimed, self.pickedTarget == pickedTarget, target == pickedTarget,
+            subscription.hasPremiumAccess, pickedTarget.isAvailable(in: modelContext) else {
+        dismiss()
+        return
+      }
+      guard let request else {
+        traceFailed = true
+        return
+      }
+      trialTraceRequest?.wrappedValue = request
+      dismiss()
+    }
+    .alert("Nothing to Trace", isPresented: $traceFailed) {
+      Button("OK") { photo = nil }
+    }
     .alert("Unable to load photo", isPresented: $photoFailed) {
       Button("OK") { photo = nil }
     }
   }
 
   private func trace(_ image: UIImage?) {
+    guard let pickedTarget, target == pickedTarget, ownsSheet, claimed,
+          subscription.hasPremiumAccess, pickedTarget.isAvailable(in: modelContext) else {
+      dismiss()
+      return
+    }
     guard let image else {
       photoFailed = true
       return
     }
-    trialTracePhoto?.wrappedValue = image
-    dismiss()
+    imageToTrace = image
   }
 
   // MARK: - Offer
@@ -214,14 +310,25 @@ struct TrialClaimPaywallView: View {
       badge: gracePeriodManager.gracePeriodExpirationDate.map {
         Text("Pro until \($0, format: .dateTime.day().month())")
       },
-      onTryAutoTrace: trialTracePhoto == nil || !trialOfferManager.usesFirstSessionTrial
-        ? nil : { choosingPhoto = true },
-      onContinue: { dismiss() }
+      onTryAutoTrace: imageToTrace != nil || target == nil || trialTraceRequest == nil || !trialOfferManager.usesFirstSessionTrial
+        ? nil : {
+          pickedTarget = target
+          choosingPhoto = true
+        },
+      onContinue: {
+        pickedTarget = nil
+        photo = nil
+        imageToTrace = nil
+        dismiss()
+      }
     )
+    .overlay(alignment: .top) {
+      if imageToTrace != nil { ProgressView().padding() }
+    }
   }
 
   private func claim() {
-    guard !claimed else { return }
+    guard !claimed, presented, validOffer else { return }
     guard trialOfferManager.claimTrial(from: invitation) else {
       dismiss()
       return
@@ -233,6 +340,6 @@ struct TrialClaimPaywallView: View {
 
 #if DEBUG
 #Preview("Offer") {
-  TrialClaimPaywallView(invitation: .calendar)
+  TrialClaimPaywallView(invitation: .calendar, presenter: UUID())
 }
 #endif

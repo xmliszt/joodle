@@ -15,7 +15,7 @@ struct OnboardingFlowView: View {
                 }
         }
         .tint(.primary) // Sets the back button color globally
-        .onAppear {
+        .onChange(of: ObjectIdentifier(modelContext), initial: true) { _, _ in
             viewModel.modelContext = modelContext
         }
         .onChange(of: viewModel.shouldDismiss) { _, shouldDismiss in
@@ -65,12 +65,9 @@ struct OnboardingFlowView: View {
 
 // MARK: - Pro Paywall Step
 
-/// Onboarding step that shows the purchasable Joodle Pro paywall.
-/// Buying advances as a Pro user; the muted "Skip" in the nav bar (level with
-/// the back button) skips to a free account with the 7-doodle allowance. No
-/// trial framing at this stage — the claimable 7-day trial is offered later,
-/// at the doodle limit.
 struct ProPaywallStepView: View {
+    @ObservedObject private var grace = GracePeriodManager.shared
+    @ObservedObject private var funnel = TrialOfferManager.shared
     @ObservedObject var viewModel: OnboardingViewModel
 
     var body: some View {
@@ -91,6 +88,9 @@ struct ProPaywallStepView: View {
         // window chrome so the status bar isn't left drawing dark glyphs on the
         // black background this step now has.
         .forcedWindowColorScheme(.dark)
+        .onChange(of: grace.isInGracePeriod || (!funnel.shouldOfferPurchaseDuringSetup && funnel.phase != .converted), initial: true) { _, skip in
+            if skip { viewModel.completeStep(.proPaywall) }
+        }
         .postHogScreenView("Onboarding Paywall")
         .onAppear {
             AnalyticsManager.shared.trackPaywallViewed(source: "onboarding_paywall")

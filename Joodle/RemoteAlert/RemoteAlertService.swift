@@ -103,6 +103,8 @@ final class RemoteAlertService: ObservableObject {
                 return
             }
 
+            guard !alert.opensProPaywall || TrialOfferManager.shared.phase != .trialActive else { return }
+
             // Show the alert
             print("📢 Remote alert: Showing alert '\(alert.id)'")
             currentAlert = alert
@@ -114,6 +116,10 @@ final class RemoteAlertService: ObservableObject {
             // Fail silently - remote alerts are non-critical
             print("📢 Remote alert fetch failed: \(error.localizedDescription)")
         }
+    }
+
+    func deferPurchaseAlertDuringTrial() {
+        if currentAlert?.opensProPaywall == true { currentAlert = nil }
     }
 
     // MARK: - Preference Checking

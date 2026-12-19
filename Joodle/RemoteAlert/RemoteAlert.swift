@@ -51,6 +51,11 @@ struct RemoteAlert: Codable, Identifiable, Equatable {
         self.locales = locales
     }
 
+    var opensProPaywall: Bool {
+        guard type == .promo, let action = primaryButton.url, let url = URL(string: action) else { return false }
+        return url.scheme?.lowercased() == "joodle" && url.host?.lowercased() == "paywall"
+    }
+
     // MARK: - Announcement Type
 
     /// The type of announcement, used to filter based on user preferences

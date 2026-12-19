@@ -585,10 +585,16 @@ struct JoodleApp: App {
                   .presentationDetents([.large])
               }
               .sheet(isPresented: $showLimitedTimeOffer, onDismiss: {
-                LimitedTimeOfferManager.shared.markCurrentCampaignSeen()
                 LaunchModalCoordinator.shared.release(.limitedTimeOffer)
               }) {
-                StandalonePaywallView(source: "lto_auto", context: .limitedTimeOffer)
+                StandalonePaywallView(source: "lto_auto", context: .limitedTimeOffer, onDisplay: {
+                  guard LaunchModalCoordinator.shared.owner == .limitedTimeOffer,
+                        LimitedTimeOfferManager.shared.shouldAutoPresent else {
+                    showLimitedTimeOffer = false
+                    return
+                  }
+                  LimitedTimeOfferManager.shared.markCurrentCampaignSeen()
+                })
                   .presentationDetents([.large])
               }
               .task {
@@ -608,7 +614,9 @@ struct JoodleApp: App {
                 guard !TrialOfferManager.shared.shouldPresentPostTrialSheet else { return }
                 guard LimitedTimeOfferManager.shared.shouldAutoPresent else { return }
                 try? await Task.sleep(for: .milliseconds(400))
-                guard !showPaywallFromWidget,
+                guard !Task.isCancelled, !showPaywallFromWidget,
+                      !TrialOfferManager.shared.shouldPresentPostTrialSheet,
+                      LimitedTimeOfferManager.shared.shouldAutoPresent,
                       LaunchModalCoordinator.shared.take(.limitedTimeOffer) else { return }
                 showLimitedTimeOffer = true
               }

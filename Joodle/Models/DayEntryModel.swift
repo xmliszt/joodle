@@ -538,7 +538,7 @@ extension DayEntry {
     editing || matches.count < 2 ? [] : matches
   }
 
-  private static func records(on date: CalendarDate, in context: ModelContext) throws -> [DayEntry] {
+  static func records(on date: CalendarDate, in context: ModelContext) throws -> [DayEntry] {
     let key = date.dateString
     return try context.fetch(FetchDescriptor<DayEntry>(predicate: #Predicate { $0.dateString == key }))
   }

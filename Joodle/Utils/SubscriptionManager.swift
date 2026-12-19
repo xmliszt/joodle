@@ -691,20 +691,20 @@ class SubscriptionManager: ObservableObject {
     }
 
     func totalJoodleCount(from entries: [DayEntry]) -> Int {
-        return entries.filter { entry in
-            entry.drawingData != nil
-        }.count
+        entries.filter(Self.isDrawnDay).count
+    }
+
+    static func isDrawnDay(_ entry: DayEntry) -> Bool {
+        entry.drawingData != nil
+    }
+
+    static var drawnDays: FetchDescriptor<DayEntry> {
+        FetchDescriptor(predicate: #Predicate { $0.drawingData != nil }, sortBy: [SortDescriptor(\.dateString)])
     }
 
     func fetchTotalJoodleCount(in modelContext: ModelContext) -> Int {
-        let descriptor = FetchDescriptor<DayEntry>(
-            predicate: #Predicate { entry in
-                entry.drawingData != nil
-            }
-        )
-
         do {
-            let count = try modelContext.fetchCount(descriptor)
+            let count = try modelContext.fetchCount(Self.drawnDays)
             return count
         } catch {
             print("Error fetching Joodle count: \(error)")
@@ -724,24 +724,19 @@ class SubscriptionManager: ObservableObject {
         return await canCreateJoodleWithVerification(currentTotalCount: totalCount)
     }
 
+    static func canEditDay(_ entry: DayEntry, in days: [DayEntry], limit: Int) -> Bool {
+        guard let index = days.firstIndex(where: { $0.id == entry.id }) else { return true }
+        return index < limit
+    }
+
     func canEditJoodle(entry: DayEntry, in modelContext: ModelContext) -> Bool {
         if hasPremiumAccess {
             return true
         }
 
-        let descriptor = FetchDescriptor<DayEntry>(
-            predicate: #Predicate { entry in
-                entry.drawingData != nil
-            },
-            sortBy: [SortDescriptor(\.dateString, order: .forward)]
-        )
-
         do {
-            let allJoodles = try modelContext.fetch(descriptor)
-            guard let index = allJoodles.firstIndex(where: { $0.id == entry.id }) else {
-                return true
-            }
-            return index < Self.freeJoodlesAllowed
+            let allJoodles = try modelContext.fetch(Self.drawnDays)
+            return Self.canEditDay(entry, in: allJoodles, limit: Self.freeJoodlesAllowed)
         } catch {
             print("Error checking Joodle edit access: \(error)")
             return true

@@ -98,6 +98,7 @@ final class AnalyticsManager {
 
         // Trial Claim Funnel
         case firstDoodleOnCalendar = "first_doodle_on_calendar"
+        case paidAutoTraceCompleted = "paid_auto_trace_completed"
         case trialAutoTraceCompleted = "trial_auto_trace_completed"
         case trialOfferShown = "trial_offer_shown"
         case trialClaimed = "trial_claimed"

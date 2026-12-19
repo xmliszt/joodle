@@ -24,16 +24,29 @@ import Combine
 final class LaunchModalCoordinator: ObservableObject {
   static let shared = LaunchModalCoordinator()
 
-  enum Modal: String {
+  enum Modal: Equatable {
     case changelog
     case limitedTimeOffer
-    case postTrial
-    case trialClaim
+    case postTrial(UUID)
+    case trialClaim(UUID)
     case widgetPaywall
   }
 
   /// Which modal owns the launch; nil when the slot is free.
   @Published private(set) var owner: Modal?
+  private var displayedClaim: TrialInvitation?
+
+  func registerClaim(_ invitation: TrialInvitation, presenter: UUID) -> Bool {
+    guard owner == .trialClaim(presenter), displayedClaim == nil else { return false }
+    displayedClaim = invitation
+    return true
+  }
+
+  func dismissClaim(presenter: UUID) -> TrialInvitation? {
+    guard owner == .trialClaim(presenter) else { return nil }
+    defer { release(.trialClaim(presenter)) }
+    return displayedClaim
+  }
 
   /// True once the changelog has either taken the slot or given up on it.
   @Published private(set) var changelogSettled = false
@@ -56,6 +69,7 @@ final class LaunchModalCoordinator: ObservableObject {
   /// Holders must re-check `owner` immediately before presenting so a modal that
   /// reserved the slot earlier doesn't present after being displaced.
   func takeOverriding(_ modal: Modal) {
+    displayedClaim = nil
     owner = modal
   }
 
@@ -64,6 +78,7 @@ final class LaunchModalCoordinator: ObservableObject {
   /// it next.
   func release(_ modal: Modal) {
     guard owner == modal else { return }
+    displayedClaim = nil
     owner = nil
   }
 
@@ -96,6 +111,7 @@ final class LaunchModalCoordinator: ObservableObject {
   /// Clears the launch state so a debug scenario can be replayed without a
   /// relaunch.
   func resetForDebug() {
+    displayedClaim = nil
     owner = nil
     changelogSettled = false
   }

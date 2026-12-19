@@ -11,6 +11,7 @@ import StoreKit
 struct StandalonePaywallView: View {
     let source: String
     var context: PaywallContext = .expired
+    var onDisplay: (() -> Void)?
     var verifyStickerPurchase: PaywallConfiguration.StickerVerification?
 
     static func stickerLimit(actions: PaywallActions) -> Self {
@@ -56,6 +57,7 @@ struct StandalonePaywallView: View {
                         onContinueFree: nil,
                         onRestoreComplete: complete
                     ), actions: actions)
+                    .onAppear { onDisplay?() }
                 }
             }
             .toolbar {
@@ -103,10 +105,7 @@ struct StandalonePaywallView: View {
                 break
             }
 
-            // The offer sheet stays for grace-period trial users — the trial
-            // shouldn't block buying the discounted plan early. Only a real
-            // purchase (subscription or lifetime) makes it pointless.
-            if context == .limitedTimeOffer, subscriptionManager.isSubscribed {
+            if context == .limitedTimeOffer, !ltoManager.isActive {
                 dismiss()
                 return
             }

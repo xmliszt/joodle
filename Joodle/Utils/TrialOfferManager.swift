@@ -56,7 +56,7 @@ enum FunnelDebugScenario: String, CaseIterable, Identifiable {
 
   var title: String {
     switch self {
-    case .freshNewInstall: return "Fresh new install (dormant)"
+    case .freshNewInstall: return "Fresh new install"
     case .atDoodleLimit: return "At doodle limit → claim offer due"
     case .claimWindowActive: return "Claim window running (12h left)"
     case .claimWindowExpired: return "Claim window expired (offer lost)"
@@ -72,7 +72,7 @@ enum FunnelDebugScenario: String, CaseIterable, Identifiable {
   var hint: String {
     switch self {
     case .freshNewInstall:
-      return "New cohort, 7-doodle limit, nothing offered. Draw doodles to walk the funnel naturally."
+      return "Restart onboarding to try the first-calendar invitation. Existing drawings stay intact."
     case .atDoodleLimit:
       return "Free limit set to your current doodle count (min 1). Relaunch to auto-present the claim paywall; the canvas gate and Settings routes offer the claim too."
     case .claimWindowActive:
@@ -149,9 +149,6 @@ final class TrialOfferManager: ObservableObject {
 
   // MARK: - Constants
 
-  /// How long the user has to claim the free trial after first dismissing the
-  /// claim paywall. 72h ≈ 2–3 daily sessions of banner exposure — a 24h window
-  /// would often lapse before a once-a-day doodler's next open.
   static let claimWindowDuration: TimeInterval = 72 * 60 * 60
 
   // MARK: - Storage Keys
@@ -162,6 +159,8 @@ final class TrialOfferManager: ObservableObject {
   private nonisolated static let legacyInstallKey = "funnel_is_legacy_install"
   nonisolated static let freeJoodleLimitKey = "free_joodle_limit"
   nonisolated static let firstSessionKey = "first_session_trial"
+  private static let firstDrawingDateKey = "first_calendar_drawing_date"
+  private static let paidTraceCompletedKey = "paid_trace_completed"
   private nonisolated static let activatedKey = "first_doodle_on_calendar"
   private nonisolated static let invitedKey = "first_calendar_invited"
   private nonisolated static let traceCompletedKey = "trial_trace_completed"
@@ -279,6 +278,24 @@ final class TrialOfferManager: ObservableObject {
     usesFirstSessionTrial && UserDefaults.standard.bool(forKey: Self.activatedKey)
   }
 
+  var shouldOfferPurchaseDuringSetup: Bool {
+    !usesFirstSessionTrial && phase == .dormant && !offerAutoPresented && !postTrialSheetShown
+  }
+
+  var firstDrawingDate: String? {
+    UserDefaults.standard.string(forKey: Self.firstDrawingDateKey)
+  }
+
+  func finishedSetup(firstDrawing: CalendarDate?) {
+    guard usesFirstSessionTrial, !activated, firstDrawingDate == nil else { return }
+    if let firstDrawing {
+      UserDefaults.standard.set(firstDrawing.dateString, forKey: Self.firstDrawingDateKey)
+    } else {
+      UserDefaults.standard.set(false, forKey: Self.firstSessionKey)
+    }
+    bumpState()
+  }
+
   var needsActivation: Bool { usesFirstSessionTrial && !activated && phase == .dormant }
 
   var canClaimEarly: Bool { activated && phase == .dormant && !offerAutoPresented }
@@ -286,19 +303,25 @@ final class TrialOfferManager: ObservableObject {
   func calendarDidShowDoodle() {
     guard usesFirstSessionTrial, !activated, phase == .dormant else { return }
     UserDefaults.standard.set(true, forKey: Self.activatedKey)
-    cloudStore.set(true, forKey: Self.activatedKey)
-    cloudStore.set(Int64(SubscriptionManager.freeJoodlesAllowed), forKey: Self.freeJoodleLimitKey)
-    cloudStore.synchronize()
     AnalyticsManager.shared.track(.firstDoodleOnCalendar)
     bumpState()
   }
 
+  nonisolated static func traceEvent(phase: TrialFunnelPhase, claimed: Bool) -> AnalyticsManager.Event? {
+    switch phase {
+    case .converted: .paidAutoTraceCompleted
+    case .trialActive where claimed: .trialAutoTraceCompleted
+    default: nil
+    }
+  }
+
   func recordCompletedTrace() {
-    guard phase == .trialActive, isTrialClaimed,
-          !UserDefaults.standard.bool(forKey: Self.traceCompletedKey) else { return }
-    UserDefaults.standard.set(true, forKey: Self.traceCompletedKey)
-    cloudStore.set(true, forKey: Self.traceCompletedKey)
-    AnalyticsManager.shared.track(.trialAutoTraceCompleted)
+    guard let event = Self.traceEvent(phase: phase, claimed: isTrialClaimed) else { return }
+    let key = event == .paidAutoTraceCompleted ? Self.paidTraceCompletedKey : Self.traceCompletedKey
+    guard !UserDefaults.standard.bool(forKey: key) else { return }
+    UserDefaults.standard.set(true, forKey: key)
+    cloudStore.set(true, forKey: key)
+    AnalyticsManager.shared.track(event)
   }
 
   var isLegacyInstall: Bool {
@@ -386,9 +409,14 @@ final class TrialOfferManager: ObservableObject {
       invited: UserDefaults.standard.bool(forKey: Self.invitedKey), limitShown: offerAutoPresented)
   }
 
+  func canPresent(_ invitation: TrialInvitation) -> Bool {
+    invitation.isEarly ? canClaimEarly : isClaimOfferAvailable
+  }
+
   func markPresented(_ invitation: TrialInvitation) {
     if invitation.isEarly {
       UserDefaults.standard.set(true, forKey: Self.invitedKey)
+      cloudStore.set(true, forKey: Self.activatedKey)
       cloudStore.set(true, forKey: Self.invitedKey)
       cloudStore.synchronize()
     } else {
@@ -418,7 +446,7 @@ final class TrialOfferManager: ObservableObject {
   // MARK: - Actions
 
   func claimTrial(from invitation: TrialInvitation) -> Bool {
-    guard !isTrialClaimed, isClaimOfferAvailable || (invitation.isEarly && canClaimEarly) else { return false }
+    guard !isTrialClaimed, canPresent(invitation) else { return false }
     GracePeriodManager.shared.claimTrial()
     windowExpiryTimer?.invalidate()
     AnalyticsManager.shared.track(.trialClaimed, properties: [.source: invitation.rawValue])
@@ -427,8 +455,9 @@ final class TrialOfferManager: ObservableObject {
     return true
   }
 
-  func handleClaimSheetDismissed(_ invitation: TrialInvitation) {
-    guard !isTrialClaimed, phase != .converted else { return }
+  func handleClaimSheetDismissed(presenter: UUID) {
+    guard let invitation = LaunchModalCoordinator.shared.dismissClaim(presenter: presenter),
+          canPresent(invitation) else { return }
     AnalyticsManager.shared.track(.trialOfferDismissed, properties: [.source: invitation.rawValue])
     guard invitation.startsCountdown(in: phase) else { return }
     claimWindowEnd = Date().addingTimeInterval(Self.claimWindowDuration)
@@ -475,16 +504,27 @@ final class TrialOfferManager: ObservableObject {
   /// Cross-device / reinstall reconciliation. Earliest window end wins (a
   /// reinstall can't restart the countdown); a higher cloud free limit wins
   /// (a legacy user reinstalling before KVS syncs must get 30 back, never 7).
+  nonisolated static func reconcileCohort(defaults: UserDefaults, remote: [String: Any]) {
+    if remote[invitedKey] as? Bool == true && remote[activatedKey] as? Bool == true {
+      if !defaults.bool(forKey: legacyInstallKey) && defaults.object(forKey: firstSessionKey) != nil {
+        defaults.set(true, forKey: firstSessionKey)
+        defaults.set(true, forKey: activatedKey)
+        defaults.set(true, forKey: invitedKey)
+      }
+    } else if !isFirstSessionInstall(local: [:], remote: remote) {
+      defaults.set(false, forKey: firstSessionKey)
+    }
+    if let end = remote[claimWindowEndKey] as? Date {
+      let local = defaults.object(forKey: claimWindowEndKey) as? Date
+      if end < (local ?? .distantFuture) { defaults.set(end, forKey: claimWindowEndKey) }
+    }
+    for key in [postTrialSheetShownKey, offerAutoPresentedKey, invitedKey] where remote[key] as? Bool == true {
+      defaults.set(true, forKey: key)
+    }
+  }
+
   private func reconcileWithCloud() {
     let defaults = UserDefaults.standard
-
-    if let cloudEnd = cloudStore.object(forKey: Self.claimWindowEndKey) as? Date {
-      let localEnd = defaults.object(forKey: Self.claimWindowEndKey) as? Date
-      let earliest = min(localEnd ?? .distantFuture, cloudEnd)
-      if localEnd != earliest {
-        defaults.set(earliest, forKey: Self.claimWindowEndKey)
-      }
-    }
 
     let cloudLimit = Int(cloudStore.longLong(forKey: Self.freeJoodleLimitKey))
     if cloudLimit > defaults.integer(forKey: Self.freeJoodleLimitKey) {
@@ -500,16 +540,8 @@ final class TrialOfferManager: ObservableObject {
       defaults.set(max(SubscriptionManager.legacyFreeJoodlesAllowed, SubscriptionManager.freeJoodlesAllowed),
                    forKey: Self.freeJoodleLimitKey)
     }
-    if cloudStore.bool(forKey: Self.activatedKey), !isLegacyInstall,
-       defaults.object(forKey: Self.firstSessionKey) != nil {
-      defaults.set(true, forKey: Self.firstSessionKey)
-      defaults.set(true, forKey: Self.activatedKey)
-    } else if !activated && (cloudLimit > 0 || cloudStore.object(forKey: "claimed_trial_start_date") != nil
-      || claimWindowEnd != nil || cloudStore.bool(forKey: Self.offerAutoPresentedKey)
-      || cloudStore.bool(forKey: Self.postTrialSheetShownKey)) {
-      defaults.removeObject(forKey: Self.firstSessionKey)
-    }
-    for key in [Self.postTrialSheetShownKey, Self.offerAutoPresentedKey, Self.invitedKey, Self.traceCompletedKey] {
+    Self.reconcileCohort(defaults: defaults, remote: cloudStore.dictionaryRepresentation)
+    for key in [Self.paidTraceCompletedKey, Self.postTrialSheetShownKey, Self.offerAutoPresentedKey, Self.invitedKey, Self.traceCompletedKey] {
       if cloudStore.bool(forKey: key) {
         defaults.set(true, forKey: key)
       } else if defaults.bool(forKey: key) {
@@ -525,7 +557,8 @@ final class TrialOfferManager: ObservableObject {
   func resetFunnelState() {
     guard AppEnvironment.isActuallyNonProduction else { return }
     let defaults = UserDefaults.standard
-    for key in [Self.activatedKey, Self.invitedKey, Self.traceCompletedKey, Self.claimWindowEndKey, Self.offerAutoPresentedKey, Self.postTrialSheetShownKey] {
+    defaults.removeObject(forKey: Self.firstDrawingDateKey)
+    for key in [Self.paidTraceCompletedKey, Self.activatedKey, Self.invitedKey, Self.traceCompletedKey, Self.claimWindowEndKey, Self.offerAutoPresentedKey, Self.postTrialSheetShownKey] {
       defaults.removeObject(forKey: key)
       cloudStore.removeObject(forKey: key)
     }
@@ -534,6 +567,15 @@ final class TrialOfferManager: ObservableObject {
     windowExpiryTimer?.invalidate()
     bumpState()
     print("🔄 [Funnel] Trial offer state reset")
+  }
+
+  func restartOnboarding() {
+    guard AppEnvironment.isActuallyNonProduction else { return }
+    LimitedTimeOfferManager.shared.debugClearAllState()
+    LaunchModalCoordinator.shared.resetForDebug()
+    applyDebugScenario(.freshNewInstall, currentDoodleCount: 0)
+    UserDefaults.standard.removeObject(forKey: "isRevisitFromSettings")
+    UserDefaults.standard.set(false, forKey: "hasCompletedOnboarding")
   }
 
   /// Applies a canonical funnel state for the Developer console: wipes all
@@ -559,6 +601,9 @@ final class TrialOfferManager: ObservableObject {
     switch scenario {
     case .freshNewInstall:
       applyDebugCohort(legacy: false)
+      defaults.set(true, forKey: Self.firstSessionKey)
+      cloudStore.removeObject(forKey: Self.freeJoodleLimitKey)
+      cloudStore.synchronize()
 
     case .atDoodleLimit:
       // Lower the limit to the doodles already drawn so the offer is due

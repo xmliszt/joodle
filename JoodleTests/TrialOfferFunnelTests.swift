@@ -200,24 +200,23 @@ struct TrialOfferFunnelTests {
 
   @MainActor @Test func launchSlotIsExclusiveUntilDismissal() {
     let coordinator = LaunchModalCoordinator()
+    let first = UUID(), second = UUID()
     #expect(coordinator.take(.changelog))
-    #expect(!coordinator.take(.trialClaim))
+    #expect(!coordinator.take(.trialClaim(first)))
     coordinator.takeOverriding(.widgetPaywall)
     coordinator.release(.changelog)
-    #expect(!coordinator.take(.postTrial))
+    #expect(!coordinator.take(.postTrial(second)))
     coordinator.release(.widgetPaywall)
-    #expect(coordinator.take(.trialClaim))
-    #expect(!coordinator.take(.trialClaim))
-    coordinator.release(.trialClaim)
-    #expect(coordinator.take(.postTrial))
+    #expect(coordinator.take(.trialClaim(first)))
+    #expect(!coordinator.take(.trialClaim(first)))
+    coordinator.release(.trialClaim(second))
+    #expect(!coordinator.take(.trialClaim(second)))
+    coordinator.release(.trialClaim(first))
+    #expect(coordinator.take(.postTrial(second)))
   }
 
   @MainActor @Test func sampleTraceSavesEditableStrokesWithoutReplacingOriginal() async throws {
     let image = try #require(UIImage(named: "AutoTraceSample"))
-    let result = await AutoTraceEngine.trace(AutoTraceRequest(
-      image: image, zoom: 1, rotation: .zero, offset: .zero, detail: .default))
-    try #require(!result.strokes.isEmpty)
-    let bytes = try JSONEncoder().encode(result.strokes)
     let schema = Schema([DayEntry.self])
     let config = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)
     let container = try ModelContainer(for: schema, configurations: [config])
@@ -228,6 +227,14 @@ struct TrialOfferFunnelTests {
     context.insert(entry)
     try context.save()
     let slot = DayEntry.DrawingSlot(date: date, entry: entry, index: entry.doodleCount)
+    let target = try #require(TrialTraceTarget(scene: UUID(), date: date, year: date.year, entry: entry))
+    let prepared = await TrialTraceRequest.prepare(image: image, target: target, detail: .default)
+    let request = try #require(prepared)
+    #expect(request.target.matches(slot))
+    #expect(!request.target.matches(DayEntry.DrawingSlot(date: date, entry: entry, index: 0)))
+    let result = request.result
+    try #require(!result.strokes.isEmpty)
+    let bytes = try JSONEncoder().encode(result.strokes)
     let saved = try #require(try slot.save(bytes, in: context))
     let restored = try JSONDecoder().decode([PathData].self, from: #require(saved.data))
     #expect(restored.count == result.strokes.count)
@@ -235,5 +242,181 @@ struct TrialOfferFunnelTests {
     #expect(entry.entryForSharingDoodle(at: 1).drawingData == bytes)
     let edited = try JSONEncoder().encode(restored + restored.prefix(1))
     #expect(try saved.save(edited, in: context)?.data == edited)
+  }
+}
+
+@MainActor
+extension TrialOfferFunnelTests {
+  private func journal() throws -> ModelContext {
+    let schema = Schema([DayEntry.self])
+    let config = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)
+    return ModelContext(try ModelContainer(for: schema, configurations: [config]))
+  }
+
+  @Test func onlyThePresentedClaimCanStartTheClockOnDismissal() {
+    let coordinator = LaunchModalCoordinator()
+    let owner = UUID(), other = UUID()
+    #expect(coordinator.take(.trialClaim(owner)))
+    #expect(coordinator.dismissClaim(presenter: owner) == nil)
+    #expect(coordinator.take(.trialClaim(owner)))
+    #expect(!coordinator.registerClaim(.calendar, presenter: other))
+    #expect(coordinator.registerClaim(.limit, presenter: owner))
+    #expect(!coordinator.registerClaim(.limit, presenter: owner))
+    #expect(coordinator.dismissClaim(presenter: other) == nil)
+    #expect(coordinator.dismissClaim(presenter: owner)?.startsCountdown(in: .offerAvailable) == true)
+    #expect(coordinator.dismissClaim(presenter: owner) == nil)
+    #expect(coordinator.take(.trialClaim(other)))
+    #expect(coordinator.registerClaim(.canvas, presenter: other))
+    coordinator.takeOverriding(.widgetPaywall)
+    #expect(coordinator.dismissClaim(presenter: other) == nil)
+    #expect(coordinator.owner == .widgetPaywall)
+  }
+
+  @Test func failedFirstSaveLeavesNoActivationOrPendingDrawingAndCanRetry() throws {
+    let context = try journal()
+    let date = CalendarDate.today()
+    let data = Data("[]".utf8)
+    #expect(throws: CocoaError.self) {
+      try OnboardingViewModel.persistDrawing(data, context: context, date: date, premium: false, limit: 7) { _ in
+        throw CocoaError(.fileWriteOutOfSpace)
+      }
+    }
+    #expect(!context.hasChanges)
+    #expect(try context.fetchCount(SubscriptionManager.drawnDays) == 0)
+    let result = try OnboardingViewModel.persistDrawing(data, context: context, date: date, premium: false, limit: 7)
+    #expect(result.firstDrawing == date)
+    #expect(try context.fetchCount(SubscriptionManager.drawnDays) == 1)
+    let retry = try OnboardingViewModel.persistDrawing(Data([9]), context: context, date: date, premium: true, limit: 7)
+    #expect(retry.firstDrawing == nil)
+    #expect(try context.fetch(SubscriptionManager.drawnDays).map(\.drawingData) == [data])
+  }
+
+  @Test(arguments: [true, false])
+  func restoredTodayWinsEvenWhenOnboardingReadAnEmptyDay(paid: Bool) throws {
+    let context = try journal()
+    let date = CalendarDate.today()
+    let note = DayEntry(body: "note", calendarDate: date)
+    context.insert(note)
+    try context.save()
+    let sync = ModelContext(context.container)
+    let restored = try #require(try DayEntry.records(on: date, in: sync).first)
+    restored.drawingData = Data([1])
+    try sync.save()
+    let result = try OnboardingViewModel.persistDrawing(
+      Data([2]), context: context, date: date, premium: paid, limit: 7)
+    #expect(result.firstDrawing == nil)
+    let days = try DayEntry.records(on: date, in: ModelContext(context.container))
+    #expect(days.map(\.drawingData) == [Data([1])])
+    #expect(days.first?.body == "note")
+  }
+
+  @Test(arguments: [7, 30])
+  func dayQuotaAllowsAdditionalSlotsButNoNewOrLockedDay(limit: Int) throws {
+    let context = try journal()
+    for day in 1...limit {
+      context.insert(DayEntry(body: "", calendarDate: CalendarDate(year: 2025, month: 1, day: day), drawingData: Data([1])))
+    }
+    try context.save()
+    let next = CalendarDate(year: 2025, month: 2, day: 1)
+    let result = try OnboardingViewModel.persistDrawing(
+      Data([2]), context: context, date: next, premium: false, limit: limit)
+    #expect(result.firstDrawing == nil)
+    #expect(try DayEntry.records(on: next, in: context).isEmpty)
+    let entitled = try #require(try context.fetch(SubscriptionManager.drawnDays).last)
+    #expect(SubscriptionManager.isDrawnDay(entitled))
+    #expect(entitled.canAddDoodle)
+    let days = try context.fetch(SubscriptionManager.drawnDays)
+    #expect(SubscriptionManager.canEditDay(entitled, in: days, limit: limit))
+    for index in 1...2 {
+      let slot = DayEntry.DrawingSlot(date: CalendarDate(year: 2025, month: 1, day: limit), entry: entitled, index: index)
+      _ = try slot.save(Data([UInt8(index + 1)]), in: context)
+    }
+    #expect(entitled.doodleCount == 3)
+    #expect(try context.fetchCount(SubscriptionManager.drawnDays) == limit)
+    let locked = DayEntry(body: "", calendarDate: next, drawingData: Data([4]))
+    context.insert(locked)
+    try context.save()
+    let overLimit = try context.fetch(SubscriptionManager.drawnDays)
+    #expect(!SubscriptionManager.canEditDay(locked, in: overLimit, limit: limit))
+    for revisit in [false, true] {
+      _ = try OnboardingViewModel.persistDrawing(
+        Data([5]), context: context, date: next, premium: false, limit: limit, revisit: revisit)
+    }
+    let restored = try DayEntry.records(on: next, in: ModelContext(context.container))
+    #expect(restored.map(\.drawingData) == [Data([4])])
+    #expect(restored.first?.entryForSharingDoodle(at: 0).drawingData == Data([4]))
+  }
+
+  @Test func traceTargetRequiresSameSceneDateAndAvailableSlotEvenAfterReload() throws {
+    let context = try journal()
+    let date = CalendarDate.today()
+    let scene = UUID()
+    let target = try #require(TrialTraceTarget(scene: scene, date: date, year: date.year, entry: nil))
+    #expect(target.isAvailable(in: context))
+    #expect(TrialTraceTarget(scene: scene, date: nil, year: date.year, entry: nil) == nil)
+    #expect(TrialTraceTarget(scene: scene, date: date, year: date.year - 1, entry: nil) == nil)
+    #expect(TrialTraceTarget(scene: UUID(), date: date, year: date.year, entry: nil) != target)
+    let sync = ModelContext(context.container)
+    let entry = DayEntry(body: "", calendarDate: date, drawingData: Data([1]))
+    sync.insert(entry)
+    try sync.save()
+    #expect(!target.isAvailable(in: context))
+    let slot = try #require(TrialTraceTarget(scene: scene, date: date, year: date.year, entry: entry))
+    #expect(slot.index == 1 && slot.isAvailable(in: context))
+    for index in 1...2 {
+      _ = try DayEntry.DrawingSlot(date: date, entry: entry, index: index).save(Data([3]), in: sync)
+      #expect(!slot.isAvailable(in: context))
+    }
+    #expect(TrialTraceTarget(scene: scene, date: date, year: date.year, entry: entry) == nil)
+    #expect(try context.fetchCount(SubscriptionManager.drawnDays) == 1)
+  }
+
+  @Test func lateBuild267RestoreSuppressesNewInviteWithoutMovingDeadlines() throws {
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    for remote: [String: Any] in [
+      ["free_joodle_limit": 7], ["trial_offer_autopresented": true],
+      ["claimed_trial_start_date": now], ["trial_claim_window_end": now],
+      ["post_trial_sheet_shown": true]
+    ] {
+      #expect(!TrialOfferManager.isFirstSessionInstall(local: [:], remote: remote))
+      defaults.set(true, forKey: TrialOfferManager.firstSessionKey)
+      TrialOfferManager.reconcileCohort(defaults: defaults, remote: remote)
+      #expect(!defaults.bool(forKey: TrialOfferManager.firstSessionKey))
+    }
+    TrialOfferManager.reconcileCohort(defaults: defaults, remote: ["trial_claim_window_end": now.addingTimeInterval(day)])
+    #expect(defaults.object(forKey: "trial_claim_window_end") as? Date == now)
+    #expect(defaults.bool(forKey: "trial_offer_autopresented"))
+    #expect(defaults.bool(forKey: "post_trial_sheet_shown"))
+  }
+
+  @Test func trialWidgetDeadlineSurvivesEncodingAndPaidAccessWins() throws {
+    let end = now.addingTimeInterval(day)
+    let trial = WidgetHelper.subscriptionStatus(paid: false, lifetime: false, paidEnd: now, trialEnd: end)
+    let data = try JSONEncoder().encode(trial)
+    let decoded = try JSONDecoder().decode(WidgetSubscriptionStatus.self, from: data)
+    #expect(decoded.hasPremiumAccess && decoded.expirationDate == end)
+    #expect(String(decoding: data, as: UTF8.self).contains("isSubscribed"))
+    #expect(WidgetHelper.subscriptionStatus(paid: true, lifetime: false, paidEnd: now, trialEnd: end).expirationDate == now)
+    #expect(WidgetHelper.subscriptionStatus(paid: true, lifetime: true, paidEnd: now, trialEnd: end).expirationDate == .distantFuture)
+    #expect(!WidgetHelper.subscriptionStatus(paid: false, lifetime: false, paidEnd: nil, trialEnd: nil).hasPremiumAccess)
+  }
+
+  @Test func completedTraceHasOneAccessContext() {
+    #expect(TrialOfferManager.traceEvent(phase: .converted, claimed: true) == .paidAutoTraceCompleted)
+    #expect(TrialOfferManager.traceEvent(phase: .trialActive, claimed: true) == .trialAutoTraceCompleted)
+    #expect(TrialOfferManager.traceEvent(phase: .trialActive, claimed: false) == nil)
+    #expect(TrialOfferManager.traceEvent(phase: .postTrial(reason: .trialEnded), claimed: true) == nil)
+  }
+
+  @Test func onlySalesAlertsOpeningThePaywallAreDeferred() {
+    func alert(_ type: RemoteAlert.AnnouncementType, _ url: String) -> RemoteAlert {
+      RemoteAlert(id: "1", title: "", message: "", primaryButton: .init(text: "", url: url), type: type)
+    }
+    #expect(alert(.promo, "joodle://paywall?source=alert").opensProPaywall)
+    #expect(!alert(.promo, "https://example.org").opensProPaywall)
+    #expect(!alert(.community, "joodle://paywall").opensProPaywall)
+    #expect(!alert(.tips, "joodle://paywall").opensProPaywall)
   }
 }

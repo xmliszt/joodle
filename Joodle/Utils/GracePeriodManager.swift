@@ -220,6 +220,7 @@ class GracePeriodManager: ObservableObject {
 
         if remaining > 0 {
             isInGracePeriod = true
+            RemoteAlertService.shared.deferPurchaseAlertDuringTrial()
             hasGracePeriodExpired = false
             // Ceiling: even 0.1 days remaining shows as "1 day"
             gracePeriodDaysRemaining = max(1, Int(ceil(remaining / (24 * 60 * 60))))
@@ -265,6 +266,8 @@ class GracePeriodManager: ObservableObject {
         Task { @MainActor in
             reconcileWithCloud()
             updateState()
+            TrialOfferManager.shared.refresh()
+            WidgetHelper.shared.updateSubscriptionStatus()
             // The start date may have snapped back — move the reminder with it.
             scheduleTrialReminderIfNeeded()
         }

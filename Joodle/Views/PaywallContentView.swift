@@ -12,10 +12,6 @@ import StoreKit
 
 /// The surface a paywall is being shown in. Drives which sections render.
 enum PaywallContext: Equatable {
-  /// Purchasable paywall at the end of onboarding: value + comparison + plans,
-  /// with a muted "Skip" in the navigation bar's trailing slot, level with the
-  /// back button. No trial framing here — the claimable 7-day trial is only
-  /// offered later, at the free doodle limit.
   case onboarding
   /// Shown mid-trial from the Settings banner. Timeline reflects `daysLeft`; offers optional early upgrade.
   case trialStatus(daysLeft: Int)

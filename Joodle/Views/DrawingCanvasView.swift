@@ -31,7 +31,10 @@ struct DrawingCanvasView: View {
   /// Which doodle slot within `entry` this canvas edits. `entry.doodleCount`
   /// (i.e. one past the last existing doodle) means "create a new doodle".
   var doodleIndex: Int = 0
-  var trialPhoto: Binding<UIImage?> = .constant(nil)
+  var traceTarget: TrialTraceTarget?
+  var openingTrace: Binding<TrialTraceRequest?> = .constant(nil)
+  @State private var presenter = UUID()
+  @State private var canvasTrace: TrialTraceRequest?
   let onDismiss: () -> Void
   /// We need this external state as DrawingCanvasView is rendered when an entry is selected
   /// But that doesn't make it visible yet as controlled by DynamicIslandExpandedView
@@ -580,6 +583,7 @@ struct DrawingCanvasView: View {
         // Reset the reveal immediately so strokes/buttons don't linger through
         // the collapse and the next open starts empty + buttonless.
         resetCanvasReveal()
+        canvasTrace = nil
 
         // Tear down camera state so the LED turns off and the transient
         // tracing photo doesn't leak into the next entry.
@@ -657,8 +661,20 @@ struct DrawingCanvasView: View {
     .sheet(isPresented: $showPaywall) {
       StandalonePaywallView(source: "entry_limit")
     }
-    .sheet(isPresented: $showTrialClaim) {
-      TrialClaimPaywallView(invitation: .canvas)
+    .sheet(isPresented: $showTrialClaim, onDismiss: {
+      defer {
+        canvasTrace = nil
+        trialOfferManager.handleClaimSheetDismissed(presenter: presenter)
+      }
+      checkAccessState()
+      if LaunchModalCoordinator.shared.owner == .trialClaim(presenter), let canvasTrace,
+         canvasTrace.target == emptyCanvasTarget, let drawingSlot {
+        applyTrialTrace(canvasTrace, to: drawingSlot)
+      }
+    }) {
+      TrialClaimPaywallView(invitation: .canvas, presenter: presenter)
+        .environment(\.trialTraceTarget, emptyCanvasTarget)
+        .environment(\.trialTraceRequest, $canvasTrace)
     }
     .alert("Camera Access Needed", isPresented: cameraPermissionAlertBinding) {
       Button("Cancel", role: .cancel) {}
@@ -776,6 +792,7 @@ struct DrawingCanvasView: View {
 
       if canOfferTrialClaim, case .limitReached = accessState {
         Button {
+          guard LaunchModalCoordinator.shared.take(.trialClaim(presenter)) else { return }
           showTrialClaim = true
         } label: {
           HStack {
@@ -946,13 +963,24 @@ struct DrawingCanvasView: View {
 
   // MARK: - Access Check
 
+  private var emptyCanvasTarget: TrialTraceTarget? {
+    guard isShowing, drawingStateLoaded, !slotHasDoodle, paths.isEmpty, !isDrawing,
+          let traceTarget, traceTarget.date == .from(date), traceTarget.index == doodleIndex,
+          traceTarget.entryID == entry?.persistentModelID else { return nil }
+    return traceTarget
+  }
+
+  private func applyTrialTrace(_ request: TrialTraceRequest, to slot: DayEntry.DrawingSlot) {
+    guard isShowing, request.target == traceTarget, request.target.matches(slot),
+          request.target.isAvailable(in: modelContext), subscriptionManager.hasPremiumAccess else { return }
+    applyAutoTrace(request.result)
+    trialOfferManager.recordCompletedTrace()
+  }
+
   private func checkAccessState() {
     // Perform async verification with online check
     Task {
-      // Check if this is an existing Joodle (editing) or new Joodle (creating)
-      let hasExistingDrawing = doodleIndex < (entry?.doodleCount ?? 0)
-
-      if hasExistingDrawing, let entry = entry {
+      if let entry, SubscriptionManager.isDrawnDay(entry) {
         // Editing existing - verify access with online check
         let canEdit = await subscriptionManager.canEditJoodleWithVerification(entry: entry, in: modelContext)
 
@@ -1207,6 +1235,8 @@ struct DrawingCanvasView: View {
 
     // Load the drawing for the requested slot. A new slot (index == count) or a
     // missing entry starts blank.
+    let request = openingTrace.wrappedValue
+    openingTrace.wrappedValue = nil
     let slot = DayEntry.DrawingSlot(date: .from(date), entry: entry, index: doodleIndex)
     drawingSlot = slot
     savedPaths = []
@@ -1225,10 +1255,7 @@ struct DrawingCanvasView: View {
       currentPath = Path()
       isDrawing = false
       currentPathIsDot = false
-      if let photo = trialPhoto.wrappedValue, subscriptionManager.hasPremiumAccess {
-        trialPhoto.wrappedValue = nil
-        cameraContext.traceTrialPhoto(photo)
-      }
+      if let request { applyTrialTrace(request, to: slot) }
       return
     }
 

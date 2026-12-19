@@ -46,6 +46,10 @@ struct OnboardingCompletionView: View {
         }
         .padding(.horizontal)
         .readableContentWidth()
+        .alert("A system error occurred. Please try again later.", isPresented: $viewModel.saveFailed) {
+            Button("Retry") { viewModel.completeStep(.onboardingCompletion) }
+            Button("Cancel", role: .cancel) {}
+        }
         .navigationBarBackButtonHidden(true)
     }
 }

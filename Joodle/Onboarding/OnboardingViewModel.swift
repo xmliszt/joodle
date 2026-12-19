@@ -58,11 +58,10 @@ class OnboardingViewModel: ObservableObject {
         !isReturnUser
     }
 
-    /// Whether to show the purchasable Joodle Pro paywall.
-    /// Only genuine first-time users see it — revisits already know the offer,
-    /// and subscribers have nothing to buy.
     var shouldShowProPaywall: Bool {
-        !TrialOfferManager.shared.usesFirstSessionTrial && !isRevisitingOnboarding && !StoreKitManager.shared.hasActiveSubscription
+        !isRevisitingOnboarding && !StoreKitManager.shared.hasActiveSubscription
+            && !SubscriptionManager.shared.hasPremiumAccess
+            && TrialOfferManager.shared.shouldOfferPurchaseDuringSetup
     }
 
     /// Advance from the final setup step to the Pro paywall (if eligible) or straight to completion.
@@ -74,6 +73,7 @@ class OnboardingViewModel: ObservableObject {
         }
     }
 
+    @Published var saveFailed = false
     var modelContext: ModelContext?
     private var cancellables = Set<AnyCancellable>()
 
@@ -85,7 +85,12 @@ class OnboardingViewModel: ObservableObject {
         // Play haptic feedback on step transition
         Haptic.play(with: .light)
 
-        // Track step completion
+        if step == .onboardingCompletion {
+            guard !shouldDismiss else { return }
+            finishOnboarding()
+            guard shouldDismiss else { return }
+        }
+
         if let stepIndex = OnboardingStep.allCases.firstIndex(of: step) {
             AnalyticsManager.shared.trackOnboardingStep(stepName(for: step), stepIndex: stepIndex)
         }
@@ -135,7 +140,7 @@ class OnboardingViewModel: ObservableObject {
             navigationPath.append(OnboardingStep.onboardingCompletion)
 
         case .onboardingCompletion:
-            finishOnboarding()
+            break
         }
     }
 
@@ -157,14 +162,29 @@ class OnboardingViewModel: ObservableObject {
     }
 
     private func finishOnboarding() {
+        guard let modelContext else {
+            saveFailed = true
+            return
+        }
+        do {
+            let result = try Self.persistDrawing(
+                firstJoodleData, context: modelContext, date: .today(),
+                premium: SubscriptionManager.shared.hasPremiumAccess,
+                limit: SubscriptionManager.freeJoodlesAllowed, revisit: isRevisitFromSettings)
+            if !isRevisitingOnboarding {
+                TrialOfferManager.shared.finishedSetup(firstDrawing: result.firstDrawing)
+            }
+        } catch {
+            saveFailed = true
+            return
+        }
+
         // Track onboarding completion with user properties
         AnalyticsManager.shared.setUserProperties(
             isSubscribed: StoreKitManager.shared.hasActiveSubscription,
             hasCompletedOnboarding: true,
-            entryCount: 1  // At least the onboarding drawing
+            entryCount: SubscriptionManager.shared.fetchTotalJoodleCount(in: modelContext)
         )
-
-        saveOnboardingDrawing()
 
         // Save flags to UserDefaults to hide onboarding on next launch
         UserDefaults.standard.set(true, forKey: "hasCompletedOnboarding")
@@ -201,73 +221,55 @@ class OnboardingViewModel: ObservableObject {
         shouldDismiss = true
     }
 
-    /// Save the onboarding drawing to the database immediately
-    func saveOnboardingDrawing() {
-        guard let data = firstJoodleData, !data.isEmpty, let context = modelContext else {
-            print("OnboardingViewModel: No drawing data to save or no context")
-            return
+    enum DrawingSave {
+        case preserved
+        case saved(CalendarDate, first: Bool)
+
+        var firstDrawing: CalendarDate? {
+            if case .saved(let date, true) = self { return date }
+            return nil
         }
+    }
 
-        // Use CalendarDate for timezone-agnostic "today" determination
-        let todayCalendarDate = CalendarDate.today()
-
-        // Use findOrCreate to get the single entry for this date (merges duplicates if any)
-        let entryToUpdate = DayEntry.findOrCreate(for: todayCalendarDate, in: context)
-        let isNewJoodle = entryToUpdate.drawingData == nil || entryToUpdate.drawingData?.isEmpty == true
-
-        // If this is a revisit onboarding, check Joodle limits
-        if isRevisitingOnboarding {
-            let allEntriesDescriptor = FetchDescriptor<DayEntry>()
-            do {
-                let allEntries = try context.fetch(allEntriesDescriptor)
-
-                if isNewJoodle {
-                    // User is trying to create a NEW Joodle via revisit onboarding
-                    // Check if they're within their Joodle limit
-                    let currentJoodleCount = SubscriptionManager.shared.totalJoodleCount(from: allEntries)
-
-                    if !SubscriptionManager.shared.canCreateJoodle(currentTotalCount: currentJoodleCount) {
-                        print("OnboardingViewModel: Joodle limit reached, skipping save during revisit onboarding")
-                        return
-                    }
-                } else {
-                    // User is trying to EDIT an existing entry via revisit onboarding
-                    // Check if this Joodle is within the editable range for free users
-                    let entriesWithDrawings = allEntries
-                        .filter { $0.drawingData != nil }
-                        .sorted { $0.dateString < $1.dateString }
-
-                    if let index = entriesWithDrawings.firstIndex(where: { $0.id == entryToUpdate.id }) {
-                        if !SubscriptionManager.shared.canEditJoodle(atIndex: index) {
-                            print("OnboardingViewModel: Joodle #\(index + 1) is locked, skipping edit during revisit onboarding")
-                            return
-                        }
-                    }
-                }
-            } catch {
-                print("OnboardingViewModel: Failed to fetch entries for limit check: \(error)")
+    static func persistDrawing(
+        _ data: Data?, context: ModelContext, date: CalendarDate,
+        premium: Bool, limit: Int, revisit: Bool = false,
+        commit: (ModelContext) throws -> Void = { try $0.save() }
+    ) throws -> DrawingSave {
+        let writer = ModelContext(context.container)
+        writer.autosaveEnabled = false
+        let records = try DayEntry.records(on: date, in: writer)
+        let days = try writer.fetch(SubscriptionManager.drawnDays)
+        let occupied = records.contains { $0.drawingData != nil || $0.extraDoodlesData != nil }
+        if occupied {
+            guard revisit, records.count == 1, let existing = records.first,
+                  existing.canEditDoodles, SubscriptionManager.isDrawnDay(existing),
+                  premium || SubscriptionManager.canEditDay(existing, in: days, limit: limit) else { return .preserved }
+        } else {
+            guard premium || days.count < limit else { return .preserved }
+            let pending = try DayEntry.records(on: date, in: context)
+            guard !pending.contains(where: { $0.drawingData != nil || $0.extraDoodlesData != nil }) else {
+                return .preserved
             }
         }
-
-        // Update the entry with drawing data
-        entryToUpdate.drawingData = data
-
-        // Save immediately
-        do {
-            try context.save()
-          print("OnboardingViewModel: Drawing saved successfully for \(todayCalendarDate.dateString)")
-        } catch {
-            print("OnboardingViewModel: Failed to save drawing: \(error)")
+        guard let data, !data.isEmpty else {
+            if !days.isEmpty || revisit { return .preserved }
+            throw CocoaError(.fileWriteUnknown)
         }
 
-        // Generate thumbnails asynchronously
+        let entry = records.min(by: DayEntry.prefers) ?? DayEntry(body: "", calendarDate: date)
+        if entry.modelContext == nil { writer.insert(entry) }
+        entry.drawingData = data
+        entry.drawingThumbnail20 = nil
+        entry.drawingThumbnail200 = nil
+        try commit(writer)
+
+        let slot = DayEntry.DrawingSlot(date: date, entry: entry, index: 0)
         Task {
             let thumbnails = await DrawingThumbnailGenerator.shared.generateThumbnails(from: data)
-            entryToUpdate.drawingThumbnail20 = thumbnails.0
-            entryToUpdate.drawingThumbnail200 = thumbnails.1
-            try? context.save()
-            print("OnboardingViewModel: Thumbnails generated and saved")
+            _ = try? slot.applyThumbnails(thumbnails.0, thumbnails.1, in: ModelContext(context.container))
         }
+        return .saved(date, first: days.isEmpty)
     }
 
     /// Update iCloud sync preference based on user's choice during onboarding

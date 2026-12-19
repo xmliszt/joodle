@@ -402,8 +402,7 @@ struct DeveloperOptionsView: View {
   /// install going through onboarding for the first time.
   private func simulateFirstTimeUser() {
     // Trigger onboarding as a genuine first run (not a Settings revisit).
-    UserDefaults.standard.set(false, forKey: "hasCompletedOnboarding")
-    UserDefaults.standard.removeObject(forKey: "isRevisitFromSettings")
+    TrialOfferManager.shared.restartOnboarding()
     // Clear feature-tip seen state so onboarding completion re-suppresses them
     // exactly as it would for a real new install.
     FeatureTipManager.shared.resetSeenState()
