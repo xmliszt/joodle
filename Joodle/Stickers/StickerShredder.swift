@@ -101,7 +101,6 @@ final class StickerShredder: UIView {
     let origin: CGPoint
     let angle: CGFloat
     let art: UIImageView
-    let peel: StickerPeel?
     let machine = UIImageView(image: UIImage(named: "StickerShredder"))
     let input = UIView()
     let output = UIView()
@@ -127,8 +126,6 @@ final class StickerShredder: UIView {
       art.layer.shadowOpacity = tile.art.layer.shadowOpacity
       art.layer.shadowRadius = tile.art.layer.shadowRadius
       art.layer.shadowOffset = tile.art.layer.shadowOffset
-      peel = stage.reduceMotion ? nil : StickerPeel(image: image, id: item.sticker.id, bounds: bounds)
-      peel?.attach(to: art)
     }
   }
 
@@ -198,7 +195,6 @@ final class StickerShredder: UIView {
     UIView.animate(withDuration: 0.2, delay: 0, options: .curveEaseOut) {
       machine.alpha = 1
       machine.transform = .identity
-      lift.peel?.setLifted(true)
       if !self.reduceMotion {
         let scale = min(1.11, StickerCut.width / lift.art.bounds.width)
         lift.art.transform = CGAffineTransform(rotationAngle: lift.angle * 0.22).scaledBy(x: scale, y: scale)
@@ -253,14 +249,12 @@ final class StickerShredder: UIView {
     UIView.animate(withDuration: 0.17, delay: 0, options: [.beginFromCurrentState, .curveEaseOut]) {
       lift.machine.transform = .identity
       lift.highlight.alpha = 0.3
-      lift.peel?.setLifted(false)
       lift.art.layer.shadowOpacity = 0
       lift.art.center = CGPoint(x: cut.aligned.midX, y: cut.aligned.midY)
       let scale = side / lift.art.bounds.width
       lift.art.transform = CGAffineTransform(scaleX: scale, y: scale)
     } completion: { [weak self] _ in
       guard let self, current === lift else { return }
-      lift.peel?.remove()
       lift.input.clipsToBounds = true
       let outlet = inlet.y + StickerCut.travel
       lift.output.frame = CGRect(x: 0, y: outlet, width: bounds.width, height: bounds.height - outlet)
@@ -300,7 +294,6 @@ final class StickerShredder: UIView {
         lift.art.transform = CGAffineTransform(rotationAngle: lift.angle)
         lift.art.layer.shadowOffset = lift.tile.art.layer.shadowOffset
         lift.art.layer.shadowRadius = lift.tile.art.layer.shadowRadius
-        lift.peel?.setLifted(false)
       } else {
         lift.art.alpha = 0
       }

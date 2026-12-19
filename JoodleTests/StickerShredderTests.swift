@@ -81,7 +81,7 @@ struct StickerShredderTests {
     #expect(machine.center.x == 200)
     #expect(machine.alpha == 1)
     let art = try #require(stage.subviews.last?.subviews.first)
-    #expect((art.mask == nil) == reduced)
+    #expect(art.mask == nil && art.subviews.isEmpty)
     stage.move(tile, to: stage.inlet)
     #expect(machine.subviews.first?.alpha == 1)
     stage.move(tile, to: CGPoint(x: 12, y: 650))
