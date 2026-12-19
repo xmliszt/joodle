@@ -40,7 +40,8 @@ struct StickerThumbnail: View {
             if let playback, playback.pages.contains(page) {
               StickerLoop(poster: poster, url: url, decoder: playback.decoder, share: share, delete: delete)
             } else {
-              StickerBookPreview(image: poster.image, darkBacking: poster.backing == .black, share: share, delete: delete)
+              StickerBookPreview(url: url, image: poster.image, darkBacking: poster.backing == .black,
+                share: share, delete: delete)
             }
           }
           .padding(4)
@@ -157,21 +158,26 @@ private struct StickerLoop: View {
   let decoder: StickerFrameDecoder
   let share: () -> Void
   let delete: () -> Void
-  @State private var frame: UIImage?
+  @State private var frames: [StickerFrameDecoder.Frame] = []
+  @State private var index = 0
+  @State private var paused = false
 
   var body: some View {
-    StickerBookPreview(image: frame ?? poster.image, darkBacking: poster.backing == .black, share: share, delete: delete)
-      .task(id: url) {
-        guard let frames = try? await decoder.frames(for: url) else { return }
+    StickerBookPreview(url: url, image: frames.isEmpty ? poster.image : frames[index].image,
+      darkBacking: poster.backing == .black, share: share, delete: delete, paused: $paused)
+      .task(id: paused) {
+        guard !paused else { return }
+        if frames.isEmpty {
+          guard let decoded = try? await decoder.frames(for: url), !decoded.isEmpty, !Task.isCancelled else { return }
+          frames = decoded
+        }
         var deadline = ContinuousClock.now
         while !Task.isCancelled {
-          for next in frames {
-            guard !Task.isCancelled else { return }
-            frame = next.image
-            deadline = max(deadline + next.delay, .now)
-            do { try await Task.sleep(until: deadline, clock: .continuous) }
-            catch { return }
-          }
+          deadline = max(deadline + frames[index].delay, .now)
+          do { try await Task.sleep(until: deadline, clock: .continuous) }
+          catch { return }
+          guard !paused, !Task.isCancelled else { return }
+          index = (index + 1) % frames.count
         }
       }
   }
