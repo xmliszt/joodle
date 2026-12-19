@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import Combine
 
 /// Arbitrates the modals that all want the same launch: the "What's New" sheet,
 /// the limited-time offer, the post-trial sheet and the trial-claim sheet.
@@ -20,7 +21,7 @@ import Foundation
 /// paywall that stands down keeps its unseen flag and comes back on the next
 /// open — so the release notes are never the thing that loses a race.
 @MainActor
-final class LaunchModalCoordinator {
+final class LaunchModalCoordinator: ObservableObject {
   static let shared = LaunchModalCoordinator()
 
   enum Modal: String {
@@ -32,12 +33,10 @@ final class LaunchModalCoordinator {
   }
 
   /// Which modal owns the launch; nil when the slot is free.
-  private(set) var owner: Modal?
+  @Published private(set) var owner: Modal?
 
   /// True once the changelog has either taken the slot or given up on it.
-  private(set) var changelogSettled = false
-
-  private init() {}
+  @Published private(set) var changelogSettled = false
 
   // MARK: - The slot
 

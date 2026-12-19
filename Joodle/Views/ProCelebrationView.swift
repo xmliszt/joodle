@@ -20,6 +20,7 @@ struct ProCelebrationView: View {
   /// ownership. A `Text` rather than a string so callers can interpolate a
   /// formatted date into it; nil leaves the pill out entirely.
   var badge: Text?
+  var onTryAutoTrace: (() -> Void)? = nil
   let onContinue: () -> Void
 
   @State private var confettiTrigger = 0
@@ -63,6 +64,16 @@ struct ProCelebrationView: View {
       }
 
       Spacer()
+
+      if let onTryAutoTrace {
+        Button(action: onTryAutoTrace) {
+          Label("Trace a photo into a doodle", systemImage: "wand.and.stars")
+            .font(.appHeadline())
+            .frame(minHeight: 44)
+        }
+        .foregroundStyle(Color.appAccent)
+        .padding(.bottom, 12)
+      }
 
       Button(action: onContinue) {
         Text("Start doodling")

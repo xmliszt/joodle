@@ -230,7 +230,9 @@ struct SettingsView: View {
   @State private var showSubscriptions = false
   @State private var showTrialStatus = false
   @State private var showLimitedTimeOffer = false
-  @State private var showTrialClaim = false
+  @ObservedObject private var grace = GracePeriodManager.shared
+  @Environment(\.trialTracePhoto) private var trialTracePhoto
+  @State private var trialInvitation: TrialInvitation?
   @State private var currentJoodleCount: Int = 0
 
   @State private var showRedeemCode = false
@@ -393,8 +395,10 @@ struct SettingsView: View {
       StandalonePaywallView(source: "lto_settings", context: .limitedTimeOffer)
         .presentationDetents([.large])
     }
-    .sheet(isPresented: $showTrialClaim) {
-      TrialClaimPaywallView(source: "settings_claim_banner")
+    .sheet(item: $trialInvitation, onDismiss: {
+      if trialTracePhoto?.wrappedValue != nil { dismiss() }
+    }) { invitation in
+      TrialClaimPaywallView(invitation: invitation)
         .presentationDetents([.large])
     }
     .navigationDestination(isPresented: $showSubscriptions) {
@@ -495,12 +499,15 @@ struct SettingsView: View {
       // Countdown banner slot — the persistent re-entry point while a clock
       // is running. The claim window and the 50%-off offer are mutually
       // exclusive funnel phases, so at most one banner renders here.
-      if case .claimWindow(let end) = trialOfferManager.phase {
+      if trialOfferManager.canClaimEarly {
+        Button("Start Free Trial") { trialInvitation = .settings }
+          .foregroundStyle(Color.appAccent)
+      } else if case .claimWindow(let end) = trialOfferManager.phase {
         LimitedTimeOfferBanner(
           icon: "crown.fill",
           headline: String(localized: "Your 7 free days are waiting"),
           endDate: end,
-          onTap: { showTrialClaim = true }
+          onTap: { trialInvitation = .banner }
         )
       } else if ltoManager.isActive, let endDate = ltoManager.endDate {
         LimitedTimeOfferBanner(
@@ -515,15 +522,15 @@ struct SettingsView: View {
       // their owned status, not the trial countdown.
       MembershipBannerView(
         hasPremiumAccess: subscriptionManager.hasPremiumAccess,
-        isInGracePeriod: !subscriptionManager.isSubscribed && GracePeriodManager.shared.isInGracePeriod,
-        gracePeriodDaysRemaining: GracePeriodManager.shared.gracePeriodDaysRemaining,
+        isInGracePeriod: !subscriptionManager.isSubscribed && grace.isInGracePeriod,
+        gracePeriodDaysRemaining: grace.gracePeriodDaysRemaining,
         statusMessage: subscriptionManager.subscriptionStatusMessage,
         joodleCount: currentJoodleCount,
         alarmCount: reminderManager.reminders.count,
         onTap: {
           if subscriptionManager.isSubscribed {
             showSubscriptions = true
-          } else if GracePeriodManager.shared.isInGracePeriod {
+          } else if grace.isInGracePeriod {
             showTrialStatus = true
           } else {
             showPaywall = true

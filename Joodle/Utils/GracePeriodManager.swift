@@ -229,10 +229,8 @@ class GracePeriodManager: ObservableObject {
             hasGracePeriodExpired = true
             gracePeriodDaysRemaining = 0
 
-            // No reminder needed once the trial is over.
-            cancelTrialReminder()
-
             if wasInGracePeriod {
+                cancelTrialReminder()
                 // Grace period just expired — track it
                 AnalyticsManager.shared.trackGracePeriodExpired()
                 print("⏰ Grace period expired")

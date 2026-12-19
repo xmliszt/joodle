@@ -24,6 +24,7 @@ struct ContentView: View {
   @StateObject private var dataProvider = AppDataProvider()
 
   @Binding var selectedDateFromWidget: Date?
+  var setupPresented = false
 
   /// The auto-trace button is a Pro feature the user opts into: it shows only
   /// when the setting is on and the user has premium access.
@@ -86,9 +87,12 @@ struct ContentView: View {
   @State private var showPostTrialSheet = false
   /// Which post-trial copy variant the sheet shows
   @State private var postTrialOfferExpired = false
-  /// The "7 days on us" claim paywall (auto-presented at the doodle limit,
-  /// or as a winback for legacy installs)
-  @State private var showTrialClaimSheet = false
+  @State private var trialInvitation: TrialInvitation?
+  @State private var trialPhoto: UIImage?
+  @State private var entryModalPresented = false
+  @State private var subscriptionChecked = false
+  @ObservedObject private var launchModals = LaunchModalCoordinator.shared
+  @ObservedObject private var grace = GracePeriodManager.shared
   @StateObject private var trialOfferManager = TrialOfferManager.shared
   // --- END CONVERSION FUNNEL STATE ---
 
@@ -443,6 +447,7 @@ struct ContentView: View {
                       itemId: selectedDateItem.id, scrollProxy: scrollProxy, anchor: .center)
                   }
                 },
+                onEntryModalChange: { entryModalPresented = $0 },
                 onNoteEditRequested: { initialText, onSave in
                   noteEditingInitialText = initialText
                   noteEditingSaveHandler = onSave
@@ -571,6 +576,7 @@ struct ContentView: View {
               date: dataProvider.selectedDateItem!.date,
               entry: selectedEntry,
               doodleIndex: editingDoodleIndex,
+              trialPhoto: $trialPhoto,
               // Called by the canvas only after its save flow completes, so the
               // collapse animation runs against an already-persisted entry.
               onDismiss: {
@@ -951,12 +957,14 @@ struct ContentView: View {
         source: postTrialOfferExpired ? "trial_offer_expired" : "trial_ended",
         context: .trialEnded(offerExpired: postTrialOfferExpired)
       )
+      .onAppear { recordPostTrialPresentation() }
     }
-    .sheet(isPresented: $showTrialClaimSheet, onDismiss: {
+    .sheet(item: $trialInvitation, onDismiss: {
       LaunchModalCoordinator.shared.release(.trialClaim)
     }) {
-      TrialClaimPaywallView(source: "doodle_limit")
+      TrialClaimPaywallView(invitation: $0)
     }
+    .environment(\.trialTracePhoto, selectedEntry?.canAddDoodle == false ? nil : $trialPhoto)
     .alert(String(localized: "Move Doodle"), isPresented: $showMoveConfirmation) {
       Button(String(localized: "Move"), role: .none) {
         executeMoveDrawing()
@@ -974,44 +982,21 @@ struct ContentView: View {
       // Sync widget data when app launches — batch subscription + entries into one reload pass
       WidgetHelper.shared.updateSubscriptionStatus(reload: false)
       WidgetHelper.shared.updateWidgetData(in: modelContext)
-
-      // Refresh subscription status FIRST, then run the funnel's launch check
-      Task {
-        await subscriptionManager.updateSubscriptionStatus()
-
-        // The changelog gets the launch if it has notes to show. Standing down
-        // costs nothing here: neither sheet below marks itself shown unless it
-        // actually presents, so both are still due on the next open.
-        await LaunchModalCoordinator.shared.awaitChangelogDecision()
-
-        // Post-trial sheet: one-time, on the next open after the trial ended
-        // or the claim window lapsed. Must run AFTER the subscription refresh
-        // so active subscribers never see it.
-        if trialOfferManager.shouldPresentPostTrialSheet, !subscriptionManager.hasPremiumAccess {
-          postTrialOfferExpired = trialOfferManager.postTrialReason == .offerExpired
-          // Arm the 50%-off window first so the sheet renders with the live
-          // promo price and countdown.
-          await LimitedTimeOfferManager.shared.refresh()
-          guard LaunchModalCoordinator.shared.take(.postTrial) else { return }
-          showPostTrialSheet = true
-          trialOfferManager.markPostTrialSheetShown()
-          AnalyticsManager.shared.track(
-            .trialEndedSheetShown,
-            properties: [.source: postTrialOfferExpired ? "offer_expired" : "trial_ended"]
-          )
-          // This launch belongs to the post-trial sheet; it already quotes
-          // the promo price and countdown while the offer window is live, so
-          // consume the offer sheet's auto-present instead of stacking a
-          // second sheet. The Settings banner stays as the re-entry point.
-          if LimitedTimeOfferManager.shared.shouldAutoPresent {
-            LimitedTimeOfferManager.shared.markCurrentCampaignSeen()
-          }
-        } else {
-          // Claim-offer auto-present: new installs at the doodle limit, and
-          // legacy installs (winback) on their first open after the update.
-          maybeAutoPresentClaimOffer()
-        }
-      }
+    }
+    .task {
+      await subscriptionManager.updateSubscriptionStatus()
+      await launchModals.awaitChangelogDecision()
+      guard !Task.isCancelled else { return }
+      subscriptionChecked = true
+    }
+    .onChange(of: entries.lazy.filter { $0.drawingData?.isEmpty == false }.count, initial: true) { _, count in
+      trialOfferManager.updateDoodleCount(count)
+    }
+    .task(id: calendarAction) {
+      guard let action = calendarAction else { return }
+      try? await Task.sleep(for: .milliseconds(850))
+      guard !Task.isCancelled, calendarAction == action else { return }
+      await performCalendarAction(action)
     }
     .onChange(of: scenePhase) { _, newPhase in
       switch newPhase {
@@ -1029,15 +1014,6 @@ struct ContentView: View {
         BackupScheduler.shared.runBackupIfOverdue()
       default:
         break
-      }
-    }
-    .onChange(of: showDrawingCanvas) { _, isShowing in
-      // The 7th-doodle moment: the canvas just closed, possibly having saved
-      // the doodle that used up the free allowance. Give the collapse
-      // animation room, then offer the trial claim.
-      guard !isShowing else { return }
-      DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
-        maybeAutoPresentClaimOffer()
       }
     }
     .onChange(of: selectedDateFromWidget) { _, newDate in
@@ -1107,18 +1083,68 @@ struct ContentView: View {
 
   // MARK: - Conversion Funnel
 
-  /// Auto-presents the "7 days on us" claim paywall once, when the funnel
-  /// says the offer is due (doodle limit reached, or legacy winback). Skipped
-  /// while another surface owns the screen.
-  private func maybeAutoPresentClaimOffer() {
-    guard !showPostTrialSheet, !showTrialClaimSheet, !showDrawingCanvas else { return }
-    let doodleCount = entries.filter { $0.drawingData?.isEmpty == false }.count
-    guard trialOfferManager.shouldAutoPresentClaimOffer(doodleCount: doodleCount) else { return }
-    // Take the slot before marking the offer presented — otherwise a launch
-    // that yields to the changelog burns the one auto-present the offer gets.
-    guard LaunchModalCoordinator.shared.take(.trialClaim) else { return }
-    trialOfferManager.markClaimOfferAutoPresented()
-    showTrialClaimSheet = true
+  private enum CalendarAction: Equatable {
+    case activate
+    case invite(TrialInvitation)
+    case trace
+    case postTrial
+  }
+
+  private var calendarAction: CalendarAction? {
+    guard scenePhase == .active, subscriptionChecked, launchModals.owner == nil,
+          !setupPresented, !entryModalPresented, !navigateToSettings, !showingShareSheet, !showDrawingCanvas,
+          !showNotePromptPopup, !isNoteEditing, !isMovingDrawing, !isScrubbing,
+          !showPostTrialSheet, trialInvitation == nil, !subscriptionManager.subscriptionJustExpired,
+          selectedDateFromWidget == nil, !pendingOpenCanvasFromShortcut,
+          scrollProxy != nil else { return nil }
+
+    if trialPhoto != nil, dataProvider.selectedDateItem != nil { return .trace }
+    guard !subscriptionManager.isSubscribed, !grace.isInGracePeriod else { return nil }
+    if trialOfferManager.shouldPresentPostTrialSheet { return .postTrial }
+    if let invitation = trialOfferManager.automaticInvitation { return .invite(invitation) }
+    if trialOfferManager.needsActivation, selectedEntry?.drawingData?.isEmpty == false {
+      return .activate
+    }
+    return nil
+  }
+
+  private func performCalendarAction(_ action: CalendarAction) async {
+    switch action {
+    case .activate:
+      guard let date = selectedEntry?.dateString else { return }
+      var saved = FetchDescriptor<DayEntry>(predicate: #Predicate { $0.dateString == date && $0.drawingData != nil })
+      saved.includePendingChanges = false
+      guard (try? modelContext.fetchCount(saved)) ?? 0 > 0 else { return }
+      trialOfferManager.calendarDidShowDoodle()
+    case .trace:
+      guard subscriptionManager.hasPremiumAccess, selectedEntry?.canAddDoodle != false else {
+        trialPhoto = nil
+        return
+      }
+      editingDoodleIndex = selectedEntry?.doodleCount ?? 0
+      entryHadDoodleOnCanvasOpen = selectedEntry?.drawingData != nil
+      showDrawingCanvas = true
+    case .invite(let invitation):
+      guard launchModals.take(.trialClaim) else { return }
+      trialInvitation = invitation
+    case .postTrial:
+      await LimitedTimeOfferManager.shared.refresh()
+      guard !Task.isCancelled, calendarAction == .postTrial, launchModals.take(.postTrial) else { return }
+      postTrialOfferExpired = trialOfferManager.postTrialReason == .offerExpired
+      showPostTrialSheet = true
+    }
+  }
+
+  private func recordPostTrialPresentation() {
+    guard trialOfferManager.shouldPresentPostTrialSheet else { return }
+    trialOfferManager.markPostTrialSheetShown()
+    AnalyticsManager.shared.track(
+      .trialEndedSheetShown,
+      properties: [.source: postTrialOfferExpired ? "offer_expired" : "trial_ended"]
+    )
+    if trialOfferManager.usesFirstSessionTrial || LimitedTimeOfferManager.shared.shouldAutoPresent {
+      LimitedTimeOfferManager.shared.markCurrentCampaignSeen()
+    }
   }
 
   // MARK: - Grid Interaction Callbacks

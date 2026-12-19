@@ -23,6 +23,7 @@ struct EntryEditingView: View {
   private let onFocusChange: ((Bool) -> Void)?
   private let mockStore: MockDataStore?
   private let tutorialMode: Bool
+  private let onEntryModalChange: ((Bool) -> Void)?
   private let showReminderSheetBinding: Binding<Bool>?
   /// Called when the user taps the note area to begin editing. Provides initial text and a save
   /// handler. The parent is responsible for presenting NoteEditingPopupView so it can be overlaid
@@ -52,6 +53,7 @@ struct EntryEditingView: View {
     mockStore: MockDataStore? = nil,
     tutorialMode: Bool = false,
     showReminderSheetBinding: Binding<Bool>? = nil,
+    onEntryModalChange: ((Bool) -> Void)? = nil,
     onNoteEditRequested: ((String, @escaping (String) -> Void) -> Void)? = nil,
     onNoteEditDismissed: (() -> Void)? = nil,
     onMoveDrawingRequested: ((Int) -> Void)? = nil,
@@ -65,6 +67,7 @@ struct EntryEditingView: View {
     self.onFocusChange = onFocusChange
     self.mockStore = mockStore
     self.tutorialMode = tutorialMode
+    self.onEntryModalChange = onEntryModalChange
     self.showReminderSheetBinding = showReminderSheetBinding
     self.onNoteEditRequested = onNoteEditRequested
     self.onNoteEditDismissed = onNoteEditDismissed
@@ -600,6 +603,9 @@ struct EntryEditingView: View {
         guard !isMockMode else { return }
         guard let date else { return }
         refreshEntryState(for: date, preserveUserInput: isEditingNote)
+      }
+      .onChange(of: showReminderSheet || stickerSource != nil || showDeleteConfirmation || doodlePendingDeletionIndex != nil) {
+        _, presented in onEntryModalChange?(presented)
       }
       .onChange(of: carouselIndex, initial: true) { _, index in
         onDisplayedDoodleChange?(index)

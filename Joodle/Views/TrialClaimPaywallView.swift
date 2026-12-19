@@ -2,21 +2,23 @@
 //  TrialClaimPaywallView.swift
 //  Joodle
 //
-//  The "7 days on us" claim paywall. Shown once the free doodle allowance is
-//  used up (or as a winback for legacy installs), reopened from the Settings
-//  claim banner and the canvas limit gate while the claim window runs.
-//
-//  This surface sells a gift, not a purchase: no StoreKit, no pricing cards,
-//  a single low-friction Claim button, and copy that explicitly separates
-//  this trial from an App Store free trial (no card, no auto-charge).
-//  Claiming transitions in-place to the shared `ProCelebrationView` — confetti
-//  plus shimmering crown — which a completed purchase now lands on too.
-//
-
+import PhotosUI
 import SwiftUI
 
+extension EnvironmentValues {
+  @Entry var trialTracePhoto: Binding<UIImage?>? = nil
+}
+
 struct TrialClaimPaywallView: View {
-  let source: String
+  let invitation: TrialInvitation
+  @Environment(\.trialTracePhoto) private var trialTracePhoto
+  @ObservedObject private var subscription = SubscriptionManager.shared
+  @State private var presented = false
+  @State private var buying = false
+  @State private var choosingPhoto = false
+  @State private var pickingPhoto = false
+  @State private var photo: PhotosPickerItem?
+  @State private var photoFailed = false
 
   @Environment(\.dismiss) private var dismiss
   @StateObject private var trialOfferManager = TrialOfferManager.shared
@@ -41,15 +43,45 @@ struct TrialClaimPaywallView: View {
     .preferredColorScheme(.dark)
     .postHogScreenView("Trial Claim Paywall")
     .onAppear {
-      AnalyticsManager.shared.track(.trialOfferShown, properties: [.source: source])
+      guard !presented else { return }
+      presented = true
+      trialOfferManager.markPresented(invitation)
     }
     .onDisappear {
-      // Centralized here so every presenter (home auto-present, Settings
-      // banner, canvas gate) gets identical dismissal semantics: the first
-      // un-claimed dismissal starts the claim-window countdown; a dismissal
-      // after claiming is a no-op inside the manager.
-      trialOfferManager.handleClaimSheetDismissed(source: source)
+      if presented && !buying && !claimed {
+        trialOfferManager.handleClaimSheetDismissed(invitation)
+      }
     }
+    .sheet(isPresented: $buying, onDismiss: {
+      if subscription.isSubscribed { dismiss() }
+    }) {
+      StandalonePaywallView(source: "early_invite_buy")
+    }
+    .confirmationDialog("Trace a photo into a doodle", isPresented: $choosingPhoto, titleVisibility: .visible) {
+      Button("Photo library") { pickingPhoto = true }
+      Button("Use sample photo") { trace(UIImage(named: "AutoTraceSample")) }
+      Button("Cancel", role: .cancel) {}
+    }
+    .photosPicker(isPresented: $pickingPhoto, selection: $photo, matching: .images)
+    .task(id: photo) {
+      guard let photo else { return }
+      let data = try? await photo.loadTransferable(type: Data.self)
+      let image = await ReferencePhotoImporter.squareReference(from: data)
+      guard !Task.isCancelled else { return }
+      trace(image)
+    }
+    .alert("Unable to load photo", isPresented: $photoFailed) {
+      Button("OK") { photo = nil }
+    }
+  }
+
+  private func trace(_ image: UIImage?) {
+    guard let image else {
+      photoFailed = true
+      return
+    }
+    trialTracePhoto?.wrappedValue = image
+    dismiss()
   }
 
   // MARK: - Offer
@@ -62,7 +94,7 @@ struct TrialClaimPaywallView: View {
             .padding(.top, 36)
 
           VStack(spacing: 12) {
-            Text("Want to keep doodling?")
+            Text(invitation.isEarly ? "Your 7 free days are waiting" : "Want to keep doodling?")
               .font(.appFont(size: 34, weight: .bold))
               .multilineTextAlignment(.center)
               .fixedSize(horizontal: false, vertical: true)
@@ -104,7 +136,7 @@ struct TrialClaimPaywallView: View {
         Button {
           claim()
         } label: {
-          Text("Claim my 7-day free trial")
+          Text(invitation.isEarly ? "Start Free Trial" : "Claim my 7-day free trial")
             .font(.appHeadline())
             .foregroundColor(.appAccentContrast)
             .frame(maxWidth: .infinity)
@@ -120,10 +152,21 @@ struct TrialClaimPaywallView: View {
             )
         }
 
-        Button {
-          dismiss()
-        } label: {
-          Text("Maybe later")
+        if invitation.isEarly {
+          HStack {
+            Button { buying = true } label: {
+              Text("Buy Joodle Pro").frame(minHeight: 44)
+            }
+              .foregroundStyle(Color.appAccent)
+            Spacer()
+            Button { dismiss() } label: {
+              Text("Continue Free").frame(minHeight: 44)
+            }
+              .foregroundStyle(.primary)
+          }
+          .font(.appSubheadline(weight: .medium))
+        } else {
+          Button("Maybe later") { dismiss() }
             .font(.appSubheadline())
             .foregroundColor(.secondary)
             .padding(.vertical, 6)
@@ -171,13 +214,18 @@ struct TrialClaimPaywallView: View {
       badge: gracePeriodManager.gracePeriodExpirationDate.map {
         Text("Pro until \($0, format: .dateTime.day().month())")
       },
+      onTryAutoTrace: trialTracePhoto == nil || !trialOfferManager.usesFirstSessionTrial
+        ? nil : { choosingPhoto = true },
       onContinue: { dismiss() }
     )
   }
 
   private func claim() {
     guard !claimed else { return }
-    trialOfferManager.claimTrial(source: source)
+    guard trialOfferManager.claimTrial(from: invitation) else {
+      dismiss()
+      return
+    }
     Haptic.play(with: .medium)
     claimed = true
   }
@@ -185,6 +233,6 @@ struct TrialClaimPaywallView: View {
 
 #if DEBUG
 #Preview("Offer") {
-  TrialClaimPaywallView(source: "preview")
+  TrialClaimPaywallView(invitation: .calendar)
 }
 #endif

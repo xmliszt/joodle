@@ -535,7 +535,8 @@ struct JoodleApp: App {
           // the stack proposes the full size back with no clipping.
           GeometryReader { navProxy in
           NavigationStack {
-            ContentView(selectedDateFromWidget: $selectedDateFromWidget)
+            ContentView(selectedDateFromWidget: $selectedDateFromWidget,
+                        setupPresented: showPendingRestartAlert || remoteAlertService.currentAlert != nil)
               .frame(width: navProxy.size.width, height: navProxy.size.height)
               .environment(\.userPreferences, UserPreferences.shared)
               .environment(\.cloudSyncManager, CloudSyncManager.shared)

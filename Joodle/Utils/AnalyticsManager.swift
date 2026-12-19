@@ -97,6 +97,8 @@ final class AnalyticsManager {
         case gracePeriodExpired = "grace_period_expired"
 
         // Trial Claim Funnel
+        case firstDoodleOnCalendar = "first_doodle_on_calendar"
+        case trialAutoTraceCompleted = "trial_auto_trace_completed"
         case trialOfferShown = "trial_offer_shown"
         case trialClaimed = "trial_claimed"
         case trialOfferDismissed = "trial_offer_dismissed"
@@ -216,6 +218,9 @@ final class AnalyticsManager {
         // Add common properties
         props["app_version"] = AppEnvironment.fullVersionString
         props["platform"] = "iOS"
+        if UserDefaults.standard.bool(forKey: TrialOfferManager.firstSessionKey) {
+            props["trial_flow"] = "first_calendar"
+        }
 
         if props.isEmpty {
             PostHogSDK.shared.capture(event.rawValue)

@@ -31,6 +31,7 @@ struct DrawingCanvasView: View {
   /// Which doodle slot within `entry` this canvas edits. `entry.doodleCount`
   /// (i.e. one past the last existing doodle) means "create a new doodle".
   var doodleIndex: Int = 0
+  var trialPhoto: Binding<UIImage?> = .constant(nil)
   let onDismiss: () -> Void
   /// We need this external state as DrawingCanvasView is rendered when an entry is selected
   /// But that doesn't make it visible yet as controlled by DynamicIslandExpandedView
@@ -657,7 +658,7 @@ struct DrawingCanvasView: View {
       StandalonePaywallView(source: "entry_limit")
     }
     .sheet(isPresented: $showTrialClaim) {
-      TrialClaimPaywallView(source: "entry_limit")
+      TrialClaimPaywallView(invitation: .canvas)
     }
     .alert("Camera Access Needed", isPresented: cameraPermissionAlertBinding) {
       Button("Cancel", role: .cancel) {}
@@ -682,6 +683,9 @@ struct DrawingCanvasView: View {
     .onChange(of: cameraContext.autoTraceResult) { _, result in
       guard isCameraFeatureActive, let result else { return }
       applyAutoTrace(result)
+      if !isMockMode && isShowing && !result.strokes.isEmpty {
+        trialOfferManager.recordCompletedTrace()
+      }
     }
     .onChange(of: scenePhase) { _, newPhase in
       guard isCameraFeatureActive else { return }
@@ -946,7 +950,7 @@ struct DrawingCanvasView: View {
     // Perform async verification with online check
     Task {
       // Check if this is an existing Joodle (editing) or new Joodle (creating)
-      let hasExistingDrawing = entry?.drawingData != nil
+      let hasExistingDrawing = doodleIndex < (entry?.doodleCount ?? 0)
 
       if hasExistingDrawing, let entry = entry {
         // Editing existing - verify access with online check
@@ -1221,6 +1225,10 @@ struct DrawingCanvasView: View {
       currentPath = Path()
       isDrawing = false
       currentPathIsDot = false
+      if let photo = trialPhoto.wrappedValue, subscriptionManager.hasPremiumAccess {
+        trialPhoto.wrappedValue = nil
+        cameraContext.traceTrialPhoto(photo)
+      }
       return
     }
 

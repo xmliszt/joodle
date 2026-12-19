@@ -62,7 +62,7 @@ class OnboardingViewModel: ObservableObject {
     /// Only genuine first-time users see it — revisits already know the offer,
     /// and subscribers have nothing to buy.
     var shouldShowProPaywall: Bool {
-        !isRevisitingOnboarding && !StoreKitManager.shared.hasActiveSubscription
+        !TrialOfferManager.shared.usesFirstSessionTrial && !isRevisitingOnboarding && !StoreKitManager.shared.hasActiveSubscription
     }
 
     /// Advance from the final setup step to the Pro paywall (if eligible) or straight to completion.
@@ -164,6 +164,8 @@ class OnboardingViewModel: ObservableObject {
             entryCount: 1  // At least the onboarding drawing
         )
 
+        saveOnboardingDrawing()
+
         // Save flags to UserDefaults to hide onboarding on next launch
         UserDefaults.standard.set(true, forKey: "hasCompletedOnboarding")
 
@@ -185,10 +187,6 @@ class OnboardingViewModel: ObservableObject {
 
         // Clear the revisit from settings flag
         UserDefaults.standard.removeObject(forKey: "isRevisitFromSettings")
-
-        // Always save the drawing immediately to local database
-        // This ensures the drawing is never lost, regardless of sync state
-        saveOnboardingDrawing()
 
         // Enable iCloud sync if user opted in during onboarding
         enableCloudSyncIfRequested()

@@ -425,6 +425,12 @@ final class CameraReferenceContext: ObservableObject {
     autoTraceDetail = UserPreferences.shared.autoTraceDefaultDetail
   }
 
+  func traceTrialPhoto(_ image: UIImage) {
+    resetBackdropTransform()
+    backdropImage = image
+    requestAutoTrace(detail: autoTraceDetail)
+  }
+
   /// Kicks off an auto-trace of the reference photo as it is currently framed.
   /// Supersedes any trace already running, so sweeping the detail ruler doesn't
   /// queue up work the user has already moved past.
