@@ -144,7 +144,7 @@ struct StickerBookTests {
     }
     let view = UIImageView(image: image)
     let peel = try #require(StickerPeel(image: image, id: id, bounds: view.bounds))
-    let preview = try #require(StickerPeel.visiblePath(image, in: view.bounds))
+    let preview = try #require(StickerPeel.visiblePath(image, in: view.bounds, peel: peel))
     peel.attach(to: view)
     for lifted in [true, false] {
       peel.setLifted(lifted)
@@ -159,7 +159,71 @@ struct StickerBookTests {
     }
   }
 
-  @Test func resizingAndReholdingKeepPlaybackPausedUntilTheCurrentMenuEnds() throws {
+  @Test(arguments: 0...3, [3, 4, 0])
+  func previewContainsTheReflectedInkThroughoutTheFold(corner: Int, dotRadius: Int) throws {
+    let id = try #require(UUID(uuidString: "00000000-0000-0000-0000-00000000000\(corner)"))
+    let bounds = CGRect(x: 0, y: 0, width: 128, height: 128)
+    let diagonal = dotRadius == 3
+    let center = diagonal ? CGPoint(x: 95, y: 99) : CGPoint(x: 32, y: 84)
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 1
+    let renderer = UIGraphicsImageRenderer(bounds: bounds, format: format)
+    let image = renderer.image { renderer in
+      let context = renderer.cgContext
+      context.translateBy(x: 64, y: 64)
+      context.scaleBy(x: corner & 1 == 0 ? 1 : -1, y: corner & 2 == 0 ? 1 : -1)
+      context.translateBy(x: -64, y: -64)
+      context.setLineCap(.round)
+      context.setLineWidth(diagonal ? 6 : 8)
+      context.move(to: diagonal ? CGPoint(x: 52, y: 15) : CGPoint(x: 10, y: 28))
+      context.addLine(to: diagonal ? CGPoint(x: 111, y: 79) : CGPoint(x: 88, y: 28))
+      context.strokePath()
+      if dotRadius > 0 {
+        let radius = CGFloat(dotRadius)
+        context.fillEllipse(in: CGRect(origin: center, size: .zero).insetBy(dx: -radius, dy: -radius))
+      }
+    }
+    let view = UIImageView(image: image)
+    let peel = try #require(StickerPeel(image: image, id: id, bounds: bounds))
+    let preview = try #require(StickerPeel.visiblePath(image, in: bounds, peel: peel))
+    peel.attach(to: view)
+
+    func ink(through clip: UIBezierPath? = nil) throws -> Set<Int> {
+      let context = try #require(CGContext(data: nil, width: 128, height: 128, bitsPerComponent: 8,
+        bytesPerRow: 512, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+      context.translateBy(x: 0, y: bounds.height)
+      context.scaleBy(x: 1, y: -1)
+      if let clip {
+        context.addPath(clip.cgPath)
+        context.clip()
+      }
+      view.layer.render(in: context)
+      let pixels = try #require(context.data?.assumingMemoryBound(to: UInt8.self))
+      return Set((0..<(128 * 128)).filter { pixels[$0 * 4 + 3] > 160 })
+    }
+
+    let flat = try ink(through: preview)
+    let flatPath = try #require(StickerPeel.visiblePath(image, in: bounds))
+    for progress in [0.25, 0.5, 0.75, 1, 0.6, 0.3, 0] {
+      peel.setProgress(progress)
+      let visible = try ink(through: preview)
+      let reflected = try ink()
+      #expect(reflected.subtracting(visible).isEmpty)
+      #expect(!visible.contains(64 * 128 + 64))
+      if dotRadius > 0 {
+        let x = corner & 1 == 0 ? Int(center.x) : 127 - Int(center.x)
+        let y = corner & 2 == 0 ? Int(center.y) : 127 - Int(center.y)
+        #expect(visible.contains(y * 128 + x))
+      } else if progress == 1 {
+        let clipped = try ink(through: flatPath)
+        #expect(!visible.subtracting(clipped).isEmpty)
+      }
+      if progress == 0 { #expect(visible == flat) }
+    }
+  }
+
+  @Test(arguments: [false, true])
+  func resizingAndReholdingKeepPlaybackPausedUntilTheCurrentMenuEnds(reduceMotion: Bool) throws {
     let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
     let window = UIWindow(windowScene: scene)
     let image = UIGraphicsImageRenderer(size: CGSize(width: 100, height: 100)).image { context in
@@ -182,40 +246,54 @@ struct StickerBookTests {
     let interaction = try #require(view.interactions.compactMap { $0 as? UIContextMenuInteraction }.first)
     let coordinator = try #require(interaction.delegate as? StickerBookPreview.Coordinator)
 
+    coordinator.reduceMotion = reduceMotion
+
     func lift() throws -> UIContextMenuConfiguration {
       let menu = try #require(coordinator.contextMenuInteraction(interaction, configurationForMenuAtLocation: .zero))
       let target = coordinator.contextMenuInteraction(interaction, configuration: menu,
         highlightPreviewForItemWithIdentifier: menu.identifier)
-      #expect(target?.view === view)
-      #expect(view.mask != nil)
+      #expect(target?.view === view.art)
+      #expect((view.art.mask == nil) == reduceMotion)
       #expect(paused)
       return menu
     }
 
-    let flatPath = try #require(StickerPeel.visiblePath(image, in: view.bounds))
     let first = try lift()
-    view.bounds.size = CGSize(width: 160, height: 160)
+    let enlarged = CGSize(width: 160, height: 160)
+    view.bounds.size = enlarged
     view.layoutIfNeeded()
-    #expect(view.mask == nil)
-    #expect(view.subviews.isEmpty)
-    #expect(view.image === image)
+    #expect(view.dismissing)
+    #expect(view.art.bounds.size == image.size)
+    #expect(view.art.image === image)
     #expect(paused)
     let animator = MenuAnimator()
     coordinator.contextMenuInteraction(interaction, willEndFor: first, animator: animator)
-    let second = try lift()
+    #expect(view.art.bounds.size == image.size)
     animator.completion?()
-    #expect(view.mask != nil)
+    #expect(view.art.bounds.size == enlarged)
+    #expect(!paused)
+
+    let second = try lift()
+    let stale = MenuAnimator()
+    coordinator.contextMenuInteraction(interaction, willEndFor: second, animator: stale)
+    let third = try lift()
+    stale.completion?()
+    #expect((view.art.mask == nil) == reduceMotion)
     #expect(paused)
     view.bounds.size = image.size
-    let target = coordinator.contextMenuInteraction(interaction, configuration: second,
-      dismissalPreviewForItemWithIdentifier: second.identifier)
-    #expect(target?.view.bounds.size == image.size)
-    #expect(target?.parameters.visiblePath?.bounds == flatPath.bounds)
-    #expect(view.mask == nil)
+    let target = coordinator.contextMenuInteraction(interaction, configuration: third,
+      dismissalPreviewForItemWithIdentifier: third.identifier)
+    #expect(target?.view.bounds.size == enlarged)
+    view.layoutIfNeeded()
+    #expect(view.dismissing)
+    #expect(view.art.bounds.size == enlarged)
     #expect(paused)
-    coordinator.contextMenuInteraction(interaction, willEndFor: second, animator: nil)
+    coordinator.contextMenuInteraction(interaction, willEndFor: third, animator: nil)
     #expect(!paused)
-    #expect(view.image === image)
+    #expect(view.art.mask == nil)
+    #expect(view.art.subviews.isEmpty)
+    #expect(view.art.bounds.size == image.size)
+    #expect(view.art.image === image)
   }
 
   private final class MenuAnimator: NSObject, UIContextMenuInteractionAnimating {

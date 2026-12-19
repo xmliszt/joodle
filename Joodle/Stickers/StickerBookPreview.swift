@@ -7,18 +7,17 @@ struct StickerBookPreview: UIViewRepresentable {
   let share: () -> Void
   let delete: () -> Void
   var paused: Binding<Bool>?
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   func makeCoordinator() -> Coordinator { Coordinator(self) }
 
   func makeUIView(context: Context) -> Tile {
     let view = Tile()
-    view.contentMode = .scaleAspectFit
-    view.isUserInteractionEnabled = true
-    view.layer.shadowColor = UIColor.black.cgColor
-    view.layer.shadowRadius = darkBacking ? 1 : 2
-    view.layer.shadowOpacity = darkBacking ? 1 : 0.24
-    view.layer.shadowOffset = darkBacking ? .zero : CGSize(width: 0, height: 2)
+    view.art.contentMode = .scaleAspectFit
+    view.addSubview(view.art)
+    view.art.layer.shadowColor = UIColor.black.cgColor
+    view.art.layer.shadowRadius = darkBacking ? 1 : 2
+    view.art.layer.shadowOpacity = darkBacking ? 1 : 0.24
+    view.art.layer.shadowOffset = darkBacking ? .zero : CGSize(width: 0, height: 2)
     view.addInteraction(UIContextMenuInteraction(delegate: context.coordinator))
     return view
   }
@@ -29,30 +28,44 @@ struct StickerBookPreview: UIViewRepresentable {
 
   func updateUIView(_ view: Tile, context: Context) {
     context.coordinator.parent = self
-    if context.coordinator.activeMenu == nil { view.image = image }
+    context.coordinator.reduceMotion = context.environment.accessibilityReduceMotion
+    if context.coordinator.activeMenu == nil { view.art.image = image }
   }
 
-  final class Tile: UIImageView {
-    var peel: StickerPeel? {
-      didSet {
-        oldValue?.remove()
-        peel?.attach(to: self)
-      }
-    }
+  final class Tile: UIView {
+    let art = UIImageView()
+    var preview: UIPreviewParameters?
+    var peel: StickerPeel?
+    var dismissing = false
 
     override func layoutSubviews() {
       super.layoutSubviews()
-      guard let peel, peel.bounds != bounds else { return }
-      self.peel = nil
+      art.center = CGPoint(x: bounds.midX, y: bounds.midY)
+      guard preview != nil else {
+        art.bounds.size = bounds.size
+        return
+      }
+      guard art.bounds.size != bounds.size, !dismissing else { return }
+      dismissing = true
       for case let interaction as UIContextMenuInteraction in interactions {
         interaction.dismissMenu()
       }
+    }
+
+    func resetPreview() {
+      peel?.remove()
+      peel = nil
+      preview = nil
+      dismissing = false
+      setNeedsLayout()
+      layoutIfNeeded()
     }
   }
 
   @MainActor
   final class Coordinator: NSObject, UIContextMenuInteractionDelegate {
     var parent: StickerBookPreview
+    var reduceMotion = false
     private(set) var activeMenu: UIContextMenuConfiguration?
 
     init(_ parent: StickerBookPreview) { self.parent = parent }
@@ -70,34 +83,43 @@ struct StickerBookPreview: UIViewRepresentable {
 
     func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configuration: UIContextMenuConfiguration,
       highlightPreviewForItemWithIdentifier identifier: NSCopying) -> UITargetedPreview? {
-      guard let view = interaction.view as? Tile, let image = view.image,
-        let preview = preview(interaction) else { return nil }
-      guard activeMenu !== configuration else { return preview }
-      activeMenu = configuration
-      view.peel = nil
-      parent.paused?.wrappedValue = true
-      if !parent.reduceMotion, let sticker = SavedSticker(url: parent.url),
-        let peel = StickerPeel(image: image, id: sticker.id, bounds: view.bounds) {
-        view.peel = peel
-        UIView.animate(withDuration: 0.38, delay: 0, options: [.curveEaseInOut, .beginFromCurrentState]) {
-          peel.setLifted(true)
+      guard let view = interaction.view as? Tile, let image = view.art.image, view.window != nil else { return nil }
+      if activeMenu !== configuration {
+        view.resetPreview()
+        activeMenu = configuration
+        parent.paused?.wrappedValue = true
+        if !reduceMotion, let sticker = SavedSticker(url: parent.url) {
+          view.peel = StickerPeel(image: image, id: sticker.id, bounds: view.art.bounds)
+        }
+        let parameters = UIPreviewParameters()
+        parameters.backgroundColor = .clear
+        parameters.visiblePath = StickerPeel.visiblePath(image, in: view.art.bounds, peel: view.peel)
+        parameters.shadowPath = UIBezierPath()
+        view.preview = parameters
+        if let peel = view.peel {
+          peel.attach(to: view.art)
+          UIView.animate(withDuration: 0.38, delay: 0, options: [.curveEaseInOut, .beginFromCurrentState]) {
+            peel.setLifted(true)
+          }
         }
       }
-      return preview
+      return preview(interaction)
     }
 
     func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configuration: UIContextMenuConfiguration,
       dismissalPreviewForItemWithIdentifier identifier: NSCopying) -> UITargetedPreview? {
-      preview(interaction)
+      guard activeMenu === configuration else { return nil }
+      return preview(interaction)
     }
 
     func contextMenuInteraction(_ interaction: UIContextMenuInteraction, willEndFor configuration: UIContextMenuConfiguration,
       animator: UIContextMenuInteractionAnimating?) {
       guard activeMenu === configuration else { return }
       let view = interaction.view as? Tile
+      view?.dismissing = true
       let finish = { [self] in
         guard activeMenu === configuration else { return }
-        view?.peel = nil
+        view?.resetPreview()
         activeMenu = nil
         parent.paused?.wrappedValue = false
       }
@@ -110,31 +132,43 @@ struct StickerBookPreview: UIViewRepresentable {
     }
 
     private func preview(_ interaction: UIContextMenuInteraction) -> UITargetedPreview? {
-      guard let view = interaction.view as? Tile, let image = view.image, view.window != nil else { return nil }
-      view.layoutIfNeeded()
-      let parameters = UIPreviewParameters()
-      parameters.backgroundColor = .clear
-      parameters.visiblePath = StickerPeel.visiblePath(image, in: view.bounds)
-      parameters.shadowPath = UIBezierPath()
-      return UITargetedPreview(view: view, parameters: parameters)
+      guard let view = interaction.view as? Tile, let parameters = view.preview, view.window != nil else { return nil }
+      return UITargetedPreview(view: view.art, parameters: parameters)
     }
   }
 }
 
 @MainActor
 final class StickerPeel {
-  static func visiblePath(_ image: UIImage, in bounds: CGRect) -> UIBezierPath? {
+  static func visiblePath(_ image: UIImage, in bounds: CGRect, peel: StickerPeel? = nil) -> UIBezierPath? {
     let side = 128
     guard let source = image.cgImage, let context = bitmap(source, side: side),
       let pixels = context.data?.assumingMemoryBound(to: UInt8.self)
     else { return nil }
+    var ink = (0..<(side * side)).map { pixels[$0 * 4 + 3] > 0 }
+    if let peel {
+      let dx = Int(peel.x)
+      let dy = Int(peel.y)
+      let crease = Int(floor((peel.edge - peel.depth) * CGFloat(side)))
+      for index in ink.indices where pixels[index * 4 + 3] > 0 {
+        var column = index % side
+        var row = index / side
+        let distance = dx * (column - side / 2) + dy * (row - side / 2) + (dx + dy) / 2 - crease
+        for _ in 0..<max(0, distance) {
+          column -= dx
+          row -= dy
+          guard (0..<side).contains(column), (0..<side).contains(row) else { break }
+          ink[row * side + column] = true
+        }
+      }
+    }
     let path = CGMutablePath()
     let scale = bounds.width / CGFloat(side)
     for row in 0..<side {
       var column = 0
       while column < side {
         let start = column
-        while column < side, pixels[(row * side + column) * 4 + 3] > 0 { column += 1 }
+        while column < side, ink[row * side + column] { column += 1 }
         if column > start {
           let run = CGRect(x: CGFloat(start) * scale, y: CGFloat(row) * scale,
             width: CGFloat(column - start) * scale, height: scale)
@@ -148,7 +182,7 @@ final class StickerPeel {
 
   private let clip = UIView()
   private let back = UIView()
-  let bounds: CGRect
+  private let bounds: CGRect
   private let x: CGFloat
   private let y: CGFloat
   private let edge: CGFloat
@@ -159,13 +193,13 @@ final class StickerPeel {
     let x: CGFloat = corner & 1 == 0 ? 1 : -1
     let y: CGFloat = corner & 2 == 0 ? 1 : -1
     guard let source = image.cgImage,
-      let range = Self.outerInkRange(source, x: x, y: y) else { return nil }
+      let fold = Self.foldGeometry(source, x: x, y: y) else { return nil }
     self.x = x
     self.y = y
     self.bounds = bounds
     let side = bounds.width
-    edge = range.upperBound
-    depth = min(0.15, (edge - range.lowerBound) * 0.18)
+    edge = fold.edge
+    depth = fold.depth
     clip.backgroundColor = .black
     clip.bounds.size = CGSize(width: side * 2, height: side * 2)
     clip.transform = CGAffineTransform(rotationAngle: atan2(-x, y))
@@ -194,7 +228,11 @@ final class StickerPeel {
   }
 
   func setLifted(_ lifted: Bool) {
-    let fold = (lifted ? edge - depth : edge + 0.025) * bounds.width
+    setProgress(lifted ? 1 : 0)
+  }
+
+  func setProgress(_ progress: CGFloat) {
+    let fold = (edge + 0.025 - (depth + 0.025) * progress) * bounds.width
     let offset = fold / 2 - bounds.width / sqrt(2)
     clip.center = CGPoint(x: bounds.midX + x * offset, y: bounds.midY + y * offset)
     back.transform = CGAffineTransform(a: 0, b: -x * y, c: -x * y, d: 0, tx: x * fold, ty: y * fold)
@@ -213,22 +251,43 @@ final class StickerPeel {
     return context
   }
 
-  private static func outerInkRange(_ image: CGImage, x: CGFloat, y: CGFloat) -> ClosedRange<CGFloat>? {
+  private static func foldGeometry(_ image: CGImage, x: CGFloat, y: CGFloat) -> (edge: CGFloat, depth: CGFloat)? {
     let side = 128
     guard let context = bitmap(image, side: side), let pixels = context.data?.assumingMemoryBound(to: UInt8.self)
     else { return nil }
-    var occupied = [Bool](repeating: false, count: side * 2)
+    let stride = side + 2
+    var ink = [Bool](repeating: false, count: stride * stride)
+    var furthestAxis = 0
     for index in 0..<(side * side) where pixels[index * 4 + 3] > 32 {
       let column = x > 0 ? index % side : side - 1 - index % side
       let row = y > 0 ? index / side : side - 1 - index / side
-      occupied[column + row + 1] = true
+      ink[(row + 1) * stride + column + 1] = true
+      furthestAxis = max(furthestAxis, column + 1, row + 1)
     }
-    guard let last = occupied.lastIndex(of: true) else { return nil }
-    var first = last
-    while first > 0, occupied[first - 1] {
-      first -= 1
+
+    let neighbors = [-stride - 1, -stride, -stride + 1, -1, 1, stride - 1, stride, stride + 1]
+    var edge: CGFloat = -1
+    var crease = CGFloat(furthestAxis - side) / CGFloat(side)
+    var stack: [Int] = []
+    for start in ink.indices where ink[start] {
+      ink[start] = false
+      stack.append(start)
+      var first = side * 2
+      var last = 0
+      while let index = stack.popLast() {
+        let diagonal = index % stride + index / stride - 1
+        first = min(first, diagonal)
+        last = max(last, diagonal)
+        for offset in neighbors where ink[index + offset] {
+          ink[index + offset] = false
+          stack.append(index + offset)
+        }
+      }
+      let tip = CGFloat(last - side) / CGFloat(side)
+      edge = max(edge, tip)
+      crease = max(crease, tip - CGFloat(last - first) * 0.18 / CGFloat(side))
     }
-    guard last > first else { return nil }
-    return (CGFloat(first - side) / CGFloat(side))...(CGFloat(last - side) / CGFloat(side))
+    guard edge > crease else { return nil }
+    return (edge, min(0.15, edge - crease))
   }
 }
