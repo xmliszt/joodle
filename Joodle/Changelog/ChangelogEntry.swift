@@ -46,8 +46,9 @@ struct ChangelogEntry: Identifiable, Hashable {
         dateFormatter.locale = locale
         dateFormatter.setLocalizedDateFormatFromTemplate("yMMMMd")
         let dateString = dateFormatter.string(from: date).uppercased(with: locale)
-        let version = String(localized: "VERSION \(displayVersion)", locale: locale)
-        return "\(dateString) · \(version)"
+        var version: LocalizedStringResource = "VERSION \(displayVersion)"
+        version.locale = locale
+        return "\(dateString) · \(String(localized: version))"
     }
 
     init(

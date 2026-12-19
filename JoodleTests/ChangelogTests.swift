@@ -18,6 +18,15 @@ private final class ChangelogProtocol: URLProtocol {
         case "2.10.233":
             status = 200
             body = #"{"version":"2.10.233","date":"2026-8-27","markdown":"Notes"}"#
+        case "2.9.226":
+            client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
+            return
+        case "2.11":
+            status = 404
+            body = #"{"error":"Changelog not found"}"#
+        case "2.14":
+            status = 200
+            body = #"{"version":"2.14","markdown":"#
         case "2.13":
             status = 200
             body = #"{"version":"2.13","date":"2026-12-14","markdown":" "}"#
@@ -40,13 +49,98 @@ struct ChangelogTests {
         return RemoteChangelogService(session: URLSession(configuration: configuration), cacheDirectory: directory)
     }
 
-    @Test func failedAndEmptyDetailsReachRetry() async {
+    private func makeCacheDirectory() throws -> URL {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        return directory
+    }
+
+    @Test func distinguishesMissingUnreadableAndUnavailableDetails() async {
         let model = ChangelogViewModel(service: service())
-        for version in ["2.12", "2.13"] {
+        let expected: [String: ChangelogLoadFailure] = [
+            "2.9.226": .unavailable, "2.11": .missing, "2.12": .unavailable,
+            "2.13": .unreadable, "2.14": .unreadable
+        ]
+        for (version, failure) in expected {
             let row = ChangelogIndexEntry(version: version, date: "2026-9-21", headerImageURLs: nil)
-            await #expect(throws: ChangelogServiceError.self) {
-                try await model.fetchChangelogDetail(for: row)
+            do {
+                _ = try await model.fetchChangelogDetail(for: row)
+                Issue.record("Unexpected content for \(version)")
+            } catch {
+                #expect(error is ChangelogServiceError)
+                #expect(ChangelogLoadFailure(error) == failure)
             }
+        }
+    }
+
+    @Test func headerUsesViewLocaleForDateAndVersion() throws {
+        let row = ChangelogIndexEntry(version: "2.13", date: "2026-12-14", headerImageURLs: nil)
+        let entry = ChangelogEntry(version: row.version, major: 2, minor: 13,
+                                   date: try #require(row.parsedDate), markdownContent: "Notes")
+        #expect(entry.displayHeader(locale: Locale(identifier: "en_US")) == "DECEMBER 14, 2026 · VERSION 2.13")
+        #expect(entry.displayHeader(locale: Locale(identifier: "ja")) == "2026年12月14日 · バージョン 2.13")
+        #expect(entry.displayHeader(locale: Locale(identifier: "fr")) == "14 DÉCEMBRE 2026 · VERSION 2.13")
+        #expect(entry.displayHeader(locale: Locale(identifier: "tr")) == "14 ARALIK 2026 · SÜRÜM 2.13")
+    }
+
+    @Test func readsMixedHeaderShapesAndPreservesSingleImage() async throws {
+        let directory = try makeCacheDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let index = """
+        [{"version":"1.14.111","date":"2026-3-14","headerImageURL":"https://example.org/legacy.png"},
+         {"version":"1.13.103","date":"2026-3-7","headerImageURL":["https://example.org/1.png","https://example.org/2.png"]},
+         {"version":"1.12.102","date":"2026-2-28","headerImageURL":null},
+         {"version":"1.11.99","date":"2026-2-21"}]
+        """
+        try index.write(to: directory.appendingPathComponent("index_ja.json"), atomically: true, encoding: .utf8)
+        let remote = service(directory: directory)
+        let rows = await remote.getCachedIndex(locale: "ja")
+        #expect(rows?.map(\.headerImageURLs) == [
+            ["https://example.org/legacy.png"], ["https://example.org/1.png", "https://example.org/2.png"], nil, nil
+        ])
+        #expect(await remote.getCachedIndex(locale: "en") == nil)
+    }
+
+    @Test func unscopedFilesAreOnlyAnEnglishFallback() async throws {
+        let directory = try makeCacheDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let index = #"[{"version":"1.13.103","date":"2026-3-7","headerImageURL":"https://example.org/old.png"}]"#
+        try index.write(to: directory.appendingPathComponent("index.json"), atomically: true, encoding: .utf8)
+        try "English".write(to: directory.appendingPathComponent("1.13.103.md"), atomically: true, encoding: .utf8)
+        let scopedIndex = directory.appendingPathComponent("index_en.json")
+        let scopedNotes = directory.appendingPathComponent("1.13.103_en.md")
+        let remote = service(directory: directory)
+        for language in ["fr", "ja", "ko", "tr", "zh-Hans", "zh-Hant"] {
+            #expect(await remote.getCachedIndex(locale: language) == nil)
+            await #expect(throws: ChangelogServiceError.self) {
+                try await remote.fetchChangelogDetail(version: "1.13.103", locale: language)
+            }
+        }
+        #expect(await remote.getCachedIndex(locale: "en")?.first?.headerImageURLs == ["https://example.org/old.png"])
+        #expect(try await remote.fetchChangelogDetail(version: "1.13.103", locale: "en") == "English")
+        try "broken".write(to: scopedIndex, atomically: true, encoding: .utf8)
+        try " ".write(to: scopedNotes, atomically: true, encoding: .utf8)
+        let damaged = service(directory: directory)
+        #expect(await damaged.getCachedIndex(locale: "en")?.first?.version == "1.13.103")
+        #expect(try await damaged.fetchChangelogDetail(version: "1.13.103", locale: "en") == "English")
+        let updated = #"[{"version":"2.13","date":"2026-12-14"}]"#
+        try updated.write(to: scopedIndex, atomically: true, encoding: .utf8)
+        try "Updated".write(to: scopedNotes, atomically: true, encoding: .utf8)
+        let restored = service(directory: directory)
+        #expect(await restored.getCachedIndex(locale: "en")?.first?.version == "2.13")
+        #expect(try await restored.fetchChangelogDetail(version: "1.13.103", locale: "en") == "Updated")
+    }
+
+    @Test func failedRefreshKeepsUsableNotes() async throws {
+        let directory = try makeCacheDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let remote = service(directory: directory)
+        for version in ["2.9.226", "2.11", "2.12", "2.13", "2.14"] {
+            let file = directory.appendingPathComponent("\(version)_fr.md")
+            try "Enregistré".write(to: file, atomically: true, encoding: .utf8)
+            let notes = try await remote.fetchChangelogDetail(version: version, forceRefresh: true, locale: "fr")
+            #expect(notes == "Enregistré")
+            #expect(try String(contentsOf: file, encoding: .utf8) == "Enregistré")
         }
     }
 
@@ -68,8 +162,7 @@ struct ChangelogTests {
     }
 
     @Test func pullToRefreshRevalidatesSavedNotes() async throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let directory = try makeCacheDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let file = directory.appendingPathComponent("2.10.233_ja.md")
         try "Saved".write(to: file, atomically: true, encoding: .utf8)
@@ -81,8 +174,7 @@ struct ChangelogTests {
     }
 
     @Test func ignoresBlankSavedContentAndReadsValidOfflineCopy() async throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let directory = try makeCacheDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let file = directory.appendingPathComponent("2.12_tr.md")
         try "  ".write(to: file, atomically: true, encoding: .utf8)

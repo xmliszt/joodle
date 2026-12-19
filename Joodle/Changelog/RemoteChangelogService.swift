@@ -48,6 +48,19 @@ struct ChangelogIndexEntry: Codable, Identifiable {
     }
 }
 
+extension ChangelogIndexEntry {
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        version = try values.decode(String.self, forKey: .version)
+        date = try values.decode(String.self, forKey: .date)
+        if let singleURL = try? values.decode(String.self, forKey: .headerImageURLs) {
+            headerImageURLs = [singleURL]
+        } else {
+            headerImageURLs = try values.decodeIfPresent([String].self, forKey: .headerImageURLs)
+        }
+    }
+}
+
 /// Response from the individual changelog endpoint
 struct ChangelogDetailResponse: Codable {
     let version: String
@@ -233,7 +246,7 @@ actor RemoteChangelogService {
 
             return detailResponse.markdown
         } catch {
-            if !forceRefresh, let cached { return cached }
+            if let cached { return cached }
             if let serviceError = error as? ChangelogServiceError { throw serviceError }
             if let decodingError = error as? DecodingError { throw ChangelogServiceError.decodingError(decodingError) }
             throw ChangelogServiceError.networkError(error)
@@ -288,17 +301,20 @@ actor RemoteChangelogService {
         }
     }
 
+    private func cacheFiles(name: String, locale: String, fileExtension: String) -> [URL] {
+        guard let cacheDirectory else { return [] }
+        let scoped = "\(name)_\(locale)"
+        let names = locale == "en" ? [scoped, name] : [scoped]
+        return names.map { cacheDirectory.appendingPathComponent($0).appendingPathExtension(fileExtension) }
+    }
+
     private func loadIndexFromDisk(locale: String) -> [ChangelogIndexEntry]? {
-        guard let cacheDir = cacheDirectory else { return nil }
-
-        let fileURL = cacheDir.appendingPathComponent("index_\(locale).json")
-
-        do {
-            let data = try Data(contentsOf: fileURL)
-            return try JSONDecoder().decode([ChangelogIndexEntry].self, from: data)
-        } catch {
-            return nil
+        for url in cacheFiles(name: "index", locale: locale, fileExtension: "json") {
+            guard let data = try? Data(contentsOf: url),
+                  let entries = try? JSONDecoder().decode([ChangelogIndexEntry].self, from: data) else { continue }
+            return entries
         }
+        return nil
     }
 
     private func persistMarkdownToDisk(version: String, markdown: String, locale: String) {
@@ -315,13 +331,12 @@ actor RemoteChangelogService {
     }
 
     private func loadMarkdownFromDisk(version: String, locale: String) -> String? {
-        guard let cacheDir = cacheDirectory else { return nil }
-
-        let fileURL = cacheDir.appendingPathComponent("\(version)_\(locale).md")
-
-        guard let markdown = try? String(contentsOf: fileURL, encoding: .utf8),
-              !markdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
-        return markdown
+        for url in cacheFiles(name: version, locale: locale, fileExtension: "md") {
+            guard let markdown = try? String(contentsOf: url, encoding: .utf8),
+                  !markdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
+            return markdown
+        }
+        return nil
     }
 
     private func localizedURL(locale: String, pathComponent: String? = nil) -> URL? {

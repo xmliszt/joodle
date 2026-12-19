@@ -1,6 +1,46 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "The changelog is empty or unreadable." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le journal des modifications est vide ou illisible."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新履歴が空か、読み取れません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "변경 내역이 비어 있거나 읽을 수 없습니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Değişiklik günlüğü boş veya okunamıyor."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新日志为空或无法读取。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新日誌是空的或無法讀取。"
+          }
+        }
+      }
+    },
     "Save 6 stickers with Free or unlimited stickers with Pro." : {
       "localizations" : {
         "fr" : {

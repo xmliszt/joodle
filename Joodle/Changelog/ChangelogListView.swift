@@ -185,7 +185,7 @@ private struct ChangelogDetailLoadingView: View {
     let indexEntry: ChangelogIndexEntry
     @ObservedObject var viewModel: ChangelogViewModel
 
-    @State private var result: Result<ChangelogEntry, Error>?
+    @State private var result: Result<ChangelogEntry, ChangelogLoadFailure>?
     @State private var retryCount = 0
 
     var body: some View {
@@ -196,8 +196,8 @@ private struct ChangelogDetailLoadingView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             case .success(let entry):
                 ChangelogDetailView(entry: entry)
-            case .failure:
-                ChangelogFailureView { retryCount += 1 }
+            case .failure(let failure):
+                ChangelogFailureView(failure: failure) { retryCount += 1 }
             }
         }
         .task(id: retryCount) {
@@ -206,20 +206,43 @@ private struct ChangelogDetailLoadingView: View {
                 let entry = try await viewModel.fetchChangelogDetail(for: indexEntry, forceRefresh: retryCount > 0)
                 if !Task.isCancelled { result = .success(entry) }
             } catch {
-                if !Task.isCancelled { result = .failure(error) }
+                if !Task.isCancelled { result = .failure(ChangelogLoadFailure(error)) }
             }
         }
     }
 }
 
+enum ChangelogLoadFailure: Error {
+    case missing
+    case unreadable
+    case unavailable
+
+    init(_ error: Error) {
+        switch error {
+        case ChangelogServiceError.notFound: self = .missing
+        case ChangelogServiceError.decodingError: self = .unreadable
+        default: self = .unavailable
+        }
+    }
+}
+
 private struct ChangelogFailureView: View {
+    var failure: ChangelogLoadFailure = .unavailable
     let retry: () -> Void
 
     var body: some View {
         ContentUnavailableView {
-            Label("Failed to Load", systemImage: "exclamationmark.triangle")
+            if failure == .missing {
+                Label("Not Found", systemImage: "doc.text")
+            } else {
+                Label("Failed to Load", systemImage: "exclamationmark.triangle")
+            }
         } description: {
-            Text("Could not load changelog content.")
+            switch failure {
+            case .missing: Text("Changelog content is unavailable.")
+            case .unreadable: Text("The changelog is empty or unreadable.")
+            case .unavailable: Text("Could not load changelog content.")
+            }
         } actions: {
             Button("Retry", action: retry)
                 .buttonStyle(.bordered)
