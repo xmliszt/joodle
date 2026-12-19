@@ -472,16 +472,16 @@ struct StickerQuotaTests {
       }
       return access
     }, onRestoreComplete: { restored += 1 })
-    await actions.redeem(.success(()), request: actions.reserve(), configuration: configuration, active: true) {}
+    await actions.redeem(.success(()), request: actions.reserve(), configuration: configuration, active: true) {}.value
     #expect(restored == 0 && !actions.busy && actions.errorMessage == nil)
     access = .unresolved
-    await actions.redeem(.success(()), request: actions.reserve(), configuration: configuration, active: true) {}
+    await actions.redeem(.success(()), request: actions.reserve(), configuration: configuration, active: true) {}.value
     #expect(restored == 0 && !actions.busy && actions.errorMessage != nil)
     actions.errorMessage = nil
     access = await Self.verified(JoodleProducts.yearly)
-    await actions.redeem(.failure(StoreKitError.userCancelled), request: actions.reserve(), configuration: configuration, active: true) {}
+    await actions.redeem(.failure(StoreKitError.userCancelled), request: actions.reserve(), configuration: configuration, active: true) {}.value
     #expect(restored == 0 && !actions.busy && actions.errorMessage == nil)
-    await actions.redeem(.success(()), request: actions.reserve(), configuration: configuration, active: false) {}
+    await actions.redeem(.success(()), request: actions.reserve(), configuration: configuration, active: false) {}.value
     #expect(restored == 1)
   }
 
@@ -531,7 +531,7 @@ struct StickerQuotaTests {
         }
       case "redemption":
         await actions.redeem(.success(()), request: actions.reserve(), configuration: configuration,
-                             active: false) { Issue.record("Legacy refresh") }
+                             active: false) { Issue.record("Legacy refresh") }.value
       default:
         actions.selectedProductID = plan
         let request = try #require(actions.reserveSlide(plan))
@@ -647,7 +647,7 @@ struct StickerQuotaTests {
         }
       }
     } else {
-      await actions.redeem(.success(()), request: actions.reserve(), configuration: configuration, active: false) {}
+      await actions.redeem(.success(()), request: actions.reserve(), configuration: configuration, active: false) {}.value
     }
     #expect(!actions.busy && actions.errorMessage == nil)
   }
@@ -763,7 +763,7 @@ struct StickerQuotaTests {
       return .success(true)
     }
     #expect(completed == 2)
-    await actions.redeem(.success(()), request: nil, configuration: configuration, active: active) { active = false }
+    await actions.redeem(.success(()), request: nil, configuration: configuration, active: active) { active = false }.value
     #expect(completed == 2)
     await actions.purchase(configuration, request: nil, productID: JoodleProducts.yearly,
                            selection: { nil }, active: false) { true }

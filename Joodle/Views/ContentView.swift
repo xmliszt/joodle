@@ -5,6 +5,7 @@
 //  Created by Li Yuxuan on 10/8/25.
 //
 
+import StoreKit
 import SwiftData
 import SwiftUI
 
@@ -16,6 +17,8 @@ struct ContentView: View {
   @Environment(\.cloudSyncManager) private var cloudSyncManager
   @Environment(\.layoutContext) private var layoutContext
   @Environment(\.layoutSpec) private var layoutSpec
+  @Environment(\.requestReview) private var requestReview
+  @State private var review = CalendarReview(manager: .shared)
 
   @Query private var entries: [DayEntry]
   @Query(SubscriptionManager.drawnDays) private var drawnDays: [DayEntry]
@@ -196,7 +199,7 @@ struct ContentView: View {
           moveSourceDateString: isMovingDrawing ? moveSourceDateString : nil
         )
       }
-      .initialGridPosition(for: dataProvider.selectedYear)
+      .initialGridPosition(for: dataProvider.selectedYear, review: review)
       .onChange(of: DayEntry.duplicatesToMerge(
         selectedDayEntries, editing: showDrawingCanvas || isNoteEditing || showNotePromptPopup
       ), initial: true) { _, matches in
@@ -587,7 +590,10 @@ struct ContentView: View {
                 performDrawingCanvasDismiss()
               },
               isShowing: showDrawingCanvas,
-              saveDismissTrigger: $canvasSaveDismissTrigger
+              saveDismissTrigger: $canvasSaveDismissTrigger,
+              onDoodleSaved: {
+                if showDrawingCanvas && !reviewBlocked { review.doodleSaved() }
+              }
             )
             .environmentObject(cameraContext)
           },
@@ -939,6 +945,17 @@ struct ContentView: View {
     .onPreferenceChange(SplitEntryPanelFramePreferenceKey.self) { frame in
       entryPanelFrame = frame
     }
+    .background(CalendarReview.Observer(review: review))
+    .onReceive(NotificationCenter.default.publisher(for: UIWindow.didResignKeyNotification)) {
+      review.lostFocus($0)
+    }
+    .onDisappear { review.cancel() }
+    .onChange(of: dataProvider.selectedDateItem) { review.cancel() }
+    .onChange(of: dataProvider.selectedYear) { review.cancel() }
+    .onChange(of: reviewBlocked) { if reviewBlocked { review.cancel() } }
+    .onChange(of: showNotePromptPopup) {
+      review.noteChanged(presented: showNotePromptPopup, request: requestReview)
+    }
     .postHogScreenView("Home")
     .alert("Subscription Ended", isPresented: $subscriptionManager.subscriptionJustExpired) {
       Button("OK") {
@@ -953,9 +970,6 @@ struct ContentView: View {
     calendarContent
     .sheet(isPresented: $showPostTrialSheet, onDismiss: {
       launchModals.release(.postTrial(presenter))
-      if displayedPostTrial && !postTrialOfferExpired {
-        ReviewRequestManager.shared.requestReviewAfterTrialEnded()
-      }
       displayedPostTrial = false
     }) {
       StandalonePaywallView(
@@ -992,10 +1006,17 @@ struct ContentView: View {
     }
     .onChange(of: showDrawingCanvas) { _, showing in
       if showing {
+        review.cancel()
         pendingTrace = nil
       } else {
         openingTrace = nil
       }
+    }
+    .task(id: showDrawingCanvas) {
+      guard !showDrawingCanvas else { return }
+      try? await Task.sleep(for: .milliseconds(800))
+      guard !Task.isCancelled, quietCalendar, !reviewBlocked else { return }
+      review.calendarReady(request: requestReview)
     }
     .onChange(of: launchModals.owner) { _, owner in
       guard pendingTrace != nil else { return }
@@ -1145,8 +1166,17 @@ struct ContentView: View {
   }
 
   private var quietCalendar: Bool {
+    calendarAvailable && !showDrawingCanvas && !showNotePromptPopup
+  }
+
+  private var reviewBlocked: Bool {
+    !calendarAvailable || launchModals.owner != nil || showPostTrialSheet || trialInvitation != nil
+      || pendingTrace != nil || calendarAction != nil
+  }
+
+  private var calendarAvailable: Bool {
     scenePhase == .active && subscriptionChecked && !setupPresented && !entryModalPresented
-      && !navigateToSettings && !hideDynamicIslandView && !showingShareSheet && !showDrawingCanvas && !showNotePromptPopup
+      && !navigateToSettings && !hideDynamicIslandView && !showingShareSheet
       && !isNoteEditing && !isMovingDrawing && !isScrubbing && !subscriptionManager.subscriptionJustExpired
       && calendarNavigation == nil && scrollProxy != nil
   }
@@ -1599,9 +1629,10 @@ extension AppDataProvider {
 }
 
 private extension View {
-  @ViewBuilder func initialGridPosition(for year: Int) -> some View {
+  @ViewBuilder func initialGridPosition(for year: Int, review: CalendarReview) -> some View {
     if #available(iOS 18, *) {
       defaultScrollAnchor(CalendarGridHelper.initialScrollAnchor(for: year), for: .initialOffset)
+        .onScrollPhaseChange(review.gridPhaseChanged)
     } else {
       self
     }

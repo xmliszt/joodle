@@ -122,6 +122,7 @@ struct TrialClaimPaywallView: View {
     .presentationDragIndicator(.visible)
     // Same committed dark, premium look as every other paywall surface.
     .preferredColorScheme(.dark)
+    .modifier(CommerceReviewSuppression())
     .postHogScreenView("Trial Claim Paywall")
     .onAppear {
       guard !presented else { return }
