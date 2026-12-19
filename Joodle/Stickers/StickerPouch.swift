@@ -45,13 +45,6 @@ struct StickerPile {
 struct StickerMouth {
   let frame: CGRect
   static let tilt = -2.0
-  static func dropFrame(_ resting: CGRect) -> CGRect {
-    let height: CGFloat = 110
-    guard !resting.isEmpty, resting.height < height else { return resting }
-    let width = height * 0.85
-    return CGRect(x: resting.midX - width / 2, y: resting.minY, width: width, height: height)
-  }
-
   static func rise(height: CGFloat, front: Bool) -> CGFloat {
     let rear = -0.035 * height
     let depth = min(44, height * 0.4)
@@ -80,10 +73,10 @@ struct StickerMouth {
     return rotate(CGPoint(x: frame.minX + fraction * frame.width, y: frame.minY + depth), by: Self.tilt)
   }
 
-  func approaches(_ point: CGPoint) -> Bool {
-    let height = max(64, frame.height * 0.25)
-    return !frame.isEmpty && CGRect(x: frame.minX, y: frame.minY - height / 2, width: frame.width, height: height * 1.6)
-      .contains(rotate(point, by: -Self.tilt))
+  func accepts(_ point: CGPoint, opened: Bool) -> Bool {
+    guard !frame.isEmpty else { return false }
+    let local = rotate(point, by: -Self.tilt)
+    return frame.contains(local) || (opened && contains(point))
   }
 
   func contains(_ point: CGPoint) -> Bool {
@@ -100,6 +93,7 @@ struct PouchLip: View, Animatable {
   var separation: CGFloat
   let front: Bool
   var light: CGPoint = .zero
+  var lighting: Shader.Argument = .float2(0, 0)
 
   var animatableData: CGFloat {
     get { separation }
@@ -128,7 +122,7 @@ struct PouchLip: View, Animatable {
       }
       let plastic = ShaderLibrary.stickerPlastic(
         .image(Image(decorative: "StickerPlastic")), .float2(size),
-        .float(padding), .float(rise), .float2(light), .float(front ? 1 : 0))
+        .float(padding), .float(rise), .float2(light), .float(front ? 1 : 0), lighting)
       context.fill(Path(CGRect(x: 0, y: 0, width: w, height: h + padding)), with: .shader(plastic))
       context.translateBy(x: 0, y: padding)
       let gloss = GraphicsContext.Shading.linearGradient(
@@ -324,15 +318,15 @@ struct StickerPouch: View {
 struct StickerSeal: View {
   let open: Bool
   let moving: Bool
-  @State private var light = CGPoint.zero
+  var lamp = StickerLamp()
 
   var body: some View {
-    PouchLip(separation: open ? 1 : 0, front: true, light: moving ? light : .zero)
+    PouchLip(separation: open ? 1 : 0, front: true, light: moving ? lamp.tilt : .zero, lighting: lamp.lighting)
       .animation(moving ? .smooth(duration: 0.17) : nil, value: open)
       .overlay {
         if moving {
-          PouchLight(light: $light)
-            .onDisappear { light = .zero }
+          PouchLight(light: Binding(get: { lamp.tilt }, set: { lamp.tilt = $0 }))
+            .onDisappear { lamp.tilt = .zero }
         }
       }
       .accessibilityHidden(true)

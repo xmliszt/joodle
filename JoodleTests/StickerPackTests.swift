@@ -100,20 +100,20 @@ struct StickerPackTests {
     #expect(track.position == 5)
   }
 
-  @Test func pillTracksDragAndReleaseAcrossBothEnds() {
+  @Test func carouselTracksDragAndReleaseAcrossBothEnds() {
     for direction in [-1, 1] {
       var track = StickerCarousel()
       let start = direction == 1 ? 4 : 0
       track.select(start, reduceMotion: true)
       track.track(translation: CGFloat(-direction * 80), stride: 200)
-      #expect(abs(track.pillPosition - (direction == 1 ? 4.4 : 4.6)) < 0.001)
+      #expect(abs(track.position - (direction == 1 ? 4.4 : -0.4)) < 0.001)
       let origin = track.position
       track.select(track.destination(velocity: 0, stride: 200), reduceMotion: false)
       for step in 1...10 {
         track.settle(from: origin, fraction: CGFloat(step) / 10)
-        #expect(track.pillPosition >= 4 || track.pillPosition == 0)
+        #expect(direction == 1 ? track.position >= 4.4 : track.position <= -0.4)
       }
-      #expect(track.pillPosition == (direction == 1 ? 0 : 4))
+      #expect(track.position == (direction == 1 ? 5 : -1))
       #expect(track.finish(at: track.target) == (direction == 1 ? .original : .shiny))
     }
   }
@@ -1042,44 +1042,132 @@ struct StickerPackTests {
     #expect(pile.bodies != stopped)
   }
 
-  @Test func handleProjectsTowardViewerAtMidpoint() {
-    let left = StickerHandle(progress: 0, width: 180)
-    let middle = StickerHandle(progress: 0.5, width: 180)
-    let right = StickerHandle(progress: 1, width: 180)
-    #expect(left.tip.x < 0 && right.tip.x == -left.tip.x)
-    #expect(left.tip.y == 0 && abs(right.tip.y) < 0.001)
-    #expect(abs(middle.tip.x) < 0.001 && middle.tip.y < 0)
-    #expect(middle.diameter > left.diameter && middle.diameter > right.diameter)
+  @Test(arguments: [false, true])
+  func tabletPanKeepsItsAxisWhileTheArmMoves(eligible: Bool) {
+    let size = CGSize(width: 820, height: 1116)
+    let origin = CGPoint(x: 0, y: 44)
+    let before = StickerEditorLayout(size: size, regular: true, eligible: eligible, tip: false, windowOrigin: origin)
+    let after = StickerEditorLayout(size: size, regular: true, eligible: !eligible, tip: false, windowOrigin: origin)
+    let resized = StickerEditorLayout(size: CGSize(width: 748, height: 1116), regular: true,
+                                      eligible: eligible, tip: false, windowOrigin: origin)
+    #expect(before.viewport == after.viewport)
+    #expect(resized.viewport != before.viewport)
+    let start = CGPoint(x: 605, y: 625.5)
+    let local = CGPoint(x: start.x - before.carousel.minX, y: start.y - origin.y - before.carousel.minY)
+    let contact = StickerGesture.Contact(startInWindow: start, slot: before.slot(at: local))
+    #expect(contact.slot == 0)
+    #expect(abs(after.carousel.minX - before.carousel.minX) > 50)
+    let point = CGPoint(x: start.x, y: start.y + 41)
+    let delta = contact.translation(to: point)
+    #expect(delta == CGPoint(x: 0, y: 41))
+    #expect(StickerGesture.Route.resolve(delta, vertical: after.vertical, current: nil,
+                                         fromCenter: contact.slot == 0, overPouch: false) == .swipe)
+    let drop = CGPoint(x: 192.5, y: start.y)
+    let location = after.position(inWindow: drop)
+    #expect(location == CGPoint(x: 192.5, y: 581.5))
+    #expect(StickerMouth(frame: after.pouch).accepts(location, opened: false))
+    let travel = contact.translation(to: drop)
+    #expect(travel == CGPoint(x: -412.5, y: 0))
+    #expect(StickerGesture.Route.resolve(travel, vertical: after.vertical, current: nil,
+                                         fromCenter: contact.slot == 0, overPouch: false) == .lift)
   }
 
-  @Test(arguments: [DynamicTypeSize.xSmall, .large, .accessibility1])
-  func rainbowAddFitsInLightModeAtNineteenPointsOrLarger(size: DynamicTypeSize) throws {
-    func render(_ label: some View) throws -> Data {
-      let renderer = ImageRenderer(content: label
-        .frame(width: 80, height: 44)
-        .background(ThemeColor.rainbow.color)
-        .environment(\.colorScheme, .light)
-        .environment(\.locale, Locale(identifier: "fr"))
-        .dynamicTypeSize(size))
-      renderer.scale = 3
-      return try #require(renderer.uiImage?.pngData())
+  @Test func phonePanUsesTouchDownEvenWhenUIKitDeliversOnlyTheFinalPoint() {
+    let layout = StickerEditorLayout(size: CGSize(width: 375, height: 647), regular: false, eligible: true,
+                                     tip: false, windowOrigin: CGPoint(x: 0, y: 20))
+    let contact = StickerGesture.Contact(startInWindow: CGPoint(x: 187.5, y: 520.5), slot: 0)
+    let swipe = contact.translation(to: CGPoint(x: 120.5, y: 522))
+    #expect(StickerGesture.Route.resolve(swipe, vertical: layout.vertical, current: nil,
+                                         fromCenter: true, overPouch: false) == .swipe)
+    let release = CGPoint(x: 172.5, y: 213.5)
+    let delta = contact.translation(to: release)
+    let over = StickerMouth(frame: layout.pouch).accepts(layout.position(inWindow: release), opened: false)
+    #expect(delta == CGPoint(x: -15, y: -307))
+    #expect(over)
+    #expect(StickerGesture.Route.resolve(delta, vertical: layout.vertical, current: nil,
+                                         fromCenter: true, overPouch: over) == .lift)
+  }
+
+  @Test func centerSwipeCanBecomeADropWithoutChangingTheSelectedFinish() {
+    for vertical in [true, false] {
+      let layout = StickerEditorLayout(size: vertical ? CGSize(width: 820, height: 1120) : CGSize(width: 375, height: 647),
+                                       regular: vertical, eligible: true, tip: false)
+      let start = vertical ? CGPoint(x: 495, y: 472) : CGPoint(x: 245, y: 460)
+      let end = vertical ? CGPoint(x: 330, y: 751) : CGPoint(x: 60, y: 380)
+      let local = CGPoint(x: start.x - layout.carousel.minX, y: start.y - layout.carousel.minY)
+      #expect(layout.carousel.contains(start))
+      #expect(layout.slot(at: local) == 0)
+      #expect(layout.position(inWindow: start) == start)
+      let mouth = StickerMouth(frame: layout.pouch)
+      #expect(mouth.accepts(end, opened: false))
+      let delta = CGPoint(x: end.x - start.x, y: end.y - start.y)
+      let swipe = StickerGesture.Route.resolve(delta, vertical: vertical, current: nil, fromCenter: true, overPouch: false)
+      #expect(swipe == .swipe)
+      var track = StickerCarousel()
+      track.select(1, reduceMotion: false)
+      track.settle(from: 0, fraction: 0.55)
+      track.track(translation: vertical ? delta.y : delta.x, stride: layout.stride)
+      #expect(StickerGesture.Route.resolve(.zero, vertical: vertical, current: nil, fromCenter: true, overPouch: true) == .lift)
+      for route in [nil, swipe] {
+        #expect(StickerGesture.Route.resolve(delta, vertical: vertical, current: route, fromCenter: true, overPouch: true) == .lift)
+      }
+      #expect(StickerGesture.Route.resolve(.zero, vertical: vertical, current: .lift, fromCenter: true, overPouch: false) == .lift)
+      track.select(track.target, reduceMotion: true)
+      #expect(track.target == 1 && track.position == 1 && !track.dragging)
+      #expect(track.finish(at: track.target) == .outline)
     }
-    let label = StickerPreview.AddLabel(retry: false, theme: .rainbow, fill: ThemeColor.rainbow.color)
-    let expected = Text("Add").font(.system(size: 19, weight: .bold)).foregroundStyle(.white)
-    let actual = try render(label)
-    let reference = try render(expected)
-    #expect(actual == reference)
+  }
+
+  @Test func onlyTheCenterCanLiftAndEitherNeighborCanSwipe() {
+    for vertical in [true, false] {
+      let layout = StickerEditorLayout(size: vertical ? CGSize(width: 820, height: 1120) : CGSize(width: 375, height: 647),
+                                       regular: vertical, eligible: true, tip: false)
+      #expect(StickerGesture.Route.resolve(.zero, vertical: vertical, current: nil, fromCenter: true, overPouch: false) == nil)
+      for direction in [-1.0, 1.0] {
+        let offset = direction * (vertical ? layout.carousel.height : layout.carousel.width) * 0.42
+        let point = CGPoint(x: layout.carousel.width / 2 + (vertical ? 0 : offset),
+                            y: layout.carousel.height / 2 + (vertical ? offset : 0))
+        #expect(layout.slot(at: point) == Int(direction))
+        let swipe = CGPoint(x: vertical ? 1 : direction * 8, y: vertical ? direction * 8 : 1)
+        let lift = CGPoint(x: vertical ? -7 : direction * 8, y: vertical ? direction * 8 : -7)
+        #expect(StickerGesture.Route.resolve(swipe, vertical: vertical, current: nil, fromCenter: true, overPouch: false) == .swipe)
+        #expect(StickerGesture.Route.resolve(lift, vertical: vertical, current: nil, fromCenter: true, overPouch: false) == .lift)
+        #expect(StickerGesture.Route.resolve(lift, vertical: vertical, current: nil, fromCenter: false, overPouch: true) == .swipe)
+      }
+    }
+  }
+
+  @Test func editorFitsCompactAndRegularWindows() {
+    for (width, height, regular, vertical) in [
+      (375, 647, false, false), (350, 800, false, false), (440, 340, false, true),
+      (600, 680, true, true), (820, 1120, true, true), (1150, 768, true, true)
+    ] {
+      let size = CGSize(width: width, height: height)
+      let bounds = CGRect(origin: .zero, size: size)
+      for tip in [true, false] {
+        let layout = StickerEditorLayout(size: size, regular: regular, eligible: true, tip: tip)
+        #expect(layout.vertical == vertical)
+        for frame in [layout.pouch, layout.arm, layout.carousel, layout.label] {
+          #expect(bounds.contains(frame))
+          #expect(frame.minY >= 52)
+        }
+        #expect(!layout.pouch.intersects(layout.carousel))
+        #expect(!layout.arm.intersects(layout.carousel))
+        #expect(!layout.arm.intersects(layout.pouch))
+        #expect(layout.arm.width >= 44 && layout.side >= 88)
+        let still = StickerEditorLayout(size: size, regular: regular, eligible: false, tip: tip)
+        #expect(still.pouch.midX == size.width * (vertical ? 0.25 : 0.5))
+      }
+    }
   }
 
   @Test(arguments: [ThemeColor.orange, .rainbow])
-  func addUsesTheOrangeAccentWithSizeAppropriateContrast(theme: ThemeColor) {
+  func retryUsesTheOrangeAccentWithSizeAppropriateContrast(theme: ThemeColor) {
     var environment = EnvironmentValues()
     environment.colorScheme = .light
     let fill = StickerPreview.buttonFill(for: theme).resolve(in: environment)
     #expect(fill == ThemeColor.orange.color.resolve(in: environment))
     let luminance = 0.2126 * fill.linearRed + 0.7152 * fill.linearGreen + 0.0722 * fill.linearBlue
-    #expect(StickerPreview.foreground(for: fill, largeText: true) == .white)
-    #expect(1.05 / (0.05 + luminance) >= 3)
     #expect(StickerPreview.foreground(for: fill) == .black)
     #expect((luminance + 0.05) / 0.05 >= 4.5)
   }

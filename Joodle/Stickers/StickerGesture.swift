@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct StickerGesture: UIViewRepresentable {
+  let layout: StickerEditorLayout
+  let tap: (Int) -> Void
   let lift: () -> Void
   let move: (CGPoint) -> Void
   let release: (CGPoint?) -> Void
@@ -14,9 +16,12 @@ struct StickerGesture: UIViewRepresentable {
     let hold = UILongPressGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.hold))
     hold.minimumPressDuration = 0.32
     let pan = UIPanGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.pan))
-    pan.delegate = context.coordinator
     pan.maximumNumberOfTouches = 1
-    pan.require(toFail: hold)
+    let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tap))
+    hold.delegate = context.coordinator
+    pan.delegate = context.coordinator
+    tap.delegate = context.coordinator
+    view.addGestureRecognizer(tap)
     view.addGestureRecognizer(hold)
     view.addGestureRecognizer(pan)
     return view
@@ -24,13 +29,76 @@ struct StickerGesture: UIViewRepresentable {
 
   func updateUIView(_ view: UIView, context: Context) { context.coordinator.input = self }
 
+  static func dismantleUIView(_ view: UIView, coordinator: Coordinator) {
+    for recognizer in view.gestureRecognizers ?? [] where recognizer.delegate === coordinator {
+      recognizer.removeTarget(coordinator, action: nil)
+      recognizer.delegate = nil
+    }
+    coordinator.reset()
+  }
+
+  struct Contact {
+    let startInWindow: CGPoint
+    let slot: Int
+
+    func translation(to pointInWindow: CGPoint) -> CGPoint {
+      CGPoint(x: pointInWindow.x - startInWindow.x, y: pointInWindow.y - startInWindow.y)
+    }
+  }
+
+  enum Route {
+    case lift, swipe
+
+    static func resolve(_ delta: CGPoint, vertical: Bool, current: Self?, fromCenter: Bool, overPouch: Bool) -> Self? {
+      if !fromCenter { return .swipe }
+      if overPouch { return .lift }
+      if let current { return current }
+      let travel = vertical ? delta.y : delta.x
+      let toward = vertical ? -delta.x : -delta.y
+      guard max(abs(travel), abs(toward)) >= 4 else { return nil }
+      return toward > abs(travel) * 0.65 ? .lift : .swipe
+    }
+  }
+
   @MainActor
   final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+    private var contact: Contact?
+    private var tappedSlot = 0
+    private var route: Route?
     var input: StickerGesture
     init(_ input: StickerGesture) { self.input = input }
 
+    func reset() {
+      contact = nil
+      tappedSlot = 0
+      route = nil
+    }
+
+    func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+      guard let window = recognizer.view?.window else { return false }
+      let point = touch.location(in: recognizer.view)
+      let slot = input.layout.slot(at: point)
+      if recognizer is UILongPressGestureRecognizer { return slot == 0 }
+      guard recognizer.numberOfTouches == 0 else { return false }
+      if recognizer is UITapGestureRecognizer {
+        guard slot != 0 else { return false }
+        tappedSlot = slot
+        return true
+      }
+      contact = Contact(startInWindow: touch.location(in: window), slot: slot)
+      route = nil
+      return true
+    }
+
+    @objc func tap(_ sender: UITapGestureRecognizer) {
+      defer { reset() }
+      if sender.state == .ended { input.tap(tappedSlot) }
+    }
+
     @objc func hold(_ sender: UILongPressGestureRecognizer) {
-      let location = sender.location(in: sender.view)
+      defer { if sender.state != .began && sender.state != .changed { reset() } }
+      guard let window = sender.view?.window else { return }
+      let location = input.layout.position(inWindow: sender.location(in: window))
       switch sender.state {
       case .began: input.lift()
       case .changed: input.move(location)
@@ -40,19 +108,37 @@ struct StickerGesture: UIViewRepresentable {
       }
     }
 
-    func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
-      guard let pan = recognizer as? UIPanGestureRecognizer else { return false }
-      let delta = pan.translation(in: pan.view)
-      return abs(delta.x) > abs(delta.y)
-    }
-
     @objc func pan(_ sender: UIPanGestureRecognizer) {
+      defer { if sender.state != .began && sender.state != .changed { reset() } }
+      guard let window = sender.view?.window, let contact else { return }
+      let layout = input.layout
+      let point = sender.location(in: window)
+      let location = layout.position(inWindow: point)
+      let delta = contact.translation(to: point)
+      let travel = layout.vertical ? delta.y : delta.x
+      if sender.state != .cancelled, sender.state != .failed {
+        let next = Route.resolve(delta, vertical: layout.vertical, current: route, fromCenter: contact.slot == 0,
+                                 overPouch: StickerMouth(frame: layout.pouch).accepts(location, opened: false))
+        if next == .lift, route != .lift {
+          input.lift()
+          if sender.state == .ended { input.move(location) }
+        }
+        route = next
+      }
+      guard let route else { return }
       switch sender.state {
-      case .began, .changed: input.swipe(sender.translation(in: sender.view).x)
+      case .began, .changed:
+        if route == .lift { input.move(location) } else { input.swipe(travel) }
       case .ended:
-        input.swipe(sender.translation(in: sender.view).x)
-        input.endSwipe(sender.velocity(in: sender.view).x)
-      case .cancelled: input.endSwipe(nil)
+        if route == .lift {
+          input.release(location)
+        } else {
+          let velocity = sender.velocity(in: window)
+          input.swipe(travel)
+          input.endSwipe(layout.vertical ? velocity.y : velocity.x)
+        }
+      case .cancelled, .failed:
+        if route == .lift { input.release(nil) } else { input.endSwipe(nil) }
       default: break
       }
     }
@@ -68,47 +154,21 @@ struct StickerDragCue: View {
 
   var body: some View {
     TimelineView(.animation(minimumInterval: 1 / 9, paused: !moving)) { timeline in
-      Canvas { context, contextSize in
+      Canvas { context, _ in
         let phase = moving ? timeline.date.timeIntervalSinceReferenceDate * 5 : 0
         let side = min(sticker.width, sticker.height)
         let first = CGPoint(x: wide ? label.minX - 14 : label.maxX + 6, y: label.midY - 2)
-        let seal = StickerMouth(frame: pouch).center(at: wide ? 0.72 : 0.76)
+        let seal = StickerMouth(frame: pouch).position(wide ? CGPoint(x: 0.82, y: 0.14) : CGPoint(x: 0.76, y: 0.88))
         let second = CGPoint(x: wide ? label.maxX + 10 : max(label.minX + 8, label.midX - 88), y: label.maxY - 5)
         let tip = CGPoint(x: sticker.midX - side * 0.15, y: sticker.midY - side * 0.4)
         for (start, end) in [(first, seal), (second, tip)] {
-          let path = !wide && end == seal && pouch.maxX >= start.x
-            ? pouchArrow(start: start, end: end, phase: phase, right: contextSize.width - 11)
-            : arrow(start: start, end: end, phase: phase)
+          let path = arrow(start: start, end: end, phase: phase)
           context.stroke(path, with: .color(.primary.opacity(0.85)),
                          style: StrokeStyle(lineWidth: 2.15, lineCap: .round, lineJoin: .round))
         }
       }
     }
     .accessibilityHidden(true).allowsHitTesting(false)
-  }
-
-  private func pouchArrow(start: CGPoint, end: CGPoint, phase: Double, right: CGFloat) -> Path {
-    let space = min(72, right - pouch.maxX)
-    let x = pouch.maxX + space * 0.55
-    let y = start.y - pouch.height * 0.43 + 2 * sin(phase)
-    let r = min(14, space * 0.20, pouch.height / 12) + cos(phase)
-    var path = Path()
-    path.move(to: start)
-    path.addCurve(to: CGPoint(x: x, y: y),
-                  control1: CGPoint(x: x + 2 * r, y: start.y),
-                  control2: CGPoint(x: x + 2 * r, y: y + 3 * r))
-    path.addCurve(to: CGPoint(x: x - 1.8 * r, y: y + 0.45 * r),
-                  control1: CGPoint(x: x - r, y: y - 1.3 * r),
-                  control2: CGPoint(x: x - 2.2 * r, y: y - 0.55 * r))
-    path.addCurve(to: CGPoint(x: x, y: y),
-                  control1: CGPoint(x: x - 1.48 * r, y: y + 1.4 * r),
-                  control2: CGPoint(x: x - 0.49 * r, y: y + r))
-    path.addCurve(to: end, control1: CGPoint(x: x + 2 * r, y: y - 4 * r),
-                  control2: CGPoint(x: x + r, y: end.y - min(54, pouch.height * 0.19)))
-    path.addLine(to: CGPoint(x: end.x + 9, y: end.y - 10))
-    path.move(to: end)
-    path.addLine(to: CGPoint(x: end.x + 13, y: end.y + 3))
-    return path
   }
 
   private func arrow(start: CGPoint, end: CGPoint, phase: Double) -> Path {

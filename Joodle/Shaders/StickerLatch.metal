@@ -1,4 +1,4 @@
-#include <metal_stdlib>
+#include "StickerLight.h"
 using namespace metal;
 
 namespace latch {
@@ -38,101 +38,98 @@ float3 screw(float2 p, float3 light, float slant) {
     return mix(color, float3(0.046), smoothstep(4.05, 4.52, r));
 }
 
-float block(float3 p, float3 extent, float radius) {
-    float3 q = abs(p) - extent + radius;
-    return length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0) - radius;
-}
-
-float2 surface(float3 p, float3 axis) {
-    float along = dot(p, axis);
-    float radial = length(p - along * axis);
-    float sine = axis.x * 0.56;
-    float cosine = sqrt(1.0 - sine * sine);
-    float2 face = float2(cosine * p.x - sine * p.z, sine * p.x + cosine * p.z);
-    float rocker = block(float3(face.x, p.y, face.y), float3(16, 16, 11), 2.5);
-    float socket = block(p + float3(0, 0, 1), float3(21, 20, 3), 2);
-    float stem = max(radial - 5.6, abs(along - 17.0) - 16.0);
-    float collar = bevel(float2(along - 28.0, radial), float2(3.2, 15.6), 2.35);
-    float shaft = clamp(along - 34.0, 0.0, 29.9);
-    float grip = length(float2(along - 34.0 - shaft, radial)) - (7.15 + 0.128 * shaft);
-    float hardware = min(rocker, min(stem, collar));
-    if (socket < min(hardware, grip)) return float2(socket, 2.0);
-    return float2(min(hardware, grip), grip < hardware ? 1.0 : 0.0);
-}
-
-float3 normal(float3 p, float3 axis) {
-    float3 h(0.08, 0, 0);
-    return normalize(float3(
-        surface(p + h.xyz, axis).x - surface(p - h.xyz, axis).x,
-        surface(p + h.yxz, axis).x - surface(p - h.yxz, axis).x,
-        surface(p + h.yzx, axis).x - surface(p - h.yzx, axis).x));
-}
-}
-
-[[ stitchable ]]
-half4 stickerPlate(float2 position, float width, float2 tilt, float power) {
-    using namespace latch;
-    float2 p = position * (180.0 / width) - float2(90, 28.8);
-    float rim = bevel(p, float2(89.7, 28.5), 10.5);
-    if (rim > 0.45) return 0;
-    float recess = bevel(p, float2(69.7, 21.8), 5);
+float3 chrome(float3 normal, float2 tilt, float2 lamp, float spread) {
+    float3 view(0, 0, 1);
     float3 light = keyLight(tilt);
-    float noise = grain(floor(p * 2.25));
-    float brush = grain(floor(p * float2(0.08, 3.0)));
-    float2 edge = sign(p) * max(abs(p) - float2(79.2, 18.0), 0.0);
-    float3 n = normalize(float3(edge * smoothstep(-3.1, 0.0, rim), 2.3));
-    float3 view = normalize(float3(-p * float2(0.86, 1.9), 104));
-    float3 metal = steel(n, view, light, float3(0.215, 0.207, 0.196), 9);
-    float worn = smoothstep(-2.8, -1.7, rim + 1.3 * noise);
-    metal += worn * float3(0.33, 0.27, 0.19) * (0.6 + noise);
-    metal *= 1.0 - 0.74 * smoothstep(-1.8, -0.2, rim);
-    float2 lattice = cos((p.x + float2(p.y, -p.y)) * 2.4);
-    metal += 0.047 * lattice.x * lattice.y * (1.0 - smoothstep(-6.0, -4.5, rim));
-    metal += 0.085 * brush + 0.092 * noise;
-    metal *= 0.21 + 0.79 * smoothstep(0.0, 2.6, recess);
-    metal += 0.24 * smoothstep(20.0, 22.0, p.y) * (1.0 - smoothstep(1.2, 2.6, recess));
+    float3 reflected = reflect(-view, normal);
+    float band = 1.0 - smoothstep(0.0, 0.25, abs(reflected.x - light.x));
+    float3 metal = steel(normal, view, light, float3(0.64, 0.67, 0.71), 14) + 0.44 * band;
+    if (lamp.x == 0) return metal;
+    return metal + 1.04 * marquee::glints(reflected, tilt, spread, lamp).rgb;
+}
 
-    float2 bolt = abs(p) - float2(79.3, 18.1);
-    if (length(bolt) < 5.7) {
-        metal = screw(bolt * sign(p), light, p.x * p.y > 0 ? 0.61 : -0.84) + 0.066 * noise;
-    }
-    float lens = length(p - float2(79.6, 0));
-    metal += power * float3(0.42, 0.19, 0.01) * exp(-lens * 0.21);
-    if (lens < 4.7) {
-        metal = mix(float3(0.18, 0.12, 0.065) + power * float3(1, 0.63, 0.056),
-                    float3(0.058), smoothstep(2.4, 3.5, lens));
-        metal += 0.46 * (1.0 - smoothstep(0.4, 1.5, length(p - float2(78.9, -1.2))));
-    }
-    return half4(half3(metal), 1) * half(1.0 - smoothstep(-0.35, 0.35, rim));
+half4 edge(float3 color, float distance) {
+    return half4(half3(color), 1) * half(1.0 - smoothstep(-0.45, 0.45, distance));
+}
 }
 
 [[ stitchable ]]
-half4 stickerHandle(float2 position, float width, float3 grip, float2 tilt) {
+half4 stickerPlate(float2 position, float2 size, float2 tilt, float2 lamp) {
     using namespace latch;
-    float2 screen = position * (180.0 / width) - float2(90, 28.8);
-    float3 axis = normalize(grip.xyz);
-    float3 ray = normalize(float3(screen, -243));
-    float3 p = float3(screen, 0);
-    p -= ray * (79.0 / -ray.z);
-    for (int i = 0; i < 36; ++i) {
-        float2 hit = surface(p, axis);
-        if (hit.x < 0.075) {
-            float3 n = normal(p, axis);
-            float along = dot(p, axis);
-            float3 radial = p - along * axis;
-            float grainValue = grain(floor(float2(along, radial.y + 0.42 * radial.x) * 2.9));
-            float isGrip = float(hit.y == 1.0);
-            float3 tint = mix(float3(0.50, 0.445, 0.35), float3(0.156, 0.144, 0.137), isGrip);
-            if (hit.y == 2.0) tint = float3(0.23, 0.21, 0.18);
-            float3 color = steel(n, -ray, keyLight(tilt), tint, mix(15.0, 8.0, isGrip));
-            float collarShade = 1.0 - 0.53 * (1.0 - smoothstep(3.1, 8.0, abs(along - 28.0)));
-            color *= length(radial) < 10.5 ? collarShade : 1.0;
-            color += grainValue * mix(0.098, 0.058, isGrip);
-            color *= 0.42 + 0.58 * smoothstep(1.0, 7.0, p.z);
-            return half4(half3(color), 1);
+    float2 p = (position - size * 0.5) * (60.0 / size.x);
+    float h = 30 * size.y / size.x - 4;
+    float rim = bevel(p, float2(15, h), 8);
+    if (rim > 0.5) return 0;
+    float3 light = keyLight(tilt);
+    float2 outside = sign(p) * max(abs(p) - float2(7, h - 8), 0.0);
+    float3 n = normalize(float3(outside * smoothstep(-3.2, 0.0, rim), 3.2));
+    float3 metal = chrome(n, tilt, lamp, 0.53) * 0.72;
+    metal += 0.08 * grain(floor(p * float2(3, 0.12))) + 0.05 * grain(floor(p * 2));
+    float slot = bevel(p, float2(7.5, h - 17), 7);
+    metal *= 0.13 + 0.87 * smoothstep(0.0, 1.6, slot);
+    float groove = 1 - smoothstep(0.0, 1.0, abs(slot + 1.2));
+    float3 lip = normalize(float3(sign(p.x) * 0.48, p.y / h * 0.32, 1));
+    metal += groove * (0.18 + 0.35 * marquee::glints(reflect(float3(0, 0, -1), lip), tilt, 0.51, lamp).rgb);
+    float2 bolt = float2(p.x, abs(p.y) - h + 10);
+    if (length(bolt) < 4.6) metal = screw(bolt, light, sign(p.y) * 0.68);
+    return edge(metal, rim);
+}
+
+[[ stitchable ]]
+half4 stickerHandle(float2 position, float2 size, float grip, float depth, float2 tilt, float2 lamp) {
+    using namespace latch;
+    float scale = 60 / size.x;
+    float2 p = (position - size * 0.5) * scale;
+    float3 light = keyLight(tilt);
+    float y = grip * scale;
+    float2 ball = p - float2(0, y);
+    float radius = 18.6 + depth * 5.8;
+    float d = length(ball) - radius;
+    float plate = bevel(p, float2(21, 24), 6);
+    float rod = abs(p.x) - 5.6;
+    bool onShaft = abs(p.y - y * 0.5) <= abs(y * 0.5);
+    if (d > 0.5 && plate > 0.5 && (!onShaft || rod > 0.5)) return 0;
+
+    float3 color = float3(0);
+    float boundary = plate;
+    if (plate <= 0.5) {
+        float2 normal = sign(p) * max(abs(p) - float2(15, 18), 0.0);
+        color = chrome(normalize(float3(normal * smoothstep(-3.5, 0.0, plate), 2)), tilt, lamp, 0.61);
+        color *= 0.66 + 0.055 * grain(floor(p * float2(0.4, 3)));
+        float socket = length(p);
+        color *= 0.14 + 0.86 * smoothstep(14.5, 16.5, socket);
+        if (socket < 13) {
+            float3 joint = normalize(float3(p, sqrt(max(0.0, 169 - socket * socket))));
+            color = chrome(joint, tilt, lamp, 0.46) * 0.72;
         }
-        p += ray * hit.x;
-        if (p.z < -13.0) break;
+        float2 bolt = abs(p) - float2(15, 18);
+        if (length(bolt) < 3.5) color = screw(bolt * sign(p) * 1.32, light, 0.68);
     }
-    return 0;
+    if (onShaft && rod < 0.5) {
+        float nx = clamp(p.x / 5.6, -1.0, 1.0);
+        float3 stem = chrome(float3(nx, 0, sqrt(1 - nx * nx)), tilt, lamp, 0.21);
+        stem *= 0.6 + 0.4 * smoothstep(1.0, 9.0, d);
+        color = mix(color, stem, 1.0 - smoothstep(-0.6, 0.5, rod));
+        boundary = min(boundary, rod);
+    }
+    if (d < 0.5) {
+        float2 xy = ball / radius;
+        float3 normal = normalize(float3(xy, sqrt(max(0.0, 1 - dot(xy, xy)))));
+        float3 reflected = reflect(float3(0, 0, -1), normal);
+        float shine = saturate(dot(light, reflected));
+        float diffuse = saturate(dot(normal, light));
+        float3 red = float3(0.34, 0.012, 0.024) + float3(0.72, 0.074, 0.038) * diffuse;
+        red += float3(0.94, 0.92, 0.9) * (0.88 * powr(shine, 52.0) + 0.18 * powr(shine, 6.0));
+        red += float3(0.54, 0.18, 0.09) * powr(1 - normal.z, 2.0);
+        red += 0.22 * marquee::glints(reflected, tilt, 0.28, lamp).rgb;
+        color = mix(color, red, 1.0 - smoothstep(-0.45, 0.45, d));
+        boundary = min(boundary, d);
+    }
+    return edge(color, boundary);
+}
+
+[[ stitchable ]]
+half4 stickerSpill(float2 position, float2 size, float2 lamp) {
+    float2 ray = (position / size - 0.5) * 1.5;
+    return half4(marquee::field(ray, 0.42, lamp) * 0.23);
 }

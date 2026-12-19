@@ -4,20 +4,65 @@ import Testing
 
 @MainActor
 struct StickerLeverTests {
-  @Test func filmMovesAtThreeAndAHalfTimesTheOriginalRate() {
-    var film = StickerFilmstrip()
-    film.advance(elapsed: 0.033)
-    #expect(abs(film.offset - 0.168) < 0.000001)
-    film.advance(elapsed: 0.165)
-    #expect(abs(film.offset - 0.008) < 0.000001)
+  @Test func lampHoldsSteadyWithReducedMotionAndCancelsWarmUp() async {
+    let lamp = StickerLamp()
+    await lamp.illuminate(powered: true, reduceMotion: true)
+    #expect(lamp.power == 0.6 && lamp.phase == 0)
+    await lamp.illuminate(powered: true, visible: false, reduceMotion: false)
+    #expect(lamp.power == 0)
+    let task = Task { await lamp.illuminate(powered: true, reduceMotion: false) }
+    await Task.yield()
+    task.cancel()
+    await lamp.illuminate(powered: false, reduceMotion: false)
+    await task.value
+    #expect(lamp.power == 0)
   }
 
-  @Test func missedTicksUseElapsedTimeAtFullSpeed() {
-    var film = StickerFilmstrip()
-    for elapsed in [0.022, 0.046, 0.13] {
-      film.advance(elapsed: elapsed)
+  @Test func ignitionHasTwoDipsBeforeTheThreeSecondChase() {
+    var lights = StickerMarquee()
+    var peaks = 0
+    var rising = false
+    for sample in 1...500 {
+      let previous = lights.power
+      lights.advance(by: 0.001)
+      if rising && lights.power < previous { peaks += 1 }
+      rising = lights.power > previous
+      #expect(lights.power >= 0 && lights.power <= 1)
+      if sample < 500 { #expect(lights.phase == 0) }
     }
-    #expect(abs(film.offset - 0.008) < 0.000001)
+    #expect(peaks == 2 && lights.power == 1)
+    lights.advance(by: 1.5)
+    #expect(abs(lights.phase - 0.5) < 0.0001)
+    lights.advance(by: 1.4999)
+    #expect(lights.phase > 0.9999)
+    lights.advance(by: 0.0002)
+    #expect(lights.phase < 0.0001)
+    lights.advance(by: 1.5)
+    let paused = lights.phase
+    lights.pause(powered: true)
+    #expect(lights.phase == paused && lights.power == 1)
+  }
+
+  @Test func onlyTheOffStopResetsIgnition() {
+    var travel = StickerLeverTravel()
+    var lights = StickerMarquee()
+    lights.advance(by: 1.25)
+    #expect(lights.phase == 0.25)
+    let partial = travel.track(0.45)
+    #expect(partial == nil)
+    lights.advance(by: 0.75)
+    #expect(lights.phase == 0.5 && lights.power == 1)
+    let returned = travel.select(true, powered: true, reduceMotion: true)
+    #expect(returned == true)
+    lights.pause(powered: returned == true)
+    lights.advance(by: 0.75)
+    #expect(lights.phase == 0.75 && lights.power == 1)
+    let off = travel.track(0)
+    #expect(off == false)
+    lights.pause(powered: off == true)
+    #expect(lights.phase == 0 && lights.power == 0)
+    lights.advance(by: 0.07)
+    #expect(lights.phase == 0 && lights.power == 0.82)
   }
 
   @Test(arguments: [false, true])
@@ -70,10 +115,9 @@ struct StickerLeverTests {
   @Test func renderedGripStaysCenteredOnBothStopsAndAtMidpoint() async throws {
     let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
     let window = UIWindow(windowScene: scene)
-    let latches = VStack(spacing: 0) {
+    let latches = HStack(spacing: 0) {
       ForEach(0..<3) { step in
-        StickerLatch(width: 180, image: UIImage(), progress: CGFloat(step) / 2, powered: step == 2, light: .zero, moving: false)
-          .frame(height: 64)
+        StickerArm(size: CGSize(width: 60, height: 192), progress: CGFloat(step) / 2, range: 132, lamp: StickerLamp())
       }
     }
     .background(Color.green)
@@ -97,44 +141,17 @@ struct StickerLeverTests {
       bytesPerRow: raster.width * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
     bitmap.draw(raster, in: CGRect(x: 0, y: 0, width: raster.width, height: raster.height))
     let pixels = try #require(bitmap.data?.assumingMemoryBound(to: UInt8.self))
-    for (step, x) in [27, 98, 153].enumerated() {
-      let row = (step * 64 + 32) * 3
-      func pixel(_ y: Int) -> (red: Int, green: Int, blue: Int) {
-        let index = (y * raster.width + x * 3) * 4
-        return (Int(pixels[index]), Int(pixels[index + 1]), Int(pixels[index + 2]))
+    for (step, y) in [30, 96, 162].enumerated() {
+      let row = y * 3
+      let center = (step * 60 + 30) * 3
+      let redGrip = (center - 88...center + 88).filter { x in
+        let index = (row * raster.width + x) * 4
+        return Int(pixels[index]) - Int(pixels[index + 1]) > 55
       }
-      let plate = (row - 96)..<(row + 96)
-      func onPlate(_ y: Int) -> Bool {
-        let color = pixel(y)
-        return color.green - color.red < 20
-      }
-      let top = try #require(plate.first(where: onPlate))
-      let bottom = try #require(plate.last(where: onPlate))
-      let center = (top + bottom + 1) / 2
-      let above = try #require((20...50).first {
-        let color = pixel(center - $0)
-        return step == 2 ? color.red - color.blue > 40 : color.red > 85
-      })
-      let below = try #require((20...50).last {
-        let color = pixel(center + $0)
-        return color.blue - color.red > 2
-      })
-      #expect((30...46).contains(above))
-      #expect((30...46).contains(below))
-      #expect(abs(above - below) <= 6, "Grip at step \(step) extends \(above) pixels up and \(below) down")
-    }
-  }
-
-  @Test(arguments: [120.0, 144.0, 180.0])
-  func gripStaysInsidePlateThroughTravel(width: CGFloat) {
-    var previous = -width
-    for step in 0...100 {
-      let grip = StickerHandle(progress: CGFloat(step) / 100, width: width)
-      #expect(grip.tip.x > previous)
-      #expect(abs(grip.tip.y) < 0.2)
-      #expect(abs(grip.tip.x) + grip.diameter / 2 < width * 0.5)
-      #expect(abs(grip.tip.y) + grip.diameter / 2 < width * 0.16)
-      previous = grip.tip.x
+      let left = try #require(redGrip.first)
+      let right = try #require(redGrip.last)
+      #expect(abs(left + right + 1 - 2 * center) < 6)
+      #expect((step == 1 ? 132...150 : 100...120).contains(right - left))
     }
   }
 }
