@@ -159,14 +159,15 @@ struct StickerShredderTests {
       tile.frame.origin.x += offset.x - 64
       tile.frame.origin.y += offset.y - 64
     }
-    rest(at: CGPoint(x: housing.midX, y: housing.minY - 50))
-    #expect(try !drop(at: CGPoint(x: housing.midX, y: housing.minY - 35)))
     rest(at: CGPoint(x: housing.midX, y: housing.minY + 24))
     let resting = tile.convert(CGPoint(x: 64, y: 64), to: stage)
-    #expect(try !drop(at: resting, via: [CGPoint(x: resting.x + 20, y: resting.y), stage.inlet]))
-    let away = CGPoint(x: resting.x, y: housing.minY - 200)
-    #expect(try drop(at: stage.inlet, via: [away]))
-    #expect(removals == 6)
+    #expect(try !drop(at: resting))
+    #expect(try !drop(at: CGPoint(x: resting.x + 6, y: resting.y + 6)))
+    #expect(try !drop(at: resting, via: [CGPoint(x: resting.x + 9.9, y: resting.y)]))
+    #expect(try drop(at: CGPoint(x: resting.x + 10, y: resting.y)))
+    #expect(try drop(at: resting, via: [CGPoint(x: resting.x - 12, y: resting.y)]))
+    #expect(try drop(at: stage.inlet))
+    #expect(removals == 8)
   }
 
   @Test(arguments: [false, true])

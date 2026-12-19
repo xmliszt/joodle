@@ -106,7 +106,7 @@ final class StickerShredder: UIView {
     let output = UIView()
     let highlight = UIView()
     var cut: StickerCut?
-    var canEnter = false
+    var moved = false
     var hovering = false
     enum Phase { case dragging, returning, shredding }
     var phase = Phase.dragging
@@ -148,7 +148,7 @@ final class StickerShredder: UIView {
   }
 
   private static let dropOverlap: CGFloat = 0.2
-  private static let clearOverlap: CGFloat = 0.1
+  private static let moveThreshold: CGFloat = 10
 
   override var bounds: CGRect {
     didSet { if bounds.size != oldValue.size { reset() } }
@@ -206,7 +206,6 @@ final class StickerShredder: UIView {
     }
     let side = lift.art.bounds.width * hypot(lift.art.transform.a, lift.art.transform.b)
     lift.cut = image.cgImage.flatMap { StickerCut(image: $0, side: side, center: inlet.x, inlet: inlet) }
-    lift.canEnter = lift.cut != nil && clears(lift, at: point)
   }
 
   private func overlap(_ lift: Lift) -> CGFloat {
@@ -220,10 +219,6 @@ final class StickerShredder: UIView {
     housing.contains(point) || overlap(lift) >= Self.dropOverlap
   }
 
-  private func clears(_ lift: Lift, at point: CGPoint) -> Bool {
-    !housing.insetBy(dx: -12, dy: -12).contains(point) && overlap(lift) < Self.clearOverlap
-  }
-
   private var hiddenTransform: CGAffineTransform {
     reduceMotion ? .identity : CGAffineTransform(translationX: 0, y: bounds.height - inlet.y + 40)
   }
@@ -233,8 +228,8 @@ final class StickerShredder: UIView {
     let dx = point.x - lift.start.x
     let dy = point.y - lift.start.y
     lift.art.center = CGPoint(x: lift.origin.x + dx, y: lift.origin.y + dy)
-    lift.canEnter = lift.canEnter || (lift.cut != nil && clears(lift, at: point))
-    let over = lift.canEnter && reaches(lift, at: point)
+    lift.moved = lift.moved || hypot(dx, dy) >= Self.moveThreshold
+    let over = lift.moved && lift.cut != nil && reaches(lift, at: point)
     guard lift.hovering != over else { return }
     lift.hovering = over
     UIView.animate(withDuration: 0.13, delay: 0, options: [.beginFromCurrentState, .curveEaseOut]) {
