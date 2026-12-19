@@ -260,11 +260,13 @@ class StoreKitManager: NSObject, ObservableObject {
                             paywallSource: paywallSource
                         )
                     }
+                    TrialOfferManager.shared.recordVerifiedPurchase(transaction)
                     await transaction.finish()
                     return transaction
                 }
 
                 let transaction = try checkVerified(verification)
+                TrialOfferManager.shared.recordVerifiedPurchase(transaction)
                 await updatePurchasedProducts()
                 await SubscriptionManager.shared.refreshSubscriptionFromStoreKit()
                 AnalyticsManager.shared.trackSubscriptionStarted(
@@ -568,6 +570,7 @@ class StoreKitManager: NSObject, ObservableObject {
                 do {
                     // Only process verified transactions
                     let transaction = try self.checkVerified(verificationResult)
+                    TrialOfferManager.shared.recordVerifiedPurchase(transaction)
 
                     // Update our purchased products state
                     await self.updatePurchasedProducts()

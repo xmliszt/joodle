@@ -10,6 +10,7 @@
 import Combine
 import Foundation
 import UIKit
+import StoreKit
 
 // MARK: - Funnel Phase Model
 
@@ -148,6 +149,24 @@ enum TrialInvitation: String, Identifiable {
   }
 }
 
+struct VerifiedTrialPurchases {
+  private var deadlines: [UInt64: Date] = [:]
+
+  mutating func record(_ transaction: some StickerEntitlement, id: UInt64, now: Date) {
+    deadlines = deadlines.filter { $0.value > now }
+    guard transaction.revocationDate == nil, !transaction.isUpgraded,
+          VerifiedStickerPurchase.matches(transaction.productID) else {
+      deadlines[id] = nil
+      return
+    }
+    deadlines[id] = JoodleProducts.lifetimeIDs.contains(transaction.productID) ? .distantFuture : transaction.expirationDate
+  }
+
+  func blocksTrial(at now: Date) -> Bool {
+    deadlines.values.contains { $0 > now }
+  }
+}
+
 @MainActor
 final class TrialOfferManager: ObservableObject {
   static let shared = TrialOfferManager()
@@ -191,18 +210,15 @@ final class TrialOfferManager: ObservableObject {
   nonisolated static func resolvePhase(_ s: TrialFunnelSnapshot) -> TrialFunnelPhase {
     if s.isSubscribed { return .converted }
 
-    if s.stickerTrial.expired { return .postTrial(reason: .trialEnded) }
-    let start = s.stickerTrial.start ?? s.claimedTrialStart ?? s.legacyStart
-    if let start, start > s.now { return .trialPending }
-    if GracePeriodManager.hasAccess(start: start, now: s.now) { return .trialActive }
-    if s.stickerTrial.start != nil { return .postTrial(reason: .trialEnded) }
+    let access = TrialAccess(original: s.claimedTrialStart, legacy: s.legacyStart, sticker: s.stickerTrial, now: s.now)
+    if access.activeStart != nil { return .trialActive }
+    if access.pendingStart != nil { return .trialPending }
+    if s.stickerTrial.start != nil || s.stickerTrial.expired { return .postTrial(reason: .trialEnded) }
+    if s.claimedTrialStart == nil, let end = s.claimWindowEnd, end > s.now { return .claimWindow(end: end) }
     if s.stickerTrial.eligible { return .stickerOffer }
     if s.claimedTrialStart != nil { return .postTrial(reason: .trialEnded) }
 
-    // The claim countdown, once started, decides availability by itself.
-    if let end = s.claimWindowEnd {
-      return s.now < end ? .claimWindow(end: end) : .postTrial(reason: .offerExpired)
-    }
+    if s.claimWindowEnd != nil { return .postTrial(reason: .offerExpired) }
 
     // Legacy installs whose auto trial is over get the claim offer as a
     // winback regardless of doodle count; new installs earn it by using up
@@ -284,26 +300,56 @@ final class TrialOfferManager: ObservableObject {
     "subscriptionProductID", "subscriptionExpirationDate"
   ]
 
-  nonisolated static func reconcileStickerTrial(defaults: UserDefaults, remote: [String: Any]) {
-    let historyKeys = priorKeys + [firstSessionKey, firstClaimKey, firstWindowKey, firstLimitKey,
-                                   activatedKey, invitedKey, endedKey, expiredKey]
+  nonisolated static func reconcileStickerTrial(defaults: UserDefaults, remote: [String: Any],
+                                                restoredDrawing: Bool = false) {
     let firstCheck = defaults.object(forKey: StickerTrial.eligibleKey) == nil
+    let activityKeys = ["claimed_trial_start_date", claimWindowEndKey, offerAutoPresentedKey, postTrialSheetShownKey,
+                        firstClaimKey, firstWindowKey, firstLimitKey, activatedKey, invitedKey, endedKey, expiredKey, StickerTrial.invitedKey]
     let priorInstall = firstCheck && (defaults.bool(forKey: "hasCompletedOnboarding")
-      || defaults.bool(forKey: "isRevisitFromSettings") || historyKeys.contains { defaults.object(forKey: $0) != nil })
-    let restored = remote["hasCompletedOnboarding"] as? Bool == true
-      || remote[StickerTrial.eligibleKey] as? Bool == true || remote[StickerTrial.invitedKey] as? Bool == true
-      || historyKeys.contains { key in
-        guard let value = remote[key] else { return false }
-        guard !firstCheck, let local = defaults.object(forKey: key) else { return true }
-        if let date = value as? Date, let known = local as? Date { return date < known }
-        if key == freeJoodleLimitKey { return (value as? Int ?? 0) > defaults.integer(forKey: key) }
-        return key == firstSessionKey && value as? Bool == false && defaults.bool(forKey: key)
-      }
-    if firstCheck || restored && !defaults.bool(forKey: StickerTrial.eligibleKey) {
-      defaults.set(priorInstall || restored, forKey: StickerTrial.eligibleKey)
+      || defaults.bool(forKey: "isRevisitFromSettings") || defaults.bool(forKey: legacyInstallKey)
+      || defaults.integer(forKey: freeJoodleLimitKey) >= SubscriptionManager.legacyFreeJoodlesAllowed
+      || (activityKeys + ["grace_period_start_date", "subscriptionProductID", "subscriptionExpirationDate"])
+        .contains { defaults.object(forKey: $0) != nil })
+    let confirmed = priorInstall || remote[StickerTrial.eligibleKey] as? Bool == true
+      || remote["hasCompletedOnboarding"] as? Bool == true || remote["grace_period_start_date"] != nil
+      || remote["subscriptionProductID"] != nil || remote["subscriptionExpirationDate"] != nil
+      || remote[legacyInstallKey] as? Bool == true || remote[firstSessionKey] as? Bool == false
+      || (remote[freeJoodleLimitKey] as? Int ?? 0) >= SubscriptionManager.legacyFreeJoodlesAllowed
+    if confirmed { defaults.set(true, forKey: StickerTrial.upgradeKey) }
+    if remote[StickerTrial.invitedKey] as? Bool == true { defaults.set(true, forKey: StickerTrial.invitedKey) }
+    let localSession = defaults.object(forKey: StickerTrial.firstSessionKey) as? Date
+    let session = [localSession, remote[StickerTrial.firstSessionKey] as? Date].compactMap { $0 }.min()
+    if session != localSession { defaults.set(session, forKey: StickerTrial.firstSessionKey) }
+
+    if firstCheck, !defaults.bool(forKey: "hasCompletedOnboarding"), defaults.bool(forKey: firstSessionKey),
+       defaults.integer(forKey: migrationVersionKey) >= 2, remote["is_cloud_sync_enabled_backup"] as? Bool == true {
+      defaults.set(true, forKey: StickerTrial.localBackupKey)
     }
-    if remote[StickerTrial.invitedKey] as? Bool == true {
-      defaults.set(true, forKey: StickerTrial.invitedKey)
+    let backup = remote["cloud_sync_was_enabled"] as? Bool == true
+      || (remote["is_cloud_sync_enabled_backup"] as? Bool == true && !defaults.bool(forKey: StickerTrial.localBackupKey))
+    let earlierHistory = session.map { start in
+      let sync = (remote["cloud_sync_enabled_timestamp"] as? Double).map { Date(timeIntervalSince1970: $0) }
+      return [sync, remote["claimed_trial_start_date"] as? Date, remote[firstClaimKey] as? Date,
+              remote[claimWindowEndKey] as? Date].compactMap { $0 }.contains { $0 < start }
+    } ?? false
+    let history = restoredDrawing || backup || activityKeys.contains { key in
+      guard let value = remote[key] else { return false }
+      guard !firstCheck, let local = defaults.object(forKey: key) else { return true }
+      if let date = value as? Date, let known = local as? Date { return date < known }
+      return false
+    }
+    let eligible = defaults.bool(forKey: StickerTrial.upgradeKey)
+      || earlierHistory || (session == nil && (history || defaults.bool(forKey: StickerTrial.eligibleKey)))
+    if firstCheck || defaults.bool(forKey: StickerTrial.eligibleKey) != eligible {
+      defaults.set(eligible, forKey: StickerTrial.eligibleKey)
+    }
+  }
+
+  nonisolated static func recordStickerCohort(defaults: UserDefaults, remote: [String: Any], firstDrawing: Bool,
+                                             now: Date = Date()) {
+    reconcileStickerTrial(defaults: defaults, remote: remote, restoredDrawing: !firstDrawing)
+    if firstDrawing, !defaults.bool(forKey: StickerTrial.eligibleKey), defaults.object(forKey: StickerTrial.firstSessionKey) == nil {
+      defaults.set(now, forKey: StickerTrial.firstSessionKey)
     }
   }
 
@@ -344,16 +390,11 @@ final class TrialOfferManager: ObservableObject {
   }
 
   func finishedSetup(firstDrawing: CalendarDate?) {
-    if firstDrawing == nil {
-      UserDefaults.standard.set(true, forKey: StickerTrial.eligibleKey)
-      cloudStore.set(true, forKey: StickerTrial.eligibleKey)
-    }
-    guard usesFirstSessionTrial, !activated, firstDrawingDate == nil else { return }
-    if let firstDrawing {
+    Self.recordStickerCohort(defaults: .standard, remote: cloudStore.dictionaryRepresentation,
+                             firstDrawing: firstDrawing != nil)
+    syncStickerCohort()
+    if usesFirstSessionTrial, !activated, firstDrawingDate == nil, let firstDrawing {
       UserDefaults.standard.set(firstDrawing.dateString, forKey: Self.firstDrawingDateKey)
-    } else {
-      UserDefaults.standard.set(false, forKey: Self.firstSessionKey)
-      cloudStore.set(false, forKey: Self.firstSessionKey)
     }
     bumpState()
   }
@@ -423,10 +464,24 @@ final class TrialOfferManager: ObservableObject {
     }
   }
 
+  private var verifiedPurchases = VerifiedTrialPurchases()
+
+  func recordVerifiedPurchase(_ transaction: Transaction) {
+    verifiedPurchases.record(transaction, id: transaction.id, now: Date())
+    bumpState()
+  }
+
+  var isPaid: Bool {
+    let store = StoreKitManager.shared
+    let now = Date()
+    return SubscriptionManager.shared.isSubscribed || verifiedPurchases.blocksTrial(at: now)
+      || store.hasLifetimePurchase || (store.hasActiveSubscription && (store.subscriptionPeriod.accessEnd ?? .distantFuture) > now)
+  }
+
   private var snapshot: TrialFunnelSnapshot {
     let grace = GracePeriodManager.shared
     return TrialFunnelSnapshot(
-      isSubscribed: SubscriptionManager.shared.isSubscribed,
+      isSubscribed: isPaid,
       isLegacyInstall: isLegacyInstall,
       legacyStart: grace.gracePeriodStartDate,
       claimedTrialStart: grace.originalClaimStartDate,
@@ -531,8 +586,7 @@ final class TrialOfferManager: ObservableObject {
   }
 
   var canAutomaticallyOfferPurchase: Bool {
-    let end = GracePeriodManager.shared.claimedTrialStartDate?.addingTimeInterval(GracePeriodManager.gracePeriodDuration)
-    return LaunchModalCoordinator.shared.canOfferPurchase(trialEnd: end)
+    LaunchModalCoordinator.shared.canOfferPurchase(trialEnd: GracePeriodManager.shared.gracePeriodExpirationDate)
   }
 
   var shouldPresentPostTrialSheet: Bool {
@@ -726,13 +780,25 @@ final class TrialOfferManager: ObservableObject {
     if let end = claimWindowEnd, end < (cloudStore.object(forKey: Self.claimWindowEndKey) as? Date ?? .distantFuture) {
       cloudStore.set(end, forKey: Self.claimWindowEndKey)
     }
-    for key in [StickerTrial.eligibleKey, StickerTrial.invitedKey, Self.endedKey, Self.expiredKey, Self.paidTraceCompletedKey, Self.postTrialSheetShownKey,
+    syncStickerCohort()
+    for key in [StickerTrial.invitedKey, Self.endedKey, Self.expiredKey, Self.paidTraceCompletedKey, Self.postTrialSheetShownKey,
                 Self.offerAutoPresentedKey, Self.invitedKey, Self.traceCompletedKey] {
       if cloudStore.bool(forKey: key) {
         defaults.set(true, forKey: key)
       } else if defaults.bool(forKey: key) {
         cloudStore.set(true, forKey: key)
       }
+    }
+  }
+
+  private func syncStickerCohort() {
+    let defaults = UserDefaults.standard
+    if defaults.bool(forKey: StickerTrial.upgradeKey), !cloudStore.bool(forKey: StickerTrial.eligibleKey) {
+      cloudStore.set(true, forKey: StickerTrial.eligibleKey)
+    }
+    if let session = defaults.object(forKey: StickerTrial.firstSessionKey) as? Date,
+       session < (cloudStore.object(forKey: StickerTrial.firstSessionKey) as? Date ?? .distantFuture) {
+      cloudStore.set(session, forKey: StickerTrial.firstSessionKey)
     }
   }
 
@@ -744,6 +810,10 @@ final class TrialOfferManager: ObservableObject {
     guard AppEnvironment.isActuallyNonProduction else { return }
     let defaults = UserDefaults.standard
     defaults.set(false, forKey: StickerTrial.eligibleKey)
+    defaults.removeObject(forKey: StickerTrial.upgradeKey)
+    defaults.removeObject(forKey: StickerTrial.localBackupKey)
+    defaults.removeObject(forKey: StickerTrial.firstSessionKey)
+    cloudStore.removeObject(forKey: StickerTrial.firstSessionKey)
     cloudStore.removeObject(forKey: StickerTrial.eligibleKey)
     defaults.removeObject(forKey: Self.firstDrawingDateKey)
     defaults.removeObject(forKey: Self.pendingClaimKey)
