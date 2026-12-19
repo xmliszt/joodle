@@ -25,6 +25,7 @@ struct StickerInsertion {
   }
 
   private(set) var aperture = Aperture.closed
+  private var liftPile: (contents: StickerContents, revision: Int)?
 
   mutating func hover(_ approaching: Bool, reduceMotion: Bool, id: UUID = UUID()) {
     guard phase == .lifting else { return }
@@ -47,8 +48,12 @@ struct StickerInsertion {
     phase == .lifting ? selection ?? live : live
   }
 
-  mutating func lift(_ request: StickerAnimationPreview) {
+  mutating func lift(_ request: StickerAnimationPreview, contents: StickerContents? = nil) {
     guard phase == .editing else { return }
+    if let contents {
+      guard contents.status == .loaded else { return }
+      liftPile = (contents, contents.revision)
+    }
     selection = request
     phase = .lifting
   }
@@ -67,6 +72,10 @@ struct StickerInsertion {
       guard phase == .editing else { return }
     case let .release(point, mouth):
       guard phase == .lifting else { return }
+      if let liftPile, liftPile.contents.status != .loaded || liftPile.contents.revision != liftPile.revision {
+        cancel()
+        return
+      }
       guard aperture == .ready, let point, mouth.contains(point) else { cancel(); return }
     }
     let snapshot = selection ?? request
@@ -212,10 +221,13 @@ struct StickerPreview: View {
     .onChange(of: reduceMotion) { cancel() }
     .onChange(of: typeSize) { cancel() }
     .onReceive(NotificationCenter.default.publisher(for: .stickerCollectionDidChange)) { _ in contents.invalidate() }
+    .onChange(of: contents.revision) {
+      if insertion.phase == .lifting { cancel() }
+    }
     .onChange(of: visible) { if !visible { contents.invalidate() } }
     .task(id: editing ? contents.revision : nil) {
       guard editing else { return }
-      await contents.reload()
+      await contents.reload(reduceMotion: reduceMotion)
     }
     .task(id: active) { if active && previews == nil { await prepare() } }
     .task(id: visible && previews != nil ? animation.id : nil, priority: .utility) { [request = animation] in
@@ -403,9 +415,10 @@ struct StickerPreview: View {
           .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("pack")) } action: { origin = $0 }
           .overlay {
             StickerGesture(lift: {
-              guard editing, contents.canInsert, !track.dragging else { return }
+              guard editing, !track.dragging else { return }
+              insertion.lift(insertion.selection ?? animation, contents: contents)
+              guard insertion.phase == .lifting else { return }
               hasLifted = true
-              insertion.lift(insertion.selection ?? animation)
               Haptic.play()
             }, move: { point in
               guard insertion.phase == .lifting else { return }
@@ -593,7 +606,7 @@ struct StickerPreview: View {
     next.save(snapshot, trigger: trigger, image: image, strokeCount: previews.strokeCount,
               store: { try StickerCollection() })
     if let saved = next.addition {
-      if contents.status != .pending { contents.invalidate() }
+      contents.didSave(loaded: loaded)
       animation.enabled = snapshot.ready
       if reduceMotion || !loaded {
         drag = nil

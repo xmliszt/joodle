@@ -230,9 +230,8 @@ struct StickerSimulation {
         }
         return body
       }
-      let added = piece.id == dropping
       let point = pile.center(index: index, count: count)
-      let incoming = added && !reduceMotion
+      let incoming = piece.id == dropping && !reduceMotion
       let center = incoming ? Self.deposit : CGPoint(x: point.x, y: point.y)
       let angle = incoming ? Self.depositAngle : (index.isMultiple(of: 2) ? -11.0 : 9.0) + CGFloat(index % 7)
       let balance = (index.isMultiple(of: 2) ? 1.0 : -1.0) * (1 - CGFloat(index % 3) * 0.16)
@@ -240,12 +239,16 @@ struct StickerSimulation {
                       footprint: footprint, bounds: footprint.bounds(angle: angle))
       if incoming {
         body.velocity = CGPoint(x: drift, y: 0.9)
-      } else if added {
-        let residents = pieces.compactMap { existing[$0.id]?.center }
-        body.center = pile.availableCenter(count: count, limits: body.limits, residents: residents)
       }
       _ = collideWithWalls(&body)
       return body
+    }
+    guard reduceMotion, dropping != nil || !existing.isEmpty else { return }
+    var residents = bodies.compactMap { existing[$0.id] == nil ? nil : $0.center }
+    for index in bodies.indices where existing[bodies[index].id] == nil {
+      let center = pile.availableCenter(count: count, limits: bodies[index].limits, residents: residents)
+      bodies[index].center = center
+      residents.append(center)
     }
   }
 

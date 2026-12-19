@@ -169,6 +169,30 @@ struct StickerPackTests {
                         poster: poster, footprint: StickerFootprint(strokeCount: number))
   }
 
+  @Test(arguments: [1, 3])
+  func stationaryReloadFillsVacatedCentersAfterBookDeletes(removed: Int) async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    let store = try StickerCollection(container: directory)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let data = try #require(try piece(1).poster.image.pngData())
+    for number in 1...(StickerContents.limit + removed) {
+      try data.write(to: store.url(for: SavedSticker(finish: .outline, number: number)))
+    }
+    let contents = StickerContents()
+    await contents.reload(store: store, reduceMotion: true)
+    let before = contents.simulation.bodies
+    let saved = try store.stickers()
+    for sticker in saved.prefix(removed) {
+      try FileManager.default.removeItem(at: store.url(for: sticker))
+    }
+    contents.invalidate()
+    await contents.reload(store: store, reduceMotion: true)
+    let bodies = contents.simulation.bodies
+    #expect(bodies.map(\.id) == saved.dropFirst(removed).map(\.id))
+    #expect(bodies.dropLast(removed).elementsEqual(before.dropFirst(removed)))
+    #expect(Set(bodies.map(\.center)).count == StickerContents.limit)
+  }
+
   @Test func stationaryAddsUseAvailableSpaceEvenAfterEviction() throws {
     let contents = StickerContents()
     for number in 1...45 {
@@ -215,6 +239,69 @@ struct StickerPackTests {
         #expect(contents.simulation.bodies.first?.velocity.y == 0.9)
       }
     }
+  }
+
+  @Test func bookDeleteDuringLiftRejectsReleaseEvenAfterReload() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    let store = try StickerCollection(container: directory)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let data = try #require(try piece(1).poster.image.pngData())
+    for number in 1...12 {
+      try data.write(to: store.url(for: SavedSticker(finish: .outline, number: number)))
+    }
+    let contents = StickerContents()
+    await contents.reload(store: store)
+    let draft = StickerAnimationPreview()
+    var insertion = StickerInsertion()
+    insertion.lift(draft, contents: contents)
+    insertion.hover(true, reduceMotion: true)
+    #expect(insertion.phase == .lifting && contents.incomingWidth == 0.25)
+    let newest = try #require(store.stickers().first)
+    try FileManager.default.removeItem(at: store.url(for: newest))
+    contents.invalidate()
+    await contents.reload(store: store)
+    #expect(contents.status == .loaded && contents.incomingWidth == 0.29)
+    let mouth = StickerMouth(frame: CGRect(x: 30, y: 90, width: 240, height: 290))
+    insertion.save(draft, trigger: .release(mouth.center(), mouth), image: UIImage(), store: {
+      Issue.record("A stale release reached storage")
+      return store
+    })
+    #expect(insertion.phase == .editing && !insertion.failed)
+    #expect(try store.stickers().count == 11)
+  }
+
+  @Test func explicitReloadRechecksBytesWithUnchangedModificationDate() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    let store = try StickerCollection(container: directory)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let url = store.url(for: SavedSticker(finish: .outline, number: 1))
+    let renderer = UIGraphicsImageRenderer(size: CGSize(width: 64, height: 64))
+    let date = Date(timeIntervalSince1970: 1_700_000_000)
+    func replace(_ data: Data) throws {
+      try data.write(to: url)
+      try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: url.path)
+    }
+    try replace(renderer.pngData { $0.fill(CGRect(x: 0, y: 0, width: 64, height: 64)) })
+    let contents = StickerContents()
+    await contents.reload(store: store)
+    let initial = try #require(contents.posters.first)
+    let bodies = contents.simulation.bodies
+    contents.invalidate()
+    contents.didSave(loaded: true)
+    await contents.reload(store: store)
+    #expect(contents.posters.first?.poster.image === initial.poster.image)
+    contents.invalidate()
+    await contents.reload(store: store)
+    #expect(contents.simulation.bodies == bodies)
+    try replace(renderer.pngData { $0.fill(CGRect(x: 0, y: 0, width: 12, height: 64)) })
+    contents.invalidate()
+    await contents.reload(store: store)
+    let replacement = try #require(contents.posters.first)
+    #expect(replacement.modified == initial.modified && replacement.footprint.bounds(angle: 0).high.x < 0)
+    try replace(Data())
+    contents.invalidate()
+    await contents.reload(store: store)
+    #expect(contents.posters.isEmpty && contents.simulation.bodies.isEmpty)
   }
 
   @Test func pileRefreshChecksFilenameModificationAndReadability() async throws {
@@ -302,6 +389,8 @@ struct StickerPackTests {
     var draft = StickerAnimationPreview()
     var insertion = StickerInsertion()
     var spoken: [String] = []
+    insertion.lift(draft, contents: contents)
+    #expect(insertion.phase == .editing)
     func save(_ trigger: StickerInsertion.Trigger = .add) {
       insertion.save(draft, trigger: trigger, image: image, store: { store }, preferences: preferences,
                      announce: { spoken.append($0) })
@@ -325,11 +414,11 @@ struct StickerPackTests {
     let mouth = StickerMouth(frame: CGRect(x: 30, y: 90, width: 240, height: 290))
     draft.complete(await draft.check(previews.animationDrawing), for: draft.id)
     #expect(throws: StickerAnimation.Failure.noMovement) { try draft.eligibility?.get() }
-    insertion.lift(draft)
+    insertion.lift(draft, contents: contents)
     insertion.hover(true, reduceMotion: true)
     save(.release(nil, mouth))
     #expect(spoken == [success])
-    insertion.lift(draft)
+    insertion.lift(draft, contents: contents)
     insertion.hover(true, reduceMotion: true)
     save(.release(mouth.center(), mouth))
     save(.release(mouth.center(), mouth))

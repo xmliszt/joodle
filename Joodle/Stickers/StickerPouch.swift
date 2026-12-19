@@ -164,6 +164,7 @@ final class StickerContents {
 
   private(set) var status = Status.pending
   private(set) var revision = 0
+  private var localSaveRevision: Int?
   private(set) var open = false
   var canInsert: Bool { status != .pending }
 
@@ -177,14 +178,20 @@ final class StickerContents {
     status = .pending
   }
 
+  func didSave(loaded: Bool) {
+    if status != .pending { invalidate() }
+    localSaveRevision = loaded ? revision : nil
+  }
+
   @MainActor
-  func reload(store: StickerCollection? = nil) async {
+  func reload(store: StickerCollection? = nil, reduceMotion: Bool = false) async {
     guard status == .pending else { return }
     let request = revision
     do {
-      let pieces = try await StickerPreview.loadPile(store: store, reusing: posters)
+      let cached = request == localSaveRevision ? posters : []
+      let pieces = try await StickerPreview.loadPile(store: store, reusing: cached)
       guard !Task.isCancelled, request == revision else { return }
-      replace(pieces)
+      replace(pieces, reduceMotion: reduceMotion)
       status = .loaded
     } catch {
       guard !Task.isCancelled, request == revision else { return }
