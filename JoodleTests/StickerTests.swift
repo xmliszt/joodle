@@ -316,7 +316,7 @@ struct StickerTests {
     let store = try StickerCollection(container: container)
     let animation = try await StickerAnimation.render(animationSource(lines), finish: .original)
     _ = try store.add(animation, preferences: preferences)
-    let pile = await StickerPreview.loadPile(store: store)
+    let pile = try await StickerPreview.loadPile(store: store)
     let image = try #require(pile.first?.poster.image)
     #expect(image.size == CGSize(width: 256, height: 256))
     #expect(try alpha(image, x: 128, y: 19) > 200)
@@ -646,25 +646,23 @@ struct StickerTests {
     preview.complete(.failure(.tooComplex), for: superseded)
     #expect(preview.id != first)
     #expect(try preview.selected?.png == original.get().png)
-    #expect(preview.unavailableRequest == nil)
     preview.select(.shiny)
     #expect(preview.eligibility == nil)
     preview.complete(.failure(.tooComplex), for: preview.id)
     let rejected = preview.id
-    #expect(preview.unavailableRequest == rejected)
+    #expect(throws: StickerAnimation.Failure.tooComplex) { try preview.eligibility?.get() }
     preview.select(.shiny)
-    #expect(preview.unavailableRequest == rejected)
+    #expect(preview.id == rejected)
     preview.select(.comic)
     preview.complete(.failure(.encoding), for: preview.id)
     preview.select(.shiny)
     #expect(preview.id != rejected)
-    #expect(preview.unavailableRequest == preview.id)
+    #expect(throws: StickerAnimation.Failure.tooComplex) { try preview.eligibility?.get() }
     preview.select(.comic)
     #expect(preview.eligibility == nil)
-    #expect(preview.unavailableRequest == nil)
   }
 
-  @Test func onlyTheCurrentRequestCanEnableAnimationOrExplainALimit() async throws {
+  @Test func onlyTheCurrentRequestCanEnableAnimationOrApplyALimit() async throws {
     let source = try animationSource(lines)
     let original = StickerAnimationPreview()
     let result = await original.check(try StickerRenderer.Drawing(source))
@@ -968,7 +966,7 @@ struct StickerTests {
     limited.save(rejected, trigger: release, image: image,
                  store: { try StickerCollection(container: nil) }, preferences: preferences)
     rejected.complete(.failure(.tooComplex), for: rejected.id)
-    #expect(limited.controls(rejected).unavailableRequest == rejected.id)
+    #expect(throws: StickerAnimation.Failure.tooComplex) { try limited.controls(rejected).eligibility?.get() }
     #expect(limited.selection?.ready == false)
     #expect(insertion.failed)
     #expect(insertion.addition == nil)

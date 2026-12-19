@@ -3,6 +3,22 @@ import SwiftUI
 struct StickerPile {
   let gravity: CGPoint
 
+  func availableCenter(count: Int, limits: CGRect, residents: [CGPoint]) -> CGPoint {
+    var best = CGPoint.zero
+    var clearance: CGFloat = -1
+    for index in 0..<count {
+      let slot = center(index: index, count: count)
+      let x = min(limits.maxX, max(limits.minX, slot.x))
+      let y = min(limits.maxY, max(limits.minY, slot.y))
+      let nearest = residents.map { hypot(x - $0.x, (y - $0.y) / StickerFootprint.pouchAspect) }.min() ?? .infinity
+      if nearest > clearance {
+        best = CGPoint(x: x, y: y)
+        clearance = nearest
+      }
+    }
+    return best
+  }
+
   func center(index: Int, count: Int) -> UnitPoint {
     if count > 6 {
       let columns = count > 12 ? 4 : 3
@@ -135,24 +151,65 @@ private struct PouchLip: View, Animatable {
 }
 
 struct StickerPiece: Identifiable {
-  let id: UUID
+  var id: UUID { sticker.id }
+  let sticker: SavedSticker
+  let modified: Date?
   let poster: StickerPoster
   let footprint: StickerFootprint
 }
 
 @Observable
 final class StickerContents {
+  enum Status { case pending, loaded, failed }
+
+  private(set) var status = Status.pending
+  private(set) var revision = 0
+  private(set) var open = false
+  var canInsert: Bool { status != .pending }
+
   static let limit = 20
   var incomingWidth: CGFloat { StickerFootprint.width(count: min(Self.limit, posters.count + 1)) }
   private(set) var posters: [StickerPiece] = []
   var simulation = StickerSimulation()
 
+  func invalidate() {
+    revision += 1
+    status = .pending
+  }
+
+  @MainActor
+  func reload(store: StickerCollection? = nil) async {
+    guard status == .pending else { return }
+    let request = revision
+    do {
+      let pieces = try await StickerPreview.loadPile(store: store, reusing: posters)
+      guard !Task.isCancelled, request == revision else { return }
+      replace(pieces)
+      status = .loaded
+    } catch {
+      guard !Task.isCancelled, request == revision else { return }
+      status = .failed
+    }
+  }
+
+  func setOpen(_ open: Bool, reduceMotion: Bool) {
+    guard self.open != open else { return }
+    self.open = open
+    resize(reduceMotion: reduceMotion)
+  }
+
   func replace(_ pieces: [StickerPiece], dropping: UUID? = nil, reduceMotion: Bool = false) {
     posters = pieces
-    simulation.resize(pieces.map { ($0.id, $0.footprint) }, dropping: dropping, reduceMotion: reduceMotion)
+    resize(dropping: dropping, reduceMotion: reduceMotion)
+  }
+
+  private func resize(dropping: UUID? = nil, reduceMotion: Bool) {
+    simulation.resize(posters.map { ($0.id, $0.footprint) }, width: open ? incomingWidth : nil,
+                      dropping: dropping, reduceMotion: reduceMotion)
   }
 
   func deposit(_ piece: StickerPiece, reduceMotion: Bool) {
+    open = false
     let others = posters.filter { $0.id != piece.id }.prefix(Self.limit - 1)
     replace([piece] + others, dropping: piece.id, reduceMotion: reduceMotion)
   }
@@ -179,8 +236,7 @@ struct StickerPouch: View {
           .fill(.white.opacity(0.22))
           .shadow(color: .black.opacity(0.35), radius: 12, y: 9)
         ForEach(Array(zip(contents.simulation.bodies, contents.posters).reversed()), id: \.0.id) { body, piece in
-          let width = open ? contents.incomingWidth : body.footprint.width
-          let side = w * width
+          let side = w * body.footprint.width
           Image(uiImage: piece.poster.image)
             .resizable().scaledToFit()
             .frame(width: side, height: side)

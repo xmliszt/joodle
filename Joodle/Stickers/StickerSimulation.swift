@@ -199,15 +199,16 @@ struct StickerSimulation {
   static let depositAngle: CGFloat = -6
 
   mutating func resize(_ pieces: [(id: UUID, footprint: StickerFootprint)],
-                       dropping: UUID? = nil, reduceMotion: Bool = false) {
+                       width: CGFloat? = nil, dropping: UUID? = nil, reduceMotion: Bool = false) {
     let count = pieces.count
     let sized = pieces.map { piece in
       var footprint = piece.footprint
-      footprint.width = StickerFootprint.width(count: count, defaultWidth: footprint.width)
+      footprint.width = width ?? StickerFootprint.width(count: count, defaultWidth: footprint.width)
       return (id: piece.id, footprint: footprint)
     }
     if bodies.elementsEqual(sized, by: { $0.id == $1.id && $0.footprint == $1.footprint }) { return }
     grip = nil
+    let settled = !reduceMotion && restingGravity != nil
     wake()
     let existing = Dictionary(uniqueKeysWithValues: bodies.map { ($0.id, $0) })
     let drift: CGFloat = (bodies.first?.center.x ?? 0.5) > 0.5 ? -0.45 : 0.45
@@ -216,21 +217,33 @@ struct StickerSimulation {
       let footprint = piece.footprint
       if var body = existing[piece.id] {
         if body.footprint != footprint {
+          let walls = body.limits
           body.footprint = footprint
           body.bounds = footprint.bounds(angle: body.angle)
+          if settled {
+            if body.center.x == walls.minX { body.center.x = body.limits.minX }
+            if body.center.x == walls.maxX { body.center.x = body.limits.maxX }
+            if body.center.y == walls.minY { body.center.y = body.limits.minY }
+            if body.center.y == walls.maxY { body.center.y = body.limits.maxY }
+          }
           _ = collideWithWalls(&body)
         }
         return body
       }
       let added = piece.id == dropping
-      let point = pile.center(index: added ? count - 1 : index, count: count)
+      let point = pile.center(index: index, count: count)
       let incoming = added && !reduceMotion
       let center = incoming ? Self.deposit : CGPoint(x: point.x, y: point.y)
       let angle = incoming ? Self.depositAngle : (index.isMultiple(of: 2) ? -11.0 : 9.0) + CGFloat(index % 7)
       let balance = (index.isMultiple(of: 2) ? 1.0 : -1.0) * (1 - CGFloat(index % 3) * 0.16)
       var body = Body(id: piece.id, center: center, angle: angle, balance: balance,
                       footprint: footprint, bounds: footprint.bounds(angle: angle))
-      if incoming { body.velocity = CGPoint(x: drift, y: 0.9) }
+      if incoming {
+        body.velocity = CGPoint(x: drift, y: 0.9)
+      } else if added {
+        let residents = pieces.compactMap { existing[$0.id]?.center }
+        body.center = pile.availableCenter(count: count, limits: body.limits, residents: residents)
+      }
       _ = collideWithWalls(&body)
       return body
     }
