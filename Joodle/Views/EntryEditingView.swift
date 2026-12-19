@@ -412,7 +412,7 @@ struct EntryEditingView: View {
       emptyState
     } else {
       entryContent
-        .modifier(StickerPresentation(source: $stickerSource, date: date, index: carouselIndex))
+        .modifier(StickerPresentation(source: $stickerSource))
     }
   }
 

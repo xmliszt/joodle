@@ -16,28 +16,12 @@ struct StickerSource: Identifiable, Hashable {
 
 struct StickerPresentation: ViewModifier {
   @Binding var source: StickerSource?
-  let date: Date?
-  let index: Int
-  @State private var pending: StickerAddition?
-  @State private var added: StickerAddition?
 
   func body(content: Content) -> some View {
     content
-      .overlay(alignment: .bottom) {
-        StickerConfirmation(addition: $added)
-      }
-      .onChange(of: date) { added = nil }
-      .onChange(of: index) { added = nil }
-      .onChange(of: source?.id) { if source != nil { added = nil } }
-      .fullScreenCover(item: $source, onDismiss: {
-        added = pending
-        pending = nil
-      }) { selection in
-        StickerPreview(source: selection) { saved in
-          pending = saved
-          source = nil
-        }
-        .id(selection)
+      .fullScreenCover(item: $source) { selection in
+        StickerPreview(source: selection)
+          .id(selection)
       }
   }
 }

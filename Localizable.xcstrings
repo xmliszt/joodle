@@ -891,46 +891,6 @@
         }
       }
     },
-    "Checking if sticker can be animated…" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Vérification de la possibilité d’animer l’autocollant…"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ステッカーをアニメーションにできるか確認中…"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "스티커 애니메이션 가능 여부 확인 중…"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Çıkartmanın hareketli olup olamayacağı kontrol ediliyor…"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在检查贴纸能否制作成动画…"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在檢查貼圖能否製作成動畫…"
-          }
-        }
-      }
-    },
     "Too detailed to animate" : {
       "localizations" : {
         "fr" : {
@@ -1727,46 +1687,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "加入 Joodle 貼圖"
-          }
-        }
-      }
-    },
-    "Added to Joodle Stickers" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ajouté aux autocollants Joodle"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Joodleステッカーに追加しました"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Joodle 스티커에 추가했습니다"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Joodle çıkartmalarına eklendi"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已添加到 Joodle 贴纸"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已加入 Joodle 貼圖"
           }
         }
       }

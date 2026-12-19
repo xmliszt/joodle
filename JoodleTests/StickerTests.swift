@@ -203,7 +203,7 @@ struct StickerTests {
     await #expect(throws: (any Error).self) { try await pack.refreshed(from: store) }
   }
 
-  @Test func failedUndoCanBeRetriedWithoutTouchingOtherFiles() throws {
+  @Test func failedRemovalCanBeRetriedWithoutTouchingOtherFiles() throws {
     let container = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: container) }
     let store = try StickerCollection(container: container)
@@ -839,15 +839,11 @@ struct StickerTests {
     release(point)
     insertion.save(preview, image: image, store: { store }, preferences: preferences)
     #expect(try store.stickers().count == 1)
-    let id = try #require(insertion.addition?.sticker.id)
-    for phase in [ScenePhase.inactive, .background] {
-      #expect(insertion.feedbackID(visible: true, scenePhase: phase) == nil)
-      insertion.cancel()
-      #expect(insertion.phase == .flying)
-    }
-    #expect(insertion.feedbackID(visible: false, scenePhase: .active) == nil)
-    #expect(insertion.feedbackID(visible: true, scenePhase: .active) == id)
-    insertion = StickerInsertion()
+    let id = try #require(insertion.addition?.id)
+    #expect(insertion.phase == .inserting)
+    #expect(insertion.finish()?.id == id)
+    #expect(insertion.phase == .editing)
+    #expect(insertion.finish() == nil)
     insertion.lift(preview)
     insertion.hover(true, reduceMotion: true)
     release(rearPoint)
@@ -981,7 +977,7 @@ struct StickerTests {
       insertion.save(preview, image: image, strokeCount: images.strokeCount, store: { store }, preferences: preferences)
     }
     #expect(try store.stickers().count == 1)
-    let saved = try #require(insertion.addition?.sticker)
+    let saved = try #require(insertion.addition)
     #expect(saved.finish == .comic)
     #expect(saved.strokeCount(in: preferences) == lines.count)
     #expect(try Data(contentsOf: store.url(for: saved)) == image.pngData())
@@ -989,7 +985,7 @@ struct StickerTests {
     #expect(insertion.phase == .flying)
     var quick = StickerInsertion()
     quick.save(preview, image: image, strokeCount: images.strokeCount, store: { store }, preferences: preferences)
-    let second = try #require(quick.addition?.sticker)
+    let second = try #require(quick.addition)
     #expect(second.strokeCount(in: preferences) == lines.count)
     #expect(try Data(contentsOf: store.url(for: second)) == animated.png)
     #expect(try store.stickers().count == 2)

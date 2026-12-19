@@ -2,7 +2,11 @@ import SwiftUI
 
 struct StickerFootprint: Equatable {
   static let pouchAspect: CGFloat = 0.85
-  var width: CGFloat = 0.43
+  static func width(count: Int, defaultWidth: CGFloat = 0.43) -> CGFloat {
+    count <= 4 ? defaultWidth : count <= 12 ? 0.29 : 0.25
+  }
+
+  var width = Self.width(count: 1)
   static let seam: CGFloat = 0.112
   private static let maskSide = 128
   private let mask: [UInt64]
@@ -137,7 +141,8 @@ struct StickerFootprint: Equatable {
 }
 
 struct StickerSimulation {
-  struct Body: Equatable {
+  struct Body: Identifiable, Equatable {
+    let id: UUID
     var center: CGPoint
     var velocity = CGPoint.zero
     var angle: CGFloat
@@ -190,33 +195,44 @@ struct StickerSimulation {
       remainsSupported(gravity.y, resting: restingGravity.y)
   }
 
-  mutating func resize(_ footprints: [StickerFootprint]) {
-    let count = footprints.count
-    let footprints = footprints.map { piece in
-      var footprint = piece
-      if count > 4 { footprint.width = count > 12 ? 0.25 : 0.29 }
-      return footprint
+  static let deposit = CGPoint(x: 0.5, y: 0.4)
+  static let depositAngle: CGFloat = -6
+
+  mutating func resize(_ pieces: [(id: UUID, footprint: StickerFootprint)],
+                       dropping: UUID? = nil, reduceMotion: Bool = false) {
+    let count = pieces.count
+    let sized = pieces.map { piece in
+      var footprint = piece.footprint
+      footprint.width = StickerFootprint.width(count: count, defaultWidth: footprint.width)
+      return (id: piece.id, footprint: footprint)
     }
-    guard bodies.map(\.footprint) != footprints else { return }
+    if bodies.elementsEqual(sized, by: { $0.id == $1.id && $0.footprint == $1.footprint }) { return }
     grip = nil
     wake()
-    bodies = Array(bodies.prefix(count))
-    for index in bodies.indices {
-      bodies[index].footprint = footprints[index]
-      bodies[index].bounds = footprints[index].bounds(angle: bodies[index].angle)
-      _ = collideWithWalls(&bodies[index])
-    }
+    let existing = Dictionary(uniqueKeysWithValues: bodies.map { ($0.id, $0) })
+    let drift: CGFloat = (bodies.first?.center.x ?? 0.5) > 0.5 ? -0.45 : 0.45
     let pile = StickerPile(gravity: .zero)
-    while bodies.count < count {
-      let index = bodies.count
-      let point = pile.center(index: index, count: count)
-      let angle = (index.isMultiple(of: 2) ? -11.0 : 9.0) + CGFloat(index % 7)
+    bodies = sized.enumerated().map { index, piece in
+      let footprint = piece.footprint
+      if var body = existing[piece.id] {
+        if body.footprint != footprint {
+          body.footprint = footprint
+          body.bounds = footprint.bounds(angle: body.angle)
+          _ = collideWithWalls(&body)
+        }
+        return body
+      }
+      let added = piece.id == dropping
+      let point = pile.center(index: added ? count - 1 : index, count: count)
+      let incoming = added && !reduceMotion
+      let center = incoming ? Self.deposit : CGPoint(x: point.x, y: point.y)
+      let angle = incoming ? Self.depositAngle : (index.isMultiple(of: 2) ? -11.0 : 9.0) + CGFloat(index % 7)
       let balance = (index.isMultiple(of: 2) ? 1.0 : -1.0) * (1 - CGFloat(index % 3) * 0.16)
-      let footprint = footprints[index]
-      var body = Body(center: CGPoint(x: point.x, y: point.y), angle: angle, balance: balance,
+      var body = Body(id: piece.id, center: center, angle: angle, balance: balance,
                       footprint: footprint, bounds: footprint.bounds(angle: angle))
+      if incoming { body.velocity = CGPoint(x: drift, y: 0.9) }
       _ = collideWithWalls(&body)
-      bodies.append(body)
+      return body
     }
   }
 

@@ -55,6 +55,10 @@ struct StickerMouth {
       .translatedBy(x: -frame.midX, y: -frame.midY))
   }
 
+  func position(_ point: CGPoint) -> CGPoint {
+    rotate(CGPoint(x: frame.minX + point.x * frame.width, y: frame.minY + point.y * frame.height), by: Self.tilt)
+  }
+
   func center(at fraction: CGFloat = 0.5) -> CGPoint {
     let depth = (front + rear) / 2 * Self.bow(fraction)
     return rotate(CGPoint(x: frame.minX + fraction * frame.width, y: frame.minY + depth), by: Self.tilt)
@@ -130,22 +134,40 @@ private struct PouchLip: View, Animatable {
   }
 }
 
-struct StickerPiece {
+struct StickerPiece: Identifiable {
+  let id: UUID
   let poster: StickerPoster
   let footprint: StickerFootprint
+}
+
+@Observable
+final class StickerContents {
+  static let limit = 20
+  var incomingWidth: CGFloat { StickerFootprint.width(count: min(Self.limit, posters.count + 1)) }
+  private(set) var posters: [StickerPiece] = []
+  var simulation = StickerSimulation()
+
+  func replace(_ pieces: [StickerPiece], dropping: UUID? = nil, reduceMotion: Bool = false) {
+    posters = pieces
+    simulation.resize(pieces.map { ($0.id, $0.footprint) }, dropping: dropping, reduceMotion: reduceMotion)
+  }
+
+  func deposit(_ piece: StickerPiece, reduceMotion: Bool) {
+    let others = posters.filter { $0.id != piece.id }.prefix(Self.limit - 1)
+    replace([piece] + others, dropping: piece.id, reduceMotion: reduceMotion)
+  }
 }
 
 struct StickerPouch: View {
   let open: Bool
   let moving: Bool
   let interactive: Bool
-  let posters: [StickerPiece]
+  let contents: StickerContents
   @GestureState private var dragging = false
   @State private var gravity = CGPoint(x: 0, y: 1)
-  @State private var simulation = StickerSimulation()
 
   private var simulating: Bool {
-    moving && !posters.isEmpty && !simulation.isResting(gravity: gravity)
+    moving && !contents.posters.isEmpty && !contents.simulation.isResting(gravity: gravity)
   }
 
   var body: some View {
@@ -156,19 +178,19 @@ struct StickerPouch: View {
         RoundedRectangle(cornerRadius: 5)
           .fill(.white.opacity(0.22))
           .shadow(color: .black.opacity(0.35), radius: 12, y: 9)
-        ForEach(simulation.bodies.indices.prefix(posters.count).reversed(), id: \.self) { index in
-          let body = simulation.bodies[index]
-          Image(uiImage: posters[index].poster.image)
+        ForEach(Array(zip(contents.simulation.bodies, contents.posters).reversed()), id: \.0.id) { body, piece in
+          let width = open ? contents.incomingWidth : body.footprint.width
+          let side = w * width
+          Image(uiImage: piece.poster.image)
             .resizable().scaledToFit()
-            .frame(width: w * body.footprint.width, height: w * body.footprint.width)
-            .shadow(color: posters[index].poster.backing ?? .black.opacity(0.3), radius: 3, y: 3)
+            .frame(width: side, height: side)
+            .shadow(color: piece.poster.backing ?? .black.opacity(0.3), radius: 3, y: 3)
             .rotationEffect(.degrees(body.angle))
             .position(x: w * body.center.x, y: h * body.center.y)
         }
       }
       .clipped()
       .shadow(color: .black.opacity(0.13), radius: 7, y: 6)
-      .onChange(of: posters.map(\.footprint), initial: true) { _, footprints in simulation.resize(footprints) }
       .task(id: simulating) {
         guard simulating else { return }
         var last = CACurrentMediaTime()
@@ -176,13 +198,14 @@ struct StickerPouch: View {
           try? await Task.sleep(for: .milliseconds(16))
           guard !Task.isCancelled else { return }
           let now = CACurrentMediaTime()
-          feedback(simulation.advance(gravity: gravity, elapsed: now - last))
+          feedback(contents.simulation.advance(gravity: gravity, elapsed: now - last))
           last = now
         }
       }
       .overlay {
         PouchLip(separation: open ? 1 : 0, front: false)
           .opacity(open ? 0.95 : 0)
+          .animation(moving ? .smooth(duration: 0.17) : nil, value: open)
       }
       .overlay {
         if moving {
@@ -197,15 +220,15 @@ struct StickerPouch: View {
         }
       }
       .overlay {
-        if interactive && !posters.isEmpty && w > 0 && h > 0 {
+        if interactive && !contents.posters.isEmpty && w > 0 && h > 0 {
           Color.clear.contentShape(Rectangle())
             .gesture(drag(size: proxy.size))
         }
       }
-      .onChange(of: dragging) { if !dragging { simulation.release() } }
-      .onChange(of: interactive) { if !interactive { simulation.release() } }
-      .onChange(of: moving) { simulation.release() }
-      .onChange(of: proxy.size) { simulation.release() }
+      .onChange(of: dragging) { if !dragging { contents.simulation.release() } }
+      .onChange(of: interactive) { if !interactive { contents.simulation.release() } }
+      .onChange(of: moving) { contents.simulation.release() }
+      .onChange(of: proxy.size) { contents.simulation.release() }
     }
     .accessibilityHidden(true)
   }
@@ -219,12 +242,12 @@ struct StickerPouch: View {
     }
     return DragGesture(minimumDistance: 0)
       .updating($dragging) { value, state, _ in
-        if !state { simulation.grab(at: point(value.startLocation), size: size) }
+        if !state { contents.simulation.grab(at: point(value.startLocation), size: size) }
         state = true
-        simulation.drag(to: point(value.location))
+        contents.simulation.drag(to: point(value.location))
       }
       .onEnded { value in
-        simulation.release(velocity: moving ? velocity(value) : .zero)
+        contents.simulation.release(velocity: moving ? velocity(value) : .zero)
       }
   }
 
@@ -242,6 +265,7 @@ struct StickerSeal: View {
 
   var body: some View {
     PouchLip(separation: open ? 1 : 0, front: true, light: moving ? light : .zero)
+      .animation(moving ? .smooth(duration: 0.17) : nil, value: open)
       .overlay {
         if moving {
           PouchLight(light: $light)

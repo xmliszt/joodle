@@ -160,6 +160,95 @@ struct StickerPackTests {
     }
   }
 
+  @Test func depositSurvivesResizeEvictionAndRemovalByIdentity() throws {
+    let image = UIGraphicsImageRenderer(size: CGSize(width: 64, height: 64)).image { context in
+      context.fill(CGRect(x: 0, y: 0, width: 64, height: 64))
+    }
+    let poster = try #require(StickerPoster(finish: .outline, frameCount: 1) { _ in image.cgImage })
+    let contents = StickerContents()
+    for count in 1...22 {
+      let piece = StickerPiece(id: UUID(), poster: poster, footprint: StickerFootprint(strokeCount: count))
+      let previous = contents.simulation.bodies
+      let width: CGFloat = count <= 4 ? 0.43 : count <= 12 ? 0.29 : 0.25
+      #expect(contents.incomingWidth == width)
+      contents.deposit(piece, reduceMotion: false)
+      let bodies = contents.simulation.bodies
+      #expect(bodies.map(\.id) == contents.posters.map(\.id))
+      #expect(bodies.count == min(20, count))
+      #expect(bodies[0].id == piece.id)
+      #expect(bodies[0].center == StickerSimulation.deposit)
+      #expect(bodies[0].angle == StickerSimulation.depositAngle)
+      #expect(bodies[0].velocity.y > 0)
+      #expect(bodies.allSatisfy { $0.footprint.width == width })
+      for (before, after) in zip(previous, bodies.dropFirst()) {
+        #expect(before.id == after.id)
+        #expect(before.footprint.acceleration == after.footprint.acceleration)
+        #expect(before.center == after.center && before.velocity == after.velocity)
+        #expect(before.angle == after.angle && before.balance == after.balance)
+      }
+      _ = contents.simulation.advance(gravity: CGPoint(x: 0.5, y: 0.8), elapsed: 1 / 60)
+      let moved = contents.simulation.bodies
+      #expect(moved[0].center.y > bodies[0].center.y)
+      contents.deposit(piece, reduceMotion: false)
+      #expect(contents.simulation.bodies == moved)
+    }
+    let kept = contents.simulation.bodies.filter { $0.id != contents.posters[5].id }
+    contents.replace(contents.posters.filter { $0.id != contents.posters[5].id })
+    #expect(contents.simulation.bodies == kept)
+  }
+
+  @Test func repeatedAddsKeepTheDraftAndReconcileWithBook() async throws {
+    let container = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    let preferences = try #require(UserDefaults(suiteName: container.lastPathComponent))
+    defer {
+      preferences.removePersistentDomain(forName: container.lastPathComponent)
+      try? FileManager.default.removeItem(at: container)
+    }
+    let store = try StickerCollection(container: container)
+    let data = try JSONEncoder().encode([PathData(points: [.zero, CGPoint(x: 125, y: 54)])])
+    let source = try #require(StickerSource(doodles: [Doodle(drawingData: data)], index: 0, ink: .blue))
+    let previews = try await StickerPreviews.render(source)
+    var draft = StickerAnimationPreview()
+    var insertion = StickerInsertion()
+    let contents = StickerContents()
+    for finish in [StickerFinish.original, .outline] {
+      draft.select(finish)
+      if finish == .outline {
+        draft.complete(await draft.check(previews.animationDrawing), for: draft.id)
+        draft.enabled = true
+      }
+      let image = try #require(previews.images[finish])
+      let poster = try #require(StickerPoster(finish: finish, frameCount: 1) { _ in image.cgImage })
+      for _ in 0..<2 {
+        insertion.save(draft, image: image, strokeCount: previews.strokeCount, store: { store }, preferences: preferences)
+      }
+      if finish == .outline { insertion.insert() }
+      let committed = insertion.finish()
+      let saved = try #require(committed)
+      #expect(insertion.phase == .editing && insertion.addition == nil)
+      #expect(insertion.finish() == nil)
+      #expect(saved.finish == finish && draft.ready == (finish == .outline))
+      #expect(try Data(contentsOf: store.url(for: saved)) == (draft.selected?.png ?? image.pngData()))
+      let footprint = StickerFootprint(image: image.cgImage, strokeCount: previews.strokeCount)
+      contents.deposit(StickerPiece(id: saved.id, poster: poster, footprint: footprint), reduceMotion: true)
+      let bodies = contents.simulation.bodies
+      #expect(bodies[0].velocity == .zero && bodies[0].center != StickerSimulation.deposit)
+      let loaded = await StickerPreview.loadPile(store: store, preferences: preferences, reusing: contents.posters)
+      #expect(loaded.first?.poster.image === poster.image)
+      contents.replace(loaded)
+      #expect(contents.simulation.bodies == bodies)
+    }
+    #expect(try store.stickers().count == 2)
+    let newest = try #require(store.stickers().first)
+    try store.remove(newest, preferences: preferences)
+    let remaining = contents.simulation.bodies.last
+    contents.replace(await StickerPreview.loadPile(store: store, preferences: preferences))
+    #expect(contents.simulation.bodies.count == 1)
+    let reloaded = try #require(contents.simulation.bodies.first)
+    #expect(reloaded.id == remaining?.id && reloaded.center == remaining?.center)
+    #expect(reloaded.footprint.acceleration == remaining?.footprint.acceleration)
+  }
+
   @Test func strokeCountSeparatesTravelBeforeContactRegardlessOfOrder() async throws {
     func piece(strokes: Int) async throws -> StickerFootprint {
       let line = PathData(points: [CGPoint(x: 0, y: 0), CGPoint(x: 300, y: 0)])
@@ -728,5 +817,13 @@ struct StickerPackTests {
     #expect(1.05 / (0.05 + luminance) >= 3)
     #expect(StickerPreview.foreground(for: fill) == .black)
     #expect((luminance + 0.05) / 0.05 >= 4.5)
+  }
+}
+
+private extension StickerSimulation {
+  mutating func resize(_ footprints: [StickerFootprint]) {
+    resize(footprints.enumerated().map { index, footprint in
+      (bodies.indices.contains(index) ? bodies[index].id : UUID(), footprint)
+    })
   }
 }
