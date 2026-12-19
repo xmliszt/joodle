@@ -27,6 +27,22 @@ enum StickerAccess: Sendable {
 
   typealias Reader = @MainActor () -> StickerAccess
 
+  static func verify() async -> Self {
+    await StickerPurchase.verify().access
+  }
+}
+
+enum StickerPurchase: Sendable, Equatable {
+  case premium(String), free, unresolved
+
+  var access: StickerAccess {
+    switch self {
+    case .premium: .premium
+    case .free: .free
+    case .unresolved: .unresolved
+    }
+  }
+
   static func read<Entries: AsyncSequence, Entry: StickerEntitlement>(_ entries: Entries) async -> Self
     where Entries.Element == VerificationResult<Entry> {
     func relevant(_ transaction: Entry) -> Bool {
@@ -39,7 +55,9 @@ enum StickerAccess: Sendable {
         guard !Task.isCancelled else { return .unresolved }
         switch result {
         case .verified(let transaction):
-          if relevant(transaction), transaction.revocationDate == nil, !transaction.isUpgraded { return .premium }
+          if relevant(transaction), transaction.revocationDate == nil, !transaction.isUpgraded {
+            return .premium(transaction.productID)
+          }
         case .unverified(let transaction, _):
           if relevant(transaction) { access = .unresolved }
         }

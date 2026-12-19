@@ -230,12 +230,168 @@ struct StickerQuotaTests {
   private typealias Entry = VerificationResult<Purchase>
 
   private static func read(_ entries: [Entry]) async -> StickerAccess {
-    await StickerAccess.verify {
-      await StickerAccess.read(AsyncStream { continuation in
+    await StickerPurchase.verify {
+      await StickerPurchase.read(AsyncStream { continuation in
         for entry in entries { continuation.yield(entry) }
         continuation.finish()
       })
+    }.access
+  }
+
+  @Test func purchaseRechecksStickerAccessEvenWhenBillingRetryLooksActive() async {
+    var access = StickerPurchase.free
+    var completions = 0
+    let configuration = PaywallConfiguration(verifyStickerPurchase: { access }, onPurchaseComplete: { completions += 1 })
+    let actions = PaywallActions()
+    #expect(!actions.sliderLoading(configuration, active: true))
+    #expect(await actions.beginPurchase(configuration, active: true))
+    #expect(actions.sliderLoading(configuration, active: true))
+    #expect(!(await actions.beginPurchase(configuration, active: true)))
+    actions.purchaseDidNotComplete()
+    access = .unresolved
+    #expect(!(await actions.beginPurchase(configuration, active: true)))
+    #expect(actions.errorMessage != nil && completions == 0)
+    #expect(!actions.sliderLoading(configuration, active: true))
+    actions.errorMessage = nil
+    access = .premium(JoodleProducts.lifetime)
+    #expect(!(await actions.beginPurchase(configuration, active: false)))
+    #expect(!(await actions.beginPurchase(configuration, active: false)))
+    #expect(completions == 1 && actions.errorMessage == nil)
+  }
+
+  @Test func leavingDuringPurchaseVerificationDoesNotStartAPurchase() async {
+    let actions = PaywallActions()
+    let configuration = PaywallConfiguration(verifyStickerPurchase: {
+      actions.cancelPurchaseCheck()
+      return .free
+    })
+    #expect(!(await actions.beginPurchase(configuration, active: false)))
+    #expect(!actions.busy && actions.errorMessage == nil)
+  }
+
+  @Test func restoreNeedsANewEntitlementAndNeverReplaysTheBlockedAdd() async throws {
+    try await withCollection { store, preferences, image in
+      _ = try store.add(image, finish: .comic, preferences: preferences)
+      var insertion = StickerInsertion()
+      var limits = 0
+      let draft = StickerAnimationPreview()
+      @MainActor func submit(_ trigger: StickerInsertion.Trigger) {
+        insertion.save(draft, trigger: trigger, image: image, store: { store }, preferences: preferences,
+                       onLimit: { limits += 1 }, announce: { _ in })
+      }
+      submit(.add)
+      let id = try #require(insertion.verificationID)
+      submit(.verified(id, .free))
+      #expect(limits == 1 && insertion.verificationID == nil)
+      var entries: [Entry] = []
+      var restored = 0
+      let configuration = PaywallConfiguration(verifyStickerPurchase: {
+        await StickerPurchase.read(AsyncStream { output in
+          for entry in entries { output.yield(entry) }
+          output.finish()
+        })
+      }, onRestoreComplete: { restored += 1 })
+      let actions = PaywallActions()
+      for expected in [nil, JoodleProducts.yearly] {
+        await actions.restore(configuration, active: true) { verify in
+          #expect(verify != nil && actions.busy)
+          if let expected { entries.append(.verified(Purchase(productID: expected))) }
+          do {
+            let result = try await StoreKitManager.restoreResult(
+              verify: verify, active: true, productID: JoodleProducts.monthly
+            )
+            #expect(result.productID == expected)
+            #expect(result.success == (expected != nil))
+            return .success(result.success)
+          } catch {
+            Issue.record(error)
+            return .failure(error)
+          }
+        }
+        #expect(restored == (expected == nil ? 0 : 1))
+        #expect((actions.errorMessage != nil) == (expected == nil))
+        actions.errorMessage = nil
+      }
+      submit(.verified(id, .premium))
+      #expect(try store.stickers().count == 6)
+      submit(.add)
+      let next = try #require(insertion.verificationID)
+      submit(.verified(next, await Self.read(entries)))
+      #expect(insertion.finish()?.number == 7)
     }
+  }
+
+  @Test func cancelledFailedAndUnverifiedRestoresLeaveControlsUsable() async {
+    var reads = 0
+    let configuration = PaywallConfiguration(verifyStickerPurchase: {
+      reads += 1
+      return .unresolved
+    }, onRestoreComplete: { Issue.record("Unexpected restore") })
+    let actions = PaywallActions()
+    await actions.restore(configuration, active: true) { _ in .failure(StoreKitError.userCancelled) }
+    #expect(!actions.busy && actions.errorMessage == nil)
+    await actions.restore(configuration, active: true) { _ in .failure(URLError(.notConnectedToInternet)) }
+    #expect(!actions.busy && actions.errorMessage != nil && reads == 0)
+    actions.errorMessage = nil
+    await actions.restore(configuration, active: true) { verify in
+      do {
+        _ = try await StoreKitManager.restoreResult(verify: verify, active: true, productID: JoodleProducts.monthly)
+        Issue.record("Unresolved purchase reached analytics as a completed lookup")
+        return .success(true)
+      } catch {
+        return .failure(error)
+      }
+    }
+    #expect(!actions.busy && actions.errorMessage != nil && reads == 1)
+  }
+
+  @Test func redemptionRequiresCurrentAccessAndBlocksConcurrentPurchaseAndRestore() async {
+    let actions = PaywallActions()
+    var access = StickerPurchase.free
+    var restored = 0
+    let configuration = PaywallConfiguration(verifyStickerPurchase: { access }, onRestoreComplete: { restored += 1 })
+    await actions.redeem(.success(()), configuration: configuration, active: true) {
+      #expect(!(await actions.beginPurchase(configuration, active: true)))
+      await actions.restore(configuration, active: true) { _ in
+        Issue.record("Concurrent sync")
+        return .success(true)
+      }
+    }
+    #expect(restored == 0 && !actions.busy)
+    access = .unresolved
+    actions.errorMessage = nil
+    await actions.redeem(.success(()), configuration: configuration, active: true) {}
+    #expect(restored == 0 && !actions.busy && actions.errorMessage != nil)
+    actions.errorMessage = nil
+    access = .premium(JoodleProducts.yearly)
+    await actions.redeem(.failure(StoreKitError.userCancelled), configuration: configuration, active: true) {}
+    #expect(restored == 0 && !actions.busy && actions.errorMessage == nil)
+    access = .free
+    await actions.redeem(.success(()), configuration: configuration, active: false) {
+      access = .premium(JoodleProducts.yearly)
+    }
+    #expect(restored == 1)
+  }
+
+  @Test func otherPaywallsStillUseTheSharedFlagAfterRefresh() async throws {
+    let actions = PaywallActions()
+    var completed = 0
+    let configuration = PaywallConfiguration(onPurchaseComplete: { completed += 1 }, onRestoreComplete: { completed += 1 })
+    #expect(actions.sliderLoading(configuration, active: true))
+    #expect(!(await actions.beginPurchase(configuration, active: true)))
+    #expect(completed == 1)
+    var active = false
+    await actions.restore(configuration, active: active) { verify in
+      #expect(verify == nil)
+      active = true
+      return .success(true)
+    }
+    #expect(completed == 2)
+    await actions.redeem(.success(()), configuration: configuration, active: active) { active = false }
+    #expect(completed == 2)
+    #expect(await actions.beginPurchase(configuration, active: false))
+    let result = try await StoreKitManager.restoreResult(verify: nil, active: true, productID: JoodleProducts.monthly)
+    #expect(result.success && result.productID == JoodleProducts.monthly)
   }
 
   @Test func activeAndBillingGraceSubscriptionsAndLifetimeAreCurrent() async {
@@ -270,9 +426,9 @@ struct StickerQuotaTests {
       #expect(await Self.read([.unverified(Purchase(productID: id), .invalidSignature)]) == .unresolved)
     }
     let failed = AsyncThrowingStream<Entry, Error> { $0.finish(throwing: CocoaError(.fileReadUnknown)) }
-    #expect(await StickerAccess.read(failed) == .unresolved)
-    #expect(StandalonePaywallView.stickerLimit.verifiedFree)
-    #expect(!StandalonePaywallView(source: "widget").verifiedFree)
+    #expect(await StickerPurchase.read(failed) == .unresolved)
+    #expect(StandalonePaywallView.stickerLimit.verifyStickerPurchase != nil)
+    #expect(StandalonePaywallView(source: "widget").verifyStickerPurchase == nil)
   }
 
   @Test(arguments: [true, false])
@@ -280,9 +436,9 @@ struct StickerQuotaTests {
     let (entries, output) = AsyncStream<Entry>.makeStream()
     let (started, signal) = AsyncStream<Void>.makeStream()
     let wait = Task {
-      await StickerAccess.verify(timeout: cancel ? .seconds(8) : .milliseconds(20)) {
+      await StickerPurchase.verify(timeout: cancel ? .seconds(8) : .milliseconds(20)) {
         signal.finish()
-        return await StickerAccess.read(entries)
+        return await StickerPurchase.read(entries)
       }
     }
     for await _ in started {}
@@ -332,9 +488,9 @@ struct StickerQuotaTests {
       let (entries, output) = AsyncStream<Entry>.makeStream()
       let (started, signal) = AsyncStream<Void>.makeStream()
       let read = Task {
-        await StickerAccess.verify {
+        await StickerPurchase.verify {
           signal.finish()
-          return await StickerAccess.read(entries)
+          return await StickerPurchase.read(entries)
         }
       }
       for await _ in started {}
@@ -343,7 +499,7 @@ struct StickerQuotaTests {
       #expect(try store.stickers().count == 6)
       if paid { output.yield(.verified(Purchase(productID: JoodleProducts.yearly))) }
       output.finish()
-      submit(.verified(id, await read.value))
+      submit(.verified(id, await read.value.access))
       #expect(limits == (paid ? 0 : 1))
       #expect(insertion.finish()?.number == (paid ? 7 : nil))
       submit(.verified(id, .premium))

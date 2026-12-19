@@ -264,9 +264,15 @@ class StoreKitManager: NSObject, ObservableObject {
 
     // MARK: - Restore Purchase
 
-    func restorePurchases(paywallSource: String? = nil) async {
+    typealias RestoreVerification = @MainActor () async throws -> String?
+
+    @discardableResult
+    func restorePurchases(paywallSource: String? = nil,
+                          verify: RestoreVerification? = nil) async -> Result<Bool, Error> {
         isLoading = true
         errorMessage = nil
+
+        defer { isLoading = false }
 
         do {
             // AppStore.sync() forces the app to get fresh transaction data from the App Store
@@ -274,19 +280,28 @@ class StoreKitManager: NSObject, ObservableObject {
             try await AppStore.sync()
             await updatePurchasedProducts()
 
-            // Track restore result
-            let success = hasActiveSubscription
+            let (success, productID) = try await Self.restoreResult(
+                verify: verify, active: hasActiveSubscription, productID: currentProductID
+            )
             AnalyticsManager.shared.trackRestorePurchasesAttempted(success: success)
-            if success, let productId = currentProductID {
-                AnalyticsManager.shared.trackSubscriptionRestored(productId: productId, paywallSource: paywallSource)
+            if success, let productID {
+                AnalyticsManager.shared.trackSubscriptionRestored(productId: productID, paywallSource: paywallSource)
             }
+            return .success(success)
         } catch {
             errorMessage = String(localized: "Failed to restore purchase: \(error.localizedDescription)")
             debugPrint("Failed to restore purchase: \(error)")
             AnalyticsManager.shared.trackRestorePurchasesAttempted(success: false)
+            return .failure(error)
         }
+    }
 
-        isLoading = false
+    static func restoreResult(verify: RestoreVerification?, active: Bool, productID: String?) async throws
+        -> (success: Bool, productID: String?) {
+        guard let verify else { return (active, productID) }
+        let verifiedID = try await verify()
+        try Task.checkCancellation()
+        return (verifiedID != nil, verifiedID)
     }
 
     // MARK: - Check Subscription Status

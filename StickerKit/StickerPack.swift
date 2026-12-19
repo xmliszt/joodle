@@ -12,7 +12,7 @@ struct StickerPack {
     let digest: SHA256.Digest
   }
 
-  struct CachedSticker {
+  private struct CachedSticker {
     let revision: Revision
     let sticker: MSSticker
     let animated: Bool

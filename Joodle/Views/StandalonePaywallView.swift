@@ -11,9 +11,11 @@ import StoreKit
 struct StandalonePaywallView: View {
     let source: String
     var context: PaywallContext = .expired
-    var verifiedFree = false
+    var verifyStickerPurchase: PaywallConfiguration.StickerVerification?
 
-    static var stickerLimit: Self { Self(source: "sticker_limit", verifiedFree: true) }
+    static var stickerLimit: Self {
+        Self(source: "sticker_limit", verifyStickerPurchase: { await StickerPurchase.verify() })
+    }
 
     @Environment(\.dismiss) private var dismiss
     @StateObject private var storeManager = StoreKitManager.shared
@@ -34,6 +36,7 @@ struct StandalonePaywallView: View {
                         context: context,
                         useOnboardingStyle: false,
                         paywallSource: source,
+                        verifyStickerPurchase: verifyStickerPurchase,
                         onPurchaseComplete: {
                             Task { @MainActor in
                                 await subscriptionManager.updateSubscriptionStatus()
@@ -77,7 +80,7 @@ struct StandalonePaywallView: View {
             }
         }
         .task {
-            if !verifiedFree {
+            if verifyStickerPurchase == nil {
                 await subscriptionManager.updateSubscriptionStatus()
             }
 
@@ -86,7 +89,7 @@ struct StandalonePaywallView: View {
             // (via the grace period), and seeing their own trial status is the whole point.
             switch context {
             case .expired, .trialEnded:
-                if !verifiedFree, subscriptionManager.hasPremiumAccess {
+                if verifyStickerPurchase == nil, subscriptionManager.hasPremiumAccess {
                     dismiss()
                     return
                 }

@@ -41,6 +41,9 @@ struct PaywallConfiguration {
   /// The source/trigger that caused this paywall to be shown (for analytics attribution)
   var paywallSource: String = "unknown"
 
+  typealias StickerVerification = @MainActor () async -> StickerPurchase
+  var verifyStickerPurchase: StickerVerification?
+
   /// Called when a purchase is completed successfully
   var onPurchaseComplete: (() -> Void)?
 
@@ -324,7 +327,7 @@ struct PaywallContentView: View {
   @StateObject private var ltoManager = LimitedTimeOfferManager.shared
 
   @State private var selectedProductID: String?
-  @State private var isPurchasing = false
+  @State private var actions = PaywallActions()
   @State private var showError = false
   @State private var errorMessage: String?
   @State private var useProMode = true
@@ -356,6 +359,14 @@ struct PaywallContentView: View {
       }
     }
     .animation(.springFkingSatifying, value: celebration != nil)
+    .alert(String(localized: "Error"), isPresented: Binding(
+      get: { actions.errorMessage != nil },
+      set: { if !$0 { actions.errorMessage = nil } }
+    )) {
+      Button(String(localized: "OK"), role: .cancel) {}
+    } message: {
+      Text(actions.errorMessage ?? "")
+    }
     .alert(String(localized: "Purchase Failed"), isPresented: $showError) {
       Button(String(localized: "Contact Support")) {
         openSupportEmail()
@@ -369,6 +380,7 @@ struct PaywallContentView: View {
     .onAppear {
       handleOnAppear()
     }
+    .onDisappear { actions.cancelPurchaseCheck() }
     .onChange(of: storeManager.products) { _, newProducts in
       if selectedProductID == nil, !newProducts.isEmpty {
         selectedProductID = displayedLifetimeProduct?.id ?? storeManager.yearlyProduct?.id
@@ -381,12 +393,11 @@ struct PaywallContentView: View {
         selectedProductID = storeManager.lifetimeProduct?.id
       }
     }
-    .offerCodeRedemption(isPresented: $showRedeemCode) { _ in
+    .offerCodeRedemption(isPresented: $showRedeemCode) { result in
       Task {
-        await storeManager.updatePurchasedProducts()
-        await subscriptionManager.updateSubscriptionStatus()
-        if storeManager.hasActiveSubscription {
-          configuration.onRestoreComplete?()
+        await actions.redeem(result, configuration: configuration, active: storeManager.hasActiveSubscription) {
+          await storeManager.updatePurchasedProducts()
+          await subscriptionManager.updateSubscriptionStatus()
         }
       }
     }
@@ -806,7 +817,7 @@ struct PaywallContentView: View {
     SliderCTAButton(
       isProMode: .constant(true),
       allowModeToggle: false,
-      isLoading: isPurchasing || storeManager.hasActiveSubscription,
+      isLoading: actions.sliderLoading(configuration, active: storeManager.hasActiveSubscription),
       trialPeriodText: selectedTrialPeriodText,
       fallbackButtonText: selectedProductIsLifetime ? String(localized: "Buy Joodle Pro") : String(localized: "Continue with Pro"),
       onSlideComplete: handleSlideComplete
@@ -889,9 +900,8 @@ struct PaywallContentView: View {
       // Restore Purchases
       Button {
         Task {
-          await storeManager.restorePurchases(paywallSource: configuration.paywallSource)
-          if storeManager.hasActiveSubscription {
-            configuration.onRestoreComplete?()
+          await actions.restore(configuration, active: storeManager.hasActiveSubscription) { verify in
+            await storeManager.restorePurchases(paywallSource: configuration.paywallSource, verify: verify)
           }
         }
       } label: {
@@ -899,6 +909,7 @@ struct PaywallContentView: View {
           .font(.appCaption())
           .foregroundColor(.secondary)
       }
+      .disabled(configuration.verifyStickerPurchase != nil && actions.busy)
       
       Spacer()
       
@@ -924,6 +935,7 @@ struct PaywallContentView: View {
           .font(.appCaption())
           .foregroundColor(.secondary)
       }
+      .disabled(configuration.verifyStickerPurchase != nil && actions.busy)
     }
     .padding(.horizontal, 32)
     .padding(.bottom, 20)
@@ -944,15 +956,9 @@ struct PaywallContentView: View {
   }
 
   private func handlePurchase(_ product: Product) {
-    // Guard against double-purchase if user is already subscribed
-    if storeManager.hasActiveSubscription {
-      configuration.onPurchaseComplete?()
-      return
-    }
-
-    isPurchasing = true
-
     Task {
+      guard configuration.verifyStickerPurchase == nil || !showRedeemCode,
+            await actions.beginPurchase(configuration, active: storeManager.hasActiveSubscription) else { return }
       do {
         let transaction = try await storeManager.purchase(product, paywallSource: configuration.paywallSource)
 
@@ -963,8 +969,6 @@ struct PaywallContentView: View {
           // offer stops being active, which is exactly what a purchase causes —
           // so a stale `isSubscribed` here would tear the celebration back down.
           await subscriptionManager.updateSubscriptionStatus()
-          // Don't reset isPurchasing here - the paywall is unmounted in favour of
-          // the celebration, and resetting would re-enable the slider underneath.
           await MainActor.run {
             Haptic.play(with: .medium)
             celebration = JoodleProducts.lifetimeIDs.contains(product.id) ? .lifetime : .subscription
@@ -1006,8 +1010,7 @@ struct PaywallContentView: View {
         }
       }
 
-      // Only reset isPurchasing on error or when transaction is nil
-      isPurchasing = false
+      actions.purchaseDidNotComplete()
     }
   }
 
