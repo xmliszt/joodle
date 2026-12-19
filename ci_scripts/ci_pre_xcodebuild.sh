@@ -13,7 +13,13 @@ if /usr/bin/plutil -extract "$key" raw "$plist" >/dev/null 2>&1; then
   /usr/bin/plutil -remove "$key" "$plist"
 fi
 
-if [[ "${CI_XCODEBUILD_ACTION:-}" == archive && "${CI_BRANCH:-}" == feat/2.14-whats-new-internal ]]; then
+internal_branch=feat/2.14-whats-new-internal
+if [[ "${CI_XCODEBUILD_ACTION:-}" == archive && "${JOODLE_INTERNAL_CHANGELOG_214:-}" == 1 && "${CI_BRANCH:-}" != "$internal_branch" ]]; then
+  echo "error: JOODLE_INTERNAL_CHANGELOG_214=1 requires branch $internal_branch" >&2
+  exit 1
+fi
+
+if [[ "${CI_XCODEBUILD_ACTION:-}" == archive && "${CI_BRANCH:-}" == "$internal_branch" ]]; then
   if [[ "${JOODLE_INTERNAL_CHANGELOG_214:-}" != 1 ]]; then
     echo "error: Internal 2.14 archives require JOODLE_INTERNAL_CHANGELOG_214=1" >&2
     exit 1

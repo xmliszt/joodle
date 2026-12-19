@@ -40,15 +40,8 @@ struct ChangelogEntry: Identifiable, Hashable {
         "\(major).\(minor)"
     }
 
-    /// Formatted header line: "DECEMBER 25, 2025 · VERSION 1.0"
-    func displayHeader(locale: Locale) -> String {
-        let dateFormatter = DateFormatter()
-        dateFormatter.locale = locale
-        dateFormatter.setLocalizedDateFormatFromTemplate("yMMMMd")
-        let dateString = dateFormatter.string(from: date).uppercased(with: locale)
-        var version: LocalizedStringResource = "VERSION \(displayVersion)"
-        version.locale = locale
-        return "\(dateString) · \(String(localized: version))"
+    func displayDate(locale: Locale) -> String {
+        date.formatted(.dateTime.year().month(.wide).day().locale(locale))
     }
 
     init(

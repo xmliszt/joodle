@@ -79,6 +79,10 @@ struct ChangelogDetailResponse: Codable {
     let media: [ChangelogMedia]?
     let markdown: String
 
+    var metadata: ChangelogIndexEntry {
+        ChangelogIndexEntry(version: version, date: date, headerImageURLs: headerImageURLs, media: media)
+    }
+
     private enum CodingKeys: String, CodingKey {
         case version
         case date
@@ -137,8 +141,13 @@ actor RemoteChangelogService {
     private var indexCache: [ChangelogIndexEntry]?
     private var indexCacheTimestamp: Date?
     private var indexCacheLocale: String?
-    private var markdownCache: [String: String] = [:]
-    private var articleMediaCache: [String: [ChangelogMedia]] = [:]
+
+    private struct CachedDetail: Codable {
+        let markdown: String
+        let metadata: ChangelogIndexEntry?
+    }
+
+    private var detailCache: [String: CachedDetail] = [:]
     private var pendingRefresh: Set<String> = []
 
     /// Cache duration in seconds (5 minutes)
@@ -215,7 +224,7 @@ actor RemoteChangelogService {
             indexCacheTimestamp = Date()
             indexCacheLocale = locale
             if forceRefresh {
-                pendingRefresh.formUnion(sorted.map { markdownKey(version: $0.version, locale: locale) })
+                pendingRefresh.formUnion(sorted.map { detailKey(version: $0.version, locale: locale) })
             }
 
             // Persist to disk for offline access
@@ -233,29 +242,26 @@ actor RemoteChangelogService {
 
     /// Fetch the full markdown content for a specific version
     func fetchChangelogDetail(version: String, forceRefresh: Bool = false, locale: String = LocaleProvider.currentLanguageCode) async throws -> String {
-        let cacheKey = markdownKey(version: version, locale: locale)
-        let cached = markdownCache[cacheKey] ?? loadMarkdownFromDisk(version: version, locale: locale)
+        try await publishedDetail(version: version, forceRefresh: forceRefresh, locale: locale).markdown
+    }
+
+    private func publishedDetail(version: String, forceRefresh: Bool, locale: String) async throws -> CachedDetail {
+        let cacheKey = detailKey(version: version, locale: locale)
+        let cached = detailCache[cacheKey] ?? loadDetailFromDisk(version: version, locale: locale)
         let refresh = forceRefresh || pendingRefresh.contains(cacheKey)
         if !refresh, let cached {
-            markdownCache[cacheKey] = cached
+            detailCache[cacheKey] = cached
             return cached
         }
 
         do {
             let policy: URLRequest.CachePolicy = refresh ? .reloadIgnoringLocalCacheData : .useProtocolCachePolicy
-            let detail = try await requestDetail(version: version, locale: locale, cachePolicy: policy)
+            let response = try await requestDetail(version: version, locale: locale, cachePolicy: policy)
+            let detail = CachedDetail(markdown: response.markdown, metadata: response.metadata)
             pendingRefresh.remove(cacheKey)
-            markdownCache[cacheKey] = detail.markdown
-            articleMediaCache[cacheKey] = detail.media
-            persistMarkdownToDisk(version: version, markdown: detail.markdown, locale: locale)
-            if let media = detail.media, var index = getCachedIndex(locale: locale),
-               let position = index.firstIndex(where: { $0.version == version }) {
-                let row = index[position]
-                index[position] = ChangelogIndexEntry(version: row.version, date: row.date, headerImageURLs: row.headerImageURLs, media: media)
-                if indexCacheLocale == locale { indexCache = index }
-                persistIndexToDisk(index, locale: locale)
-            }
-            return detail.markdown
+            detailCache[cacheKey] = detail
+            persistDetailToDisk(detail, version: version, locale: locale)
+            return detail
         } catch {
             if let cached { return cached }
             throw error
@@ -266,13 +272,12 @@ actor RemoteChangelogService {
         if row.version == internalEntry?.version {
             return try await fetchLivePreview(version: row.version, locale: locale)
         }
-        let markdown = try await fetchChangelogDetail(version: row.version, forceRefresh: forceRefresh, locale: locale)
-        let updated = articleMediaCache[markdownKey(version: row.version, locale: locale)]
+        let detail = try await publishedDetail(version: row.version, forceRefresh: forceRefresh, locale: locale)
         let metadata = ChangelogIndexEntry(
             version: row.version, date: row.date, headerImageURLs: row.headerImageURLs,
-            media: updated ?? row.media
+            media: detail.metadata?.media ?? row.media
         )
-        guard let entry = convertToChangelogEntry(metadata, markdown: markdown) else {
+        guard let entry = convertToChangelogEntry(metadata, markdown: detail.markdown) else {
             throw ChangelogServiceError.decodingError(URLError(.cannotParseResponse))
         }
         return entry
@@ -281,8 +286,7 @@ actor RemoteChangelogService {
     func fetchLivePreview(version: String, locale: String = LocaleProvider.currentLanguageCode) async throws -> ChangelogEntry {
         let preview = version == internalEntry?.version ? internalDetailURL : nil
         let detail = try await requestDetail(version: version, locale: locale, cachePolicy: .reloadIgnoringLocalCacheData, preview: preview)
-        let row = ChangelogIndexEntry(version: detail.version, date: detail.date, headerImageURLs: detail.headerImageURLs, media: detail.media)
-        guard let entry = convertToChangelogEntry(row, markdown: detail.markdown) else {
+        guard let entry = convertToChangelogEntry(detail.metadata, markdown: detail.markdown) else {
             throw ChangelogServiceError.decodingError(URLError(.cannotParseResponse))
         }
         return entry
@@ -326,7 +330,7 @@ actor RemoteChangelogService {
         }
     }
 
-    private func markdownKey(version: String, locale: String) -> String {
+    private func detailKey(version: String, locale: String) -> String {
         "\(version)::\(locale)"
     }
 
@@ -391,24 +395,29 @@ actor RemoteChangelogService {
         return nil
     }
 
-    private func persistMarkdownToDisk(version: String, markdown: String, locale: String) {
-        ensureCacheDirectoryExists()
-        guard let cacheDir = cacheDirectory else { return }
-
-        let fileURL = cacheDir.appendingPathComponent("\(version)_\(locale).md")
-
-        do {
-            try markdown.write(to: fileURL, atomically: true, encoding: .utf8)
-        } catch {
-            print("⚠️ Failed to persist changelog markdown: \(error)")
-        }
+    private func detailFile(version: String, locale: String) -> URL? {
+        cacheDirectory?.appendingPathComponent("detail_\(version)_\(locale).json")
     }
 
-    private func loadMarkdownFromDisk(version: String, locale: String) -> String? {
+    private func persistDetailToDisk(_ detail: CachedDetail, version: String, locale: String) {
+        guard let file = detailFile(version: version, locale: locale) else { return }
+        ensureCacheDirectoryExists()
+        try? JSONEncoder().encode(detail).write(to: file, options: .atomic)
+    }
+
+    private func loadDetailFromDisk(version: String, locale: String) -> CachedDetail? {
+        if let file = detailFile(version: version, locale: locale),
+           let data = try? Data(contentsOf: file),
+           let detail = try? JSONDecoder().decode(CachedDetail.self, from: data),
+           detail.metadata?.version == version,
+           !detail.markdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return detail
+        }
+
         for url in cacheFiles(name: version, locale: locale, fileExtension: "md") {
             guard let markdown = try? String(contentsOf: url, encoding: .utf8),
                   !markdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
-            return markdown
+            return CachedDetail(markdown: markdown, metadata: nil)
         }
         return nil
     }

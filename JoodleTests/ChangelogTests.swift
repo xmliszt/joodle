@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import Joodle
 
-private final class ChangelogProtocol: URLProtocol {
+private class ChangelogProtocol: URLProtocol {
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func stopLoading() {}
@@ -12,6 +12,9 @@ private final class ChangelogProtocol: URLProtocol {
         let body: String
         let status: Int
         switch url.lastPathComponent {
+        case "joodle" where url.query == "locale=fr-CA":
+            status = 200
+            body = #"{"changelogs":[{"version":"2.15","date":"2026-12-20"}]}"#
         case "joodle":
             status = 200
             body = #"{"changelogs":[{"version":"2.10.233","date":"2026-8-27","headerImageURL":["https://example.org/image.webp"]}]}"#
@@ -35,7 +38,11 @@ private final class ChangelogProtocol: URLProtocol {
             body = #"{"version":"2.14","markdown":"#
         case "2.15":
             status = 200
-            body = #"{"version":"2.15","date":"2026-12-20","markdown":"Notes","media":[{"id":"pack","ipad":{"url":"https://example.org/pad.webp"}}]}"#
+            body = #"""
+            {"version":"2.15","date":"2026-12-20","markdown":"Notes\n\n[joodle:media pack]: # \"Pack\"",
+             "media":[{"id":"pack","iphone":{"url":"https://example.org/phone.webp"},
+             "ipad":{"url":"https://example.org/pad.webp"}}]}
+            """#
         case "2.13":
             status = 200
             body = #"{"version":"2.13","date":"2026-12-14","markdown":" "}"#
@@ -47,6 +54,12 @@ private final class ChangelogProtocol: URLProtocol {
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: Data(body.utf8))
         client?.urlProtocolDidFinishLoading(self)
+    }
+}
+
+private final class OfflineChangelogProtocol: ChangelogProtocol {
+    override func startLoading() {
+        client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
     }
 }
 
@@ -70,7 +83,9 @@ struct ChangelogTests {
         let article = try await model.fetchChangelogDetail(for: row)
         #expect(article.markdownContent == "Sticker Pack")
         #expect(article.media?.first?.id == "sticker-pack")
-        #expect(try await published.fetchArticle(for: row).markdownContent == "Published")
+        let original = try await published.fetchArticle(for: row)
+        #expect(original.markdownContent == "Published")
+        #expect(original.media == nil)
         let historical = try #require(model.changelogIndex.last)
         #expect(try await model.fetchChangelogDetail(for: historical).markdownContent == "Notes")
         #expect(service(internalDetailURL: previewURL + "0").internalEntry == nil)
@@ -175,24 +190,38 @@ struct ChangelogTests {
     @Test func articleReadsMediaFromDetailEvenWithOlderIndexMetadata() async throws {
         let directory = try makeCacheDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
-        let locale = "en"
-        let row = ChangelogIndexEntry(version: "2.15", date: "2026-12-20", headerImageURLs: nil)
-        let index = directory.appendingPathComponent("index_\(locale).json")
-        try JSONEncoder().encode([row]).write(to: index)
-        let entry = try await service(directory: directory).fetchArticle(for: row, locale: locale)
-        #expect(entry.markdownContent == "Notes")
+        let locale = "fr-CA"
+        let online = service(directory: directory)
+        let rows = try await online.fetchChangelogIndex(locale: locale)
+        let row = try #require(rows.first)
+        let entry = try await online.fetchArticle(for: row, locale: locale)
         #expect(entry.media?.first?.ipad?.url.absoluteString == "https://example.org/pad.webp")
-        let offline = service(directory: directory)
+        let refreshed = try await online.fetchChangelogIndex(forceRefresh: true, locale: locale)
+        #expect(refreshed.first?.media == nil)
+
+        let offline = service(directory: directory, offline: true)
         let cachedRows = await offline.getCachedIndex(locale: locale)
         let cachedRow = try #require(cachedRows?.first)
-        #expect(cachedRow.media == entry.media)
+        #expect(cachedRow.media == nil)
         let saved = try await offline.fetchArticle(for: cachedRow, locale: locale)
+        #expect(saved.markdownContent == entry.markdownContent)
         #expect(saved.media == entry.media)
+        let fallback = try await offline.fetchArticle(for: cachedRow, forceRefresh: true, locale: locale)
+        #expect(fallback == saved)
+        for (onPad, filename) in [(false, "phone.webp"), (true, "pad.webp")] {
+            let url = try #require(URL(string: "https://example.org/\(filename)"))
+            let blocks = ChangelogArticleBlock.blocks(markdown: saved.markdownContent, media: saved.media,
+                                                       legacyURLs: saved.headerImageURLs, onPad: onPad)
+            #expect(blocks == [.markdown("Notes"), .media(.init(url: url, width: nil, height: nil), alt: "Pack")])
+        }
+        await #expect(throws: ChangelogServiceError.self) {
+            try await offline.fetchArticle(for: cachedRow, locale: "en")
+        }
     }
 
-    private func service(directory: URL? = nil, internalDetailURL: String? = nil) -> RemoteChangelogService {
+    private func service(directory: URL? = nil, internalDetailURL: String? = nil, offline: Bool = false) -> RemoteChangelogService {
         let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [ChangelogProtocol.self]
+        configuration.protocolClasses = offline ? [OfflineChangelogProtocol.self] : [ChangelogProtocol.self]
         return RemoteChangelogService(session: URLSession(configuration: configuration),
                                       internalDetailURL: internalDetailURL, cacheDirectory: directory)
     }
@@ -279,14 +308,14 @@ struct ChangelogTests {
         }
     }
 
-    @Test func headerUsesViewLocaleForDateAndVersion() throws {
+    @Test func releaseDateUsesViewLocale() throws {
         let row = ChangelogIndexEntry(version: "2.13", date: "2026-12-14", headerImageURLs: nil)
         let entry = ChangelogEntry(version: row.version, major: 2, minor: 13,
                                    date: try #require(row.parsedDate), markdownContent: "Notes")
-        #expect(entry.displayHeader(locale: Locale(identifier: "en_US")) == "DECEMBER 14, 2026 · VERSION 2.13")
-        #expect(entry.displayHeader(locale: Locale(identifier: "ja")) == "2026年12月14日 · バージョン 2.13")
-        #expect(entry.displayHeader(locale: Locale(identifier: "fr")) == "14 DÉCEMBRE 2026 · VERSION 2.13")
-        #expect(entry.displayHeader(locale: Locale(identifier: "tr")) == "14 ARALIK 2026 · SÜRÜM 2.13")
+        #expect(entry.displayDate(locale: Locale(identifier: "en_US")) == "December 14, 2026")
+        #expect(entry.displayDate(locale: Locale(identifier: "ja")) == "2026年12月14日")
+        #expect(entry.displayDate(locale: Locale(identifier: "fr")) == "14 décembre 2026")
+        #expect(entry.displayDate(locale: Locale(identifier: "tr")) == "14 Aralık 2026")
     }
 
     @Test func readsMixedHeaderShapesAndPreservesSingleImage() async throws {
@@ -376,7 +405,9 @@ struct ChangelogTests {
         _ = try await remote.fetchChangelogIndex(forceRefresh: true, locale: "ja")
         let updated = try await remote.fetchChangelogDetail(version: "2.10.233", locale: "ja")
         #expect(updated == "Notes")
-        #expect(try String(contentsOf: file, encoding: .utf8) == "Notes")
+        let offline = service(directory: directory, offline: true)
+        #expect(try await offline.fetchChangelogDetail(version: "2.10.233", locale: "ja") == "Notes")
+        #expect(try String(contentsOf: file, encoding: .utf8) == "Saved")
     }
 
     @Test func ignoresBlankSavedContentAndReadsValidOfflineCopy() async throws {

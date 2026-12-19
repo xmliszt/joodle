@@ -66,7 +66,7 @@ struct ChangelogDetailView: View {
     }
 
     private var releaseDate: some View {
-        Text(entry.date.formatted(.dateTime.year().month(.wide).day().locale(locale)))
+        Text(entry.displayDate(locale: locale))
             .font(.appFootnote(weight: .medium))
             .foregroundStyle(.secondary)
     }
