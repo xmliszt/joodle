@@ -66,20 +66,20 @@ struct SubscriptionsView: View {
       }
     }
     .refreshable {
-      await refreshSubscriptionStatus()
+      await subscriptionManager.updateSubscriptionStatus()
     }
     .navigationTitle("Joodle Pro")
     .navigationBarTitleDisplayMode(.inline)
     .onAppear {
       Task {
-        await refreshSubscriptionStatus()
+        await subscriptionManager.updateSubscriptionStatus()
       }
     }
     .onChange(of: scenePhase) { oldPhase, newPhase in
       if newPhase == .active {
         // Refresh subscription status when returning from system subscription management
         Task {
-          await refreshSubscriptionStatus()
+          await subscriptionManager.updateSubscriptionStatus()
         }
       }
     }
@@ -92,35 +92,13 @@ struct SubscriptionsView: View {
       guard subscriptionGroupID != nil else { return }
 
       Task {
-        await refreshSubscriptionStatus()
-      }
-    }
-    .offerCodeRedemption(isPresented: $showRedeemCode) { _ in
-      Task {
-        await storeManager.updatePurchasedProducts()
         await subscriptionManager.updateSubscriptionStatus()
       }
     }
-  }
-
-  // MARK: - Refresh Subscription Status
-
-  /// Refreshes subscription status from StoreKit
-  /// - Parameter forceSync: If true, calls AppStore.sync() to force sync with App Store servers.
-  ///   Only use for manual "Restore Purchase" - it triggers Apple ID sign-in prompts.
-  private func refreshSubscriptionStatus(forceSync: Bool = false) async {
-    if forceSync {
-      ReviewRequestManager.shared.storeOperationStarted()
-      defer { ReviewRequestManager.shared.storeOperationEnded() }
-      // Only call AppStore.sync() for manual restore - it triggers sign-in prompts
-      do {
-        try await AppStore.sync()
-      } catch {
-        print("AppStore.sync failed: \(error)")
-      }
+    .modifier(CommerceReviewSuppression(presented: showRedeemCode))
+    .offerCodeRedemption(isPresented: $showRedeemCode) { _ in
+      Task { await storeManager.refreshAfterRedemption() }
     }
-
-    await subscriptionManager.updateSubscriptionStatus()
   }
 
   // MARK: - Load Subscription Group ID

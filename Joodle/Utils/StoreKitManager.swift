@@ -290,6 +290,13 @@ class StoreKitManager: NSObject, ObservableObject {
         return transaction
     }
 
+    func refreshAfterRedemption() async {
+        await ReviewRequestManager.shared.withStoreOperation {
+            await updatePurchasedProducts()
+            await SubscriptionManager.shared.updateSubscriptionStatus()
+        }
+    }
+
     // MARK: - Restore Purchase
 
     typealias RestoreVerification = @MainActor () async throws -> String?
@@ -536,16 +543,11 @@ class StoreKitManager: NSObject, ObservableObject {
                 do {
                     // Only process verified transactions
                     let transaction = try self.checkVerified(verificationResult)
-                    if transaction.reason == .purchase { ReviewRequestManager.shared.suppressForSession() }
-
-                    // Update our purchased products state
-                    await self.updatePurchasedProducts()
-
-                    // Notify SubscriptionManager to sync state and update widget
-                    await SubscriptionManager.shared.refreshSubscriptionFromStoreKit()
-
-                    // Finish the transaction only after successful processing
-                    await transaction.finish()
+                    await Self.processUpdate(reason: transaction.reason, review: .shared) {
+                        await self.updatePurchasedProducts()
+                        await SubscriptionManager.shared.refreshSubscriptionFromStoreKit()
+                        await transaction.finish()
+                    }
 
                     debugPrint("✅ Transaction update processed: \(transaction.productID)")
                 } catch {
@@ -554,6 +556,16 @@ class StoreKitManager: NSObject, ObservableObject {
                     debugPrint("❌ Transaction verification failed: \(error)")
                 }
             }
+        }
+    }
+
+    static func processUpdate(
+        reason: Transaction.Reason, review: ReviewRequestManager, process: () async -> Void
+    ) async {
+        if reason == .purchase {
+            await review.withStoreOperation(process)
+        } else {
+            await process()
         }
     }
 

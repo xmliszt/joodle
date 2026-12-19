@@ -195,7 +195,7 @@ struct ContentView: View {
           moveSourceDateString: isMovingDrawing ? moveSourceDateString : nil
         )
       }
-      .initialGridPosition(for: dataProvider.selectedYear)
+      .initialGridPosition(for: dataProvider.selectedYear, review: review)
       .onChange(of: DayEntry.duplicatesToMerge(
         selectedDayEntries, editing: showDrawingCanvas || isNoteEditing || showNotePromptPopup
       ), initial: true) { _, matches in
@@ -1530,9 +1530,10 @@ struct ContentView: View {
 }
 
 private extension View {
-  @ViewBuilder func initialGridPosition(for year: Int) -> some View {
+  @ViewBuilder func initialGridPosition(for year: Int, review: CalendarReview) -> some View {
     if #available(iOS 18, *) {
       defaultScrollAnchor(CalendarGridHelper.initialScrollAnchor(for: year), for: .initialOffset)
+        .onScrollPhaseChange(review.gridPhaseChanged)
     } else {
       self
     }

@@ -1,5 +1,7 @@
 import Foundation
 import SwiftData
+import StoreKit
+import SwiftUI
 import Testing
 @testable import Joodle
 
@@ -20,26 +22,27 @@ struct ReviewRequestTests {
     let context = container.mainContext
     let date = CalendarDate(year: 2020, month: 1, day: 2)
     let slot = DayEntry.DrawingSlot(date: date, entry: nil, index: 0)
-    let manager = ReviewRequestManager(defaults: defaults, version: "1", now: { start }, track: { _ in })
+    var now = start
+    let manager = ReviewRequestManager(defaults: defaults, version: "1", now: { now }, track: { _ in })
     var saves = 0
     func saved() {
       saves += 1
-      manager.doodleSaved(in: scene)
     }
 
     let bytes = Data("stroke".utf8)
-    let result = try DrawingCanvasView.persistDrawing(onSaved: saved) { try slot.save(bytes, in: context) }
+    let result = try DrawingCanvasView.persistDrawing(review: manager, onSaved: saved) { try slot.save(bytes, in: context) }
     let persisted = try #require(result)
     #expect(try context.fetch(FetchDescriptor<DayEntry>()).first?.drawingData == bytes)
     #expect(defaults.stringArray(forKey: "review_activity_days") == [CalendarDate.from(start).dateString])
     #expect(saves == 1)
-    _ = try DrawingCanvasView.persistDrawing(onSaved: saved) { try persisted.save(bytes, in: context) }
-    _ = try DrawingCanvasView.persistDrawing(onSaved: saved) { try persisted.save(nil, in: context) }
-    _ = try DrawingCanvasView.persistDrawing(onSaved: nil) { try slot.save(bytes, in: context) }
+    now.addTimeInterval(day)
+    _ = try DrawingCanvasView.persistDrawing(review: manager, onSaved: saved) { try persisted.save(bytes, in: context) }
+    _ = try DrawingCanvasView.persistDrawing(review: manager, onSaved: saved) { try persisted.save(nil, in: context) }
     #expect(throws: CocoaError.self) {
-      _ = try DrawingCanvasView.persistDrawing(onSaved: saved) { throw CocoaError(.fileWriteUnknown) }
+      _ = try DrawingCanvasView.persistDrawing(review: manager, onSaved: saved) { throw CocoaError(.fileWriteUnknown) }
     }
     #expect(saves == 1)
+    #expect(defaults.stringArray(forKey: "review_activity_days") == [CalendarDate.from(start).dateString])
   }
 
   @Test func thirdDistinctDayReservesOnlyTheOriginatingWindowUntilIdle() async throws {
@@ -49,13 +52,15 @@ struct ReviewRequestTests {
     let manager = ReviewRequestManager(defaults: defaults, version: "1", now: { now }, track: { events.append($0) })
     for offset in [0, 1, 0, 1] {
       now = start.addingTimeInterval(Double(offset) * day)
-      manager.doodleSaved(in: scene)
+      manager.recordActivityDay()
+      manager.reserve(in: scene)
     }
     #expect(events.isEmpty)
     now = start.addingTimeInterval(2 * day)
-    manager.doodleSaved(in: scene)
+    manager.recordActivityDay()
+    manager.reserve(in: scene)
     let other = UUID()
-    manager.doodleSaved(in: other)
+    manager.reserve(in: other)
     manager.calendarReady(in: other, stillReady: { true }) { Issue.record("Wrong scene") }
     manager.cancel(in: other)
     try await Task.sleep(for: .milliseconds(2150))
@@ -69,9 +74,13 @@ struct ReviewRequestTests {
     try await Task.sleep(for: .milliseconds(1200))
     #expect(requests == 1)
     #expect(events == [.reviewEligible, .reviewRequested])
-    now.addTimeInterval(121 * day)
-    manager.doodleSaved(in: scene)
-    #expect(events.count == 2)
+    #expect(defaults.stringArray(forKey: "review_attempted_versions") == ["1"])
+    let next = ReviewRequestManager(defaults: defaults, version: "2", now: { now }, track: { _ in })
+    #expect(!next.reserve(in: scene))
+    now.addTimeInterval(120 * day)
+    let relaunched = ReviewRequestManager(defaults: defaults, version: "1", now: { now }, track: { _ in })
+    #expect(!relaunched.reserve(in: scene))
+    #expect(next.reserve(in: scene))
   }
 
   @Test(arguments: ["navigation", "modal", "background", "paywall"])
@@ -84,14 +93,14 @@ struct ReviewRequestTests {
     let manager = ReviewRequestManager(defaults: store, version: "1", track: { events.append($0) })
     var ready = true
     var observing = true
-    manager.doodleSaved(in: scene, onEnd: { observing = false })
+    manager.reserve(in: scene, onEnd: { observing = false })
     manager.calendarReady(in: scene, stillReady: { ready }) { Issue.record("Interrupted request") }
     switch reason {
     case "modal": ready = false
     case "background": manager.appEnteredBackground()
     case "paywall":
       manager.suppressForSession()
-      manager.doodleSaved(in: scene)
+      manager.reserve(in: scene)
       manager.appEnteredBackground()
     default: manager.cancel(in: scene)
     }
@@ -99,7 +108,7 @@ struct ReviewRequestTests {
     #expect(!observing)
     #expect(store.object(forKey: "review_last_attempt") == nil)
     #expect(events == [.reviewEligible])
-    manager.doodleSaved(in: scene)
+    manager.reserve(in: scene)
     #expect(events == [.reviewEligible, .reviewEligible])
   }
 
@@ -109,36 +118,154 @@ struct ReviewRequestTests {
     let manager = ReviewRequestManager(defaults: defaults, version: "1", now: { now }, track: { _ in })
     manager.storeOperationStarted()
     for _ in 0..<3 {
-      #expect(!manager.doodleSaved(in: scene))
+      manager.recordActivityDay()
+      #expect(!manager.reserve(in: scene))
       now.addTimeInterval(day)
     }
     manager.appEnteredBackground()
-    #expect(!manager.doodleSaved(in: scene))
+    #expect(!manager.reserve(in: scene))
     manager.storeOperationEnded()
-    #expect(!manager.doodleSaved(in: scene))
+    #expect(!manager.reserve(in: scene))
     manager.appEnteredBackground()
-    #expect(manager.doodleSaved(in: scene))
+    #expect(manager.reserve(in: scene))
   }
 
   @Test(arguments: ["has_requested_review_for_10_entries", "has_requested_review_trial_end"])
-  func migrateOnceAndRequireBothNewReleaseAnd120Days(flag: String) throws {
+  func legacyFlagStartsOnlyOneCooldownWithoutConsumingTheRelease(flag: String) throws {
     let key = "\(suite).\(flag)"
     let store = try #require(UserDefaults(suiteName: key))
     defer { store.removePersistentDomain(forName: key) }
     store.set(true, forKey: flag)
-    store.set(["a", "b", "c"], forKey: "review_activity_days")
-    var events: [AnalyticsManager.Event] = []
-    func save(version: String, at date: Date) {
-      ReviewRequestManager(defaults: store, version: version, now: { date }, track: { events.append($0) })
-        .doodleSaved(in: scene)
+    store.set(["2025-01-01", "2025-01-02", "2025-01-03"], forKey: "review_activity_days")
+    func launch(at date: Date) -> ReviewRequestManager {
+      ReviewRequestManager(defaults: store, version: "1", now: { date }, track: { _ in })
     }
-    save(version: "1", at: start)
+    #expect(!launch(at: start).reserve(in: scene))
     let boundary = start.addingTimeInterval(120 * day)
-    save(version: "2", at: boundary.addingTimeInterval(-1))
-    save(version: "1", at: boundary)
-    #expect(events.isEmpty)
-    save(version: "2", at: boundary)
-    #expect(events == [.reviewEligible])
+    #expect(!launch(at: boundary.addingTimeInterval(-1)).reserve(in: scene))
+    #expect(launch(at: boundary).reserve(in: scene))
     #expect(store.object(forKey: "review_last_attempt") as? Date == start)
+    #expect(store.object(forKey: "review_attempted_versions") == nil)
+  }
+
+  @Test func thirdDayFallbackNeedsAnotherChangedForegroundSave() throws {
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let container = try ModelContainer(
+      for: DayEntry.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none)
+    )
+    let context = container.mainContext
+    let slot = DayEntry.DrawingSlot(date: CalendarDate(year: 2020, month: 1, day: 1), entry: nil, index: 0)
+    defaults.set(["2025-01-01", "2025-01-02"], forKey: "review_activity_days")
+    var events: [AnalyticsManager.Event] = []
+    let manager = ReviewRequestManager(defaults: defaults, version: "1", now: { start }, track: { events.append($0) })
+    manager.appEnteredBackground()
+    let stroke = Data("stroke".utf8)
+    let fallback = try DrawingCanvasView.persistDrawing(review: manager, onSaved: nil) {
+      try slot.save(stroke, in: context)
+    }
+    let saved = try #require(fallback)
+    let days = try #require(defaults.stringArray(forKey: "review_activity_days"))
+    #expect(days.count == 3)
+    #expect(days.contains(CalendarDate.from(start).dateString))
+    manager.calendarReady(in: scene, stillReady: { true }) { Issue.record("Stale reservation") }
+    func reserve() { manager.reserve(in: scene) }
+    _ = try DrawingCanvasView.persistDrawing(review: manager, onSaved: reserve) {
+      try saved.save(stroke, in: context)
+    }
+    #expect(events.isEmpty)
+    _ = try DrawingCanvasView.persistDrawing(review: manager, onSaved: reserve) {
+      try saved.save(Data("changed".utf8), in: context)
+    }
+    #expect(events == [.reviewEligible])
+    #expect(defaults.stringArray(forKey: "review_activity_days") == days)
+  }
+
+  @Test func verifiedPurchaseSuppressesThroughFinishButRenewalDoesNot() async {
+    defer { defaults.removePersistentDomain(forName: suite) }
+    defaults.set(["2025-01-01", "2025-01-02", "2025-01-03"], forKey: "review_activity_days")
+    let manager = ReviewRequestManager(defaults: defaults, version: "1", track: { _ in })
+    var processed: [StoreKit.Transaction.Reason] = []
+    await StoreKitManager.processUpdate(reason: .purchase, review: manager) {
+      processed.append(.purchase)
+      #expect(!manager.reserve(in: scene))
+      await Task.yield()
+      manager.appEnteredBackground()
+      #expect(!manager.reserve(in: scene))
+      await Task.yield()
+      manager.appEnteredBackground()
+      #expect(!manager.reserve(in: scene))
+    }
+    #expect(!manager.reserve(in: scene))
+    manager.appEnteredBackground()
+    await StoreKitManager.processUpdate(reason: .renewal, review: manager) {
+      processed.append(.renewal)
+      #expect(manager.reserve(in: scene))
+      manager.cancel(in: scene)
+    }
+    #expect(manager.reserve(in: scene))
+    #expect(processed == [.purchase, .renewal])
+  }
+
+  @Test func standaloneRedemptionSuppressesOnlyAfterPresentation() throws {
+    defer { defaults.removePersistentDomain(forName: suite) }
+    defaults.set(["2025-01-01", "2025-01-02", "2025-01-03"], forKey: "review_activity_days")
+    let manager = ReviewRequestManager(defaults: defaults, version: "1", track: { _ in })
+    let windows = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }
+    let window = try #require(windows.first)
+    func content(presented: Bool) -> some View {
+      Color.clear.modifier(CommerceReviewSuppression(presented: presented, manager: manager))
+    }
+    let host = UIHostingController(rootView: content(presented: false))
+    window.addSubview(host.view)
+    defer { host.view.removeFromSuperview() }
+    host.view.layoutIfNeeded()
+    var cancelled = false
+    #expect(manager.reserve(in: scene, onEnd: { cancelled = true }))
+    host.rootView = content(presented: true)
+    host.view.layoutIfNeeded()
+    #expect(cancelled)
+    host.rootView = content(presented: false)
+    host.view.layoutIfNeeded()
+    #expect(!manager.reserve(in: scene))
+    manager.appEnteredBackground()
+    #expect(manager.reserve(in: scene))
+  }
+
+  private final class ScrollEvent: UIEvent {
+    override var type: UIEvent.EventType { .scroll }
+  }
+
+  @Test func windowRejectsIndirectInputAndCancelsThePendingReview() throws {
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let windows = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }
+    let window = try #require(windows.first)
+    defaults.set(["2025-01-01", "2025-01-02", "2025-01-03"], forKey: "review_activity_days")
+    var events: [AnalyticsManager.Event] = []
+    let manager = ReviewRequestManager(defaults: defaults, version: "1", track: { events.append($0) })
+    let review = CalendarReview(manager: manager)
+    let host = UIHostingController(rootView: CalendarReview.Observer(review: review))
+    window.addSubview(host.view)
+    defer { host.view.removeFromSuperview() }
+    host.view.layoutIfNeeded()
+    review.doodleSaved()
+    #expect(events == [.reviewEligible])
+    let pans = window.gestureRecognizers?.compactMap { $0 as? UIPanGestureRecognizer } ?? []
+    let pan = try #require(pans.first { $0.delegate === review })
+    #expect(pan.allowedScrollTypesMask.contains(.continuous))
+    #expect(pan.allowedScrollTypesMask.contains(.discrete))
+    #expect(!pan.cancelsTouchesInView)
+    #expect(pan.delegate?.gestureRecognizer?(pan, shouldReceive: ScrollEvent()) == false)
+    #expect(pan.view == nil)
+    review.doodleSaved()
+    #expect(events == [.reviewEligible, .reviewEligible])
+    review.gridPhaseChanged(.idle, .interacting)
+    #expect(pan.view == nil)
+    review.doodleSaved()
+    #expect(events.count == 2)
+    review.gridPhaseChanged(.interacting, .idle)
+    review.doodleSaved()
+    #expect(events.count == 3)
+    review.cancel()
+    #expect(defaults.object(forKey: "review_last_attempt") == nil)
   }
 }

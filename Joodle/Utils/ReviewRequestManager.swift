@@ -31,7 +31,7 @@ final class ReviewRequestManager {
     self.now = now
     self.track = track
     if Self.legacyKeys.contains(where: defaults.bool(forKey:)), defaults.object(forKey: Self.attemptKey) == nil {
-      recordAttempt()
+      defaults.set(now(), forKey: Self.attemptKey)
     }
   }
 
@@ -50,13 +50,20 @@ final class ReviewRequestManager {
     defaults.set(versions + [version], forKey: Self.versionsKey)
   }
 
-  @discardableResult
-  func doodleSaved(in scene: UUID, onEnd: (() -> Void)? = nil) -> Bool {
-    var days = Set(defaults.stringArray(forKey: Self.activityKey) ?? [])
+  private var activityDays: Set<String> {
+    Set(defaults.stringArray(forKey: Self.activityKey) ?? [])
+  }
+
+  func recordActivityDay() {
+    var days = activityDays
     if days.count < 3, days.insert(CalendarDate.from(now()).dateString).inserted {
       defaults.set(Array(days), forKey: Self.activityKey)
     }
-    guard days.count >= 3, canRequest, pendingScene == nil else { return false }
+  }
+
+  @discardableResult
+  func reserve(in scene: UUID, onEnd: (() -> Void)? = nil) -> Bool {
+    guard pendingScene == nil, canRequest, activityDays.count >= 3 else { return false }
     pendingScene = scene
     self.onEnd = onEnd
     track(.reviewEligible)
@@ -96,6 +103,12 @@ final class ReviewRequestManager {
   func suppressForSession() {
     suppressed = true
     if let pendingScene { cancel(in: pendingScene) }
+  }
+
+  func withStoreOperation(_ operation: () async -> Void) async {
+    storeOperationStarted()
+    defer { storeOperationEnded() }
+    await operation()
   }
 
   func storeOperationStarted() {

@@ -217,6 +217,7 @@ struct SubscriptionTestingView: View {
         }
       }
       .manageSubscriptionsSheet(isPresented: $showManageSubscriptions)
+      .modifier(CommerceReviewSuppression(presented: showRedeemCode))
       .offerCodeRedemption(isPresented: $showRedeemCode)
       .task {
         // Load subscription group ID for status monitoring
@@ -242,12 +243,8 @@ struct SubscriptionTestingView: View {
         }
       }
       .onChange(of: showRedeemCode) { _, isPresented in
-        // Refresh subscription status after the redeem code sheet is dismissed
         if !isPresented {
-          Task {
-            await storeKitManager.updatePurchasedProducts()
-            await subscriptionManager.updateSubscriptionStatus()
-          }
+          Task { await storeKitManager.refreshAfterRedemption() }
         }
       }
     }

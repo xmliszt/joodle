@@ -166,9 +166,6 @@ struct DeveloperOptionsView: View {
 
   // MARK: - Conversion Funnel
 
-  /// One-tap scenario console: reset everything and jump the funnel to any
-  /// canonical state so the whole reverse-trial flow can be verified
-  /// end-to-end in debug/TestFlight builds.
   private var conversionFunnelSection: some View {
     Section {
       HStack {
@@ -195,7 +192,7 @@ struct DeveloperOptionsView: View {
 
       Button(role: .destructive) {
         applyFunnelScenario(.freshNewInstall)
-        funnelStatusMessage = "Everything wiped: trial dates, claim window, one-shot sheets, review flags, and the 50%-off offer state. Cohort is now a fresh install (7-doodle limit)."
+        funnelStatusMessage = "Reset trial dates, the claim window, one-time sheets and the 50%-off offer. The free limit is now 7 doodles."
       } label: {
         row(icon: "trash", color: .red, title: "Full Funnel Reset")
       }
@@ -203,7 +200,7 @@ struct DeveloperOptionsView: View {
       Text(verbatim: "Conversion Funnel Scenarios")
     } footer: {
       Text(verbatim: (funnelStatusMessage.map { $0 + "\n\n" } ?? "")
-           + "Each scenario wipes trial/claim/review/offer state first, then applies its setup. Launch-time sheets (claim offer, post-trial) appear on the next cold launch — quit and reopen the app to see them.")
+           + "Each scenario resets the trial, claim and offer state. Review history stays unchanged. Quit and reopen the app to see the claim offer or post-trial sheet.")
     }
   }
 

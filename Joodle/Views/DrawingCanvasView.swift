@@ -1473,7 +1473,7 @@ struct DrawingCanvasView: View {
           return PathData(points: path.extractPoints(), isDot: isDot)
         }
         let bytes = pathsData.isEmpty ? nil : try JSONEncoder().encode(pathsData)
-        guard let saved = try Self.persistDrawing(onSaved: onSaved, write: {
+        guard let saved = try Self.persistDrawing(review: .shared, onSaved: onSaved, write: {
           try slot.save(bytes, in: modelContext)
         }) else { return }
         slot = saved
@@ -1509,10 +1509,13 @@ struct DrawingCanvasView: View {
   }
 
   static func persistDrawing(
-    onSaved: (() -> Void)?, write: () throws -> DayEntry.DrawingSlot?
+    review: ReviewRequestManager, onSaved: (() -> Void)?, write: () throws -> DayEntry.DrawingSlot?
   ) rethrows -> DayEntry.DrawingSlot? {
     let saved = try write()
-    if saved?.data?.isEmpty == false { onSaved?() }
+    if saved?.data?.isEmpty == false {
+      review.recordActivityDay()
+      onSaved?()
+    }
     return saved
   }
 

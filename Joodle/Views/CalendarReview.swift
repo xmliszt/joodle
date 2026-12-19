@@ -7,8 +7,11 @@ final class CalendarReview: NSObject, UIGestureRecognizerDelegate {
   private let manager: ReviewRequestManager
   private weak var anchor: UIView?
   private var notePresented = false
+  private var gridScrolling = false
   private lazy var interaction: UIGestureRecognizer = {
-    let recognizer = UITapGestureRecognizer()
+    let recognizer = UIPanGestureRecognizer()
+    recognizer.allowedScrollTypesMask = .all
+    recognizer.cancelsTouchesInView = false
     recognizer.delegate = self
     return recognizer
   }()
@@ -28,8 +31,8 @@ final class CalendarReview: NSObject, UIGestureRecognizerDelegate {
   }
 
   func doodleSaved() {
-    guard focused, let window = anchor?.window else { return }
-    if manager.doodleSaved(in: id, onEnd: { [weak interaction] in
+    guard focused, !gridScrolling, let window = anchor?.window else { return }
+    if manager.reserve(in: id, onEnd: { [weak interaction] in
       if let interaction { interaction.view?.removeGestureRecognizer(interaction) }
     }) {
       window.addGestureRecognizer(interaction)
@@ -65,6 +68,12 @@ final class CalendarReview: NSObject, UIGestureRecognizerDelegate {
     if !presented { calendarReady(request: request) }
   }
 
+  @available(iOS 18.0, *)
+  func gridPhaseChanged(_ oldPhase: ScrollPhase, _ phase: ScrollPhase) {
+    gridScrolling = phase == .tracking || phase == .interacting || phase == .decelerating
+    if gridScrolling { cancel() }
+  }
+
   func lostFocus(_ notification: Notification) {
     if let window = notification.object as? UIWindow, window === anchor?.window {
       cancel()
@@ -79,14 +88,18 @@ final class CalendarReview: NSObject, UIGestureRecognizerDelegate {
   }
 }
 
-struct PaywallReviewSuppression: ViewModifier {
+struct CommerceReviewSuppression: ViewModifier {
+  var presented = true
+  var manager = ReviewRequestManager.shared
   @Environment(\.scenePhase) private var phase
 
   func body(content: Content) -> some View {
     content
-      .onAppear { ReviewRequestManager.shared.suppressForSession() }
+      .onChange(of: presented, initial: true) {
+        if presented { manager.suppressForSession() }
+      }
       .onChange(of: phase) {
-        if phase == .active { ReviewRequestManager.shared.suppressForSession() }
+        if presented && phase == .active { manager.suppressForSession() }
       }
   }
 }
