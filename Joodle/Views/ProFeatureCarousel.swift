@@ -84,7 +84,6 @@ struct ProFeatureCarousel: View {
   @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
   @State private var selection: Feature
   @State private var visible = false
-  @State private var stickersReady = false
   @State private var samples = StickerPackSamples()
 
   private var showingStickers: Bool {
@@ -92,7 +91,7 @@ struct ProFeatureCarousel: View {
   }
 
   private var advancing: Feature? {
-    if voiceOver || (selection == .stickers && (!showingStickers || !stickersReady || reduceMotion)) { return nil }
+    if voiceOver || (selection == .stickers && (!showingStickers || reduceMotion)) { return nil }
     return selection
   }
 
@@ -121,12 +120,8 @@ struct ProFeatureCarousel: View {
     // Dwell = the current card's play-through + a trailing pause. Re-armed every
     // time the visible card changes, so a manual swipe resets the timer and it
     // never advances mid-animation or fights the user.
-    .onChange(of: selection) {
-      if selection != .stickers { samples.needsEntrance = true }
-    }
-    .onChange(of: showingStickers ? reduceMotion : nil, initial: true) { _, mode in
-      if let mode { samples.prepare(reduceMotion: mode) }
-      stickersReady = mode != nil
+    .onChange(of: reduceMotion, initial: true) { _, reduced in
+      if reduced { samples = StickerPackSamples(settled: true) }
     }
     .task(id: advancing) {
       guard advancing != nil else { return }
@@ -173,7 +168,9 @@ struct ProFeatureCarousel: View {
     case .watermark: showcaseTile { WatermarkFreeDemo(isActive: feature == selection) }
     case .backdrop:  LivingBackdropDemo()
     case .stickers:
-      showcaseTile { StickerPackDemo(samples: samples, active: showingStickers && stickersReady) }
+      showcaseTile {
+        StickerPackDemo(samples: reduceMotion ? .still : samples, active: showingStickers && !reduceMotion)
+      }
     }
   }
 

@@ -2,55 +2,62 @@ import SwiftUI
 
 @MainActor
 final class StickerPackSamples {
-  private static let catalog: [StickerPiece] = {
-    guard let image = UIImage(named: "StickerPackSamples")?.cgImage else { return [] }
+  static let still = StickerPackSamples(settled: true)
+  private static let proCount = 20
+  private static let catalog = pieces(from: UIImage(named: "StickerPackSamples")?.cgImage)
+
+  static func pieces(from image: CGImage?) -> [StickerPiece] {
     let finishes: [StickerFinish] = [.outline, .outline, .shiny, .puffy, .comic]
+    guard let image, image.width.isMultiple(of: finishes.count) else { return [] }
     let side = image.width / finishes.count
-    return (0..<20).compactMap { index in
+    guard image.height == side * (proCount / finishes.count) else { return [] }
+    var pieces: [StickerPiece] = []
+    for index in 0..<proCount {
       let finish = finishes[index % finishes.count]
       let rect = CGRect(x: index % finishes.count * side, y: index / finishes.count * side,
                         width: side, height: side)
       guard let poster = StickerPoster(finish: finish, frameCount: 1, frameAt: { _ in image.cropping(to: rect) })
-      else { return nil }
-      return StickerPiece(sticker: SavedSticker(finish: finish, number: index + 1), modified: nil,
-                          poster: poster, footprint: StickerFootprint())
+      else { return [] }
+      pieces.append(StickerPiece(sticker: SavedSticker(finish: finish, number: index + 1), modified: nil,
+                                 poster: poster, footprint: StickerFootprint()))
     }
-  }()
+    return pieces
+  }
 
-  lazy var free = Self.pouch(count: StickerPages.capacity)
-  lazy var pro = Self.pouch(count: 20)
-  var needsEntrance = true
-  private var lastDrop: ContinuousClock.Instant?
-  private var fallTime: TimeInterval = 0
+  private let settled: Bool
+  private let suppliedPieces: [StickerPiece]?
+  private(set) lazy var free = pouch(count: StickerPages.capacity)
+  private(set) lazy var pro = pouch(count: Self.proCount)
+  private(set) lazy var isComplete = free.simulation.bodies.count == StickerPages.capacity &&
+    pro.simulation.bodies.count == Self.proCount
+  private static let fallDuration = 0.72
+  private static let handoffDuration = 0.25
+  private var fallTime: TimeInterval
 
-  private static func pouch(count: Int) -> StickerContents {
+  init(settled: Bool = false, pieces: [StickerPiece]? = nil) {
+    self.settled = settled
+    suppliedPieces = pieces
+    fallTime = settled ? Self.fallDuration + Self.handoffDuration : 0
+  }
+
+  private func pouch(count: Int) -> StickerContents {
     let contents = StickerContents()
+    let catalog = suppliedPieces ?? Self.catalog
+    guard catalog.count == Self.proCount else { return contents }
     contents.replace(Array(catalog.prefix(count)))
-    contents.simulation.arrangeSamples(settled: false)
+    contents.simulation.arrangeSamples(settled: settled)
+    if settled { contents.simulation.supportSamples() }
     return contents
   }
 
-  func prepare(reduceMotion: Bool, now: ContinuousClock.Instant = .now) {
-    guard reduceMotion || needsEntrance else { return }
-    needsEntrance = reduceMotion
-    if !reduceMotion, let lastDrop, lastDrop.duration(to: now) < .seconds(2) { return }
-    for pouch in [free, pro] {
-      pouch.simulation = StickerSimulation()
-      pouch.replace(pouch.posters)
-      pouch.simulation.arrangeSamples(settled: reduceMotion)
-    }
-    fallTime = 0
-    lastDrop = reduceMotion ? nil : now
-  }
-
   func advance(gravity: CGPoint, elapsed: TimeInterval) {
-    let fallDuration = 0.72
+    guard isComplete else { return }
     let previous = fallTime
     fallTime += min(elapsed, 1 / 24)
-    let blend = min(1, max(0, (fallTime - fallDuration) / 0.25))
+    let blend = min(1, max(0, (fallTime - Self.fallDuration) / Self.handoffDuration))
     let force = CGPoint(x: gravity.x * blend, y: 1 + (gravity.y - 1) * blend)
     for pouch in [free, pro] {
-      if previous < fallDuration && fallTime >= fallDuration {
+      if previous < Self.fallDuration && fallTime >= Self.fallDuration {
         pouch.simulation.supportSamples()
       }
       _ = pouch.simulation.advance(gravity: force, elapsed: elapsed)
@@ -61,11 +68,10 @@ final class StickerPackSamples {
 struct StickerPackDemo: View {
   let samples: StickerPackSamples
   let active: Bool
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var light = CGPoint.zero
   @State private var gravity = CGPoint(x: 0, y: 1)
 
-  private var moving: Bool { active && !reduceMotion }
+  var moving: Bool { active && samples.isComplete }
 
   private var simulating: Bool {
     moving && (!samples.free.simulation.isResting(gravity: gravity) ||
@@ -74,8 +80,8 @@ struct StickerPackDemo: View {
 
   var body: some View {
     HStack(spacing: 18) {
-      pouch(samples.free, pro: false)
-      pouch(samples.pro, pro: true)
+      plan(pro: false)
+      plan(pro: true)
     }
     .frame(maxWidth: 342)
     .padding(.bottom, 38)
@@ -105,17 +111,25 @@ struct StickerPackDemo: View {
     }
   }
 
-  private func pouch(_ contents: StickerContents, pro: Bool) -> some View {
-    VStack(spacing: 12) {
+  private func plan(pro: Bool) -> some View {
+    let value = pro ? Text("Unlimited") : Text(StickerPages.capacity, format: .number)
+    return VStack(spacing: 12) {
       DemoBadge(isPro: pro)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(pro ? Text("Pro") : Text("Free"))
-        .accessibilityValue(pro ? Text("Unlimited") : Text(StickerPages.capacity, format: .number))
-      StickerPouch(open: false, moving: false, interactive: false, contents: contents)
-        .overlay { PouchLip(separation: 0, front: true, light: moving ? light : .zero) }
-        .aspectRatio(StickerFootprint.pouchAspect, contentMode: .fit)
-        .rotationEffect(.degrees(pro ? -StickerMouth.tilt : StickerMouth.tilt))
-        .accessibilityHidden(true)
+      if samples.isComplete {
+        StickerPouch(open: false, moving: false, interactive: false, contents: pro ? samples.pro : samples.free)
+          .overlay { PouchLip(separation: 0, front: true, light: moving ? light : .zero) }
+          .aspectRatio(StickerFootprint.pouchAspect, contentMode: .fit)
+          .rotationEffect(.degrees(pro ? -StickerMouth.tilt : StickerMouth.tilt))
+      } else {
+        value
+          .font(.appFont(size: 22, weight: .bold))
+          .foregroundColor(.appTextPrimary)
+          .multilineTextAlignment(.center)
+          .frame(maxWidth: .infinity)
+      }
     }
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(pro ? Text("Pro") : Text("Free"))
+    .accessibilityValue(value)
   }
 }
