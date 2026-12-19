@@ -290,9 +290,9 @@ class StoreKitManager: NSObject, ObservableObject {
         return transaction
     }
 
-    func refreshAfterRedemption() async {
-        await ReviewRequestManager.shared.withStoreOperation {
-            await updatePurchasedProducts()
+    func refreshAfterRedemption() {
+        ReviewRequestManager.shared.startStoreOperation {
+            await self.updatePurchasedProducts()
             await SubscriptionManager.shared.updateSubscriptionStatus()
         }
     }

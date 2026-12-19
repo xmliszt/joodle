@@ -97,7 +97,7 @@ struct SubscriptionsView: View {
     }
     .modifier(CommerceReviewSuppression(presented: showRedeemCode))
     .offerCodeRedemption(isPresented: $showRedeemCode) { _ in
-      Task { await storeManager.refreshAfterRedemption() }
+      storeManager.refreshAfterRedemption()
     }
   }
 
@@ -356,14 +356,27 @@ struct SubscriptionsView: View {
 
   // MARK: - Legal Section
  
+  @discardableResult
+  static func restorePurchases(
+    review: ReviewRequestManager,
+    restore: @escaping @MainActor () async -> Void,
+    refresh: @escaping @MainActor () async -> Void
+  ) -> Task<Void, Never> {
+    review.startStoreOperation {
+      await restore()
+      await refresh()
+    }
+  }
+
   private var legalLinksSection: some View {
     HStack(spacing: 0) {
       // Restore Purchases
       Button {
-        Task {
-          await storeManager.restorePurchases()
-          await subscriptionManager.updateSubscriptionStatus()
-        }
+        Self.restorePurchases(
+          review: .shared,
+          restore: { await storeManager.restorePurchases() },
+          refresh: { await subscriptionManager.updateSubscriptionStatus() }
+        )
       } label: {
         Text("Restore Purchases")
           .font(.appCaption())

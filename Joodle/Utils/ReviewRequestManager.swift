@@ -105,6 +105,15 @@ final class ReviewRequestManager {
     if let pendingScene { cancel(in: pendingScene) }
   }
 
+  @discardableResult
+  func startStoreOperation(_ operation: @escaping @MainActor () async -> Void) -> Task<Void, Never> {
+    storeOperationStarted()
+    return Task {
+      defer { storeOperationEnded() }
+      await operation()
+    }
+  }
+
   func withStoreOperation(_ operation: () async -> Void) async {
     storeOperationStarted()
     defer { storeOperationEnded() }

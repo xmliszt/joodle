@@ -412,7 +412,7 @@ struct SettingsView: View {
     }
     .modifier(CommerceReviewSuppression(presented: showRedeemCode))
     .offerCodeRedemption(isPresented: $showRedeemCode) { _ in
-      Task { await storeKitManager.refreshAfterRedemption() }
+      storeKitManager.refreshAfterRedemption()
     }
     .onAppear {
       Task {

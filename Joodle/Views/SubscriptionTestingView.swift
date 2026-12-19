@@ -169,7 +169,7 @@ struct SubscriptionTestingView: View {
           }
 
           Button("Restore Purchase") {
-            Task {
+            ReviewRequestManager.shared.startStoreOperation {
               await storeKitManager.restorePurchases()
             }
           }
@@ -244,7 +244,7 @@ struct SubscriptionTestingView: View {
       }
       .onChange(of: showRedeemCode) { _, isPresented in
         if !isPresented {
-          Task { await storeKitManager.refreshAfterRedemption() }
+          storeKitManager.refreshAfterRedemption()
         }
       }
     }

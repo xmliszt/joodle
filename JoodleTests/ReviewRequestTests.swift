@@ -206,6 +206,151 @@ struct ReviewRequestTests {
     #expect(processed == [.purchase, .renewal])
   }
 
+  @MainActor
+  private final class SuspendedRefresh {
+    let (started, signal) = AsyncStream<Void>.makeStream()
+    let (waiting, release) = AsyncStream<Void>.makeStream()
+
+    func run() async {
+      signal.finish()
+      for await _ in waiting {}
+    }
+
+    func checkSuppression(_ manager: ReviewRequestManager, in scene: UUID) async {
+      for await _ in started {}
+      manager.appEnteredBackground()
+      #expect(!manager.reserve(in: scene))
+      #expect(!manager.reserve(in: UUID()))
+      release.finish()
+    }
+  }
+
+  @Test func settingsRestoreSuppressesThroughSubscriptionRefreshAndAllowsNextSession() async throws {
+    defer { defaults.removePersistentDomain(forName: suite) }
+    defaults.set(["a", "b", "c"], forKey: "review_activity_days")
+    var events: [AnalyticsManager.Event] = []
+    let manager = ReviewRequestManager(defaults: defaults, version: "1", track: { events.append($0) })
+    let refresh = SuspendedRefresh()
+    var restored = false
+    let work = SubscriptionsView.restorePurchases(review: manager, restore: {
+      await manager.withStoreOperation { restored = true }
+    }, refresh: {
+      #expect(restored)
+      await refresh.run()
+    })
+    manager.appEnteredBackground()
+    #expect(!manager.reserve(in: scene))
+    await refresh.checkSuppression(manager, in: scene)
+    await work.value
+    #expect(!manager.reserve(in: scene))
+    #expect(events.isEmpty)
+    manager.appEnteredBackground()
+    #expect(manager.reserve(in: scene))
+    var requests = 0
+    manager.calendarReady(in: scene, stillReady: { true }) { requests += 1 }
+    try await Task.sleep(for: .milliseconds(2200))
+    #expect(requests == 1)
+    #expect(events == [.reviewEligible, .reviewRequested])
+  }
+
+  @Test(arguments: [true, false])
+  func regularPaywallSuppressesThroughStandaloneDismissal(redemption: Bool) async throws {
+    let key = "\(suite).\(redemption)"
+    let store = try #require(UserDefaults(suiteName: key))
+    defer { store.removePersistentDomain(forName: key) }
+    store.set(["a", "b", "c"], forKey: "review_activity_days")
+    let manager = ReviewRequestManager(defaults: store, version: "1", track: { _ in })
+    let actions = PaywallActions(review: manager)
+    let entitlements = SuspendedRefresh()
+    let subscription = SuspendedRefresh()
+    var completion: Task<Void, Never>?
+    var dismissed = false
+    var active = false
+    let configuration = PaywallConfiguration(onRestoreComplete: {
+      completion = StandalonePaywallView.refreshAndDismiss(
+        review: manager, refresh: subscription.run, dismiss: { dismissed = true }
+      )
+    })
+    let work: Task<Void, Never>
+    if redemption {
+      work = actions.redeem(.success(()), request: nil, configuration: configuration, active: active) {
+        await entitlements.run()
+        active = true
+      }
+    } else {
+      work = manager.startStoreOperation {
+        await actions.restore(configuration, active: active) { _ in
+          await manager.withStoreOperation { await entitlements.run() }
+          active = true
+          return .success(true)
+        }
+      }
+    }
+    manager.appEnteredBackground()
+    #expect(!manager.reserve(in: scene))
+    await entitlements.checkSuppression(manager, in: scene)
+    await work.value
+    let followUp = try #require(completion)
+    #expect(!dismissed)
+    await subscription.checkSuppression(manager, in: scene)
+    await followUp.value
+    #expect(dismissed)
+    #expect(!manager.reserve(in: scene))
+    manager.appEnteredBackground()
+    #expect(manager.reserve(in: scene))
+  }
+
+  @Test func acceptedPurchaseSuppressesUntilThePaywallRefreshFinishes() async {
+    defer { defaults.removePersistentDomain(forName: suite) }
+    defaults.set(["a", "b", "c"], forKey: "review_activity_days")
+    let manager = ReviewRequestManager(defaults: defaults, version: "1", track: { _ in })
+    let actions = PaywallActions(review: manager)
+    let subscription = SuspendedRefresh()
+    var celebrated = false
+    let work = manager.startStoreOperation {
+      await actions.purchase(PaywallConfiguration(), request: nil, productID: JoodleProducts.yearly,
+                             selection: { nil }, active: false, celebrate: { celebrated = true }) {
+        await manager.withStoreOperation {}
+        await subscription.run()
+        return true
+      }
+    }
+    await subscription.checkSuppression(manager, in: scene)
+    #expect(!celebrated)
+    await work.value
+    #expect(celebrated)
+    #expect(!manager.reserve(in: scene))
+    manager.appEnteredBackground()
+    #expect(manager.reserve(in: scene))
+  }
+
+  @Test func stickerRefreshOutlivingThePaywallTimeoutStillSuppresses() async throws {
+    defer { defaults.removePersistentDomain(forName: suite) }
+    defaults.set(["a", "b", "c"], forKey: "review_activity_days")
+    let manager = ReviewRequestManager(defaults: defaults, version: "1", track: { _ in })
+    let subscription = SuspendedRefresh()
+    let (finished, signal) = AsyncStream<Void>.makeStream()
+    let actions = PaywallActions(timeout: .zero, review: manager, refresh: {
+      await subscription.run()
+      signal.finish()
+    }, ready: { _, _ in false })
+    let product = JoodleProducts.yearly
+    actions.selectedProductID = product
+    let request = try #require(actions.reserveSlide(product))
+    let configuration = PaywallConfiguration(verifyStickerPurchase: { _ in .free })
+    await actions.purchase(configuration, request: request, productID: product,
+                           selection: { product }, active: false) {
+      actions.beginPurchase(request, productID: product, selection: product)
+    }
+    #expect(!actions.busy)
+    actions.dismiss()
+    await subscription.checkSuppression(manager, in: scene)
+    for await _ in finished {}
+    #expect(!manager.reserve(in: scene))
+    manager.appEnteredBackground()
+    #expect(manager.reserve(in: scene))
+  }
+
   @Test func standaloneRedemptionSuppressesOnlyAfterPresentation() throws {
     defer { defaults.removePersistentDomain(forName: suite) }
     defaults.set(["2025-01-01", "2025-01-02", "2025-01-03"], forKey: "review_activity_days")
