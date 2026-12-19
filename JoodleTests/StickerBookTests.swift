@@ -126,4 +126,103 @@ struct StickerBookTests {
       #expect(view.image === image)
     }
   }
+
+  @Test(arguments: 0...3)
+  func disconnectedDotsKeepTheirInkInsideThePreview(_ corner: Int) throws {
+    let id = try #require(UUID(uuidString: "00000000-0000-0000-0000-00000000000\(corner)"))
+    let x: CGFloat = corner.isMultiple(of: 2) ? 1 : -1
+    let y: CGFloat = corner < 2 ? 1 : -1
+    let selected = CGPoint(x: 64 + x * 42, y: 64 + y * 42)
+    let opposite = CGPoint(x: 64 - x * 42, y: 64 - y * 42)
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 1
+    let renderer = UIGraphicsImageRenderer(size: CGSize(width: 128, height: 128), format: format)
+    let image = renderer.image { context in
+      for dot in [selected, opposite] {
+        context.cgContext.fillEllipse(in: CGRect(x: dot.x - 6, y: dot.y - 6, width: 12, height: 12))
+      }
+    }
+    let view = UIImageView(image: image)
+    let peel = try #require(StickerPeel(image: image, id: id, bounds: view.bounds))
+    let preview = try #require(StickerPeel.visiblePath(image, in: view.bounds))
+    peel.attach(to: view)
+    for lifted in [true, false] {
+      peel.setLifted(lifted)
+      let frame = renderer.image { context in
+        preview.addClip()
+        view.layer.render(in: context.cgContext)
+      }
+      let visible = try #require(StickerPeel.visiblePath(frame, in: view.bounds))
+      #expect(visible.contains(selected))
+      #expect(visible.contains(opposite))
+      #expect(!visible.contains(CGPoint(x: 64, y: 64)))
+    }
+  }
+
+  @Test func resizingAndReholdingKeepPlaybackPausedUntilTheCurrentMenuEnds() throws {
+    let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+    let window = UIWindow(windowScene: scene)
+    let image = UIGraphicsImageRenderer(size: CGSize(width: 100, height: 100)).image { context in
+      context.fill(CGRect(x: 20, y: 20, width: 60, height: 60))
+    }
+    let url = URL(filePath: "/00000000-0000-0000-0000-000000000000.original.png")
+    var paused = false
+    let preview = StickerBookPreview(url: url, image: image, darkBacking: false, share: {}, delete: {},
+      paused: Binding(get: { paused }, set: { paused = $0 }))
+    let host = UIHostingController(rootView: preview.frame(width: 100, height: 100))
+    window.addSubview(host.view)
+    host.view.layoutIfNeeded()
+
+    func tile(in parent: UIView) -> StickerBookPreview.Tile? {
+      if let tile = parent as? StickerBookPreview.Tile { return tile }
+      return parent.subviews.lazy.compactMap { tile(in: $0) }.first
+    }
+
+    let view = try #require(tile(in: host.view))
+    let interaction = try #require(view.interactions.compactMap { $0 as? UIContextMenuInteraction }.first)
+    let coordinator = try #require(interaction.delegate as? StickerBookPreview.Coordinator)
+
+    func lift() throws -> UIContextMenuConfiguration {
+      let menu = try #require(coordinator.contextMenuInteraction(interaction, configurationForMenuAtLocation: .zero))
+      let target = coordinator.contextMenuInteraction(interaction, configuration: menu,
+        highlightPreviewForItemWithIdentifier: menu.identifier)
+      #expect(target?.view === view)
+      #expect(view.mask != nil)
+      #expect(paused)
+      return menu
+    }
+
+    let flatPath = try #require(StickerPeel.visiblePath(image, in: view.bounds))
+    let first = try lift()
+    view.bounds.size = CGSize(width: 160, height: 160)
+    view.layoutIfNeeded()
+    #expect(view.mask == nil)
+    #expect(view.subviews.isEmpty)
+    #expect(view.image === image)
+    #expect(paused)
+    let animator = MenuAnimator()
+    coordinator.contextMenuInteraction(interaction, willEndFor: first, animator: animator)
+    let second = try lift()
+    animator.completion?()
+    #expect(view.mask != nil)
+    #expect(paused)
+    view.bounds.size = image.size
+    let target = coordinator.contextMenuInteraction(interaction, configuration: second,
+      dismissalPreviewForItemWithIdentifier: second.identifier)
+    #expect(target?.view.bounds.size == image.size)
+    #expect(target?.parameters.visiblePath?.bounds == flatPath.bounds)
+    #expect(view.mask == nil)
+    #expect(paused)
+    coordinator.contextMenuInteraction(interaction, willEndFor: second, animator: nil)
+    #expect(!paused)
+    #expect(view.image === image)
+  }
+
+  private final class MenuAnimator: NSObject, UIContextMenuInteractionAnimating {
+    var previewViewController: UIViewController? { nil }
+    var completion: (() -> Void)?
+
+    func addAnimations(_ animations: @escaping () -> Void) { animations() }
+    func addCompletion(_ completion: @escaping () -> Void) { self.completion = completion }
+  }
 }

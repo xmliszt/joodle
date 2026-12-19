@@ -11,8 +11,8 @@ struct StickerBookPreview: UIViewRepresentable {
 
   func makeCoordinator() -> Coordinator { Coordinator(self) }
 
-  func makeUIView(context: Context) -> UIImageView {
-    let view = UIImageView()
+  func makeUIView(context: Context) -> Tile {
+    let view = Tile()
     view.contentMode = .scaleAspectFit
     view.isUserInteractionEnabled = true
     view.layer.shadowColor = UIColor.black.cgColor
@@ -23,20 +23,37 @@ struct StickerBookPreview: UIViewRepresentable {
     return view
   }
 
-  func sizeThatFits(_ proposal: ProposedViewSize, uiView: UIImageView, context: Context) -> CGSize? {
+  func sizeThatFits(_ proposal: ProposedViewSize, uiView: Tile, context: Context) -> CGSize? {
     proposal.replacingUnspecifiedDimensions()
   }
 
-  func updateUIView(_ view: UIImageView, context: Context) {
+  func updateUIView(_ view: Tile, context: Context) {
     context.coordinator.parent = self
-    if !context.coordinator.lifted { view.image = image }
+    if context.coordinator.activeMenu == nil { view.image = image }
+  }
+
+  final class Tile: UIImageView {
+    var peel: StickerPeel? {
+      didSet {
+        oldValue?.remove()
+        peel?.attach(to: self)
+      }
+    }
+
+    override func layoutSubviews() {
+      super.layoutSubviews()
+      guard let peel, peel.bounds != bounds else { return }
+      self.peel = nil
+      for case let interaction as UIContextMenuInteraction in interactions {
+        interaction.dismissMenu()
+      }
+    }
   }
 
   @MainActor
   final class Coordinator: NSObject, UIContextMenuInteractionDelegate {
     var parent: StickerBookPreview
-    private(set) var lifted = false
-    private var peel: StickerPeel?
+    private(set) var activeMenu: UIContextMenuConfiguration?
 
     init(_ parent: StickerBookPreview) { self.parent = parent }
 
@@ -53,15 +70,15 @@ struct StickerBookPreview: UIViewRepresentable {
 
     func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configuration: UIContextMenuConfiguration,
       highlightPreviewForItemWithIdentifier identifier: NSCopying) -> UITargetedPreview? {
-      guard let view = interaction.view as? UIImageView, let image = view.image,
+      guard let view = interaction.view as? Tile, let image = view.image,
         let preview = preview(interaction) else { return nil }
-      guard !lifted else { return preview }
-      lifted = true
+      guard activeMenu !== configuration else { return preview }
+      activeMenu = configuration
+      view.peel = nil
       parent.paused?.wrappedValue = true
       if !parent.reduceMotion, let sticker = SavedSticker(url: parent.url),
         let peel = StickerPeel(image: image, id: sticker.id, bounds: view.bounds) {
-        self.peel = peel
-        peel.attach(to: view)
+        view.peel = peel
         UIView.animate(withDuration: 0.38, delay: 0, options: [.curveEaseInOut, .beginFromCurrentState]) {
           peel.setLifted(true)
         }
@@ -76,23 +93,25 @@ struct StickerBookPreview: UIViewRepresentable {
 
     func contextMenuInteraction(_ interaction: UIContextMenuInteraction, willEndFor configuration: UIContextMenuConfiguration,
       animator: UIContextMenuInteractionAnimating?) {
-      guard lifted else { return }
+      guard activeMenu === configuration else { return }
+      let view = interaction.view as? Tile
       let finish = { [self] in
-        peel?.remove()
-        peel = nil
-        lifted = false
+        guard activeMenu === configuration else { return }
+        view?.peel = nil
+        activeMenu = nil
         parent.paused?.wrappedValue = false
       }
       guard let animator else {
         finish()
         return
       }
-      animator.addAnimations { [peel] in peel?.setLifted(false) }
+      animator.addAnimations { [peel = view?.peel] in peel?.setLifted(false) }
       animator.addCompletion(finish)
     }
 
     private func preview(_ interaction: UIContextMenuInteraction) -> UITargetedPreview? {
-      guard let view = interaction.view as? UIImageView, let image = view.image, view.window != nil else { return nil }
+      guard let view = interaction.view as? Tile, let image = view.image, view.window != nil else { return nil }
+      view.layoutIfNeeded()
       let parameters = UIPreviewParameters()
       parameters.backgroundColor = .clear
       parameters.visiblePath = StickerPeel.visiblePath(image, in: view.bounds)
@@ -129,7 +148,7 @@ final class StickerPeel {
 
   private let clip = UIView()
   private let back = UIView()
-  private let bounds: CGRect
+  let bounds: CGRect
   private let x: CGFloat
   private let y: CGFloat
   private let edge: CGFloat
@@ -140,7 +159,7 @@ final class StickerPeel {
     let x: CGFloat = corner & 1 == 0 ? 1 : -1
     let y: CGFloat = corner & 2 == 0 ? 1 : -1
     guard let source = image.cgImage,
-      let range = Self.diagonalRange(source, x: x, y: y) else { return nil }
+      let range = Self.outerInkRange(source, x: x, y: y) else { return nil }
     self.x = x
     self.y = y
     self.bounds = bounds
@@ -194,20 +213,22 @@ final class StickerPeel {
     return context
   }
 
-  private static func diagonalRange(_ image: CGImage, x: CGFloat, y: CGFloat) -> ClosedRange<CGFloat>? {
+  private static func outerInkRange(_ image: CGImage, x: CGFloat, y: CGFloat) -> ClosedRange<CGFloat>? {
     let side = 128
     guard let context = bitmap(image, side: side), let pixels = context.data?.assumingMemoryBound(to: UInt8.self)
     else { return nil }
-    var first = side
-    var last = -side
+    var occupied = [Bool](repeating: false, count: side * 2)
     for index in 0..<(side * side) where pixels[index * 4 + 3] > 32 {
       let column = x > 0 ? index % side : side - 1 - index % side
       let row = y > 0 ? index / side : side - 1 - index / side
-      let diagonal = column + row + 1 - side
-      first = min(first, diagonal)
-      last = max(last, diagonal)
+      occupied[column + row + 1] = true
+    }
+    guard let last = occupied.lastIndex(of: true) else { return nil }
+    var first = last
+    while first > 0, occupied[first - 1] {
+      first -= 1
     }
     guard last > first else { return nil }
-    return (CGFloat(first) / CGFloat(side))...(CGFloat(last) / CGFloat(side))
+    return (CGFloat(first - side) / CGFloat(side))...(CGFloat(last - side) / CGFloat(side))
   }
 }
