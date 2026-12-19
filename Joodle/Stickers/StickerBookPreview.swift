@@ -7,6 +7,7 @@ struct StickerBookPreview: UIViewRepresentable {
   let share: () -> Void
   let delete: () -> Void
   var paused: Binding<Bool>?
+  var reflectionMask: CGImage?
 
   func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -30,13 +31,53 @@ struct StickerBookPreview: UIViewRepresentable {
     context.coordinator.parent = self
     context.coordinator.reduceMotion = context.environment.accessibilityReduceMotion
     if context.coordinator.activeMenu == nil { view.art.image = image }
+    view.reflectionMask = context.coordinator.reduceMotion ? nil : reflectionMask
+  }
+
+  static func dismantleUIView(_ view: Tile, coordinator: Coordinator) {
+    view.reflectionMask = nil
   }
 
   final class Tile: UIView {
-    let art = UIImageView()
-    var preview: UIPreviewParameters?
+    let art = ShinyPreview.FoilView()
+    private(set) var samples: GravitySamples?
+    var reflectionMask: CGImage? {
+      didSet {
+        guard reflectionMask !== oldValue else { return }
+        updateReflection()
+      }
+    }
+    var preview: UIPreviewParameters? {
+      didSet { updateReflection() }
+    }
     var peel: StickerPeel?
     var dismissing = false
+
+    override func didMoveToWindow() {
+      super.didMoveToWindow()
+      updateReflection()
+    }
+
+    private func updateReflection() {
+      if preview == nil {
+        art.showReflection(mask: reflectionMask, foil: reflectionMask == nil ? nil : StickerRenderer.foil)
+        if reflectionMask == nil { art.tilt = nil }
+      }
+      let tracking = window != nil && reflectionMask != nil && preview == nil
+      guard tracking != (samples != nil) else { return }
+      if tracking {
+        let observer = GravitySamples { [weak self] gravity in
+          self?.art.tilt = gravity.map { StickerTilt(x: $0.x, y: $0.y, z: $0.z) }
+        }
+        samples = observer
+        MotionManager.shared.startUpdates()
+        MotionManager.shared.observeGravity(observer)
+      } else {
+        samples = nil
+        MotionManager.shared.stopUpdates()
+        if preview == nil { art.tilt = nil }
+      }
+    }
 
     override func layoutSubviews() {
       super.layoutSubviews()

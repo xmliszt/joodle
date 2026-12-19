@@ -346,6 +346,112 @@ struct StickerBookTests {
     #expect(view.art.image === image)
   }
 
+  @Test func shinyTracksOnlyWhileVisibleAndResumesAfterThePeelSettles() throws {
+    let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+    let window = UIWindow(windowScene: scene)
+    let tile = StickerBookPreview.Tile()
+    let mask = try #require(StickerRenderer.foil.cgImage)
+    tile.reflectionMask = mask
+    #expect(tile.samples == nil)
+    window.addSubview(tile)
+    #expect(tile.samples != nil)
+    tile.preview = UIPreviewParameters()
+    #expect(tile.samples == nil)
+    tile.resetPreview()
+    #expect(tile.samples != nil)
+    tile.preview = UIPreviewParameters()
+    tile.reflectionMask = nil
+    tile.resetPreview()
+    #expect(tile.samples == nil)
+    tile.reflectionMask = mask
+    #expect(tile.samples != nil)
+    tile.removeFromSuperview()
+    #expect(tile.samples == nil)
+  }
+
+  private var shinyDrawing: [PathData] {
+    [
+      PathData(points: [
+        CGPoint(x: 0, y: 0), CGPoint(x: 300, y: 0), CGPoint(x: 300, y: 300),
+        CGPoint(x: 0, y: 300), CGPoint(x: 0, y: 0),
+      ]),
+      PathData(points: [CGPoint(x: 150, y: 150)]),
+    ]
+  }
+
+  @Test func savedShinyMatchesEditorTiltWithoutMovingInkOrFillingTransparentPixels() async throws {
+    let renderer = try StickerRenderer(drawingData: JSONEncoder().encode(shinyDrawing), inkColor: .black)
+    let url = FileManager.default.temporaryDirectory.appending(path: SavedSticker(finish: .shiny, number: 1).filename)
+    let png = try #require(renderer.image(for: .shiny).pngData())
+    try png.write(to: url)
+    defer { try? FileManager.default.removeItem(at: url) }
+
+    let poster = try #require(await StickerPoster.load(url: url, finish: .shiny))
+    let tile = StickerBookPreview.Tile()
+    tile.art.image = poster.image
+    tile.art.bounds.size = poster.image.size
+    let mask = try #require(poster.reflectionMask)
+    tile.reflectionMask = mask
+    let editor = ShinyPreview.FoilView(image: renderer.image(for: .shiny, reflection: nil))
+    editor.showReflection(mask: renderer.reflectionMask().cgImage)
+
+    func pixels(_ view: ShinyPreview.FoilView, tilt: Double) throws -> [UInt32] {
+      view.tilt = StickerTilt(x: tilt, y: -0.6, z: -0.6)
+      view.layoutIfNeeded()
+      let side = StickerRenderer.side
+      let context = try #require(CGContext(data: nil, width: side, height: side, bitsPerComponent: 8,
+        bytesPerRow: side * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+      view.layer.render(in: context)
+      let data = try #require(context.data?.assumingMemoryBound(to: UInt32.self))
+      return Array(UnsafeBufferPointer(start: data, count: side * side))
+    }
+
+    let left = try pixels(tile.art, tilt: -0.5)
+    let right = try pixels(tile.art, tilt: 0.5)
+    #expect(zip(left, right).filter { $0 != $1 }.count > 30_000)
+    let editorLeft = try pixels(editor, tilt: -0.5)
+    let editorRight = try pixels(editor, tilt: 0.5)
+    for column in [0, 30, 80, 160, 204, 300, 375, 407] {
+      let index = 204 * StickerRenderer.side + column
+      #expect(left[index] == editorLeft[index])
+      #expect(right[index] == editorRight[index])
+    }
+    tile.reflectionMask = nil
+    let still = try pixels(tile.art, tilt: -0.5)
+    #expect(try pixels(tile.art, tilt: 0.5) == still)
+    #expect(try Data(contentsOf: url) == png)
+    let original = try #require(await StickerPoster.load(url: url, finish: .original))
+    #expect(original.reflectionMask == nil)
+  }
+
+  @Test(arguments: [false, true])
+  func shinyAnimationMasksFollowEachFrameWithinThePlaybackBudget(reduced: Bool) async throws {
+    let doodle = Doodle(drawingData: try JSONEncoder().encode(shinyDrawing))
+    let source = try #require(StickerSource(doodles: [doodle], index: 0, ink: .black))
+    let full = try await StickerAnimation.render(source, finish: .shiny)
+    let animation = reduced ? try await StickerAnimation.render(source, finish: .shiny, byteLimit: full.png.count) : full
+    let url = FileManager.default.temporaryDirectory.appending(path: SavedSticker(finish: .shiny, number: 1).filename)
+    try animation.png.write(to: url)
+    defer { try? FileManager.default.removeItem(at: url) }
+    let frames = try await StickerFrameDecoder().frames(for: url)
+    try #require(frames.count == 2)
+    var bytes = 0
+    for (index, frame) in frames.enumerated() {
+      let image = try #require(frame.image.cgImage)
+      let mask = try #require(frame.reflectionMask)
+      bytes += image.bytesPerRow * image.height + mask.bytesPerRow * mask.height
+      #expect(mask.width == image.width)
+      let pixels = try #require(mask.dataProvider?.data)
+      let alpha = try #require(CFDataGetBytePtr(pixels))
+      let middle = mask.height / 2 * mask.bytesPerRow
+      #expect(alpha[middle] == 0)
+      #expect(alpha[middle + mask.width / 4] == 255)
+      #expect(alpha[middle + mask.width / 2] == (index == 0 ? 255 : 0))
+    }
+    #expect(bytes <= 2_097_152)
+    #expect(try Data(contentsOf: url) == animation.png)
+  }
+
   private final class MenuAnimator: NSObject, UIContextMenuInteractionAnimating {
     var previewViewController: UIViewController? { nil }
     var completion: (() -> Void)?
