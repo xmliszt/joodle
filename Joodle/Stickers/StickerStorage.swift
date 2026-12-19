@@ -38,14 +38,18 @@ extension StickerCollection {
   @MainActor
   private func add(png: Data, finish: StickerFinish, strokeCount: Int?, preferences: UserDefaults,
                    hasPremiumAccess: Bool?) throws -> SavedSticker {
-    if !(hasPremiumAccess ?? SubscriptionManager.shared.hasPremiumAccess), try stickers().count >= StickerPages.capacity {
-      throw LimitReached()
+    let premium = hasPremiumAccess ?? SubscriptionManager.shared.hasPremiumAccess
+    let urls = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [])
+    var lastNumber = preferences.integer(forKey: Self.lastNumberKey)
+    var readable = 0
+    for url in urls {
+      guard let sticker = SavedSticker(url: url) else { continue }
+      lastNumber = max(lastNumber, sticker.number ?? 0)
+      guard !premium, let file = StickerFile(sticker, at: url), StickerPack.read(file, at: url) != nil else { continue }
+      readable += 1
+      if readable == StickerPages.capacity { throw LimitReached() }
     }
     guard png.count < 500_000 else { throw CocoaError(.fileWriteUnknown) }
-    let names = try FileManager.default.contentsOfDirectory(atPath: directory.path)
-    let lastNumber = names.reduce(preferences.integer(forKey: Self.lastNumberKey)) { highest, name in
-      max(highest, SavedSticker(url: directory.appending(path: name))?.number ?? 0)
-    }
     guard lastNumber < Int.max else { throw CocoaError(.fileWriteUnknown) }
     let sticker = SavedSticker(finish: finish, number: lastNumber + 1)
     try png.write(to: url(for: sticker), options: .atomic)

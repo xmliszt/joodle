@@ -271,6 +271,9 @@ class SubscriptionManager: ObservableObject {
 
     // MARK: - StoreKit Refresh
 
+    private var pendingRefreshes = 0
+    var isRefreshing: Bool { pendingRefreshes > 0 }
+
     /// Refreshes subscription status from StoreKit and updates stored expiration date
     func refreshSubscriptionFromStoreKit() async {
         #if DEBUG
@@ -290,6 +293,8 @@ class SubscriptionManager: ObservableObject {
             return
         }
 
+        pendingRefreshes += 1
+        defer { pendingRefreshes -= 1 }
         let storeManager = StoreKitManager.shared
 
         // Ensure products are loaded

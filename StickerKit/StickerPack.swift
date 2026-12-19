@@ -6,7 +6,7 @@ struct StickerPack {
     case empty, loaded, partial, failed
   }
 
-  private struct CachedSticker {
+  struct CachedSticker {
     let modified: Date
     let sticker: MSSticker
     let animated: Bool
@@ -25,6 +25,15 @@ struct StickerPack {
     cache[sticker.filename]?.animated == true
   }
 
+  static func read(_ file: StickerFile, at url: URL) -> CachedSticker? {
+    guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+      CGImageSourceGetStatus(source) == .statusComplete,
+      CGImageSourceCreateImageAtIndex(source, 0, nil) != nil,
+      let sticker = try? MSSticker(contentsOfFileURL: url, localizedDescription: file.sticker.label)
+    else { return nil }
+    return CachedSticker(modified: file.modified, sticker: sticker, animated: CGImageSourceGetCount(source) > 1)
+  }
+
   @concurrent
   func refreshed(from collection: StickerCollection) async throws -> StickerPack {
     let listing = try collection.listing()
@@ -37,12 +46,8 @@ struct StickerPack {
       if let existing = cache[name], existing.modified == file.modified {
         item = existing
       } else {
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-          CGImageSourceGetStatus(source) == .statusComplete,
-          CGImageSourceCreateImageAtIndex(source, 0, nil) != nil,
-          let sticker = try? MSSticker(contentsOfFileURL: url, localizedDescription: file.sticker.label)
-        else { continue }
-        item = CachedSticker(modified: file.modified, sticker: sticker, animated: CGImageSourceGetCount(source) > 1)
+        guard let loaded = Self.read(file, at: url) else { continue }
+        item = loaded
       }
       result.cache[name] = item
       result.savedStickers.append(file.sticker)

@@ -54,6 +54,18 @@ struct StickerFile {
   let sticker: SavedSticker
   let created: Date
   let modified: Date
+
+  static let keys: Set<URLResourceKey> = [.creationDateKey, .contentModificationDateKey, .isRegularFileKey, .isHiddenKey]
+
+  init?(_ sticker: SavedSticker, at url: URL) {
+    guard let values = try? url.resourceValues(forKeys: Self.keys),
+      values.isRegularFile == true, values.isHidden != true,
+      let created = values.creationDate, let modified = values.contentModificationDate
+    else { return nil }
+    self.sticker = sticker
+    self.created = created
+    self.modified = modified
+  }
 }
 
 struct StickerCollection {
@@ -76,16 +88,11 @@ struct StickerCollection {
   }
 
   func listing() throws -> (files: [StickerFile], incomplete: Bool) {
-    let keys: Set<URLResourceKey> = [.creationDateKey, .contentModificationDateKey, .isRegularFileKey]
     let urls = try FileManager.default.contentsOfDirectory(
-      at: directory, includingPropertiesForKeys: Array(keys), options: .skipsHiddenFiles
+      at: directory, includingPropertiesForKeys: Array(StickerFile.keys), options: .skipsHiddenFiles
     )
-    let files = urls.compactMap { url -> StickerFile? in
-      guard let sticker = SavedSticker(url: url),
-        let values = try? url.resourceValues(forKeys: keys), values.isRegularFile == true,
-        let created = values.creationDate, let modified = values.contentModificationDate
-      else { return nil }
-      return StickerFile(sticker: sticker, created: created, modified: modified)
+    let files = urls.compactMap { url in
+      SavedSticker(url: url).flatMap { StickerFile($0, at: url) }
     }
     return (files.sorted { $0.created > $1.created }, files.count != urls.count)
   }
