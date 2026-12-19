@@ -89,8 +89,9 @@ enum StickerPurchase: Sendable, Equatable {
         switch result {
         case .verified:
           if let purchase = VerifiedStickerPurchase.verified(result) {
+            if !preferLifetime || JoodleProducts.lifetimeIDs.contains(purchase.productID) { return .premium(purchase) }
+            if case .premium = access { continue }
             access = .premium(purchase)
-            if !preferLifetime || JoodleProducts.lifetimeIDs.contains(purchase.productID) { return access }
           }
         case .unverified(let transaction, _):
           if VerifiedStickerPurchase.matches(transaction.productID), access == .free { access = .unresolved }

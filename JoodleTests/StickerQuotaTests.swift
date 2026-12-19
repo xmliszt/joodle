@@ -514,8 +514,9 @@ struct StickerQuotaTests {
       #expect(preferLifetime)
       if action == "purchase" { return .free }
       return await StickerPurchase.read(AsyncStream<Entry> { output in
-        if plan != JoodleProducts.monthly { output.yield(.verified(Purchase(productID: JoodleProducts.monthly))) }
-        output.yield(.verified(Purchase(productID: plan)))
+        output.yield(.verified(Purchase(productID: JoodleProducts.monthly)))
+        output.yield(.verified(Purchase(productID: JoodleProducts.yearly, ownership: .familyShared)))
+        if plan != JoodleProducts.monthly { output.yield(.verified(Purchase(productID: plan))) }
         output.finish()
       }, preferLifetime: preferLifetime)
     }, onPurchaseComplete: { completed.append("owned") }, onRestoreComplete: { completed.append("restore") })
@@ -600,12 +601,15 @@ struct StickerQuotaTests {
     }
     await actions.retry(configuration)
     #expect(!actions.busy && completed == 0 && attempts == 1)
+    access = await StickerPurchase.read(AsyncStream<Entry> { output in
+      output.yield(.verified(Purchase(productID: plan)))
+      output.yield(.verified(Purchase(productID: JoodleProducts.yearly, ownership: .familyShared)))
+      output.finish()
+    }, preferLifetime: true)
     if outcome == "timeout" {
-      access = await Self.verified(plan)
       await actions.retry(configuration)
       #expect(refreshes == 1 && !actions.busy)
     }
-    access = await Self.verified(plan)
     if outcome == "cancel" {
       let retry = Task {
         defer { checked.finish() }
@@ -702,7 +706,8 @@ struct StickerQuotaTests {
     let subscription = Entry.verified(Purchase(productID: JoodleProducts.monthly))
     let unverified = Entry.unverified(Purchase(productID: JoodleProducts.yearly), .invalidSignature)
     let lifetime = Entry.verified(Purchase(productID: JoodleProducts.lifetimePromo))
-    for entries in [[unverified], [], [subscription, unverified], [subscription, lifetime]] {
+    let family = Entry.verified(Purchase(productID: JoodleProducts.yearly, ownership: .familyShared))
+    for entries in [[unverified], [], [subscription, unverified], [family, subscription], [subscription, lifetime]] {
       let actions = PaywallActions(refresh: {}, ready: { _, _ in true })
       let configuration = PaywallConfiguration(verifyStickerPurchase: { preferLifetime in
         await StickerPurchase.read(AsyncStream { output in
@@ -719,7 +724,7 @@ struct StickerQuotaTests {
         }
       }
     }
-    #expect(events == [nil, JoodleProducts.monthly, JoodleProducts.lifetimePromo])
+    #expect(events == [nil, JoodleProducts.monthly, JoodleProducts.yearly, JoodleProducts.lifetimePromo])
   }
 
   @Test(arguments: [true, false])
