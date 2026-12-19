@@ -1,10 +1,12 @@
 import SwiftUI
 
 struct StickerBookPreview: UIViewRepresentable {
+  let url: URL
   let image: UIImage
   let darkBacking: Bool
   let share: () -> Void
   let delete: () -> Void
+  var paused: Binding<Bool>?
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -33,7 +35,8 @@ struct StickerBookPreview: UIViewRepresentable {
   @MainActor
   final class Coordinator: NSObject, UIContextMenuInteractionDelegate {
     var parent: StickerBookPreview
-    var lifted = false
+    private(set) var lifted = false
+    private var peel: StickerPeel?
 
     init(_ parent: StickerBookPreview) { self.parent = parent }
 
@@ -50,25 +53,46 @@ struct StickerBookPreview: UIViewRepresentable {
 
     func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configuration: UIContextMenuConfiguration,
       highlightPreviewForItemWithIdentifier identifier: NSCopying) -> UITargetedPreview? {
-      preview(interaction, lifting: true)
+      guard let view = interaction.view as? UIImageView, let image = view.image,
+        let preview = preview(interaction) else { return nil }
+      guard !lifted else { return preview }
+      lifted = true
+      parent.paused?.wrappedValue = true
+      if !parent.reduceMotion, let sticker = SavedSticker(url: parent.url),
+        let peel = StickerPeel(image: image, id: sticker.id, bounds: view.bounds) {
+        self.peel = peel
+        peel.attach(to: view)
+        UIView.animate(withDuration: 0.38, delay: 0, options: [.curveEaseInOut, .beginFromCurrentState]) {
+          peel.setLifted(true)
+        }
+      }
+      return preview
     }
 
     func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configuration: UIContextMenuConfiguration,
       dismissalPreviewForItemWithIdentifier identifier: NSCopying) -> UITargetedPreview? {
-      preview(interaction, lifting: false)
+      preview(interaction)
     }
 
     func contextMenuInteraction(_ interaction: UIContextMenuInteraction, willEndFor configuration: UIContextMenuConfiguration,
       animator: UIContextMenuInteractionAnimating?) {
-      lifted = false
-      (interaction.view as? UIImageView)?.image = parent.image
+      guard lifted else { return }
+      let finish = { [self] in
+        peel?.remove()
+        peel = nil
+        lifted = false
+        parent.paused?.wrappedValue = false
+      }
+      guard let animator else {
+        finish()
+        return
+      }
+      animator.addAnimations { [peel] in peel?.setLifted(false) }
+      animator.addCompletion(finish)
     }
 
-    private func preview(_ interaction: UIContextMenuInteraction, lifting: Bool) -> UITargetedPreview? {
-      guard let view = interaction.view as? UIImageView, view.window != nil else { return nil }
-      lifted = lifting
-      let image = lifting && !parent.reduceMotion ? StickerPeel.image(parent.image) : parent.image
-      view.image = image
+    private func preview(_ interaction: UIContextMenuInteraction) -> UITargetedPreview? {
+      guard let view = interaction.view as? UIImageView, let image = view.image, view.window != nil else { return nil }
       let parameters = UIPreviewParameters()
       parameters.backgroundColor = .clear
       parameters.visiblePath = StickerPeel.visiblePath(image, in: view.bounds)
@@ -78,7 +102,8 @@ struct StickerBookPreview: UIViewRepresentable {
   }
 }
 
-enum StickerPeel {
+@MainActor
+final class StickerPeel {
   static func visiblePath(_ image: UIImage, in bounds: CGRect) -> UIBezierPath? {
     let side = 128
     guard let source = image.cgImage, let context = bitmap(source, side: side),
@@ -102,38 +127,63 @@ enum StickerPeel {
     return UIBezierPath(cgPath: path)
   }
 
-  static func image(_ image: UIImage) -> UIImage {
-    let side = image.size.width
-    guard let source = image.cgImage, let edge = diagonalRange(source) else { return image }
-    let depth = min(0.12, (edge.upperBound - edge.lowerBound) * 0.15) * side
-    let fold = edge.upperBound * side - depth
-    let bounds = CGRect(origin: .zero, size: image.size)
-    let format = UIGraphicsImageRendererFormat()
-    format.scale = image.scale
-    return UIGraphicsImageRenderer(size: image.size, format: format).image { renderer in
-      let context = renderer.cgContext
-      context.move(to: .zero)
-      context.addLine(to: CGPoint(x: fold, y: 0))
-      context.addLine(to: CGPoint(x: 0, y: fold))
-      context.clip()
-      image.draw(in: bounds)
+  private let clip = UIView()
+  private let back = UIView()
+  private let bounds: CGRect
+  private let x: CGFloat
+  private let y: CGFloat
+  private let edge: CGFloat
+  private let depth: CGFloat
 
-      context.concatenate(CGAffineTransform(a: 0, b: -1, c: -1, d: 0, tx: fold, ty: fold))
-      context.setShadow(offset: CGSize(width: -1, height: -2), blur: side * 0.018,
-        color: UIColor.black.withAlphaComponent(0.4).cgColor)
-      context.beginTransparencyLayer(auxiliaryInfo: nil)
-      image.draw(in: bounds)
-      context.setBlendMode(.sourceAtop)
-      let colors = [UIColor(white: 0.72, alpha: 0.9).cgColor, UIColor.white.cgColor,
-                    UIColor(white: 0.88, alpha: 0.95).cgColor]
-      if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors as CFArray, locations: nil) {
-        let start = fold / 2
-        let end = start + depth / 2
-        context.drawLinearGradient(gradient, start: CGPoint(x: start, y: start), end: CGPoint(x: end, y: end),
-          options: .drawsAfterEndLocation)
-      }
-      context.endTransparencyLayer()
-    }
+  init?(image: UIImage, id: UUID, bounds: CGRect) {
+    let corner = id.uuid.15
+    let x: CGFloat = corner & 1 == 0 ? 1 : -1
+    let y: CGFloat = corner & 2 == 0 ? 1 : -1
+    guard let source = image.cgImage,
+      let range = Self.diagonalRange(source, x: x, y: y) else { return nil }
+    self.x = x
+    self.y = y
+    self.bounds = bounds
+    let side = bounds.width
+    edge = range.upperBound
+    depth = min(0.15, (edge - range.lowerBound) * 0.18)
+    clip.backgroundColor = .black
+    clip.bounds.size = CGSize(width: side * 2, height: side * 2)
+    clip.transform = CGAffineTransform(rotationAngle: atan2(-x, y))
+
+    back.frame = bounds
+    back.isUserInteractionEnabled = false
+    back.layer.shadowOpacity = 0.45
+    back.layer.shadowOffset = .zero
+    back.layer.shadowRadius = side * 0.018
+    let gradient = CAGradientLayer()
+    gradient.frame = bounds
+    gradient.colors = [0.68, 1, 0.86].map { UIColor(white: $0, alpha: 1).cgColor }
+    gradient.startPoint = CGPoint(x: 0.5 + x * (edge - depth) / 2, y: 0.5 + y * (edge - depth) / 2)
+    gradient.endPoint = CGPoint(x: 0.5 + x * edge / 2, y: 0.5 + y * edge / 2)
+    let mask = CALayer()
+    mask.frame = bounds
+    mask.contents = source
+    gradient.mask = mask
+    back.layer.addSublayer(gradient)
+    setLifted(false)
+  }
+
+  func attach(to view: UIView) {
+    view.mask = clip
+    view.addSubview(back)
+  }
+
+  func setLifted(_ lifted: Bool) {
+    let fold = (lifted ? edge - depth : edge + 0.025) * bounds.width
+    let offset = fold / 2 - bounds.width / sqrt(2)
+    clip.center = CGPoint(x: bounds.midX + x * offset, y: bounds.midY + y * offset)
+    back.transform = CGAffineTransform(a: 0, b: -x * y, c: -x * y, d: 0, tx: x * fold, ty: y * fold)
+  }
+
+  func remove() {
+    back.superview?.mask = nil
+    back.removeFromSuperview()
   }
 
   private static func bitmap(_ image: CGImage, side: Int) -> CGContext? {
@@ -144,14 +194,16 @@ enum StickerPeel {
     return context
   }
 
-  private static func diagonalRange(_ image: CGImage) -> ClosedRange<CGFloat>? {
-    let side = 64
+  private static func diagonalRange(_ image: CGImage, x: CGFloat, y: CGFloat) -> ClosedRange<CGFloat>? {
+    let side = 128
     guard let context = bitmap(image, side: side), let pixels = context.data?.assumingMemoryBound(to: UInt8.self)
     else { return nil }
-    var first = side * 2
-    var last = 0
+    var first = side
+    var last = -side
     for index in 0..<(side * side) where pixels[index * 4 + 3] > 32 {
-      let diagonal = index % side + index / side + 1
+      let column = x > 0 ? index % side : side - 1 - index % side
+      let row = y > 0 ? index / side : side - 1 - index / side
+      let diagonal = column + row + 1 - side
       first = min(first, diagonal)
       last = max(last, diagonal)
     }

@@ -66,7 +66,14 @@ struct StickerBookTests {
       UIColor.red.setFill()
       renderer.fill(CGRect(x: 25, y: 15, width: 50, height: 50))
     }
-    let preview = StickerPeel.image(image)
+    let view = UIImageView(image: image)
+    let id = try #require(UUID(uuidString: "00000000-0000-0000-0000-000000000000"))
+    let peel = try #require(StickerPeel(image: image, id: id, bounds: view.bounds))
+    peel.attach(to: view)
+    peel.setLifted(true)
+    let preview = UIGraphicsImageRenderer(size: image.size, format: format).image { renderer in
+      view.layer.render(in: renderer.cgContext)
+    }
     let path = try #require(StickerPeel.visiblePath(preview, in: CGRect(x: 0, y: 0, width: 200, height: 200)))
     #expect(path.contains(CGPoint(x: 100, y: 80)))
     #expect(!path.contains(CGPoint(x: 20, y: 20)))
@@ -82,5 +89,41 @@ struct StickerBookTests {
     #expect(pixels[(57 * 100 + 66) * 4 + 1] > 100)
     #expect(pixels[(10 * 100 + 10) * 4 + 3] == 0)
     #expect(pixels[(90 * 100 + 90) * 4 + 3] == 0)
+  }
+
+  @Test(arguments: 0...3)
+  func stickerIdentitySelectsOneCornerAndReturnsItIntact(_ corner: Int) throws {
+    let bounds = CGRect(x: 0, y: 0, width: 100, height: 100)
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 1
+    let renderer = UIGraphicsImageRenderer(bounds: bounds, format: format)
+    let image = renderer.image { context in
+      UIColor.red.setFill()
+      context.fill(CGRect(x: 25, y: 15, width: 50, height: 50))
+    }
+    let view = UIImageView(image: image)
+    let id = try #require(UUID(uuidString: "00000000-0000-0000-0000-00000000000\(corner)"))
+    let corners = [CGPoint(x: 73, y: 63), CGPoint(x: 27, y: 63),
+                   CGPoint(x: 73, y: 17), CGPoint(x: 27, y: 17)]
+
+    func visibleCorners() throws -> [Int] {
+      let frame = renderer.image { view.layer.render(in: $0.cgContext) }
+      let path = try #require(StickerPeel.visiblePath(frame, in: bounds))
+      return corners.indices.filter { path.contains(corners[$0]) }
+    }
+
+    for _ in 0..<2 {
+      let peel = try #require(StickerPeel(image: image, id: id, bounds: bounds))
+      peel.attach(to: view)
+      #expect(try visibleCorners() == [0, 1, 2, 3])
+      peel.setLifted(true)
+      #expect(try visibleCorners() == corners.indices.filter { $0 != corner })
+      peel.setLifted(false)
+      #expect(try visibleCorners() == [0, 1, 2, 3])
+      peel.remove()
+      #expect(view.mask == nil)
+      #expect(view.subviews.isEmpty)
+      #expect(view.image === image)
+    }
   }
 }
