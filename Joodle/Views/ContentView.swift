@@ -222,12 +222,10 @@ struct ContentView: View {
         self.scrollProxy = scrollProxy
 
         DispatchQueue.main.async {
-          if dataProvider.selectedYear == Calendar.current.component(.year, from: Date()) {
-            let targetId = dataProvider.getRelevantDateId(for: Date())
-            if let item = dataProvider.getItem(from: targetId), let row = dataProvider.gridRow(for: targetId) {
-              dataProvider.selectDateItem(item)
-              scrollProxy.scrollTo(row, anchor: layoutSpec.splitIsResizable ? .center : selectedRowAnchor)
-            }
+          guard moveSource == nil, calendarNavigation == nil, !showDrawingCanvas else { return }
+          let item = dataProvider.gridItemOnAppear(preparedTrace: pendingTrace ?? openingTrace)
+          if let item, let row = dataProvider.gridRow(for: item.id) {
+            scrollProxy.scrollTo(row, anchor: layoutSpec.splitIsResizable ? .center : selectedRowAnchor)
           } else {
             scrollProxy.scrollTo("topSpacer", anchor: .top)
           }
@@ -919,7 +917,7 @@ struct ContentView: View {
         VStack {
           Spacer()
           MoveDrawingBottomBar(onCancel: {
-            exitMoveDrawingMode(reselectSource: true)
+            exitMoveDrawingMode()
           })
         }
         .ignoresSafeArea(.container, edges: .bottom)
@@ -1076,7 +1074,7 @@ struct ContentView: View {
   }
 
   private var pendingNavigation: CalendarNavigation? {
-    guard scenePhase == .active, scrollProxy != nil, !isMovingDrawing else { return nil }
+    guard scenePhase == .active, scrollProxy != nil, moveSource == nil, !isMovingDrawing else { return nil }
     return calendarNavigation?.destination(canvasOpen: showDrawingCanvas)
   }
 
@@ -1358,23 +1356,20 @@ struct ContentView: View {
     Haptic.play(with: .medium)
   }
 
-  /// Exit move drawing mode and optionally re-select the source date
-  private func exitMoveDrawingMode(reselectSource: Bool = true) {
+  private func exitMoveDrawingMode(movedTo target: Date? = nil) {
+    let date = target ?? moveSourceDate
     withAnimation(.springFkingSatifying) {
       isMovingDrawing = false
     }
-
-    // Re-open the source entry if requested (e.g. on cancel)
-    if reselectSource, let date = moveSourceDate, let scrollProxy {
-      let itemId = dataProvider.getItemId(for: date)
-      let item = DateItem(id: itemId, date: Calendar.current.startOfDay(for: date))
-      DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-        selectDateItem(item: item, scrollProxy: scrollProxy)
-      }
-    }
-
-    self.moveSource = nil
+    moveSource = nil
     moveTargetDate = nil
+
+    guard let date, calendarNavigation == nil else { return }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+      guard moveSource == nil, let scrollProxy,
+            let item = dataProvider.selectAfterMove(date, navigation: calendarNavigation, canvasOpen: showDrawingCanvas) else { return }
+      scrollToRelevantDate(itemId: item.id, scrollProxy: scrollProxy, anchor: layoutSpec.splitIsResizable ? nil : .center)
+    }
   }
 
   /// Handle a tap in move drawing mode — check if target is valid and show confirmation
@@ -1403,7 +1398,7 @@ struct ContentView: View {
     else { return }
 
     guard let moveSource, let freshSourceEntry = try? moveSource.moveSource(in: modelContext) else {
-      exitMoveDrawingMode(reselectSource: true)
+      exitMoveDrawingMode()
       return
     }
     let sourceIndex = moveSource.index
@@ -1416,7 +1411,7 @@ struct ContentView: View {
       thumbnail20: sourceDoodle.thumbnail20,
       thumbnail200: sourceDoodle.thumbnail200
     ) else {
-      exitMoveDrawingMode(reselectSource: true)
+      exitMoveDrawingMode()
       return
     }
 
@@ -1443,22 +1438,7 @@ struct ContentView: View {
     // 8. Haptic feedback
     Haptic.play(with: .medium)
 
-    // 9. Exit move mode and select the target date
-    let targetItemId = dataProvider.getItemId(for: targetDate)
-    let targetItem = DateItem(id: targetItemId, date: Calendar.current.startOfDay(for: targetDate))
-
-    withAnimation(.springFkingSatifying) {
-      isMovingDrawing = false
-    }
-    self.moveSource = nil
-    moveTargetDate = nil
-
-    // Select the target date to show the moved drawing
-    if let scrollProxy {
-      DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-        selectDateItem(item: targetItem, scrollProxy: scrollProxy)
-      }
-    }
+    exitMoveDrawingMode(movedTo: targetDate)
   }
 
   /// Set of dateStrings that have drawings (for move mode target filtering)
@@ -1592,6 +1572,22 @@ struct ContentView: View {
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
       dateForNotePrompt = nil
     }
+  }
+}
+
+extension AppDataProvider {
+  func gridItemOnAppear(today: Date = Date(), preparedTrace: TrialTraceRequest?) -> DateItem? {
+    if preparedTrace != nil { return selectedDateItem }
+    guard selectedYear == Calendar.current.component(.year, from: today),
+          let item = getItem(from: getRelevantDateId(for: today)) else { return nil }
+    selectDateItem(item)
+    return item
+  }
+
+  func selectAfterMove(_ date: Date, navigation: CalendarNavigation?, canvasOpen: Bool) -> DateItem? {
+    guard navigation == nil, !canvasOpen, selectedDateItem == nil else { return nil }
+    selectDate(date)
+    return selectedDateItem
   }
 }
 

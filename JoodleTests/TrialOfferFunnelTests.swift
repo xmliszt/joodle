@@ -810,4 +810,100 @@ extension TrialOfferFunnelTests {
     #expect(await iterator.next() == true)
     signal.finish()
   }
+
+  @Test func returningFromSettingsPreservesYesterdayForThePreparedTrace() async throws {
+    let provider = AppDataProvider(selectedYear: Calendar.current.component(.year, from: now))
+    let yesterday = now.addingTimeInterval(-day)
+    provider.selectDate(yesterday)
+    let scene = UUID()
+    func selection() -> TrialTraceTarget? {
+      TrialTraceTarget(scene: scene, date: provider.selectedDateItem.map { .from($0.date) },
+                       year: provider.selectedYear, entry: nil)
+    }
+    let context = try journal()
+    let target = try #require(selection())
+    let sample = try #require(UIImage(named: "AutoTraceSample"))
+    var pending = await TrialTraceRequest.prepare(image: sample, target: target, detail: .default)
+    let row = provider.gridItemOnAppear(today: now, preparedTrace: pending)
+    #expect(row?.id == provider.getItemId(for: yesterday))
+    let request = try #require(TrialTraceRequest.consume(&pending, active: true, target: selection(), in: context))
+    #expect(request.target.date == .from(yesterday))
+    #expect(provider.gridItemOnAppear(today: now, preparedTrace: nil)?.id == provider.getItemId(for: now))
+    pending = request
+    _ = provider.gridItemOnAppear(today: now, preparedTrace: pending)
+    #expect(TrialTraceRequest.consume(&pending, active: true, target: selection(), in: context) == nil)
+  }
+
+  @Test(arguments: [true, false], [true, false])
+  func moveReselectionYieldsToQueuedAndCompletedNavigation(moved: Bool, opensCanvas: Bool) throws {
+    let provider = AppDataProvider(selectedYear: Calendar.current.component(.year, from: now))
+    let source = now.addingTimeInterval(-day)
+    let target = now.addingTimeInterval(-2 * day)
+    let fallback = moved ? target : source
+    provider.selectDate(source)
+    provider.clearSelection()
+    var navigation = CalendarNavigation(date: now, opensCanvas: opensCanvas)
+    #expect(provider.selectAfterMove(fallback, navigation: navigation, canvasOpen: false) == nil)
+    navigation.didDismiss(for: navigation.id)
+    #expect(provider.selectAfterMove(fallback, navigation: navigation, canvasOpen: false) == nil)
+    #expect(provider.selectedDateItem == nil)
+    let request = try #require(navigation.destination(canvasOpen: false))
+    provider.selectDate(request.date)
+    #expect(provider.selectAfterMove(fallback, navigation: nil, canvasOpen: request.opensCanvas) == nil)
+    #expect(provider.selectedDateItem?.id == provider.getItemId(for: now))
+    provider.clearSelection()
+    #expect(provider.selectAfterMove(fallback, navigation: nil, canvasOpen: true) == nil)
+    #expect(provider.selectAfterMove(fallback, navigation: nil, canvasOpen: false)?.id == provider.getItemId(for: fallback))
+  }
+
+  @Test(arguments: [true, false])
+  func limitOriginConfirmsLocalDismissalAndOptionalClaim(claimBeforeOrigin: Bool) throws {
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let cohort = TrialOfferManager.firstSessionKey
+    defaults.set(true, forKey: cohort)
+    TrialOfferManager.reconcileCohort(defaults: defaults, remote: ["trial_offer_autopresented": true], now: now)
+    let owner = UUID()
+    let coordinator = LaunchModalCoordinator()
+    #expect(coordinator.take(.trialClaim(owner)))
+    #expect(coordinator.registerClaim(.banner, presenter: owner))
+    coordinator.userDeclinedClaim(presenter: owner)
+    let offer = try #require(coordinator.dismissClaim(presenter: owner))
+    #expect(offer.startsCountdown(in: .offerAvailable))
+    let end = now.addingTimeInterval(TrialOfferManager.claimWindowDuration)
+    #expect(!TrialOfferManager.recordClaimWindow(end, defaults: defaults))
+    let claimed = now.addingTimeInterval(60)
+    if claimBeforeOrigin {
+      #expect(!TrialOfferManager.recordClaimOrigin(claimed, defaults: defaults))
+      defaults.set(claimed, forKey: "claimed_trial_start_date")
+    }
+    TrialOfferManager.reconcileCohort(defaults: defaults, remote: ["trial_claim_window_end": end])
+    #expect(!defaults.bool(forKey: cohort))
+    #expect(defaults.object(forKey: "first_session_window_end") == nil)
+    #expect(defaults.object(forKey: "trial_claim_window_end") as? Date == now.addingTimeInterval(72 * 3600))
+    TrialOfferManager.reconcileCohort(defaults: defaults, remote: ["first_session_limit_shown": true])
+    #expect(defaults.bool(forKey: cohort))
+    #expect(defaults.object(forKey: "first_session_window_end") as? Date == end)
+    #expect(defaults.object(forKey: "trial_claim_window_end") as? Date == end)
+    #expect(TrialOfferManager.canSuggestTrace(phase: .trialActive, defaults: defaults) == claimBeforeOrigin)
+  }
+
+  @Test(arguments: [true, false])
+  func earlierWindowOrExcludedInstallCannotInheritLocalWindowOrigin(earlier: Bool) throws {
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let cohort = TrialOfferManager.firstSessionKey
+    defaults.set(true, forKey: cohort)
+    TrialOfferManager.reconcileCohort(defaults: defaults, remote: ["trial_offer_autopresented": true])
+    let localEnd = now.addingTimeInterval(3 * day)
+    #expect(!TrialOfferManager.recordClaimWindow(localEnd, defaults: defaults))
+    let remote: [String: Any] = earlier ? ["trial_claim_window_end": now] : [cohort: false]
+    TrialOfferManager.reconcileCohort(defaults: defaults, remote: remote)
+    TrialOfferManager.reconcileCohort(defaults: defaults, remote: ["first_session_limit_shown": true])
+    #expect(!defaults.bool(forKey: cohort))
+    #expect(defaults.object(forKey: "trial_claim_window_end") as? Date == (earlier ? now : localEnd))
+    #expect(defaults.object(forKey: "first_session_window_end") == nil)
+  }
 }
