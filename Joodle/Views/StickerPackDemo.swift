@@ -2,57 +2,58 @@ import SwiftUI
 
 @MainActor
 final class StickerPackSamples {
-  let free = StickerContents()
-  let pro = StickerContents()
+  private static let catalog: [StickerPiece] = {
+    guard let image = UIImage(named: "StickerPackSamples")?.cgImage else { return [] }
+    let finishes: [StickerFinish] = [.outline, .outline, .shiny, .puffy, .comic]
+    let side = image.width / finishes.count
+    return (0..<20).compactMap { index in
+      let finish = finishes[index % finishes.count]
+      let rect = CGRect(x: index % finishes.count * side, y: index / finishes.count * side,
+                        width: side, height: side)
+      guard let poster = StickerPoster(finish: finish, frameCount: 1, frameAt: { _ in image.cropping(to: rect) })
+      else { return nil }
+      return StickerPiece(sticker: SavedSticker(finish: finish, number: index + 1), modified: nil,
+                          poster: poster, footprint: StickerFootprint())
+    }
+  }()
+
+  lazy var free = Self.pouch(count: StickerPages.capacity)
+  lazy var pro = Self.pouch(count: 20)
   var needsEntrance = true
   private var lastDrop: ContinuousClock.Instant?
+  private var fallTime: TimeInterval = 0
 
-  func prepare(reduceMotion: Bool) async throws {
-    if pro.posters.isEmpty {
-      let pieces = try await Self.render()
-      try Task.checkCancellation()
-      free.replace(Array(pieces.prefix(StickerPages.capacity)), reduceMotion: true)
-      pro.replace(pieces, reduceMotion: true)
-    }
-
-    if reduceMotion {
-      for contents in [free, pro] {
-        contents.simulation = StickerSimulation()
-        contents.replace(contents.posters, reduceMotion: true)
-      }
-      lastDrop = nil
-    } else if needsEntrance && lastDrop.map({ $0.duration(to: .now) > .seconds(2) }) != false {
-      free.simulation.dropSamples()
-      pro.simulation.dropSamples()
-      lastDrop = .now
-    }
-    needsEntrance = reduceMotion
+  private static func pouch(count: Int) -> StickerContents {
+    let contents = StickerContents()
+    contents.replace(Array(catalog.prefix(count)))
+    contents.simulation.arrangeSamples(settled: false)
+    return contents
   }
 
-  @concurrent
-  private static func render() async throws -> [StickerPiece] {
-    let drawings = [3, 7, 84, 45, 56, 24, 15, 55, 19, 34]
-    let inks: [UIColor] = [.systemIndigo, .systemGreen, .systemPink, .systemBlue, .systemPurple]
-    let finishes: [StickerFinish] = [.outline, .outline, .shiny, .puffy, .comic]
-    let art = try drawings.enumerated().map { index, drawing in
-      try Task.checkCancellation()
-      guard CAROUSEL_DOODLES.indices.contains(drawing) else { throw CocoaError(.fileReadCorruptFile) }
-      let doodle = CAROUSEL_DOODLES[drawing]
-      let strokes = doodle.paths.map {
-        PathData(points: $0.points, isDot: $0.isDot)
-      }
-      let finish = finishes[index % finishes.count]
-      let image = try StickerRenderer.frame(
-        paths: strokes.map { ($0.makePath().cgPath, $0.isDot || $0.points.count == 1) },
-        inkColor: inks[index % inks.count], drawingBounds: doodle.bounds, finish: finish)
-      guard let poster = StickerPoster(finish: finish, frameCount: 1, frameAt: { _ in image.cgImage })
-      else { throw CocoaError(.fileReadCorruptFile) }
-      return (finish, poster, StickerFootprint(image: image.cgImage, strokeCount: strokes.count))
+  func prepare(reduceMotion: Bool, now: ContinuousClock.Instant = .now) {
+    guard reduceMotion || needsEntrance else { return }
+    needsEntrance = reduceMotion
+    if !reduceMotion, let lastDrop, lastDrop.duration(to: now) < .seconds(2) { return }
+    for pouch in [free, pro] {
+      pouch.simulation = StickerSimulation()
+      pouch.replace(pouch.posters)
+      pouch.simulation.arrangeSamples(settled: reduceMotion)
     }
-    return (0..<20).map { index in
-      let (finish, poster, footprint) = art[index % art.count]
-      return StickerPiece(sticker: SavedSticker(finish: finish, number: index + 1), modified: nil,
-                          poster: poster, footprint: footprint)
+    fallTime = 0
+    lastDrop = reduceMotion ? nil : now
+  }
+
+  func advance(gravity: CGPoint, elapsed: TimeInterval) {
+    let fallDuration = 0.72
+    let previous = fallTime
+    fallTime += min(elapsed, 1 / 24)
+    let blend = min(1, max(0, (fallTime - fallDuration) / 0.25))
+    let force = CGPoint(x: gravity.x * blend, y: 1 + (gravity.y - 1) * blend)
+    for pouch in [free, pro] {
+      if previous < fallDuration && fallTime >= fallDuration {
+        pouch.simulation.supportSamples()
+      }
+      _ = pouch.simulation.advance(gravity: force, elapsed: elapsed)
     }
   }
 }
@@ -63,9 +64,8 @@ struct StickerPackDemo: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var light = CGPoint.zero
   @State private var gravity = CGPoint(x: 0, y: 1)
-  @State private var ready = false
 
-  private var moving: Bool { active && ready && !reduceMotion }
+  private var moving: Bool { active && !reduceMotion }
 
   private var simulating: Bool {
     moving && (!samples.free.simulation.isResting(gravity: gravity) ||
@@ -80,15 +80,6 @@ struct StickerPackDemo: View {
     .frame(maxWidth: 342)
     .padding(.bottom, 38)
     .allowsHitTesting(false)
-    .task(id: active ? reduceMotion : nil) {
-      guard active else { return }
-      do {
-        try await samples.prepare(reduceMotion: reduceMotion)
-        ready = true
-      } catch {
-        ready = false
-      }
-    }
     .overlay {
       if moving {
         PouchLight(light: $light, onGravity: { gravity = $0 })
@@ -108,8 +99,7 @@ struct StickerPackDemo: View {
         try? await Task.sleep(for: .milliseconds(16))
         guard !Task.isCancelled else { return }
         let now = CACurrentMediaTime()
-        _ = samples.free.simulation.advance(gravity: gravity, elapsed: now - last)
-        _ = samples.pro.simulation.advance(gravity: gravity, elapsed: now - last)
+        samples.advance(gravity: gravity, elapsed: now - last)
         last = now
       }
     }
@@ -120,6 +110,7 @@ struct StickerPackDemo: View {
       DemoBadge(isPro: pro)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(pro ? Text("Pro") : Text("Free"))
+        .accessibilityValue(pro ? Text("Unlimited") : Text(StickerPages.capacity, format: .number))
       StickerPouch(open: false, moving: false, interactive: false, contents: contents)
         .overlay { PouchLip(separation: 0, front: true, light: moving ? light : .zero) }
         .aspectRatio(StickerFootprint.pouchAspect, contentMode: .fit)

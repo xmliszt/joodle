@@ -13,46 +13,91 @@ struct StickerPackDemoTests {
     #expect(Feature.stickers.next == .unlimited)
   }
 
-  @Test func bothPouchesDropFromTheSeamAndWakeOnTilt() async throws {
+  private func height(_ pouch: StickerContents) -> CGFloat {
+    let bodies = pouch.simulation.bodies
+    let top = bodies.map { $0.center.y + $0.bounds.low.y }.min() ?? 0
+    let bottom = bodies.map { $0.center.y + $0.bounds.high.y }.max() ?? 0
+    return bottom - top
+  }
+
+  private func advance(_ samples: StickerPackSamples, frames: Int, gravity: CGPoint) {
+    for _ in 0..<frames { samples.advance(gravity: gravity, elapsed: 1.0 / 60) }
+  }
+
+  @Test func firstFrameHasBothPouchesBeforeActivation() {
     let samples = StickerPackSamples()
-    try await samples.prepare(reduceMotion: false)
     #expect(samples.free.simulation.bodies.count == 6)
     #expect(samples.pro.simulation.bodies.count == 20)
-    let down = CGPoint(x: 0, y: 1)
     for pouch in [samples.free, samples.pro] {
       let initial = pouch.simulation.bodies
       #expect(initial.map(\.id) == pouch.posters.map(\.id))
       #expect(Set(initial.map(\.id)).count == initial.count)
       #expect(initial.allSatisfy { $0.center.y < 0.4 })
       #expect(Set(initial.map(\.velocity.y)).count > 2)
-      for _ in 0..<180 {
-        _ = pouch.simulation.advance(gravity: down, elapsed: 1.0 / 60)
-      }
-      #expect(pouch.simulation.isResting(gravity: down))
-      #expect(pouch.simulation.bodies.allSatisfy { $0.center.y == $0.limits.maxY })
-      #expect(pouch.simulation.bodies.map(\.angle) != initial.map(\.angle))
-      for _ in 0..<120 {
-        _ = pouch.simulation.advance(gravity: CGPoint(x: -0.7, y: -0.7), elapsed: 1.0 / 60)
-      }
-      #expect(pouch.simulation.bodies.allSatisfy { $0.center.x < 0.25 && $0.center.y < 0.4 })
     }
   }
 
-  @Test func interruptionPreservesPositionsAndReduceMotionReplacesTheDrop() async throws {
+  @Test func flatStartAndUprightSettleKeepProFull() {
+    for gravity in [CGPoint.zero, CGPoint(x: 0, y: 1)] {
+      let samples = StickerPackSamples()
+      samples.prepare(reduceMotion: false)
+      let initial = samples.pro.simulation.bodies
+      advance(samples, frames: 42, gravity: gravity)
+      #expect(samples.free.simulation.bodies.allSatisfy { $0.center.y > 0.6 })
+      #expect(samples.pro.simulation.bodies.map(\.angle) != initial.map(\.angle))
+      advance(samples, frames: 160, gravity: gravity)
+      #expect(samples.free.simulation.isResting(gravity: gravity))
+      #expect(samples.pro.simulation.isResting(gravity: gravity))
+      #expect(height(samples.pro) > 0.69)
+      #expect(height(samples.pro) > height(samples.free) + 0.23)
+    }
+  }
+
+  @Test func landscapeTiltDriftsAfterTheFallAndPreservesLayers() {
+    for orientation in [UIInterfaceOrientation.landscapeLeft, .landscapeRight] {
+      let samples = StickerPackSamples()
+      samples.prepare(reduceMotion: false)
+      let tilt = StickerTilt(x: 0.65, y: -0.7, z: -0.25).gravity(in: orientation)
+      advance(samples, frames: 42, gravity: tilt)
+      let upright = samples.pro.simulation.bodies
+      #expect(upright.contains { $0.center.y > 0.8 })
+      advance(samples, frames: 3, gravity: tilt)
+      for (before, after) in zip(upright, samples.pro.simulation.bodies) {
+        #expect(hypot(before.center.x - after.center.x, before.center.y - after.center.y) < 0.05)
+      }
+      advance(samples, frames: 150, gravity: tilt)
+      #expect(height(samples.pro) > height(samples.free) + 0.22)
+      for (before, after) in zip(upright, samples.pro.simulation.bodies) {
+        #expect((after.center.x - before.center.x) * tilt.x >= -0.01)
+      }
+      let reversed = CGPoint(x: -tilt.x, y: -tilt.y)
+      advance(samples, frames: 160, gravity: reversed)
+      #expect(height(samples.pro) > height(samples.free) + 0.22)
+      #expect(samples.pro.simulation.isResting(gravity: reversed))
+    }
+  }
+
+  @Test func interruptionPreservesPositionsAndNewVisitReplays() {
     let samples = StickerPackSamples()
-    try await samples.prepare(reduceMotion: false)
-    _ = samples.pro.simulation.advance(gravity: CGPoint(x: 0, y: 1), elapsed: 0.04)
+    let start = ContinuousClock.now
+    samples.prepare(reduceMotion: false, now: start)
+    let initial = samples.pro.simulation.bodies
+    advance(samples, frames: 15, gravity: .zero)
     let interrupted = samples.pro.simulation.bodies
-    try await samples.prepare(reduceMotion: false)
+    samples.prepare(reduceMotion: false, now: start + .seconds(3))
     #expect(samples.pro.simulation.bodies == interrupted)
     samples.needsEntrance = true
-    try await samples.prepare(reduceMotion: false)
+    samples.prepare(reduceMotion: false, now: start + .seconds(1))
     #expect(samples.pro.simulation.bodies == interrupted)
-    try await samples.prepare(reduceMotion: true)
+    samples.needsEntrance = true
+    samples.prepare(reduceMotion: false, now: start + .seconds(3))
+    #expect(samples.pro.simulation.bodies == initial)
+    samples.prepare(reduceMotion: true)
+    #expect(height(samples.pro) > height(samples.free) + 0.22)
     for pouch in [samples.free, samples.pro] {
-      let bodies = pouch.simulation.bodies
-      #expect(bodies.allSatisfy { $0.velocity == .zero && $0.angularVelocity == 0 })
-      #expect(bodies.contains { $0.center.y > 0.65 })
+      #expect(pouch.simulation.bodies.allSatisfy { $0.velocity == .zero && $0.angularVelocity == 0 })
     }
+    samples.prepare(reduceMotion: false)
+    #expect(samples.pro.simulation.bodies == initial)
   }
 }

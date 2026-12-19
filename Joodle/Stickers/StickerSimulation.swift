@@ -150,7 +150,12 @@ struct StickerSimulation {
     let balance: CGFloat
     var footprint: StickerFootprint
     var bounds: StickerFootprint.Bounds
-    var limits: CGRect { bounds.limits }
+    var sampleRegion: CGRect?
+
+    var limits: CGRect {
+      guard let sampleRegion else { return bounds.limits }
+      return bounds.limits.intersection(sampleRegion)
+    }
 
     func isSupported(under tilt: CGPoint) -> Bool {
       let walls = limits
@@ -252,17 +257,34 @@ struct StickerSimulation {
     }
   }
 
-  mutating func dropSamples() {
+  mutating func arrangeSamples(settled: Bool) {
     wake()
-    let count = bodies.count
+    let full = bodies.count > StickerPages.capacity
+    let columns = full ? 4 : 3
     for index in bodies.indices {
-      let limits = bodies[index].limits
-      let slot = (index * 7) % count
-      let x = limits.minX + limits.width * CGFloat(slot) / CGFloat(max(1, count - 1))
-      let offset = CGFloat(index * 3 % 7) / 6
-      bodies[index].center = CGPoint(x: x, y: limits.minY + offset * 0.14)
-      bodies[index].velocity = CGPoint(x: 0, y: 0.4 + offset)
-      bodies[index].angularVelocity = 0
+      var body = bodies[index]
+      let row = index / columns
+      let column = index % columns
+      let variation = CGFloat(index * 3 % 7) / 6
+      let stagger: CGFloat = row.isMultiple(of: 2) ? -0.019 : 0.019
+      let x = 0.5 + (CGFloat(column) - CGFloat(columns - 1) / 2) * (full ? 0.21 : 0.26) + stagger
+      let floor = 0.88 - CGFloat(row) * (full ? 0.13 : 0.16) - variation * 0.045
+      let travel: CGFloat = full ? 0.16 : 0.24
+      body.sampleRegion = CGRect(x: x - travel, y: 0, width: 2 * travel, height: floor)
+      let y = settled ? body.limits.maxY : min(body.limits.maxY, body.limits.minY + variation * 0.09)
+      body.center = CGPoint(x: x, y: y)
+      body.velocity = settled ? .zero : CGPoint(x: (variation - 0.5) * 0.18, y: 0.55 + variation)
+      bodies[index] = body
+    }
+  }
+
+  mutating func supportSamples() {
+    let travel: CGFloat = bodies.count > StickerPages.capacity ? 0.15 : 0.48
+    for index in bodies.indices {
+      guard var region = bodies[index].sampleRegion else { continue }
+      region.origin.y = region.maxY - travel
+      region.size.height = travel
+      bodies[index].sampleRegion = region
     }
   }
 

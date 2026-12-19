@@ -84,6 +84,7 @@ struct ProFeatureCarousel: View {
   @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
   @State private var selection: Feature
   @State private var visible = false
+  @State private var stickersReady = false
   @State private var samples = StickerPackSamples()
 
   private var showingStickers: Bool {
@@ -91,7 +92,7 @@ struct ProFeatureCarousel: View {
   }
 
   private var advancing: Feature? {
-    if voiceOver || (selection == .stickers && (!showingStickers || reduceMotion)) { return nil }
+    if voiceOver || (selection == .stickers && (!showingStickers || !stickersReady || reduceMotion)) { return nil }
     return selection
   }
 
@@ -122,6 +123,10 @@ struct ProFeatureCarousel: View {
     // never advances mid-animation or fights the user.
     .onChange(of: selection) {
       if selection != .stickers { samples.needsEntrance = true }
+    }
+    .onChange(of: showingStickers ? reduceMotion : nil, initial: true) { _, mode in
+      if let mode { samples.prepare(reduceMotion: mode) }
+      stickersReady = mode != nil
     }
     .task(id: advancing) {
       guard advancing != nil else { return }
@@ -168,7 +173,7 @@ struct ProFeatureCarousel: View {
     case .watermark: showcaseTile { WatermarkFreeDemo(isActive: feature == selection) }
     case .backdrop:  LivingBackdropDemo()
     case .stickers:
-      showcaseTile { StickerPackDemo(samples: samples, active: showingStickers) }
+      showcaseTile { StickerPackDemo(samples: samples, active: showingStickers && stickersReady) }
     }
   }
 
