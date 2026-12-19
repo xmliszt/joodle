@@ -689,13 +689,7 @@ struct JoodleApp: App {
       .sheet(item: $changelogEntry, onDismiss: {
         changelogEntry = nil
       }) { entry in
-        NavigationStack {
-          ChangelogDetailView(entry: entry)
-            .navigationTitle("What's New")
-            .navigationBarTitleDisplayMode(.large)
-        }
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
+        WhatsNewSheet(entry: entry)
       }
       .onChange(of: changelogEntry) { oldValue, newValue in
         // Mark as seen when changelog is dismissed (newValue is nil, oldValue was shown)

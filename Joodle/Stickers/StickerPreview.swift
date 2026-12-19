@@ -173,12 +173,8 @@ struct StickerPreview: View {
     animation.shouldAutoplay(visible: editing, reduceMotion: reduceMotion, scenePhase: scenePhase) ? animation.id : nil
   }
 
-  private var eligible: Bool {
-    if case .success = insertion.controls(animation).eligibility { return true }
-    return false
-  }
-
-  private var lampVisible: Bool { visible && eligible && animation.ready }
+  private var showsLever: Bool { insertion.controls(animation).showsLever }
+  private var lampVisible: Bool { visible && showsLever }
   private var canAdd: Bool { editing && !track.dragging && contents.canInsert && previews != nil }
 
   static func buttonFill(for theme: ThemeColor) -> Color { theme.color }
@@ -194,14 +190,18 @@ struct StickerPreview: View {
       let size = CGSize(width: proxy.size.width, height: max(0, proxy.size.height - windowControlsInset))
       let windowOrigin = proxy.frame(in: .global).offsetBy(dx: 0, dy: windowControlsInset).origin
       let tipVisible = tip.fits(available: size.height - 64, visits: visits)
+      let insets = EdgeInsets(top: proxy.safeAreaInsets.top + windowControlsInset, leading: 0,
+                              bottom: proxy.safeAreaInsets.bottom, trailing: 0)
       let layout = StickerEditorLayout(size: size, regular: horizontalSizeClass == .regular,
-                                       eligible: eligible, tip: tipVisible, windowOrigin: windowOrigin)
+                                       eligible: showsLever, tip: tipVisible, windowOrigin: windowOrigin,
+                                       padInsets: layoutContext.idiom == .pad ? insets : nil)
       let pouch = layout.pouch
       ZStack {
         header
           .disabled(insertion.addition != nil)
           .padding(.horizontal, 18)
           .position(x: size.width / 2, y: 28)
+          .zIndex(layout.vertical && layoutContext.idiom == .pad ? 1 : 0)
         if tipVisible {
           dragTip.position(x: size.width / 2, y: layout.tipY)
         }
@@ -219,6 +219,11 @@ struct StickerPreview: View {
             .font(.headline).multilineTextAlignment(.center)
             .lineLimit(2).minimumScaleFactor(0.6)
             .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            .background {
+              if animation.enabled && showsLever {
+                Capsule().fill(.background.opacity(0.88)).padding(.horizontal, -10).padding(.vertical, -4)
+              }
+            }
             .frame(width: layout.label.width, height: layout.label.height)
             .position(x: layout.label.midX, y: layout.label.midY)
             .accessibilityHidden(true)
@@ -242,7 +247,7 @@ struct StickerPreview: View {
           .rotationEffect(.degrees(StickerMouth.tilt))
           .position(x: pouch.midX, y: pouch.midY)
           .zIndex(1)
-        if eligible {
+        if showsLever {
           lever
             .id(layout.viewport)
             .frame(width: layout.arm.width, height: layout.arm.height)
@@ -252,7 +257,7 @@ struct StickerPreview: View {
       }
       .environment(\.layoutDirection, .leftToRight)
       .coordinateSpace(name: "pack")
-      .animation(reduceMotion ? nil : .smooth(duration: 0.26), value: eligible)
+      .animation(reduceMotion ? nil : .smooth(duration: 0.26), value: showsLever)
       .onChange(of: layout.viewport) { cancel() }
       .padding(.top, windowControlsInset)
     }
@@ -377,9 +382,15 @@ struct StickerPreview: View {
       }
   }
 
-  private func card(_ option: StickerFinish, previews: StickerPreviews, side: CGFloat) -> some View {
+  private func previewEdge(for option: StickerFinish) -> Color {
+    guard option == .original else { return .clear }
     let backing = Self.foreground(for: Color(uiColor: source.ink).resolve(in: environment))
-    let outline = option == .original && backing == (environment.colorScheme == .light ? Color.black : Color.white)
+    let dark = environment.colorScheme == .dark || (animation.enabled && showsLever)
+    return backing == (dark ? Color.white : Color.black) ? backing : .clear
+  }
+
+  private func card(_ option: StickerFinish, previews: StickerPreviews, side: CGFloat) -> some View {
+    let edge = previewEdge(for: option)
     return Group {
       if option == finish, playbackID != nil, let frame {
         Image(uiImage: frame).resizable().scaledToFit()
@@ -392,8 +403,8 @@ struct StickerPreview: View {
     .frame(width: side, height: side)
     .rotationEffect(.degrees(-5))
     .shadow(color: .black.opacity(0.26), radius: 5, y: 5)
-    .shadow(color: outline ? backing : .clear, radius: 1.2)
-    .shadow(color: outline ? backing.opacity(0.7) : .clear, radius: 2)
+    .shadow(color: edge, radius: 1.2)
+    .shadow(color: edge.opacity(0.7), radius: 2)
     .opacity(option != finish || insertion.phase == .editing ? 1 : 0.25)
     .accessibilityHidden(true)
   }
@@ -407,14 +418,31 @@ struct StickerPreview: View {
     let center = max(44, length - edge * 2)
     let mouth = StickerMouth(frame: layout.pouch)
     return ZStack {
-      ForEach(Array(StickerFinish.allCases.enumerated()), id: \.element) { index, option in
-        let distance = StickerCarousel.distance(index, from: track.position)
-        let offset = distance * layout.stride * sign
-        card(option, previews: previews, side: layout.side)
-          .scaleEffect(1 - min(abs(distance), 1) * 0.37)
-          .offset(x: vertical ? 0 : offset, y: vertical ? offset : 0)
-          .allowsHitTesting(false)
+      ZStack {
+        ForEach(Array(StickerFinish.allCases.enumerated()), id: \.element) { index, option in
+          let distance = StickerCarousel.distance(index, from: track.position)
+          let offset = distance * layout.stride * sign
+          card(option, previews: previews, side: layout.side)
+            .scaleEffect(1 - min(abs(distance), 1) * (1 - StickerEditorLayout.neighborScale))
+            .offset(x: vertical ? 0 : offset, y: vertical ? offset : 0)
+        }
       }
+      .frame(width: size.width, height: size.height)
+      .mask {
+        if vertical && layoutContext.idiom != .pad {
+          let fade = min(52, edge * 0.5)
+          VStack(spacing: 0) {
+            LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+              .frame(height: fade)
+            Rectangle()
+            LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+              .frame(height: fade)
+          }
+        } else {
+          Rectangle()
+        }
+      }
+      .allowsHitTesting(false)
       Color.clear
         .frame(width: vertical ? size.width : center, height: vertical ? center : size.height)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("pack")) } action: { origin = $0 }
@@ -492,7 +520,7 @@ struct StickerPreview: View {
       guard editing, !track.dragging, animation.id == id else { return }
       insertion = StickerInsertion()
       animation.enabled = value
-    }), lamp: lamp, moving: editing && !track.dragging)
+    }), lamp: lamp, moving: editing && !track.dragging && animation.eligibility != nil)
     .id(animation.id)
   }
 
@@ -530,9 +558,12 @@ struct StickerPreview: View {
     case .inserting: mouth.position(StickerSimulation.deposit)
     }
     let side = open ? pouch.width * contents.incomingWidth : side
+    let edge = previewEdge(for: finish)
     return Image(uiImage: image).resizable().scaledToFit()
       .frame(width: side, height: side)
       .shadow(color: .black.opacity(0.3), radius: open ? 3 : 8, y: open ? 3 : 7)
+      .shadow(color: edge, radius: 1.2)
+      .shadow(color: edge.opacity(0.7), radius: 2)
       .rotationEffect(.degrees(open ? StickerMouth.tilt + StickerSimulation.depositAngle : 7))
       .position(point)
       .opacity(insertion.phase == .editing ? 0 : 1)
@@ -556,7 +587,6 @@ struct StickerPreview: View {
   private func save(_ request: StickerAnimationPreview, trigger: StickerInsertion.Trigger = .add) {
     guard active, !track.dragging, request.id == animation.id, let previews,
           let image = previews.images[request.finish] else { return }
-    let snapshot = insertion.selection ?? request
     if case .add = trigger, !contents.canInsert { return }
     let loaded = contents.status == .loaded
     var next = insertion
@@ -565,7 +595,6 @@ struct StickerPreview: View {
               onLimit: { paywall = PaywallActions() })
     if let saved = next.addition {
       contents.didSave(loaded: loaded)
-      animation.enabled = snapshot.ready
       if reduceMotion || !loaded {
         drag = nil
         insertion = next
@@ -587,7 +616,6 @@ struct StickerPreview: View {
       drag = nil
     }
     if insertion.failed {
-      if let selection = insertion.selection { animation.enabled = selection.ready }
       UIAccessibility.post(notification: .announcement, argument: String(localized: "Couldn’t add sticker."))
     }
   }
@@ -668,7 +696,18 @@ struct StickerAnimationPreview {
   private(set) var id = UUID()
   private(set) var finish: StickerFinish
   var enabled: Bool
-  private(set) var eligibility: Eligibility?
+  private(set) var showsLever = false
+  private(set) var eligibility: Eligibility? {
+    didSet {
+      switch eligibility {
+      case .success: showsLever = true
+      case .failure:
+        showsLever = false
+        enabled = false
+      case nil: break
+      }
+    }
+  }
   private var cache: [StickerFinish: Eligibility] = [:]
 
   init(finish: StickerFinish = .original, enabled: Bool = false) {
@@ -681,7 +720,6 @@ struct StickerAnimationPreview {
     id = UUID()
     finish = option
     eligibility = cache[finish]
-    if case .failure = eligibility { enabled = false }
   }
 
   func check(_ drawing: StickerRenderer.Drawing?) async -> Eligibility {
@@ -700,7 +738,6 @@ struct StickerAnimationPreview {
   mutating func complete(_ result: Eligibility, for request: UUID) {
     guard !Task.isCancelled, request == id, eligibility == nil else { return }
     if case .success(let animation) = result, animation.finish != finish { return }
-    if case .failure = result { enabled = false }
     eligibility = result
     if case .failure(.encoding) = result { return }
     cache[finish] = result

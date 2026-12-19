@@ -45,7 +45,8 @@ float3 chrome(float3 normal, float2 tilt, float2 lamp, float spread) {
     float band = 1.0 - smoothstep(0.0, 0.25, abs(reflected.x - light.x));
     float3 metal = steel(normal, view, light, float3(0.64, 0.67, 0.71), 14) + 0.44 * band;
     if (lamp.x == 0) return metal;
-    return metal + 1.04 * marquee::glints(reflected, tilt, spread, lamp).rgb;
+    float4 lightField = marquee::glints(reflected, tilt, spread * 0.86, lamp);
+    return metal * (1 - 0.6 * lightField.a) + 2.25 * lightField.rgb;
 }
 
 half4 edge(float3 color, float distance) {
@@ -69,7 +70,7 @@ half4 stickerPlate(float2 position, float2 size, float2 tilt, float2 lamp) {
     metal *= 0.13 + 0.87 * smoothstep(0.0, 1.6, slot);
     float groove = 1 - smoothstep(0.0, 1.0, abs(slot + 1.2));
     float3 lip = normalize(float3(sign(p.x) * 0.48, p.y / h * 0.32, 1));
-    metal += groove * (0.18 + 0.35 * marquee::glints(reflect(float3(0, 0, -1), lip), tilt, 0.51, lamp).rgb);
+    metal += groove * (0.18 + 1.15 * marquee::glints(reflect(float3(0, 0, -1), lip), tilt, 0.51, lamp).rgb);
     float2 bolt = float2(p.x, abs(p.y) - h + 10);
     if (length(bolt) < 4.6) metal = screw(bolt, light, sign(p.y) * 0.68);
     return edge(metal, rim);
@@ -131,5 +132,7 @@ half4 stickerHandle(float2 position, float2 size, float grip, float depth, float
 [[ stitchable ]]
 half4 stickerSpill(float2 position, float2 size, float2 lamp) {
     float2 ray = (position / size - 0.5) * 1.5;
-    return half4(marquee::field(ray, 0.42, lamp) * 0.23);
+    float4 glow = marquee::field(ray, 0.39, lamp) * 0.76;
+    float4 backdrop = float4(0.045, 0.065, 0.14, 1) * (0.82 * lamp.x);
+    return half4(glow + backdrop * (1 - glow.a));
 }

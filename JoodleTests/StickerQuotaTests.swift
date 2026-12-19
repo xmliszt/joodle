@@ -959,6 +959,32 @@ struct StickerQuotaTests {
     }
   }
 
+  @Test(arguments: [false, true])
+  func pendingAddSavesOneStillAndKeepsPowerUntilEligibilityResolves(eligible: Bool) async throws {
+    try await withCollection { store, preferences, image in
+      var draft = StickerAnimationPreview(enabled: true)
+      draft.complete(.success(StickerAnimation(finish: .original, strokeCount: 2, frameCount: 2, png: Data())), for: draft.id)
+      draft.select(.outline)
+      var insertion = StickerInsertion()
+      for _ in 0..<2 {
+        insertion.save(draft, image: image, store: { store }, preferences: preferences, announce: { _ in })
+      }
+      let completed = insertion.finish()
+      let saved = try #require(completed)
+      #expect(try store.stickers().count == 6)
+      #expect(saved.finish == .outline)
+      #expect(try Data(contentsOf: store.url(for: saved)) == image.pngData())
+      #expect(insertion.controls(draft).enabled)
+      #expect(!draft.ready)
+      let result = StickerAnimation(finish: .outline, strokeCount: 2, frameCount: 2, png: Data())
+      draft.complete(eligible ? .success(result) : .failure(.tooComplex), for: draft.id)
+      #expect(draft.enabled == eligible)
+      #expect(draft.ready == eligible)
+      let repeated = insertion.finish()
+      #expect(repeated == nil)
+    }
+  }
+
   @Test func acceptedFormatStaysFrozenButRetryUsesVisibleAnimatedSelection() async throws {
     let paths = [0, 300, 150].map { y in
       PathData(points: [CGPoint(x: 0, y: y), CGPoint(x: 300, y: y)])

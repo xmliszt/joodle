@@ -27,8 +27,8 @@ struct ChangelogEntry: Identifiable, Hashable {
     /// Release date
     let date: Date
 
-    /// Remote image URLs displayed below the header. May contain 0, 1, or many entries.
     let headerImageURLs: [URL]
+    let media: [ChangelogMedia]?
 
     /// Markdown formatted changelog content
     let markdownContent: String
@@ -41,11 +41,14 @@ struct ChangelogEntry: Identifiable, Hashable {
     }
 
     /// Formatted header line: "DECEMBER 25, 2025 · VERSION 1.0"
-    var displayHeader: String {
+    func displayHeader(locale: Locale) -> String {
         let dateFormatter = DateFormatter()
+        dateFormatter.locale = locale
         dateFormatter.setLocalizedDateFormatFromTemplate("yMMMMd")
-        let dateString = dateFormatter.string(from: date).uppercased()
-        return "\(dateString) · VERSION \(displayVersion)"
+        let dateString = dateFormatter.string(from: date).uppercased(with: locale)
+        var version: LocalizedStringResource = "VERSION \(displayVersion)"
+        version.locale = locale
+        return "\(dateString) · \(String(localized: version))"
     }
 
     init(
@@ -55,6 +58,7 @@ struct ChangelogEntry: Identifiable, Hashable {
         build: Int? = nil,
         date: Date,
         headerImageURLs: [URL] = [],
+        media: [ChangelogMedia]? = nil,
         markdownContent: String
     ) {
         self.id = version
@@ -64,6 +68,7 @@ struct ChangelogEntry: Identifiable, Hashable {
         self.build = build
         self.date = date
         self.headerImageURLs = headerImageURLs
+        self.media = media
         self.markdownContent = markdownContent
     }
 }

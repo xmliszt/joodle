@@ -4,6 +4,32 @@ import Testing
 
 @MainActor
 struct StickerLeverTests {
+  @Test(arguments: [false, true], [false, true])
+  func leverKeepsItsSeatUntilTheNewFinishResolves(previous: Bool, next: Bool) {
+    func result(_ finish: StickerFinish, _ eligible: Bool) -> StickerAnimationPreview.Eligibility {
+      eligible ? .success(StickerAnimation(finish: finish, strokeCount: 2, frameCount: 12, png: Data())) : .failure(.tooComplex)
+    }
+    var preview = StickerAnimationPreview()
+    let first = preview.id
+    preview.complete(result(.original, previous), for: first)
+    preview.enabled = previous
+    preview.select(.outline)
+    preview.complete(result(.original, !previous), for: first)
+    #expect(preview.showsLever == previous)
+    #expect(preview.enabled == previous)
+    #expect(preview.selected == nil)
+    #expect(preview.addHint == "Adds a still sticker")
+    #expect(!preview.shouldAutoplay(visible: true, reduceMotion: false, scenePhase: .active))
+    preview.complete(result(.outline, next), for: preview.id)
+    #expect(preview.showsLever == next)
+    #expect(preview.ready == (previous && next))
+    #expect(!preview.shouldAutoplay(visible: true, reduceMotion: true, scenePhase: .active))
+    preview.select(.original)
+    #expect(preview.showsLever == previous)
+    preview.select(.outline)
+    #expect(preview.showsLever == next)
+  }
+
   @Test func lampHoldsSteadyWithReducedMotionAndCancelsWarmUp() async {
     let lamp = StickerLamp()
     await lamp.illuminate(powered: true, reduceMotion: true)

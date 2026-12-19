@@ -25,11 +25,14 @@ final class ChangelogManager: ObservableObject {
 
     // MARK: - Private Properties
 
-    private let defaults = UserDefaults.standard
+    private let defaults: UserDefaults
     private let lastSeenVersionKey = "changelog_last_seen_version"
-    private let remoteService = RemoteChangelogService.shared
+    private let remoteService: RemoteChangelogService
 
-    private init() {}
+    init(defaults: UserDefaults = .standard, remoteService: RemoteChangelogService = .shared) {
+        self.defaults = defaults
+        self.remoteService = remoteService
+    }
 
     // MARK: - User Defaults
 
@@ -93,6 +96,10 @@ final class ChangelogManager: ObservableObject {
     func fetchChangelogForVersion(_ version: String) async -> ChangelogEntry? {
         // Try remote first
         do {
+            if let preview = remoteService.internalEntry, VersionComparator.isSameRelease(preview.version, version) {
+                return try await remoteService.fetchArticle(for: preview)
+            }
+
             // Fetch index to get metadata
             let index = try await remoteService.fetchChangelogIndex()
 
@@ -105,11 +112,7 @@ final class ChangelogManager: ObservableObject {
 
             // Fetch full markdown content, keyed by the index's own version so the
             // request works whether or not the server still carries a build number
-            let markdown = try await remoteService.fetchChangelogDetail(version: indexEntry.version)
-
-            if let entry = await remoteService.convertToChangelogEntry(indexEntry, markdown: markdown) {
-                return entry
-            }
+            return try await remoteService.fetchArticle(for: indexEntry)
         } catch {
             print("   ⚠️ Failed to fetch remote changelog: \(error.localizedDescription)")
         }

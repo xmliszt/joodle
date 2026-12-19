@@ -161,7 +161,86 @@
         }
       }
     },
-    "Save 6 stickers with Free or unlimited stickers with Pro." : {},
+    "The changelog is empty or unreadable." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le journal des modifications est vide ou illisible."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新履歴が空か、読み取れません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "변경 내역이 비어 있거나 읽을 수 없습니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Değişiklik günlüğü boş veya okunamıyor."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新日志为空或无法读取。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新日誌是空的或無法讀取。"
+          }
+        }
+      }
+    },
+    "Save 6 stickers with Free or unlimited stickers with Pro." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enregistrez jusqu’à 6 autocollants avec la version gratuite, et autant que vous voulez avec Pro."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無料版ではステッカーを6枚まで、Proでは無制限に保存できます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "무료 버전에서는 스티커를 최대 6개까지, Pro에서는 무제한으로 저장할 수 있어요."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ücretsiz sürümde en fazla 6, Pro ile sınırsız sayıda çıkartma kaydedin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "免费版最多可保存 6 张贴纸，Pro 版不限数量。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "免費版最多可儲存 6 張貼圖，Pro 版不限數量。"
+          }
+        }
+      }
+    },
     "" : {
       "shouldTranslate" : false
     },

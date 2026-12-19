@@ -37,12 +37,8 @@ half4 stickerPlastic(float2 position, texture2d<half> film, float2 size,
 
     half4 base = film.sample(filmSampler, uv);
     if (!front) return base;
-    constexpr float ignitionBlend = 0.5;
-    half4 neutral = 0;
-    if (lamp.x < ignitionBlend) {
-        neutral = neutralFilm(film, uv, base, tilt);
-        if (lamp.x <= 0) return neutral;
-    }
+    half4 neutral = neutralFilm(film, uv, base, tilt);
+    if (lamp.x <= 0) return neutral;
 
     float2 step = max(1.0 / float2(film.get_width(), film.get_height()), 0.94 / float2(size.x, size.y - top));
     float2 dx(step.x, 0);
@@ -59,13 +55,9 @@ half4 stickerPlastic(float2 position, texture2d<half> film, float2 size,
                                  nw + ne - sw - se + 2 * (north - south));
     float height = (4 * abs(float(2 * base.r - base.a)) + abs(west) + abs(east) + abs(north) + abs(south)) / 8;
     float fold = smoothstep(0.065, 0.35, max(1.65 * length(slope), height));
-    float2 normal = normalize(float3(slope, 0.54)).xy + (uv - 0.5) * 1.25;
-    float2 reflection = normal - tilt * 1.24;
-    half4 ambient = ambientFilm(base, reflection, fold, 0.16);
-    if (lamp.x < ignitionBlend) ambient = mix(neutral, ambient, half(smoothstep(0.0, ignitionBlend, lamp.x)));
-
     float3 face = normalize(float3(slope * 1.38 + (uv - 0.5) * 0.42, 1));
     float3 ray = reflect(float3(0, 0, -1), face);
-    float4 sheen = marquee::glints(ray, tilt, 0.46, lamp) * (fold * 0.53);
-    return half4(sheen + float4(ambient) * (1 - sheen.a));
+    float4 sheen = marquee::glints(ray, tilt, 0.40, lamp) * (fold * 1.15);
+    float3 lit = float3(neutral.rgb) * (1 - sheen.a) + sheen.rgb * float(neutral.a);
+    return half4(half3(lit), neutral.a);
 }

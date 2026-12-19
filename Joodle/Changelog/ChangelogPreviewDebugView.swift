@@ -18,6 +18,7 @@ struct ChangelogPreviewDebugView: View {
 
     /// Version currently being fetched for preview (drives the row spinner).
     @State private var loadingVersion: String?
+    @State private var previewFailed = false
 
     var body: some View {
         List {
@@ -32,7 +33,7 @@ struct ChangelogPreviewDebugView: View {
             Section {
                 ForEach(viewModel.changelogIndex) { entry in
                     Button {
-                        previewChangelog(for: entry.version)
+                        previewChangelog(for: entry)
                     } label: {
                         versionRow(for: entry)
                     }
@@ -49,7 +50,7 @@ struct ChangelogPreviewDebugView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
-                    Task { await viewModel.clearCacheAndRefresh() }
+                    Task { await viewModel.fetchChangelogIndex(forceRefresh: true) }
                 } label: {
                     Image(systemName: "arrow.clockwise")
                 }
@@ -59,14 +60,13 @@ struct ChangelogPreviewDebugView: View {
         .task {
             await viewModel.fetchChangelogIndex()
         }
+        .alert("Failed to Load", isPresented: $previewFailed) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Could not load changelog content.")
+        }
         .sheet(item: $previewEntry) { entry in
-            NavigationStack {
-                ChangelogDetailView(entry: entry)
-                    .navigationTitle("What's New")
-                    .navigationBarTitleDisplayMode(.large)
-            }
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
+            WhatsNewSheet(entry: entry)
         }
     }
 
@@ -93,12 +93,15 @@ struct ChangelogPreviewDebugView: View {
 
     /// Fetch the full changelog for the version (bypassing caches) and present
     /// it in the bottom sheet once loaded.
-    private func previewChangelog(for version: String) {
-        loadingVersion = version
+    private func previewChangelog(for row: ChangelogIndexEntry) {
+        loadingVersion = row.version
         Task {
-            let entry = await viewModel.fetchChangelogDetail(for: version, forceRefresh: true)
-            loadingVersion = nil
-            previewEntry = entry
+            defer { loadingVersion = nil }
+            do {
+                previewEntry = try await viewModel.fetchLivePreview(for: row.version)
+            } catch {
+                previewFailed = true
+            }
         }
     }
 }
