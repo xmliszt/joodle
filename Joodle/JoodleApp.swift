@@ -201,7 +201,7 @@ struct JoodleApp: App {
   @State private var colorScheme: ColorScheme? = UserPreferences.shared.preferredColorScheme
   @State private var accentColor: ThemeColor = UserPreferences.shared.accentColor
   @StateObject private var chrome = AppChrome.shared
-  @State private var selectedDateFromWidget: Date?
+  @State private var calendarNavigation: CalendarNavigation?
   @State private var showPaywallFromWidget = false
   @State private var showLimitedTimeOffer = false
   @State private var showLaunchScreen = true
@@ -536,7 +536,7 @@ struct JoodleApp: App {
           // the stack proposes the full size back with no clipping.
           GeometryReader { navProxy in
           NavigationStack {
-            ContentView(selectedDateFromWidget: $selectedDateFromWidget,
+            ContentView(calendarNavigation: $calendarNavigation,
                         setupPresented: showPendingRestartAlert || remoteAlertService.currentAlert != nil)
               .frame(width: navProxy.size.width, height: navProxy.size.height)
               .environment(\.userPreferences, UserPreferences.shared)
@@ -546,6 +546,9 @@ struct JoodleApp: App {
               .preferredColorScheme(colorScheme)
               .font(.appFont(size: 17))
               .onAppear {
+                if let request = ShortcutActionState.pending {
+                  NavigationHelper.navigate(request, selection: $calendarNavigation)
+                }
                 // Only setup observers once to prevent duplicate notifications
                 if !hasSetupObservers {
                   setupColorSchemeObserver()
@@ -572,7 +575,12 @@ struct JoodleApp: App {
                   AnalyticsManager.shared.track(.navigatedFromShortcut)
                 }
 
-                NavigationHelper.navigateToDate(date, selectedDateBinding: $selectedDateFromWidget)
+                if let request = notification.object as? CalendarNavigation {
+                  guard request.id == ShortcutActionState.pending?.id else { return }
+                  NavigationHelper.navigate(request, selection: $calendarNavigation)
+                } else {
+                  NavigationHelper.navigate(CalendarNavigation(date: date), selection: $calendarNavigation)
+                }
               }
               .onReceive(NotificationCenter.default.publisher(for: .dismissToRootAndNavigate)) { _ in
                 // Dismiss any presented sheets (e.g., paywall from Settings)
@@ -800,10 +808,7 @@ struct JoodleApp: App {
     // driving simulators whose touch input tooling can't reach the UI
     // (the iPhone Duo's two displays, at the time of writing).
     if url.host == "debug", url.path == "/open-canvas" {
-      NotificationCenter.default.post(name: .navigateToDateFromShortcut, object: nil, userInfo: ["date": Date()])
-      DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-        NotificationCenter.default.post(name: .openDrawingCanvasFromShortcut, object: nil)
-      }
+      ShortcutActionState.navigateAndOpenCanvas(date: Date())
       return
     }
     if url.host == "debug", url.path == "/note-prompt" {
@@ -819,10 +824,7 @@ struct JoodleApp: App {
       return
     }
     if url.host == "debug", url.path == "/reference-photo" {
-      NotificationCenter.default.post(name: .navigateToDateFromShortcut, object: nil, userInfo: ["date": Date()])
-      DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-        NotificationCenter.default.post(name: .openDrawingCanvasFromShortcut, object: nil)
-      }
+      ShortcutActionState.navigateAndOpenCanvas(date: Date())
       DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) {
         NotificationCenter.default.post(name: .loadReferencePhotoFromDebug, object: nil)
       }
@@ -861,13 +863,13 @@ struct JoodleApp: App {
         // Try parsing as dateString (yyyy-MM-dd) first
         if let calendarDate = CalendarDate(dateString: identifier) {
           AnalyticsManager.shared.trackNavigatedFromWidget(widgetType: "date")
-          NavigationHelper.navigateToDate(calendarDate.displayDate, selectedDateBinding: $selectedDateFromWidget)
+          NavigationHelper.navigate(CalendarNavigation(date: calendarDate.displayDate), selection: $calendarNavigation)
         }
         // Fall back to legacy timestamp format
         else if let timestamp = TimeInterval(identifier) {
           AnalyticsManager.shared.trackNavigatedFromWidget(widgetType: "date_legacy")
           let date = Date(timeIntervalSince1970: timestamp)
-          NavigationHelper.navigateToDate(date, selectedDateBinding: $selectedDateFromWidget)
+          NavigationHelper.navigate(CalendarNavigation(date: date), selection: $calendarNavigation)
         }
       }
     }
@@ -875,7 +877,7 @@ struct JoodleApp: App {
     // Handle URL scheme: joodle://today
     if url.host == "today" {
       AnalyticsManager.shared.trackNavigatedFromWidget(widgetType: "today")
-      NavigationHelper.navigateToDate(Date(), selectedDateBinding: $selectedDateFromWidget)
+      NavigationHelper.navigate(CalendarNavigation(date: Date()), selection: $calendarNavigation)
     }
   }
 }

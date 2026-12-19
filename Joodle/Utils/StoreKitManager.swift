@@ -23,6 +23,34 @@ enum JoodleProducts {
     static let lifetimeIDs: Set<String> = [lifetime, lifetimePromo]
 }
 
+nonisolated struct SubscriptionPeriod: Equatable {
+    let transactionEnd: Date?
+    let inBillingGrace: Bool
+    private let graceEnd: Date?
+
+    init(transactionEnd: Date? = nil, inBillingGrace: Bool = false, graceEnd: Date? = nil) {
+        self.transactionEnd = transactionEnd
+        self.inBillingGrace = inBillingGrace
+        self.graceEnd = inBillingGrace ? graceEnd : nil
+    }
+
+    var accessEnd: Date? {
+        StoreKitManager.verifiedExpiry(status: transactionEnd, entitlement: graceEnd)
+    }
+
+    init(defaults: UserDefaults) {
+        self.init(transactionEnd: defaults.object(forKey: "subscriptionExpirationDate") as? Date,
+                  inBillingGrace: defaults.bool(forKey: "subscriptionInBillingGrace"),
+                  graceEnd: defaults.object(forKey: "subscriptionBillingGraceEnd") as? Date)
+    }
+
+    func save(to defaults: UserDefaults) {
+        defaults.set(transactionEnd, forKey: "subscriptionExpirationDate")
+        defaults.set(inBillingGrace, forKey: "subscriptionInBillingGrace")
+        defaults.set(graceEnd, forKey: "subscriptionBillingGraceEnd")
+    }
+}
+
 @MainActor
 class StoreKitManager: NSObject, ObservableObject {
     static let shared = StoreKitManager()
@@ -34,7 +62,8 @@ class StoreKitManager: NSObject, ObservableObject {
 
     // Subscription status details
     @Published var isInTrialPeriod = false
-    @Published var subscriptionExpirationDate: Date?
+    @Published var subscriptionPeriod = SubscriptionPeriod()
+    var subscriptionExpirationDate: Date? { subscriptionPeriod.transactionEnd }
     @Published var willAutoRenew = true
     @Published var isEligibleForIntroOffer = true
     @Published var currentProductID: String?  // The actual currently active subscription product
@@ -351,10 +380,6 @@ class StoreKitManager: NSObject, ObservableObject {
         [status, entitlement].compactMap { $0 }.max()
     }
 
-    nonisolated static func verifiedSubscriptionExpiry(transactionEnd: Date?, inBillingGrace: Bool, graceEnd: Date?) -> Date? {
-        verifiedExpiry(status: transactionEnd, entitlement: inBillingGrace ? graceEnd : nil)
-    }
-
     func updatePurchasedProducts() async {
         #if DEBUG
         guard !isPreviewMode else { return }
@@ -362,6 +387,8 @@ class StoreKitManager: NSObject, ObservableObject {
 
         var purchasedIDs: Set<String> = []
         var expirationDate: Date?
+        var inBillingGrace = false
+        var graceEnd: Date?
         var inTrial = false
         var autoRenew = false  // Default to false, will be set to true if we find an active subscription
         var eligibleForIntro = true
@@ -404,10 +431,9 @@ class StoreKitManager: NSObject, ObservableObject {
                         }
                     }
 
-                    expirationDate = Self.verifiedSubscriptionExpiry(
-                        transactionEnd: transactionInfo.expirationDate, inBillingGrace: status.state == .inGracePeriod,
-                        graceEnd: renewalInfo.gracePeriodExpirationDate
-                    )
+                    expirationDate = transactionInfo.expirationDate
+                    inBillingGrace = status.state == .inGracePeriod
+                    graceEnd = renewalInfo.gracePeriodExpirationDate
 
                     // Check auto-renewal status
                     // renewalInfo.currentProductID shows what they'll renew to (could be different if they changed plans)
@@ -490,7 +516,9 @@ class StoreKitManager: NSObject, ObservableObject {
         self.purchasedProductIDs = purchasedIDs
         self.currentProductID = currentProduct
         self.isInTrialPeriod = inTrial
-        self.subscriptionExpirationDate = expirationDate
+        self.subscriptionPeriod = foundLifetime ? SubscriptionPeriod() : SubscriptionPeriod(
+            transactionEnd: expirationDate, inBillingGrace: inBillingGrace, graceEnd: graceEnd
+        )
         self.willAutoRenew = autoRenew
         self.isEligibleForIntroOffer = eligibleForIntro
         self.hasRedeemedOfferCode = redeemedOfferCode

@@ -16,21 +16,37 @@ import Combine
 @MainActor
 final class TrialReminderDelivery {
     private let queue = DispatchQueue(label: "Joodle.TrialReminder", qos: .utility)
-    private var generation = 0
+    private var pending: UUID?
+    private let remove: @Sendable () -> Void
 
-    func schedule(_ request: UNNotificationRequest) {
-        generation += 1
-        let expected = generation
+    init(remove: @escaping @Sendable () -> Void) {
+        self.remove = remove
+    }
+
+    func begin(start: Date, now: Date = Date()) -> (id: UUID, fireDate: Date)? {
+        let fireDate = start.addingTimeInterval(GracePeriodManager.gracePeriodDuration - GracePeriodManager.trialReminderLeadTime)
+        guard fireDate > now else {
+            cancel()
+            return nil
+        }
+        let id = UUID()
+        pending = id
+        return (id, fireDate)
+    }
+
+    func schedule(_ request: UNNotificationRequest, id: UUID) {
         queue.async {
             UNUserNotificationCenter.current().getNotificationSettings { settings in
                 guard settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional else {
                     return
                 }
                 Task { @MainActor in
-                    guard self.generation == expected else { return }
-                    self.queue.async {
+                    self.submitIfCurrent(id) {
                         UNUserNotificationCenter.current().add(request) { error in
                             if let error { NSLog("Failed to schedule trial reminder: %@", error.localizedDescription) }
+                            Task { @MainActor in
+                                self.didSubmit()
+                            }
                         }
                     }
                 }
@@ -38,8 +54,19 @@ final class TrialReminderDelivery {
         }
     }
 
-    func cancel(_ remove: @escaping @Sendable () -> Void) {
-        generation += 1
+    @discardableResult
+    func submitIfCurrent(_ id: UUID, add: @escaping @Sendable () -> Void) -> Bool {
+        guard pending == id else { return false }
+        queue.async(execute: add)
+        return true
+    }
+
+    func didSubmit() {
+        if pending == nil { queue.async(execute: remove) }
+    }
+
+    func cancel() {
+        pending = nil
         queue.async(execute: remove)
     }
 }
@@ -64,7 +91,7 @@ class GracePeriodManager: ObservableObject {
     private static let claimedStartDateKey = "claimed_trial_start_date"
 
     /// Identifier for the gentle "trial ending soon" local notification.
-    private static let trialReminderIdentifier = "joodle_trial_reminder"
+    private nonisolated static let trialReminderIdentifier = "joodle_trial_reminder"
 
     /// Fire the trial reminder this long before expiry (2 days → at day 5 of a 7-day trial).
     static let trialReminderLeadTime: TimeInterval = 2 * 24 * 60 * 60
@@ -92,7 +119,9 @@ class GracePeriodManager: ObservableObject {
 
     private let cloudStore = NSUbiquitousKeyValueStore.default
     private var expirationTimer: Timer?
-    private let reminders = TrialReminderDelivery()
+    private let reminders = TrialReminderDelivery {
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [GracePeriodManager.trialReminderIdentifier])
+    }
 
     /// Flag to prevent multiple simultaneous starts
     private var hasAttemptedStart = false
@@ -136,16 +165,15 @@ class GracePeriodManager: ObservableObject {
 
     /// Starts the 7-day trial the user just claimed. Idempotent: a second
     /// claim (e.g. from another device racing KVS) keeps the earliest date.
-    func claimTrial(originKey: String?) -> Bool {
+    func claimTrial() -> Bool {
         reconcileWithCloud()
         guard claimedTrialStartDate == nil else {
             updateState()
             return false
         }
         let now = Date()
-        if let originKey {
-            UserDefaults.standard.set(now, forKey: originKey)
-            cloudStore.set(now, forKey: originKey)
+        if TrialOfferManager.recordClaimOrigin(now, defaults: .standard) {
+            cloudStore.set(now, forKey: TrialOfferManager.firstClaimKey)
         }
         UserDefaults.standard.set(now, forKey: Self.claimedStartDateKey)
         cloudStore.set(now, forKey: Self.claimedStartDateKey)
@@ -322,20 +350,17 @@ class GracePeriodManager: ObservableObject {
 
     /// Schedule a gentle local notification ~2 days before the trial ends (day 5 of 7).
     /// Idempotent: re-adding with the same identifier replaces any existing one.
-    /// No-op for subscribers, or once the reminder date has already passed.
     func scheduleTrialReminderIfNeeded() {
         // Subscribers don't need a trial reminder.
         guard !SubscriptionManager.shared.isSubscribed else {
             cancelTrialReminder()
             return
         }
-        guard let startDate = effectiveTrialStartDate else { return }
-
-        let fireDate = startDate.addingTimeInterval(Self.gracePeriodDuration - Self.trialReminderLeadTime)
-        guard fireDate > Date() else { return }  // day 5 already passed — nothing to schedule
+        guard let startDate = effectiveTrialStartDate,
+              let reminder = reminders.begin(start: startDate) else { return }
 
         let components = Calendar.current.dateComponents(
-            [.year, .month, .day, .hour, .minute, .second], from: fireDate
+            [.year, .month, .day, .hour, .minute, .second], from: reminder.fireDate
         )
         let trigger = UNCalendarNotificationTrigger(dateMatching: components, repeats: false)
         let request = UNNotificationRequest(
@@ -344,14 +369,11 @@ class GracePeriodManager: ObservableObject {
             trigger: trigger
         )
 
-        reminders.schedule(request)
+        reminders.schedule(request, id: reminder.id)
     }
 
     func cancelTrialReminder() {
-        let identifier = Self.trialReminderIdentifier
-        reminders.cancel {
-            UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [identifier])
-        }
+        reminders.cancel()
     }
 
     /// Warm, pressure-free copy for the trial reminder. Joodle's trial has no auto-charge,

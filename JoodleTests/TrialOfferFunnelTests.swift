@@ -515,12 +515,13 @@ extension TrialOfferFunnelTests {
     } else {
       _ = try DayEntry.DrawingSlot(date: date, entry: concurrent, index: 2).save(Data([3]), in: writer)
     }
-    let requested = now.addingTimeInterval(-day)
-    #expect(NavigationHelper.destination(requested, canvasOpen: true) == nil)
+    var requested = CalendarNavigation(date: now.addingTimeInterval(-day))
+    requested.didDismiss(for: requested.id)
+    #expect(requested.destination(canvasOpen: true) == nil)
     let result = try target.save(Data([9]), slot: slot, current: target, in: context)
     #expect(result == nil)
-    #expect(NavigationHelper.destination(requested, canvasOpen: result == nil) == nil)
-    #expect(NavigationHelper.destination(requested, canvasOpen: false) == requested)
+    #expect(requested.destination(canvasOpen: result == nil) == nil)
+    #expect(requested.destination(canvasOpen: false) == requested)
     let rows = try DayEntry.records(on: date, in: ModelContext(context.container))
     #expect(rows.count == 1)
     #expect(rows.first?.doodles.last?.drawingData == Data([3]))
@@ -618,9 +619,9 @@ extension TrialOfferFunnelTests {
   }
 
   @Test func trialReminderRemovalRunsOffTheMainThread() async {
-    let delivery = TrialReminderDelivery()
     let usedMainThread = await withCheckedContinuation { continuation in
-      delivery.cancel { continuation.resume(returning: Thread.isMainThread) }
+      let delivery = TrialReminderDelivery { continuation.resume(returning: Thread.isMainThread) }
+      delivery.cancel()
     }
     #expect(!usedMainThread)
   }
@@ -692,15 +693,121 @@ extension TrialOfferFunnelTests {
     let expired = now.addingTimeInterval(-day)
     let end = now.addingTimeInterval(day)
     for inGrace in [true, false] {
-      let verified = StoreKitManager.verifiedSubscriptionExpiry(
-        transactionEnd: expired, inBillingGrace: inGrace, graceEnd: end)
-      let paid = StoreKitManager.verifiedExpiry(status: verified, entitlement: expired)
+      let period = SubscriptionPeriod(transactionEnd: expired, inBillingGrace: inGrace, graceEnd: end)
+      #expect(period.transactionEnd == expired)
+      let paid = period.accessEnd
       let widget = WidgetHelper.subscriptionStatus(paid: true, lifetime: false, paidEnd: paid, trialEnd: nil, now: now)
       #expect(widget.allowsAccess(at: now) == inGrace)
       #expect(!widget.allowsAccess(at: end))
       #expect(widget.expirationDate == (inGrace ? end : nil))
     }
-    #expect(StoreKitManager.verifiedSubscriptionExpiry(
-      transactionEnd: expired, inBillingGrace: true, graceEnd: nil) == expired)
+    #expect(SubscriptionPeriod(transactionEnd: expired, inBillingGrace: true, graceEnd: nil).accessEnd == expired)
+  }
+
+  @Test func billingGraceSurvivesRelaunchWithoutMovingRenewalDate() throws {
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let expired = now.addingTimeInterval(-day)
+    let graceEnd = now.addingTimeInterval(day)
+    defaults.set(expired, forKey: "subscriptionExpirationDate")
+    #expect(SubscriptionPeriod(defaults: defaults) == SubscriptionPeriod(transactionEnd: expired))
+    SubscriptionPeriod(transactionEnd: expired, inBillingGrace: true, graceEnd: graceEnd).save(to: defaults)
+    let restored = SubscriptionPeriod(defaults: defaults)
+    #expect(restored.inBillingGrace)
+    #expect(restored.accessEnd == graceEnd)
+    #expect(restored.transactionEnd == expired)
+    #expect(defaults.object(forKey: "subscriptionExpirationDate") as? Date == expired)
+    SubscriptionPeriod(transactionEnd: now).save(to: defaults)
+    #expect(!SubscriptionPeriod(defaults: defaults).inBillingGrace)
+    #expect(SubscriptionPeriod(defaults: defaults).accessEnd == now)
+    #expect(defaults.object(forKey: "subscriptionBillingGraceEnd") == nil)
+  }
+
+  @Test func createTodayDefersDateAndCanvasAsOneAndRejectsStaleDismissal() throws {
+    ShortcutActionState.navigateAndOpenCanvas(date: now, center: NotificationCenter())
+    defer { ShortcutActionState.pending = nil }
+    var create = try #require(ShortcutActionState.pending)
+    #expect(create.destination(canvasOpen: false) == nil)
+    create.didDismiss(for: create.id)
+    #expect(create.destination(canvasOpen: true) == nil)
+    let ready = try #require(create.destination(canvasOpen: false))
+    #expect(ready.opensCanvas)
+    #expect(ready.date == now)
+    for date in [now, now.addingTimeInterval(-day)] {
+      var newer = CalendarNavigation(date: date)
+      newer.didDismiss(for: create.id)
+      #expect(newer.destination(canvasOpen: false) == nil)
+      newer.didDismiss(for: newer.id)
+      #expect(newer.destination(canvasOpen: true) == nil)
+      let result = try #require(newer.destination(canvasOpen: false))
+      #expect(!result.opensCanvas)
+      #expect(result.date == date)
+    }
+  }
+
+  @Test(arguments: [true, false])
+  func localClaimWhileLimitWindowOriginIsPending(limitFirst: Bool) throws {
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let end = now.addingTimeInterval(day)
+    let cohort = TrialOfferManager.firstSessionKey
+    let origin = TrialOfferManager.firstClaimKey
+    defaults.set(true, forKey: cohort)
+    let window: [String: Any] = ["trial_claim_window_end": end, "trial_offer_autopresented": true]
+    TrialOfferManager.reconcileCohort(defaults: defaults, remote: window, now: now)
+    #expect(!defaults.bool(forKey: cohort))
+    #expect(!TrialOfferManager.recordClaimOrigin(now, defaults: defaults))
+    defaults.set(now, forKey: "claimed_trial_start_date")
+    let limit: [String: Any] = ["first_session_limit_shown": true]
+    let clock: [String: Any] = ["first_session_window_end": end]
+    TrialOfferManager.reconcileCohort(defaults: defaults, remote: limitFirst ? limit : clock, now: now)
+    #expect(!defaults.bool(forKey: cohort))
+    #expect(defaults.object(forKey: origin) == nil)
+    #expect(!TrialOfferManager.canSuggestTrace(phase: .trialActive, defaults: defaults))
+    TrialOfferManager.reconcileCohort(defaults: defaults, remote: limitFirst ? clock : limit, now: now)
+    TrialOfferManager.reconcileCohort(defaults: defaults, remote: window, now: now)
+    #expect(defaults.bool(forKey: cohort))
+    #expect(defaults.object(forKey: origin) as? Date == now)
+    #expect(TrialOfferManager.canSuggestTrace(phase: .trialActive, defaults: defaults))
+    #expect(!TrialOfferManager.canSuggestTrace(phase: .postTrial(reason: .trialEnded), defaults: defaults))
+    #expect(defaults.object(forKey: "trial_claim_window_end") as? Date == end)
+  }
+
+  @Test(arguments: [true, false])
+  func pendingClaimCannotAttributeAnOlderClaimOrExcludedInstall(olderClaim: Bool) throws {
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let end = now.addingTimeInterval(day)
+    let cohort = TrialOfferManager.firstSessionKey
+    defaults.set(true, forKey: cohort)
+    TrialOfferManager.reconcileCohort(defaults: defaults, remote: ["trial_claim_window_end": end])
+    #expect(!TrialOfferManager.recordClaimOrigin(now, defaults: defaults))
+    defaults.set(now, forKey: "claimed_trial_start_date")
+    let prior: [String: Any] = olderClaim ? ["claimed_trial_start_date": now.addingTimeInterval(-day)] : [cohort: false]
+    TrialOfferManager.reconcileCohort(defaults: defaults, remote: prior)
+    TrialOfferManager.reconcileCohort(defaults: defaults, remote: ["first_session_window_end": end])
+    #expect(!defaults.bool(forKey: cohort))
+    #expect(defaults.object(forKey: TrialOfferManager.firstClaimKey) == nil)
+    #expect(!TrialOfferManager.canSuggestTrace(phase: .trialActive, defaults: defaults))
+    #expect(defaults.object(forKey: "claimed_trial_start_date") as? Date == (olderClaim ? now.addingTimeInterval(-day) : now))
+  }
+
+  @Test(arguments: [5, 6])
+  func earlierRestoredStartCancelsQueuedAndAuthorizingReminders(daysAgo: Int) async throws {
+    let (removed, signal) = AsyncStream.makeStream(of: Bool.self)
+    let delivery = TrialReminderDelivery { signal.yield(true) }
+    let original = try #require(delivery.begin(start: now, now: now))
+    #expect(original.fireDate == now.addingTimeInterval(5 * day))
+    let restored = now.addingTimeInterval(-Double(daysAgo) * day)
+    #expect(delivery.begin(start: restored, now: now) == nil)
+    #expect(!delivery.submitIfCurrent(original.id) { Issue.record("A stale reminder was submitted") })
+    var iterator = removed.makeAsyncIterator()
+    #expect(await iterator.next() == true)
+    delivery.didSubmit()
+    #expect(await iterator.next() == true)
+    signal.finish()
   }
 }

@@ -46,15 +46,11 @@ class SubscriptionManager: ObservableObject {
     /// Whether the user has a lifetime (non-consumable) purchase
     @Published var isLifetimeUser: Bool = false
 
-    /// The stored subscription expiration date - this is the source of truth for local checks
-    var subscriptionExpirationDate: Date? {
-        get {
-            UserDefaults.standard.object(forKey: "subscriptionExpirationDate") as? Date
-        }
-        set {
-            UserDefaults.standard.set(newValue, forKey: "subscriptionExpirationDate")
-        }
+    @Published private(set) var subscriptionPeriod = SubscriptionPeriod(defaults: .standard) {
+        didSet { subscriptionPeriod.save(to: .standard) }
     }
+
+    var subscriptionExpirationDate: Date? { subscriptionPeriod.transactionEnd }
 
     /// The stored product ID of the current subscription
     private var storedProductID: String? {
@@ -108,7 +104,7 @@ class SubscriptionManager: ObservableObject {
             // Lifetime purchase - always active, no expiration check needed
             isSubscribed = true
             isLifetimeUser = true
-        } else if let expirationDate = subscriptionExpirationDate, Date() < expirationDate {
+        } else if let expirationDate = subscriptionPeriod.accessEnd, Date() < expirationDate {
             isSubscribed = true
         }
 
@@ -230,7 +226,7 @@ class SubscriptionManager: ObservableObject {
         // Network is NOT available - check local expiry date
         // If subscription is still valid locally, allow access (safe assumption)
         // When user comes online, the expiry date will be auto-updated
-        if let expirationDate = subscriptionExpirationDate, Date() < expirationDate {
+        if let expirationDate = subscriptionPeriod.accessEnd, Date() < expirationDate {
             print("✅ Offline but subscription expiry date is still valid - allowing access")
             return isSubscribed
         }
@@ -254,7 +250,7 @@ class SubscriptionManager: ObservableObject {
             return
         }
 
-        if let expirationDate = subscriptionExpirationDate {
+        if let expirationDate = subscriptionPeriod.accessEnd {
             let wasSubscribed = isSubscribed
             let nowSubscribed = Date() < expirationDate
 
@@ -303,7 +299,7 @@ class SubscriptionManager: ObservableObject {
         // Update our stored state from StoreKit
         if storeManager.hasActiveSubscription {
             // Store the expiration date and product ID
-            subscriptionExpirationDate = storeManager.subscriptionExpirationDate
+            subscriptionPeriod = storeManager.subscriptionPeriod
             storedProductID = storeManager.currentProductID
             isInTrialPeriod = storeManager.isInTrialPeriod
             willAutoRenew = storeManager.willAutoRenew
@@ -333,7 +329,7 @@ class SubscriptionManager: ObservableObject {
 
             // StoreKit says no active subscription - immediately clear everything
             // StoreKit is the source of truth, stored date is just a cache
-            subscriptionExpirationDate = nil
+            subscriptionPeriod = SubscriptionPeriod()
             storedProductID = nil
             isInTrialPeriod = false
             willAutoRenew = false
@@ -380,7 +376,7 @@ class SubscriptionManager: ObservableObject {
         // Lifetime users never expire
         guard !isLifetimeUser else { return }
 
-        if let expirationDate = subscriptionExpirationDate {
+        if let expirationDate = subscriptionPeriod.accessEnd {
             if Date() >= expirationDate {
                 // Subscription has expired locally - refresh from StoreKit to confirm
                 // (in case of renewal)
@@ -501,7 +497,7 @@ class SubscriptionManager: ObservableObject {
     // MARK: - Debug Methods
 
     var subscriptionStatusMessage: String? {
-        guard isSubscribed else { return nil }
+        guard isSubscribed, !subscriptionPeriod.inBillingGrace else { return nil }
 
         // Lifetime users have permanent access
         if isLifetimeUser {
@@ -570,7 +566,7 @@ class SubscriptionManager: ObservableObject {
     }
 
     var shouldShowRenewalWarning: Bool {
-        guard isSubscribed else { return false }
+        guard isSubscribed, !subscriptionPeriod.inBillingGrace else { return false }
 
         if !willAutoRenew {
             return true
@@ -605,13 +601,13 @@ class SubscriptionManager: ObservableObject {
     #if DEBUG
     func grantSubscription() {
         // For testing: grant a 1-hour subscription
-        subscriptionExpirationDate = Date().addingTimeInterval(3600)
+        subscriptionPeriod = SubscriptionPeriod(transactionEnd: Date().addingTimeInterval(3600))
         storedProductID = "debug.subscription"
         isSubscribed = true
     }
 
     func revokeSubscription() {
-        subscriptionExpirationDate = nil
+        subscriptionPeriod = SubscriptionPeriod()
         storedProductID = nil
         isSubscribed = false
     }
@@ -637,7 +633,7 @@ class SubscriptionManager: ObservableObject {
         hasRedeemedOfferCode = offerCode
         hasPendingOfferCode = pendingOfferCode
         self.pendingPlanProductID = pendingPlanProductID
-        subscriptionExpirationDate = expiration
+        subscriptionPeriod = SubscriptionPeriod(transactionEnd: expiration)
         isInitializing = false
 
         // Also configure StoreKitManager so PricingCard can resolve the Product
@@ -646,7 +642,7 @@ class SubscriptionManager: ObservableObject {
         storeManager.currentProductID = productID
         storeManager.isInTrialPeriod = trial
         storeManager.willAutoRenew = autoRenew
-        storeManager.subscriptionExpirationDate = expiration
+        storeManager.subscriptionPeriod = SubscriptionPeriod(transactionEnd: expiration)
         storeManager.hasRedeemedOfferCode = offerCode
         storeManager.hasPendingOfferCode = pendingOfferCode
         storeManager.pendingPlanProductID = pendingPlanProductID

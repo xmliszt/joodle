@@ -347,7 +347,8 @@ struct TrialClaimPaywallView: View {
       badge: gracePeriodManager.gracePeriodExpirationDate.map {
         Text("Pro until \($0, format: .dateTime.day().month())")
       },
-      onTryAutoTrace: imageToTrace != nil || target == nil || trialTraceRequest == nil || !trialOfferManager.usesFirstSessionTrial
+      onTryAutoTrace: imageToTrace != nil || target == nil || trialTraceRequest == nil
+        || !TrialOfferManager.canSuggestTrace(phase: trialOfferManager.phase, defaults: .standard)
         ? nil : {
           source.reset()
           photo = nil

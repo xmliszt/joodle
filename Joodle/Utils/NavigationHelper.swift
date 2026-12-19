@@ -8,64 +8,33 @@
 import SwiftUI
 import UIKit
 
-/// Helper utility for handling navigation to specific dates from various entry points
-/// (widgets, app shortcuts, push notifications, etc.)
-///
-/// ## Usage
-/// This helper consolidates all navigation-to-date logic to ensure consistent behavior:
-/// 1. Dismisses all presented sheets/modals
-/// 2. Pops navigation stacks to root
-/// 3. Plays haptic feedback
-/// 4. Sets the selected date (after dismissal completes)
-///
-/// ## Entry Points Using This Helper
-/// - Widget deep links (`joodle://date/{timestamp}`)
-/// - App Shortcuts (Siri/Spotlight) via `.navigateToDateFromShortcut` notification
-/// - Push notification taps
-///
-/// ## Important
-/// The helper waits for dismissal animations to complete before setting the selected date.
-/// This ensures the view hierarchy is ready to handle year changes and scrolling.
-struct NavigationHelper {
-  static func destination(_ date: Date?, canvasOpen: Bool) -> Date? {
-    canvasOpen ? nil : date
+struct CalendarNavigation: Equatable {
+  let id = UUID()
+  let date: Date
+  var opensCanvas = false
+  private(set) var ready = false
+
+  mutating func didDismiss(for request: UUID) {
+    if id == request { ready = true }
   }
 
+  func destination(canvasOpen: Bool) -> Self? {
+    ready && !canvasOpen ? self : nil
+  }
+}
 
-  /// Navigates to a specific date, dismissing any presented views and playing haptic feedback
-  /// - Parameters:
-  ///   - date: The date to navigate to
-  ///   - selectedDateBinding: Binding to the selected date that triggers navigation in ContentView
-  ///   - playHaptic: Whether to play haptic feedback (default: true)
-  static func navigateToDate(
-    _ date: Date,
-    selectedDateBinding: Binding<Date?>,
-    playHaptic: Bool = true
-  ) {
-    // Play haptic feedback
-    if playHaptic {
-      Haptic.play()
-    }
-
-    // Dismiss any presented sheets or navigation, then set selected date after completion
+struct NavigationHelper {
+  @MainActor
+  static func navigate(_ request: CalendarNavigation, selection: Binding<CalendarNavigation?>) {
+    ShortcutActionState.pending = nil
+    SceneDelegate.pendingShortcutItem = nil
+    selection.wrappedValue = request
+    Haptic.play()
     dismissAllPresentedViews(animated: true) {
-      // Set the selected date to trigger navigation after dismissal completes
-      // Add a small delay to ensure the view hierarchy is fully settled
       DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-        selectedDateBinding.wrappedValue = date
+        selection.wrappedValue?.didDismiss(for: request.id)
       }
     }
-  }
-
-  /// Navigates to today's date
-  /// - Parameters:
-  ///   - selectedDateBinding: Binding to the selected date that triggers navigation in ContentView
-  ///   - playHaptic: Whether to play haptic feedback (default: true)
-  static func navigateToToday(
-    selectedDateBinding: Binding<Date?>,
-    playHaptic: Bool = true
-  ) {
-    navigateToDate(Date(), selectedDateBinding: selectedDateBinding, playHaptic: playHaptic)
   }
 
   /// Dismisses all presented view controllers (sheets, modals, navigation stacks)

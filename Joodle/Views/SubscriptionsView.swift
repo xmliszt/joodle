@@ -48,7 +48,8 @@ struct SubscriptionsView: View {
           }
 
           // Pending plan change banner
-          if let pendingProductID = subscriptionManager.pendingPlanProductID,
+          if !subscriptionManager.subscriptionPeriod.inBillingGrace,
+             let pendingProductID = subscriptionManager.pendingPlanProductID,
              let pendingProduct = storeManager.products.first(where: { $0.id == pendingProductID }) {
             pendingPlanChangeBanner(newProduct: pendingProduct)
           }
@@ -296,7 +297,7 @@ struct SubscriptionsView: View {
 
   /// Returns the appropriate label for the manage button based on subscription state
   private var manageButtonLabel: String {
-    if subscriptionManager.willAutoRenew {
+    if subscriptionManager.subscriptionPeriod.inBillingGrace || subscriptionManager.willAutoRenew {
       return String(localized: "Manage Subscription")
     } else {
       return String(localized: "View All Plans")
@@ -329,8 +330,8 @@ struct SubscriptionsView: View {
         ManagePlanSheet()
       }
 
-      if subscriptionManager.isLifetimeUser {
-        // No disclaimer needed for lifetime users
+      if subscriptionManager.isLifetimeUser || subscriptionManager.subscriptionPeriod.inBillingGrace {
+        EmptyView()
       } else if subscriptionManager.hasRedeemedOfferCode && subscriptionManager.willAutoRenew {
         Text(pricingDisclaimerText(for: currentProduct, scenario: .promoCode))
           .font(.appCaption2())
@@ -423,6 +424,7 @@ struct SubscriptionsView: View {
 
   /// Returns the appropriate badge text for the current plan
   private var currentPlanBadge: String? {
+    guard !subscriptionManager.subscriptionPeriod.inBillingGrace else { return nil }
     if subscriptionManager.isLifetimeUser {
       return String(localized: "LIFETIME")
     } else if subscriptionManager.hasRedeemedOfferCode {

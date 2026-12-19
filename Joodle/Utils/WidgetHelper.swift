@@ -143,7 +143,7 @@ class WidgetHelper {
     let grace = GracePeriodManager.shared
     let status = Self.subscriptionStatus(
       paid: subscription.isSubscribed, lifetime: subscription.isLifetimeUser,
-      paidEnd: subscription.subscriptionExpirationDate,
+      paidEnd: subscription.subscriptionPeriod.accessEnd,
       trialEnd: grace.isInGracePeriod ? grace.gracePeriodExpirationDate : nil
     )
 

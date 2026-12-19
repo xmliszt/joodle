@@ -24,7 +24,7 @@ struct ContentView: View {
   /// Data provider for the grid (abstracts data source for shared JoodleGridInteractionView)
   @StateObject private var dataProvider = AppDataProvider()
 
-  @Binding var selectedDateFromWidget: Date?
+  @Binding var calendarNavigation: CalendarNavigation?
   var setupPresented = false
 
   /// The auto-trace button is a Pro feature the user opts into: it shows only
@@ -66,8 +66,6 @@ struct ContentView: View {
   /// Flipped true to ask `DrawingCanvasView` to run its save flow (saving-state
   /// UI → persist) before collapsing. The canvas resets it once it begins.
   @State private var canvasSaveDismissTrigger: Bool = false
-  /// Set when a quick action requests opening the canvas before a date selection has landed.
-  @State private var pendingOpenCanvasFromShortcut: Bool = false
   @State private var showNotePromptPopup: Bool = false
   @State private var isNoteEditing: Bool = false
   @State private var noteEditingInitialText: String = ""
@@ -529,6 +527,8 @@ struct ContentView: View {
       // Navigate to setting view
       .navigationDestination(isPresented: settingsPresentation(split: false)) {
         SettingsView(navigateToNotePromptSetting: $navigateToNotePromptSetting)
+          .environment(\.trialTraceTarget, traceTarget)
+          .environment(\.trialTraceRequest, $pendingTrace)
       }
       .fullScreenCover(isPresented: settingsPresentation(split: true)) {
         SettingsSplitView(navigateToNotePromptSetting: $navigateToNotePromptSetting)
@@ -1055,8 +1055,8 @@ struct ContentView: View {
         break
       }
     }
-    .task(id: pendingWidgetDate) {
-      await navigateToWidgetDate()
+    .task(id: pendingNavigation) {
+      await navigateToRequestedDate()
     }
 #if DEBUG
     .onReceive(NotificationCenter.default.publisher(for: .loadReferencePhotoFromDebug)) { _ in
@@ -1073,25 +1073,16 @@ struct ContentView: View {
     .onReceive(NotificationCenter.default.publisher(for: .openShareSheetFromDebug)) { _ in
       openShareSheet()
     }
-    .onReceive(NotificationCenter.default.publisher(for: .openDrawingCanvasFromShortcut)) { _ in
-      guard !isMovingDrawing else { return }
-      ShortcutActionState.pendingOpenCanvas = false
-      if dataProvider.selectedDateItem != nil {
-        entryHadDoodleOnCanvasOpen = selectedEntry?.drawingData != nil
-        showDrawingCanvas = true
-      } else {
-        pendingOpenCanvasFromShortcut = true
-      }
-    }
   }
 
-  private var pendingWidgetDate: Date? {
-    guard scrollProxy != nil, !isMovingDrawing else { return nil }
-    return NavigationHelper.destination(selectedDateFromWidget, canvasOpen: showDrawingCanvas)
+  private var pendingNavigation: CalendarNavigation? {
+    guard scenePhase == .active, scrollProxy != nil, !isMovingDrawing else { return nil }
+    return calendarNavigation?.destination(canvasOpen: showDrawingCanvas)
   }
 
-  private func navigateToWidgetDate() async {
-    guard let date = pendingWidgetDate, let scrollProxy else { return }
+  private func navigateToRequestedDate() async {
+    guard let request = pendingNavigation, let scrollProxy else { return }
+    let date = request.date
     let calendar = Calendar.current
     let year = calendar.component(.year, from: date)
     let yearChanged = year != dataProvider.selectedYear
@@ -1100,14 +1091,13 @@ struct ContentView: View {
     let item = DateItem(id: "\(Int(start.timeIntervalSince1970))", date: start)
 
     try? await Task.sleep(for: .milliseconds(yearChanged ? 300 : 100))
-    guard !Task.isCancelled, pendingWidgetDate == date else { return }
-    selectedDateFromWidget = nil
+    guard !Task.isCancelled, pendingNavigation == request else { return }
+    calendarNavigation = nil
     dataProvider.selectDateItem(item)
     scrollToRelevantDate(itemId: item.id, scrollProxy: scrollProxy, anchor: .center)
 
-    if pendingOpenCanvasFromShortcut || ShortcutActionState.pendingOpenCanvas {
-      pendingOpenCanvasFromShortcut = false
-      ShortcutActionState.pendingOpenCanvas = false
+    if request.opensCanvas {
+      editingDoodleIndex = 0
       entryHadDoodleOnCanvasOpen = selectedEntry?.drawingData != nil
       showDrawingCanvas = true
     }
@@ -1160,7 +1150,7 @@ struct ContentView: View {
     scenePhase == .active && subscriptionChecked && !setupPresented && !entryModalPresented
       && !navigateToSettings && !hideDynamicIslandView && !showingShareSheet && !showDrawingCanvas && !showNotePromptPopup
       && !isNoteEditing && !isMovingDrawing && !isScrubbing && !subscriptionManager.subscriptionJustExpired
-      && selectedDateFromWidget == nil && !pendingOpenCanvasFromShortcut && scrollProxy != nil
+      && calendarNavigation == nil && scrollProxy != nil
   }
 
   private var firstDrawingSelected: Bool {
@@ -1554,7 +1544,7 @@ struct ContentView: View {
 
     // Close the drawing canvas first
     showDrawingCanvas = false
-    guard selectedDateFromWidget == nil else { return }
+    guard calendarNavigation == nil else { return }
 
     // Check if we should show note prompt popup
     // Conditions: setting is enabled, entry didn't have doodle when canvas opened, and now has doodle
@@ -1606,7 +1596,7 @@ struct ContentView: View {
 }
 
 #Preview {
-  ContentView(selectedDateFromWidget: .constant(nil))
+  ContentView(calendarNavigation: .constant(nil))
     .modelContainer(for: DayEntry.self, inMemory: true)
     .environment(\.userPreferences, UserPreferences.shared)
     .preferredColorScheme(.light)

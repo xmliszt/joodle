@@ -11,40 +11,16 @@ import SwiftUI
 
 // MARK: - Shortcut Action State
 
-/// Holds a deferred "open drawing canvas" request that survives cold-launch timing,
-/// where the intent posts a notification before ContentView's observer is subscribed.
+@MainActor
 enum ShortcutActionState {
-  @MainActor static var pendingOpenCanvas: Bool = false
+  static var pending: CalendarNavigation?
 
-  /// Navigate to the given date and open the drawing canvas once the selection lands.
-  ///
-  /// Shared by the "Create Today's Doodle" Siri shortcut, the daily reminder
-  /// notification tap, and the home-screen quick action so all three drop the user
-  /// straight onto the canvas. Setting `pendingOpenCanvas` covers the cold-launch
-  /// race where ContentView isn't yet observing the notification; the delayed post
-  /// handles the warm path once the date selection has landed.
-  /// - Parameter source: optional tag forwarded in the navigation notification
-  ///   (e.g. `"quick_action"`) for downstream handling/analytics.
-  @MainActor
-  static func navigateAndOpenCanvas(date: Date, source: String? = nil) {
+  static func navigateAndOpenCanvas(date: Date, source: String? = nil, center: NotificationCenter = .default) {
+    let request = CalendarNavigation(date: date, opensCanvas: true)
+    pending = request
     var userInfo: [AnyHashable: Any] = ["date": date]
-    if let source {
-      userInfo["source"] = source
-    }
-    NotificationCenter.default.post(
-      name: .navigateToDateFromShortcut,
-      object: nil,
-      userInfo: userInfo
-    )
-
-    pendingOpenCanvas = true
-
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-      NotificationCenter.default.post(
-        name: .openDrawingCanvasFromShortcut,
-        object: nil
-      )
-    }
+    if let source { userInfo["source"] = source }
+    center.post(name: .navigateToDateFromShortcut, object: request, userInfo: userInfo)
   }
 }
 
