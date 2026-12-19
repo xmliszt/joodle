@@ -428,6 +428,9 @@ class StoreKitManager: NSObject, ObservableObject {
                     // Verify the status components
                     let renewalInfo = try checkVerified(status.renewalInfo)
                     let transactionInfo = try checkVerified(status.transaction)
+                    TrialOfferManager.shared.recordVerifiedPurchase(
+                        transactionInfo, graceEnd: status.state == .inGracePeriod ? renewalInfo.gracePeriodExpirationDate : nil
+                    )
 
                     // The transaction's productID is the CURRENTLY active subscription
                     currentProduct = transactionInfo.productID
@@ -494,6 +497,7 @@ class StoreKitManager: NSObject, ObservableObject {
         for await result in Transaction.currentEntitlements {
             do {
                 let transaction = try checkVerified(result)
+                TrialOfferManager.shared.recordVerifiedPurchase(transaction)
 
                 if transaction.revocationDate == nil {
                     purchasedIDs.insert(transaction.productID)

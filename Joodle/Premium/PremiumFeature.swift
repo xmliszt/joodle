@@ -182,6 +182,7 @@ final class PremiumAccessController: ObservableObject {
     // MARK: - Subscription Expiry Handling
 
     private func handleSubscriptionExpired() {
+        guard !TrialOfferManager.shared.isPaid else { return }
         subscriptionExpired = true
 
         // Post notification for app-wide handling

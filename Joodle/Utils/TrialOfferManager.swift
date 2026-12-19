@@ -152,14 +152,15 @@ enum TrialInvitation: String, Identifiable {
 struct VerifiedTrialPurchases {
   private var deadlines: [UInt64: Date] = [:]
 
-  mutating func record(_ transaction: some StickerEntitlement, id: UInt64, now: Date) {
+  mutating func record(_ transaction: some StickerEntitlement, id: UInt64, now: Date, graceEnd: Date? = nil) {
     deadlines = deadlines.filter { $0.value > now }
     guard transaction.revocationDate == nil, !transaction.isUpgraded,
           VerifiedStickerPurchase.matches(transaction.productID) else {
       deadlines[id] = nil
       return
     }
-    deadlines[id] = JoodleProducts.lifetimeIDs.contains(transaction.productID) ? .distantFuture : transaction.expirationDate
+    deadlines[id] = JoodleProducts.lifetimeIDs.contains(transaction.productID) ? .distantFuture
+      : [deadlines[id], transaction.expirationDate, graceEnd].compactMap { $0 }.max()
   }
 
   func blocksTrial(at now: Date) -> Bool {
@@ -466,8 +467,8 @@ final class TrialOfferManager: ObservableObject {
 
   private var verifiedPurchases = VerifiedTrialPurchases()
 
-  func recordVerifiedPurchase(_ transaction: Transaction) {
-    verifiedPurchases.record(transaction, id: transaction.id, now: Date())
+  func recordVerifiedPurchase(_ transaction: Transaction, graceEnd: Date? = nil) {
+    verifiedPurchases.record(transaction, id: transaction.id, now: Date(), graceEnd: graceEnd)
     bumpState()
   }
 

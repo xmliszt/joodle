@@ -401,7 +401,7 @@ class GracePeriodManager: ObservableObject {
             if trial.latestStart.map({ $0 <= trial.now }) == true {
                 AnalyticsManager.shared.trackGracePeriodExpired()
             }
-            if !SubscriptionManager.shared.isSubscribed {
+            if !TrialOfferManager.shared.isPaid {
                 SubscriptionManager.shared.resetPremiumFeaturesToDefaults()
             }
             TrialOfferManager.shared.refresh()

@@ -249,6 +249,11 @@ struct StickerQuotaTests {
     lifetime.revocationDate = now
     purchases.record(lifetime, id: 2, now: now)
     #expect(!purchases.blocksTrial(at: now))
+    let grace = Purchase(productID: JoodleProducts.monthly, expirationDate: now.addingTimeInterval(-60))
+    purchases.record(grace, id: 1, now: now, graceEnd: end)
+    purchases.record(grace, id: 1, now: now)
+    #expect(purchases.blocksTrial(at: now))
+    #expect(!purchases.blocksTrial(at: end))
   }
 
   private typealias Entry = VerificationResult<Purchase>
@@ -745,6 +750,31 @@ struct StickerQuotaTests {
       }
     }
     #expect(events == [nil, JoodleProducts.monthly, JoodleProducts.yearly, JoodleProducts.lifetimePromo])
+  }
+
+  @Test func verifiedStickerRestoreBlocksTrialBeforeThePlanRefresh() async {
+    let now = Date()
+    var purchases = VerifiedTrialPurchases()
+    var refreshed = false
+    let actions = PaywallActions(refresh: {
+      #expect(purchases.blocksTrial(at: now))
+      refreshed = true
+    }, ready: { _, _ in true })
+    let configuration = PaywallConfiguration(verifyStickerPurchase: { preferLifetime in
+      let entries = AsyncStream<Entry> { output in
+        output.yield(.verified(Purchase(productID: JoodleProducts.lifetime)))
+        output.finish()
+      }
+      return await StickerPurchase.read(entries, preferLifetime: preferLifetime) { transaction in
+        purchases.record(transaction, id: 1, now: now)
+      }
+    })
+    #expect(!purchases.blocksTrial(at: now))
+    await actions.restore(configuration, active: true) { verify in
+      await StoreKitManager.restoreResult(verify: verify, sync: {}, refresh: {}, sharedStatus: { (false, nil) }) { _, _ in }
+    }
+    #expect(refreshed)
+    #expect(purchases.blocksTrial(at: now))
   }
 
   @Test(arguments: [true, false])

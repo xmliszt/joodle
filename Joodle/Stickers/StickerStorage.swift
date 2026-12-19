@@ -80,15 +80,18 @@ enum StickerPurchase: Sendable, Equatable {
     }
   }
 
-  static func read<Entries: AsyncSequence, Entry: StickerEntitlement>(_ entries: Entries, preferLifetime: Bool = false) async -> Self
+  static func read<Entries: AsyncSequence, Entry: StickerEntitlement>(
+    _ entries: Entries, preferLifetime: Bool = false, onVerified: (Entry) async -> Void = { _ in }
+  ) async -> Self
     where Entries.Element == VerificationResult<Entry> {
     var access = Self.free
     do {
       for try await result in entries {
         guard !Task.isCancelled else { return .unresolved }
         switch result {
-        case .verified:
+        case .verified(let transaction):
           if let purchase = VerifiedStickerPurchase.verified(result) {
+            await onVerified(transaction)
             if !preferLifetime || JoodleProducts.lifetimeIDs.contains(purchase.productID) { return .premium(purchase) }
             if case .premium = access { continue }
             access = .premium(purchase)
