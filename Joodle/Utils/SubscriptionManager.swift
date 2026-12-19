@@ -271,8 +271,26 @@ class SubscriptionManager: ObservableObject {
 
     // MARK: - StoreKit Refresh
 
-    private var pendingRefreshes = 0
-    var isRefreshing: Bool { pendingRefreshes > 0 }
+    var stickerAccess: StickerAccess {
+        let grace = GracePeriodManager.shared
+        let store = StoreKitManager.shared
+        let expiration = store.hasActiveSubscription ? store.subscriptionExpirationDate : nil
+        return StickerAccess.resolve(
+            lifetime: isLifetimeUser || store.hasLifetimePurchase,
+            subscriptionEnd: expiration ?? (isSubscribed ? subscriptionExpirationDate : nil),
+            trialEnd: grace.isInGracePeriod ? grace.gracePeriodExpirationDate : nil,
+            entitlement: store.entitlement
+        )
+    }
+
+    func verifyStickerAccess() async -> StickerAccess {
+        await StickerAccess.wait(
+            current: { self.stickerAccess },
+            connected: { self.isNetworkAvailable },
+            started: { StoreKitManager.shared.entitlement.started },
+            refresh: { await self.refreshSubscriptionFromStoreKit() }
+        )
+    }
 
     /// Refreshes subscription status from StoreKit and updates stored expiration date
     func refreshSubscriptionFromStoreKit() async {
@@ -293,17 +311,8 @@ class SubscriptionManager: ObservableObject {
             return
         }
 
-        pendingRefreshes += 1
-        defer { pendingRefreshes -= 1 }
         let storeManager = StoreKitManager.shared
-
-        // Ensure products are loaded
-        if storeManager.products.isEmpty {
-            await storeManager.loadProducts()
-        }
-
-        // Query StoreKit for current subscription status (only when online)
-        await storeManager.updatePurchasedProducts()
+        guard await storeManager.updatePurchasedProducts() else { return }
 
         // Update our stored state from StoreKit
         if storeManager.hasActiveSubscription {

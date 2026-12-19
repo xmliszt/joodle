@@ -11,6 +11,9 @@ import StoreKit
 struct StandalonePaywallView: View {
     let source: String
     var context: PaywallContext = .expired
+    var verifiedFree = false
+
+    static var stickerLimit: Self { Self(source: "sticker_limit", verifiedFree: true) }
 
     @Environment(\.dismiss) private var dismiss
     @StateObject private var storeManager = StoreKitManager.shared
@@ -74,15 +77,17 @@ struct StandalonePaywallView: View {
             }
         }
         .task {
-            // Refresh subscription status from StoreKit before showing paywall
-            await subscriptionManager.updateSubscriptionStatus()
+            if !verifiedFree {
+                await subscriptionManager.updateSubscriptionStatus()
+            }
 
             // The pay screen is pointless for someone who already has premium — dismiss it.
             // The trial-status sheet is the exception: a trial user DOES have premium access
             // (via the grace period), and seeing their own trial status is the whole point.
             switch context {
             case .expired, .trialEnded:
-                if subscriptionManager.hasPremiumAccess {
+                let premium = verifiedFree ? subscriptionManager.stickerAccess == .premium : subscriptionManager.hasPremiumAccess
+                if premium {
                     dismiss()
                     return
                 }

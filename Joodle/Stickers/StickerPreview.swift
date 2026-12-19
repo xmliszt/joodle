@@ -65,33 +65,22 @@ struct StickerInsertion {
     self = StickerInsertion()
   }
 
-  @MainActor
-  static func verifyAccess() async {
-    let manager = SubscriptionManager.shared
-    if !manager.hasPremiumAccess, !manager.isRefreshing {
-      await manager.verifySubscriptionForAccess()
-    }
-    while !Task.isCancelled, manager.isRefreshing, !manager.hasPremiumAccess {
-      try? await Task.sleep(for: .milliseconds(100))
-    }
-  }
-
   mutating func timeOut(_ id: UUID) {
     guard verificationID == id else { return }
-    verificationID = nil
+    self = StickerInsertion()
     failed = true
   }
 
   @MainActor
   mutating func save(_ request: StickerAnimationPreview, trigger: Trigger = .add, image: UIImage, strokeCount: Int? = nil,
                      store: () throws -> StickerCollection, preferences: UserDefaults = .standard,
-                     hasPremiumAccess: Bool? = nil, onLimit: () -> Void = {},
+                     access: StickerAccess.Reader = StickerAccess.current, onLimit: () -> Void = {},
                      announce: @MainActor (String) -> Void = { UIAccessibility.post(notification: .announcement, argument: $0) }) {
     switch trigger {
     case .add:
       guard phase == .editing, verificationID == nil else { return }
     case let .verified(id):
-      guard verificationID == id else { return }
+      guard !Task.isCancelled, verificationID == id else { return }
     case let .release(point, mouth):
       guard phase == .lifting else { return }
       if let liftPile, liftPile.contents.status != .loaded || liftPile.contents.revision != liftPile.revision {
@@ -105,21 +94,24 @@ struct StickerInsertion {
     do {
       let collection = try store()
       let saved = try snapshot.add(image, strokeCount: strokeCount, to: collection,
-                                   preferences: preferences, hasPremiumAccess: hasPremiumAccess)
+                                   preferences: preferences, access: access)
       verificationID = nil
       addition = saved
       modified = try? collection.url(for: saved).resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
       phase = phase == .lifting ? .inserting : .flying
       failed = false
       announce(String(localized: "Added to Joodle Stickers"))
-    } catch is StickerCollection.LimitReached {
-      let needsVerification = verificationID == nil
-      self = StickerInsertion()
-      if needsVerification {
+    } catch let limit as StickerCollection.LimitReached {
+      guard !Task.isCancelled else { cancel(); return }
+      if limit.access == .free {
+        self = StickerInsertion()
+        onLimit()
+      } else if let verificationID {
+        timeOut(verificationID)
+      } else {
+        self = StickerInsertion()
         verificationID = UUID()
         selection = snapshot
-      } else {
-        onLimit()
       }
     } catch {
       self = StickerInsertion()
@@ -247,7 +239,7 @@ struct StickerPreview: View {
     }
     .background(StickerSurface(pack: true))
     .fullScreenCover(isPresented: $showingBook) { StickerSettingsView() }
-    .sheet(isPresented: $showingPaywall) { StandalonePaywallView(source: "sticker_limit") }
+    .sheet(isPresented: $showingPaywall) { StandalonePaywallView.stickerLimit }
     .onAppear { previewVisible = true }
     .onDisappear { previewVisible = false; cancel() }
     .onChange(of: scenePhase) {
@@ -266,16 +258,14 @@ struct StickerPreview: View {
     }
     .task(id: insertion.verificationID) { [id = insertion.verificationID] in
       guard let id else { return }
-      await StickerInsertion.verifyAccess()
-      guard !Task.isCancelled, insertion.verificationID == id, let request = insertion.selection else { return }
-      save(request, trigger: .verified(id))
-    }
-    .task(id: insertion.verificationID) { [id = insertion.verificationID] in
-      guard let id else { return }
-      try? await Task.sleep(for: .seconds(8))
-      guard !Task.isCancelled, insertion.verificationID == id else { return }
-      insertion.timeOut(id)
-      UIAccessibility.post(notification: .announcement, argument: String(localized: "Couldn’t add sticker."))
+      let access = await SubscriptionManager.shared.verifyStickerAccess()
+      guard !Task.isCancelled, active, insertion.verificationID == id, let request = insertion.selection else { return }
+      if access == .unresolved {
+        insertion.timeOut(id)
+        UIAccessibility.post(notification: .announcement, argument: String(localized: "Couldn’t add sticker."))
+      } else {
+        save(request, trigger: .verified(id))
+      }
     }
     .task(id: active) { if active && previews == nil { await prepare() } }
     .task(id: visible && previews != nil ? animation.id : nil, priority: .utility) { [request = animation] in
@@ -812,10 +802,10 @@ struct StickerAnimationPreview {
 
   @MainActor
   func add(_ image: UIImage, strokeCount: Int? = nil, to collection: StickerCollection,
-           preferences: UserDefaults = .standard, hasPremiumAccess: Bool? = nil) throws -> SavedSticker {
-    if let selected { return try collection.add(selected, preferences: preferences, hasPremiumAccess: hasPremiumAccess) }
+           preferences: UserDefaults = .standard, access: StickerAccess.Reader = StickerAccess.current) throws -> SavedSticker {
+    if let selected { return try collection.add(selected, preferences: preferences, access: access) }
     return try collection.add(image, finish: finish, strokeCount: strokeCount,
-                              preferences: preferences, hasPremiumAccess: hasPremiumAccess)
+                              preferences: preferences, access: access)
   }
 
   func shouldAutoplay(visible: Bool, reduceMotion: Bool, scenePhase: ScenePhase) -> Bool {

@@ -5,7 +5,7 @@ private final class StickerBookShare {
   struct Request: Identifiable {
     let id = UUID()
     let sticker: SavedSticker
-    let modified: Date
+    let revision: StickerPack.Revision
     let index: Int
     let layout: StickerBookLayout
   }
@@ -324,7 +324,7 @@ struct StickerSettingsView: View {
         sharing.item == nil, book == request.layout, !book.bounds.isEmpty,
         let latest = self.pack, latest.savedStickers.indices.contains(request.index),
         latest.savedStickers[request.index].filename == sticker.filename,
-        latest.modifiedDate(for: sticker) == request.modified
+        latest.revision(for: sticker) == request.revision
       else { return false }
       let pages = pages(spread: book.spread)
       return (pages.first..<(pages.first + pages.stride)).contains(request.index / StickerPages.capacity)
@@ -337,7 +337,7 @@ struct StickerSettingsView: View {
         return
       }
       let values = try collection.url(for: sticker).resourceValues(forKeys: [.contentModificationDateKey])
-      guard values.contentModificationDate == request.modified else { throw CocoaError(.fileReadUnknown) }
+      guard values.contentModificationDate == request.revision.modified else { throw CocoaError(.fileReadUnknown) }
       page = request.index / StickerPages.capacity
       sharing.item = item
     } catch {
@@ -349,10 +349,10 @@ struct StickerSettingsView: View {
   }
 
   private func tile(_ sticker: SavedSticker, page: Int, slot: Int, in collection: StickerCollection) -> some View {
-    let modified = pack?.modifiedDate(for: sticker)
+    let revision = pack?.revision(for: sticker)
     func presentShare() {
-      guard let modified, sharing.item == nil, sharing.request == nil, !turning else { return }
-      sharing.request = StickerBookShare.Request(sticker: sticker, modified: modified,
+      guard let revision, sharing.item == nil, sharing.request == nil, !turning else { return }
+      sharing.request = StickerBookShare.Request(sticker: sticker, revision: revision,
         index: page * StickerPages.capacity + slot, layout: book)
     }
 
@@ -360,14 +360,14 @@ struct StickerSettingsView: View {
       StickerThumbnail(url: collection.url(for: sticker), finish: sticker.finish, retryID: retryID, cache: posters,
         playback: pack?.isAnimated(sticker) == true ? playback : nil, page: page,
         share: presentShare, delete: { pending = sticker }) { loaded in
-        guard let modified, pack?.modifiedDate(for: sticker) == modified else { return }
+        guard let revision, pack?.revision(for: sticker) == revision else { return }
         if !loaded {
           failedPosters.insert(sticker.id)
         } else if failedPosters.contains(sticker.id) {
           failedPosters.remove(sticker.id)
         }
       }
-      .id(modified)
+      .id(revision)
       .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
@@ -394,11 +394,11 @@ struct StickerSettingsView: View {
       collection = store
       if !failedPosters.isEmpty {
         failedPosters.formIntersection(updated.savedStickers.compactMap { sticker in
-          pack?.modifiedDate(for: sticker) == updated.modifiedDate(for: sticker) ? sticker.id : nil
+          pack?.revision(for: sticker) == updated.revision(for: sticker) ? sticker.id : nil
         })
       }
       if pack?.savedStickers.map(\.filename) != updated.savedStickers.map(\.filename)
-        || updated.savedStickers.contains(where: { pack?.modifiedDate(for: $0) != updated.modifiedDate(for: $0) }) {
+        || updated.savedStickers.contains(where: { pack?.revision(for: $0) != updated.revision(for: $0) }) {
         posters = StickerBookPosters()
       }
       pack = updated
