@@ -159,13 +159,16 @@ final class ModelContainerManager {
     // Create the container once with the determined configuration
     container = Self.createContainer(shouldUseCloud: shouldUseCloud)
 
-    // Backup preference to iCloud if sync is enabled
-    if shouldUseCloud {
-      cloudStore.set(true, forKey: "is_cloud_sync_enabled_backup")
-      cloudStore.synchronize()
-    }
+    backupCloudSyncPreference()
 
     print("ModelContainerManager: Container created with CloudKit=\(shouldUseCloud), isReinstall=\(isReinstall)")
+  }
+
+  func backupCloudSyncPreference() {
+    guard wasCloudSyncEnabledAtLaunch, UserDefaults.standard.bool(forKey: "hasCompletedOnboarding") else { return }
+    let cloudStore = NSUbiquitousKeyValueStore.default
+    cloudStore.set(true, forKey: "is_cloud_sync_enabled_backup")
+    cloudStore.synchronize()
   }
 
   private static func createContainer(shouldUseCloud: Bool) -> ModelContainer {

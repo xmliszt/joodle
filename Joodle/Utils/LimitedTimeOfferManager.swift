@@ -34,6 +34,7 @@ final class LimitedTimeOfferManager: ObservableObject {
   private var anchorCacheKey: String { "lto_anchor_\(Self.offerID)" }
   private let dismissedCampaignKey = "lto_dismissed_campaign_id"
 
+  private var trialObserver: AnyCancellable?
   private var foregroundObserver: AnyCancellable?
   /// Single-shot timer that nudges observers at the expiry instant so the
   /// banner/sheet disappear live, not on the next interaction.
@@ -48,6 +49,10 @@ final class LimitedTimeOfferManager: ObservableObject {
       .sink { [weak self] _ in
         Task { @MainActor [weak self] in await self?.refresh() }
       }
+
+    trialObserver = TrialOfferManager.shared.$stateVersion
+      .dropFirst()
+      .sink { [weak self] _ in self?.objectWillChange.send() }
 
     Task { await refresh() }
   }
@@ -76,13 +81,15 @@ final class LimitedTimeOfferManager: ObservableObject {
     guard UserDefaults.standard.bool(forKey: "hasCompletedOnboarding") else { return false }
     // Owners (subscription or lifetime) have nothing to buy.
     guard !SubscriptionManager.shared.isSubscribed else { return false }
-    // The offer exists only once the trial question is settled: the claimed
-    // trial ended, or the claim window lapsed unclaimed. Never mid-trial and
-    // never while the claim offer is still on the table.
-    guard TrialOfferManager.shared.isEligibleForPostTrialOffer else { return false }
-    // Both SKUs must be purchasable/displayable right now.
     guard promoProduct != nil, fullPriceProduct != nil else { return false }
-    return Self.windowIsOpen(anchor: anchorDate, now: Date())
+    return Self.priceAvailable(phase: TrialOfferManager.shared.phase, anchor: anchorDate, now: Date())
+  }
+
+  static func priceAvailable(phase: TrialFunnelPhase, anchor: Date?, now: Date) -> Bool {
+    switch phase {
+    case .postTrial, .stickerOffer: windowIsOpen(anchor: anchor, now: now)
+    default: false
+    }
   }
 
   static func windowIsOpen(anchor: Date?, now: Date) -> Bool {
@@ -121,7 +128,8 @@ final class LimitedTimeOfferManager: ObservableObject {
   /// Whether the offer sheet should pop up on its own. The Settings banner
   /// stays visible regardless — this only gates the one-time auto-presentation.
   var shouldAutoPresent: Bool {
-    isActive && dismissedCampaignId != Self.offerID && TrialOfferManager.shared.canAutomaticallyOfferPurchase
+    isActive && TrialOfferManager.shared.isEligibleForPostTrialOffer
+      && dismissedCampaignId != Self.offerID && TrialOfferManager.shared.canAutomaticallyOfferPurchase
   }
 
   func recordDisplayedPromotion(productID: String, context: PaywallContext) {
@@ -147,20 +155,16 @@ final class LimitedTimeOfferManager: ObservableObject {
       await storeManager.loadProducts()
     }
 
-    // Don't start (or resolve) the clock for users who can't see the offer:
-    // pre-onboarding, already an owner, the promo SKU isn't live yet, or the
-    // trial question isn't settled — their window would burn out before they
-    // were allowed to see it. Someone who unsubscribes later gets their
-    // window from that point.
+    let trial = TrialOfferManager.shared
     guard UserDefaults.standard.bool(forKey: "hasCompletedOnboarding"),
           !SubscriptionManager.shared.isSubscribed,
-          TrialOfferManager.shared.isEligibleForPostTrialOffer,
+          trial.isEligibleForPostTrialOffer || trial.phase == .stickerOffer,
           promoProduct != nil, fullPriceProduct != nil else {
       scheduleExpiry()
       return
     }
 
-    await resolveAnchorIfNeeded()
+    await resolveAnchorIfNeeded(create: trial.isEligibleForPostTrialOffer)
     scheduleExpiry()
   }
 
@@ -174,7 +178,7 @@ final class LimitedTimeOfferManager: ObservableObject {
   /// neither a reinstall (CloudKit record survives) nor a re-fetch can extend
   /// a user's window. Falls back to a local-only anchor when iCloud is
   /// unavailable — resettable for that cohort, but never blocks the offer.
-  private func resolveAnchorIfNeeded() async {
+  private func resolveAnchorIfNeeded(create: Bool) async {
     guard !isResolvingAnchor else { return }
     isResolvingAnchor = true
     defer { isResolvingAnchor = false }
@@ -185,7 +189,7 @@ final class LimitedTimeOfferManager: ObservableObject {
       let container = CKContainer.default()
       let status = try await container.accountStatus()
       guard status == .available else {
-        if localAnchor == nil { setAnchor(Date()) }
+        if create, localAnchor == nil, TrialOfferManager.shared.isEligibleForPostTrialOffer { setAnchor(Date()) }
         return
       }
 
@@ -195,6 +199,7 @@ final class LimitedTimeOfferManager: ObservableObject {
         let serverAnchor = record.creationDate ?? Date()
         setAnchor(min(localAnchor ?? .distantFuture, serverAnchor))
       } catch let error as CKError where error.code == .unknownItem {
+        guard create, TrialOfferManager.shared.isEligibleForPostTrialOffer else { return }
         // First time on this Apple ID — create the anchor. CloudKit stamps
         // creationDate server-side, so the client never authors the time.
         // The offerID field also keeps the schema non-empty: CloudKit refuses
@@ -208,7 +213,7 @@ final class LimitedTimeOfferManager: ObservableObject {
     } catch {
       // Transient CloudKit/network failure: keep any local anchor; only
       // start a local window if none exists so the offer still functions.
-      if localAnchor == nil { setAnchor(Date()) }
+      if create, localAnchor == nil, TrialOfferManager.shared.isEligibleForPostTrialOffer { setAnchor(Date()) }
       debugPrint("🏷️ [LTO] Anchor resolution fell back to local: \(error)")
     }
   }

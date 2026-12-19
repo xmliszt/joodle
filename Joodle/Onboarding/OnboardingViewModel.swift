@@ -170,7 +170,8 @@ class OnboardingViewModel: ObservableObject {
             let result = try Self.persistDrawing(
                 firstJoodleData, context: modelContext, date: .today(),
                 premium: SubscriptionManager.shared.hasPremiumAccess,
-                limit: SubscriptionManager.freeJoodlesAllowed, revisit: isRevisitFromSettings)
+                limit: SubscriptionManager.freeJoodlesAllowed, revisit: isRevisitFromSettings,
+                onboardingDefaults: .standard)
             if !isRevisitingOnboarding {
                 TrialOfferManager.shared.finishedSetup(firstDrawing: result.firstDrawing)
             }
@@ -188,6 +189,8 @@ class OnboardingViewModel: ObservableObject {
 
         // Save flags to UserDefaults to hide onboarding on next launch
         UserDefaults.standard.set(true, forKey: "hasCompletedOnboarding")
+        UserDefaults.standard.removeObject(forKey: Self.pendingFirstDrawingKey)
+        ModelContainerManager.shared.backupCloudSyncPreference()
 
         // Suppress feature-discovery tooltips for genuine new installs — the
         // onboarding tutorial already taught these features. Skip when this is
@@ -231,15 +234,22 @@ class OnboardingViewModel: ObservableObject {
         }
     }
 
+    private static let pendingFirstDrawingKey = "pending_first_drawing_date"
+
     static func persistDrawing(
         _ data: Data?, context: ModelContext, date: CalendarDate,
         premium: Bool, limit: Int, revisit: Bool = false,
+        onboardingDefaults: UserDefaults? = nil,
         commit: (ModelContext) throws -> Void = { try $0.save() }
     ) throws -> DrawingSave {
         let writer = ModelContext(context.container)
         writer.autosaveEnabled = false
         let records = try DayEntry.records(on: date, in: writer)
         let days = try writer.fetch(SubscriptionManager.drawnDays)
+        if !revisit, days.count == 1, let saved = days.first, let original = saved.calendarDate,
+           saved.dateString == onboardingDefaults?.string(forKey: pendingFirstDrawingKey) {
+            return .saved(original, first: true)
+        }
         let occupied = records.contains { $0.drawingData != nil || $0.extraDoodlesData != nil }
         if occupied {
             guard revisit, records.count == 1, let existing = records.first,
@@ -262,7 +272,15 @@ class OnboardingViewModel: ObservableObject {
         entry.drawingData = data
         entry.drawingThumbnail20 = nil
         entry.drawingThumbnail200 = nil
-        try commit(writer)
+        if days.isEmpty && !revisit {
+            onboardingDefaults?.set(date.dateString, forKey: pendingFirstDrawingKey)
+        }
+        do {
+            try commit(writer)
+        } catch {
+            onboardingDefaults?.removeObject(forKey: pendingFirstDrawingKey)
+            throw error
+        }
 
         let slot = DayEntry.DrawingSlot(date: date, entry: entry, index: 0)
         Task {

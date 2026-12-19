@@ -1331,6 +1331,86 @@
         }
       }
     },
+    "Try Sticker Pack" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Essayez le pack d’autocollants"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ステッカーパックを試そう"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "스티커 팩을 사용해 보세요"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çıkartma paketini dene"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "试试贴纸包"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "試試貼圖包"
+          }
+        }
+      }
+    },
+    "Save unlimited stickers and unlock every Joodle Pro feature free for 7 days." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pendant 7 jours, enregistrez autant d’autocollants que vous voulez et profitez gratuitement de toutes les fonctionnalités de Joodle Pro."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "7日間、ステッカーを無制限に保存でき、Joodle Proのすべての機能を無料で使えます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "7일 동안 스티커를 무제한으로 저장하고 Joodle Pro의 모든 기능을 무료로 사용하세요."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "7 gün boyunca sınırsız çıkartma kaydet ve tüm Joodle Pro özelliklerini ücretsiz kullan."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "免费体验 7 天 Joodle Pro，尽享所有功能，还能无限保存贴纸。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "免費體驗 7 天 Joodle Pro，享用所有功能，還能無限儲存貼圖。"
+          }
+        }
+      }
+    },
     "Sticker Pack" : {
       "localizations" : {
         "fr" : {

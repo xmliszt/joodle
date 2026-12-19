@@ -16,7 +16,7 @@ struct TrialOfferFunnelTests {
   private func snapshot(
     isSubscribed: Bool = false,
     isLegacyInstall: Bool = false,
-    legacyGraceActive: Bool = false,
+    legacyStart: Date? = nil,
     claimedTrialStart: Date? = nil,
     claimWindowEnd: Date? = nil,
     doodleCount: Int = 0,
@@ -25,7 +25,7 @@ struct TrialOfferFunnelTests {
     TrialFunnelSnapshot(
       isSubscribed: isSubscribed,
       isLegacyInstall: isLegacyInstall,
-      legacyGraceActive: legacyGraceActive,
+      legacyStart: legacyStart,
       claimedTrialStart: claimedTrialStart,
       claimWindowEnd: claimWindowEnd,
       doodleCount: doodleCount,
@@ -62,7 +62,7 @@ struct TrialOfferFunnelTests {
 
   @Test func legacyInstallMidAutoTrialIsTrialActiveNotOffer() {
     let phase = TrialOfferManager.resolvePhase(
-      snapshot(isLegacyInstall: true, legacyGraceActive: true)
+      snapshot(isLegacyInstall: true, legacyStart: now)
     )
     #expect(phase == .trialActive)
   }

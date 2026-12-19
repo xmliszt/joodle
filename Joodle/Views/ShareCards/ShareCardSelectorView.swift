@@ -1047,7 +1047,15 @@ struct ShareCardSelectorView: View {
     }
   }
 
-  private func prepareAndPresentShareSheet(with image: UIImage) {
+  static func includesWatermark(premium: Bool, enabled: Bool) -> Bool {
+    !premium || enabled
+  }
+
+  private var exportWatermark: Bool {
+    Self.includesWatermark(premium: isJoodlePro, enabled: UserPreferences.shared.shareCardWatermarkEnabled)
+  }
+
+  private func prepareAndPresentShareSheet(with image: UIImage, watermark: Bool) {
     isSharing = true
     Task.detached {
       let itemToShare: Any
@@ -1070,7 +1078,7 @@ struct ShareCardSelectorView: View {
         AnalyticsManager.shared.trackShareCardShared(
           style: self.selectedStyle.rawValue,
           format: "image",
-          includesWatermark: UserPreferences.shared.shareCardWatermarkEnabled,
+          includesWatermark: watermark,
           colorScheme: self.previewColorScheme == .dark ? "dark" : "light"
         )
 
@@ -1080,13 +1088,13 @@ struct ShareCardSelectorView: View {
     }
   }
 
-  private func prepareAndPresentShareSheet(with fileURL: URL) {
+  private func prepareAndPresentShareSheet(with fileURL: URL, watermark: Bool) {
     // Track animated share completed
     let format = selectedStyle.isVideoStyle ? "video" : "gif"
     AnalyticsManager.shared.trackShareCardShared(
       style: selectedStyle.rawValue,
       format: format,
-      includesWatermark: UserPreferences.shared.shareCardWatermarkEnabled,
+      includesWatermark: watermark,
       colorScheme: previewColorScheme == .dark ? "dark" : "light"
     )
 
@@ -1104,7 +1112,7 @@ struct ShareCardSelectorView: View {
     }
     guard shareItem == nil, !isExportingAnimated else { return }
 
-    let watermarkSetting = UserPreferences.shared.shareCardWatermarkEnabled
+    let watermarkSetting = exportWatermark
 
     // Handle animated exports
     if selectedStyle.isAnimatedStyle {
@@ -1146,7 +1154,7 @@ struct ShareCardSelectorView: View {
 
       await MainActor.run {
         if let image = image {
-          self.prepareAndPresentShareSheet(with: image)
+          self.prepareAndPresentShareSheet(with: image, watermark: watermarkSetting)
         } else {
           self.isSharing = false
         }
@@ -1219,7 +1227,7 @@ struct ShareCardSelectorView: View {
     }
     guard !isSharing, !isSharingToInstagram, !isExportingAnimated else { return }
 
-    let watermarkSetting = UserPreferences.shared.shareCardWatermarkEnabled
+    let watermarkSetting = exportWatermark
 
     if selectedStyle.isAnimatedStyle {
       shareAnimatedToInstagram(watermarkSetting: watermarkSetting)
@@ -1356,7 +1364,7 @@ struct ShareCardSelectorView: View {
 
         await MainActor.run {
           if let fileURL = fileURL {
-            self.prepareAndPresentShareSheet(with: fileURL)
+            self.prepareAndPresentShareSheet(with: fileURL, watermark: watermarkSetting)
           } else {
             self.isExportingAnimated = false
             self.exportProgress = 0.0

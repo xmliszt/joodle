@@ -10,6 +10,7 @@
 //
 
 import Foundation
+import UIKit
 import Combine
 @preconcurrency import UserNotifications
 
@@ -71,6 +72,70 @@ final class TrialReminderDelivery {
     }
 }
 
+struct StickerTrial {
+    static let firstSessionKey = "sticker_pack_first_session"
+    static let upgradeKey = "sticker_pack_prior_install"
+    static let localBackupKey = "sticker_pack_local_backup"
+    static let eligibleKey = "sticker_pack_trial_eligible"
+    static let invitedKey = "sticker_pack_trial_invited"
+    static let startKey = "sticker_pack_trial_start"
+    static let expiredKey = "sticker_pack_trial_expired"
+
+    var eligible = false
+    var start: Date?
+    var expired = false
+
+    static func claim(defaults: UserDefaults, remoteStart: Date?, paid: Bool, priorEnd: Date?, now: Date) -> Bool {
+        let trial = read(defaults: defaults, remoteStart: remoteStart, now: now)
+        guard trial.eligible, trial.start == nil, !trial.expired, !paid,
+              priorEnd.map({ $0 <= now }) ?? true else { return false }
+        defaults.set(now, forKey: startKey)
+        return true
+    }
+
+    static func read(defaults: UserDefaults, remoteStart: Date?, now: Date) -> Self {
+        let local = defaults.object(forKey: startKey) as? Date
+        let start = [local, remoteStart].compactMap { $0 }.min()
+        if let start, start != local { defaults.set(start, forKey: startKey) }
+        if let start, now >= start.addingTimeInterval(GracePeriodManager.gracePeriodDuration),
+           !defaults.bool(forKey: expiredKey) {
+            defaults.set(true, forKey: expiredKey)
+        }
+        return Self(eligible: defaults.bool(forKey: eligibleKey), start: start,
+                    expired: defaults.bool(forKey: expiredKey))
+    }
+}
+
+struct TrialAccess {
+    let now: Date
+    let activeStart: Date?
+    let pendingStart: Date?
+    let latestStart: Date?
+    let latestClaim: Date?
+
+    init(original: Date?, legacy: Date?, sticker: StickerTrial, now: Date) {
+        self.now = now
+        let starts = [original, legacy, sticker.expired ? nil : sticker.start].compactMap { $0 }
+        activeStart = starts.filter { GracePeriodManager.hasAccess(start: $0, now: now) }.max()
+        pendingStart = starts.filter { $0 > now }.min()
+        latestClaim = [original, sticker.start].compactMap { $0 }.max()
+        latestStart = [latestClaim, legacy].compactMap { $0 }.max()
+    }
+
+    var activeEnd: Date? {
+        activeStart?.addingTimeInterval(GracePeriodManager.gracePeriodDuration)
+    }
+
+    var daysRemaining: Int {
+        guard let activeEnd else { return 0 }
+        return Int(ceil(activeEnd.timeIntervalSince(now) / 86_400))
+    }
+
+    var nextChange: Date? {
+        [activeEnd, pendingStart].compactMap { $0 }.min()
+    }
+}
+
 @MainActor
 class GracePeriodManager: ObservableObject {
     static let shared = GracePeriodManager()
@@ -101,12 +166,12 @@ class GracePeriodManager: ObservableObject {
     @Published private(set) var lastGraceState = false
 
     var isInGracePeriod: Bool {
-        Self.hasAccess(start: effectiveTrialStartDate, now: Date())
+        activeTrialEnd != nil
     }
 
     nonisolated static func hasAccess(start: Date?, now: Date) -> Bool {
         guard let start else { return false }
-        return now < start.addingTimeInterval(gracePeriodDuration)
+        return start <= now && now < start.addingTimeInterval(gracePeriodDuration)
     }
 
     /// Number of days remaining in the grace period
@@ -136,8 +201,9 @@ class GracePeriodManager: ObservableObject {
         // Calculate initial state
         updateState()
 
-        // Set up periodic state check (every 60 seconds)
-        setupExpirationCheck()
+        for name in [UIApplication.significantTimeChangeNotification, UIApplication.willEnterForegroundNotification] {
+            NotificationCenter.default.addObserver(self, selector: #selector(clockChanged), name: name, object: nil)
+        }
 
         // Listen for iCloud KVS external changes (e.g., from another device)
         NotificationCenter.default.addObserver(
@@ -160,29 +226,52 @@ class GracePeriodManager: ObservableObject {
         guard !hasAttemptedStart else { return }
         hasAttemptedStart = true
         updateState()
+        WidgetHelper.shared.updateSubscriptionStatus()
         scheduleTrialReminderIfNeeded()
     }
 
     /// Starts the 7-day trial the user just claimed. Idempotent: a second
     /// claim (e.g. from another device racing KVS) keeps the earliest date.
-    func claimTrial() -> Bool {
+    func claimTrial(stickerPack: Bool) -> Bool {
         reconcileWithCloud()
-        guard claimedTrialStartDate == nil else {
-            updateState()
-            return false
-        }
         let now = Date()
-        if TrialOfferManager.recordClaimOrigin(now, defaults: .standard) {
-            cloudStore.set(now, forKey: TrialOfferManager.firstClaimKey)
+        let paid = TrialOfferManager.shared.isPaid
+        let key = stickerPack ? StickerTrial.startKey : Self.claimedStartDateKey
+        if stickerPack {
+            guard StickerTrial.claim(defaults: .standard, remoteStart: remoteStickerStart, paid: paid,
+                                     priorEnd: gracePeriodExpirationDate, now: now) else {
+                updateState()
+                return false
+            }
+        } else {
+            guard !paid, TrialOfferManager.shared.phase != .stickerOffer, claimedTrialStartDate == nil, !isInGracePeriod else {
+                updateState()
+                return false
+            }
+            if TrialOfferManager.recordClaimOrigin(now, defaults: .standard) {
+                cloudStore.set(now, forKey: TrialOfferManager.firstClaimKey)
+            }
+            UserDefaults.standard.set(now, forKey: key)
         }
-        UserDefaults.standard.set(now, forKey: Self.claimedStartDateKey)
-        cloudStore.set(now, forKey: Self.claimedStartDateKey)
+        cloudStore.set(now, forKey: key)
         cloudStore.synchronize()
         updateState()
         scheduleTrialReminderIfNeeded()
         AnalyticsManager.shared.trackGracePeriodStarted(startDate: now)
         print("🎉 Claimed trial started: \(now) — expires \(now.addingTimeInterval(Self.gracePeriodDuration))")
         return true
+    }
+
+    private var access: TrialAccess {
+        TrialAccess(original: originalClaimStartDate, legacy: gracePeriodStartDate, sticker: stickerTrial, now: Date())
+    }
+
+    var activeTrialEnd: Date? { access.activeEnd }
+
+    var activeClaimStart: Date? {
+        let trial = access
+        guard let start = trial.activeStart, start == originalClaimStartDate || start == stickerTrial.start else { return nil }
+        return start
     }
 
     /// The date when the trial expires (nil if never started/claimed)
@@ -212,7 +301,7 @@ class GracePeriodManager: ObservableObject {
 
     /// Read the legacy (auto-started) grace period start date from
     /// UserDefaults (cache) or iCloud KVS (primary)
-    private var gracePeriodStartDate: Date? {
+    var gracePeriodStartDate: Date? {
         // Check local cache first (faster)
         if let localDate = UserDefaults.standard.object(forKey: Self.startDateKey) as? Date {
             return localDate
@@ -226,9 +315,19 @@ class GracePeriodManager: ObservableObject {
         return nil
     }
 
-    /// Start date of an explicitly claimed trial, if any. Same two-store read
-    /// pattern as the legacy key.
+    private var remoteStickerStart: Date? {
+        cloudStore.object(forKey: StickerTrial.startKey) as? Date
+    }
+
+    var stickerTrial: StickerTrial {
+        StickerTrial.read(defaults: .standard, remoteStart: remoteStickerStart, now: Date())
+    }
+
     var claimedTrialStartDate: Date? {
+        access.latestClaim
+    }
+
+    var originalClaimStartDate: Date? {
         if let localDate = UserDefaults.standard.object(forKey: Self.claimedStartDateKey) as? Date {
             return localDate
         }
@@ -239,10 +338,9 @@ class GracePeriodManager: ObservableObject {
         return nil
     }
 
-    /// The start date the trial state runs off: a claimed trial wins over a
-    /// legacy auto-started one (which, if both exist, has long expired).
-    var effectiveTrialStartDate: Date? {
-        claimedTrialStartDate ?? gracePeriodStartDate
+    private var effectiveTrialStartDate: Date? {
+        let trial = access
+        return trial.activeStart ?? trial.latestStart
     }
 
     /// Write the start date to both stores
@@ -258,6 +356,8 @@ class GracePeriodManager: ObservableObject {
     /// before the old one syncs down from iCloud — taking the minimum lets
     /// the late-arriving original win, so reinstalling never restarts a trial.
     private func reconcileWithCloud() {
+        TrialOfferManager.reconcileStickerTrial(defaults: .standard, remote: cloudStore.dictionaryRepresentation)
+        reconcileEarliestDate(forKey: StickerTrial.startKey)
         reconcileEarliestDate(forKey: Self.startDateKey)
         reconcileEarliestDate(forKey: Self.claimedStartDateKey,
                               origin: cloudStore.object(forKey: TrialOfferManager.firstClaimKey) as? Date)
@@ -281,56 +381,50 @@ class GracePeriodManager: ObservableObject {
 
     /// Recalculate the published state from the stored start date
     private func updateState() {
-        guard let startDate = effectiveTrialStartDate else {
-            lastGraceState = false
-            hasGracePeriodExpired = false
-            gracePeriodDaysRemaining = 0
-            return
-        }
+        let trial = access
+        let wasActive = lastGraceState
+        lastGraceState = trial.activeStart != nil
+        hasGracePeriodExpired = !lastGraceState && trial.pendingStart == nil && trial.latestStart != nil
+        gracePeriodDaysRemaining = trial.daysRemaining
+        setupExpirationCheck(trial)
 
-        let elapsed = Date().timeIntervalSince(startDate)
-        let remaining = Self.gracePeriodDuration - elapsed
-
-        if remaining > 0 {
-            lastGraceState = true
-            RemoteAlertService.shared.deferPurchaseAlertDuringTrial(claim: claimedTrialStartDate)
-            hasGracePeriodExpired = false
-            // Ceiling: even 0.1 days remaining shows as "1 day"
-            gracePeriodDaysRemaining = max(1, Int(ceil(remaining / (24 * 60 * 60))))
-        } else {
-            let wasInGracePeriod = lastGraceState
-            lastGraceState = false
-            hasGracePeriodExpired = true
-            gracePeriodDaysRemaining = 0
-
-            if wasInGracePeriod {
-                cancelTrialReminder()
-                // Grace period just expired — track it
+        if lastGraceState {
+            RemoteAlertService.shared.deferPurchaseAlertDuringTrial(claim: activeClaimStart)
+        } else if wasActive {
+            cancelTrialReminder()
+            if trial.latestStart.map({ $0 <= trial.now }) == true {
                 AnalyticsManager.shared.trackGracePeriodExpired()
-                print("⏰ Grace period expired")
-
-                // Reset premium features to free tier defaults if user is not subscribed
-                if !SubscriptionManager.shared.isSubscribed {
-                    SubscriptionManager.shared.resetPremiumFeaturesToDefaults()
-                    print("   Premium features reset to free tier defaults")
-                }
-
-                // The funnel phase just moved (trial → post-trial); let the
-                // offer manager re-derive its state and arm the 50%-off flow.
-                TrialOfferManager.shared.refresh()
             }
+            if !SubscriptionManager.shared.isSubscribed {
+                SubscriptionManager.shared.resetPremiumFeaturesToDefaults()
+            }
+            TrialOfferManager.shared.refresh()
         }
     }
 
     // MARK: - Expiration Monitoring
 
-    private func setupExpirationCheck() {
-        // Check every 60 seconds if grace period state changed
-        expirationTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+    private func setupExpirationCheck(_ trial: TrialAccess) {
+        expirationTimer?.invalidate()
+        guard let next = trial.nextChange else { return }
+        let interval = max(0.01, min(60, next.timeIntervalSinceNow))
+        expirationTimer = Timer.scheduledTimer(withTimeInterval: interval, repeats: false) { [weak self] _ in
             Task { @MainActor in
-                self?.updateState()
+                guard let self else { return }
+                self.updateState()
+                if self.activeTrialEnd != trial.activeEnd {
+                    WidgetHelper.shared.updateSubscriptionStatus()
+                    self.scheduleTrialReminderIfNeeded()
+                    TrialOfferManager.shared.refresh()
+                }
             }
         }
+    }
+
+    @objc private func clockChanged() {
+        updateState()
+        WidgetHelper.shared.updateSubscriptionStatus()
+        scheduleTrialReminderIfNeeded()
     }
 
     @objc private func cloudStoreDidChange(_ notification: Notification) {
@@ -352,12 +446,11 @@ class GracePeriodManager: ObservableObject {
     /// Idempotent: re-adding with the same identifier replaces any existing one.
     func scheduleTrialReminderIfNeeded() {
         // Subscribers don't need a trial reminder.
-        guard !SubscriptionManager.shared.isSubscribed else {
+        guard !SubscriptionManager.shared.isSubscribed, let startDate = access.activeStart else {
             cancelTrialReminder()
             return
         }
-        guard let startDate = effectiveTrialStartDate,
-              let reminder = reminders.begin(start: startDate) else { return }
+        guard let reminder = reminders.begin(start: startDate) else { return }
 
         let components = Calendar.current.dateComponents(
             [.year, .month, .day, .hour, .minute, .second], from: reminder.fireDate
@@ -396,6 +489,9 @@ class GracePeriodManager: ObservableObject {
             return
         }
 
+        UserDefaults.standard.removeObject(forKey: StickerTrial.startKey)
+        UserDefaults.standard.removeObject(forKey: StickerTrial.expiredKey)
+        cloudStore.removeObject(forKey: StickerTrial.startKey)
         UserDefaults.standard.removeObject(forKey: Self.startDateKey)
         UserDefaults.standard.removeObject(forKey: Self.claimedStartDateKey)
         cloudStore.removeObject(forKey: Self.startDateKey)
@@ -453,6 +549,7 @@ class GracePeriodManager: ObservableObject {
         cloudStore.synchronize()
         hasAttemptedStart = true
         updateState()
+        WidgetHelper.shared.updateSubscriptionStatus()
         scheduleTrialReminderIfNeeded()
     }
 }

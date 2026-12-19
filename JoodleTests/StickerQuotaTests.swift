@@ -231,6 +231,26 @@ struct StickerQuotaTests {
     var isUpgraded = false
   }
 
+  @Test func verifiedPurchaseBlocksClaimBeforeSubscriptionRefresh() {
+    var purchases = VerifiedTrialPurchases()
+    let now = Date()
+    let end = now.addingTimeInterval(60)
+    var monthly = Purchase(productID: JoodleProducts.monthly, expirationDate: end)
+    purchases.record(monthly, id: 1, now: now)
+    #expect(purchases.blocksTrial(at: now))
+    #expect(!purchases.blocksTrial(at: end))
+    monthly.isUpgraded = true
+    purchases.record(monthly, id: 1, now: now)
+    #expect(!purchases.blocksTrial(at: now))
+    var lifetime = Purchase(productID: JoodleProducts.lifetimePromo, expirationDate: nil)
+    purchases.record(lifetime, id: 2, now: now)
+    purchases.record(Purchase(productID: "other"), id: 3, now: now)
+    #expect(purchases.blocksTrial(at: end))
+    lifetime.revocationDate = now
+    purchases.record(lifetime, id: 2, now: now)
+    #expect(!purchases.blocksTrial(at: now))
+  }
+
   private typealias Entry = VerificationResult<Purchase>
 
   private static func verified(_ productID: String) async -> StickerPurchase {

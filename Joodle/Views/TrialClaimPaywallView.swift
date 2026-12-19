@@ -220,6 +220,17 @@ struct TrialClaimPaywallView: View {
 
   // MARK: - Offer
 
+  private var offerTitle: LocalizedStringResource {
+    if invitation == .stickerPack { return "Try Sticker Pack" }
+    return invitation.isEarly ? "Your 7 free days are waiting" : "Want to keep doodling?"
+  }
+
+  private var offerMessage: LocalizedStringResource {
+    invitation == .stickerPack
+      ? "Save unlimited stickers and unlock every Joodle Pro feature free for 7 days."
+      : "The next 7 days of Joodle Pro are on us — unlimited doodles, every widget, everything."
+  }
+
   private var offer: some View {
     VStack(spacing: 0) {
       ScrollView {
@@ -228,12 +239,12 @@ struct TrialClaimPaywallView: View {
             .padding(.top, 36)
 
           VStack(spacing: 12) {
-            Text(invitation.isEarly ? "Your 7 free days are waiting" : "Want to keep doodling?")
+            Text(offerTitle)
               .font(.appFont(size: 34, weight: .bold))
               .multilineTextAlignment(.center)
               .fixedSize(horizontal: false, vertical: true)
 
-            Text("The next 7 days of Joodle Pro are on us — unlimited doodles, every widget, everything.")
+            Text(offerMessage)
               .font(.appSubheadline())
               .foregroundColor(.secondary)
               .multilineTextAlignment(.center)
@@ -286,7 +297,7 @@ struct TrialClaimPaywallView: View {
             )
         }
 
-        if invitation.isEarly {
+        if invitation.isEarly || invitation == .stickerPack {
           HStack {
             Button { buying = true } label: {
               Text("Buy Joodle Pro").frame(minHeight: 44)

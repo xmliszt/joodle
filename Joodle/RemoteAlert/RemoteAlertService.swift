@@ -103,7 +103,7 @@ final class RemoteAlertService: ObservableObject {
                 return
             }
 
-            guard !Self.shouldDefer(alert, claim: GracePeriodManager.shared.claimedTrialStartDate,
+            guard !Self.shouldDefer(alert, claim: GracePeriodManager.shared.activeClaimStart,
                                     paid: SubscriptionManager.shared.isSubscribed) else { return }
 
             // Show the alert

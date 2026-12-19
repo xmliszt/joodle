@@ -144,8 +144,10 @@ class WidgetHelper {
     let status = Self.subscriptionStatus(
       paid: subscription.isSubscribed, lifetime: subscription.isLifetimeUser,
       paidEnd: subscription.subscriptionPeriod.accessEnd,
-      trialEnd: grace.isInGracePeriod ? grace.gracePeriodExpirationDate : nil
+      trialEnd: grace.activeTrialEnd
     )
+
+    guard Self.accessChanged(from: Self.loadSubscriptionStatus(from: sharedDefaults), to: status) else { return }
 
     do {
       let data = try JSONEncoder().encode(status)
@@ -159,6 +161,10 @@ class WidgetHelper {
     } catch {
       print("Failed to encode subscription status: \(error)")
     }
+  }
+
+  static func accessChanged(from previous: WidgetSubscriptionStatus?, to current: WidgetSubscriptionStatus) -> Bool {
+    previous?.hasPremiumAccess != current.hasPremiumAccess || previous?.expirationDate != current.expirationDate
   }
 
   static func subscriptionStatus(paid: Bool, lifetime: Bool, paidEnd: Date?, trialEnd: Date?, now: Date = Date()) -> WidgetSubscriptionStatus {
