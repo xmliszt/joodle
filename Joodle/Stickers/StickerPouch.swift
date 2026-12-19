@@ -96,7 +96,7 @@ struct StickerMouth {
   }
 }
 
-private struct PouchLip: View, Animatable {
+struct PouchLip: View, Animatable {
   var separation: CGFloat
   let front: Bool
   var light: CGPoint = .zero
@@ -353,10 +353,12 @@ struct StickerLight {
 
 struct PouchLight: UIViewRepresentable {
   @Binding var light: CGPoint
+  var onGravity: ((CGPoint) -> Void)?
 
   final class Sensor: UIView {
     private var samples: GravitySamples?
     var display: ((CGPoint) -> Void)?
+    var onGravity: ((CGPoint) -> Void)?
 
     override func didMoveToWindow() {
       super.didMoveToWindow()
@@ -366,7 +368,10 @@ struct PouchLight: UIViewRepresentable {
       let observer = GravitySamples { [weak self] gravity in
         guard let scene = self?.window?.windowScene else { return }
         let next = gravity.map {
-          StickerTilt(x: $0.x, y: $0.y, z: $0.z).pouchLight(in: scene.effectiveGeometry.interfaceOrientation)
+          let tilt = StickerTilt(x: $0.x, y: $0.y, z: $0.z)
+          let orientation = scene.effectiveGeometry.interfaceOrientation
+          self?.onGravity?(tilt.gravity(in: orientation))
+          return tilt.pouchLight(in: orientation)
         }
         if light.accept(next) { self?.display?(next ?? .zero) }
       }
@@ -379,10 +384,12 @@ struct PouchLight: UIViewRepresentable {
 
   func updateUIView(_ view: Sensor, context: Context) {
     view.display = { light = $0 }
+    view.onGravity = onGravity
   }
 
   static func dismantleUIView(_ view: Sensor, coordinator: ()) {
     view.display = nil
+    view.onGravity = nil
   }
 }
 

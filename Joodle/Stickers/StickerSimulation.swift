@@ -252,6 +252,20 @@ struct StickerSimulation {
     }
   }
 
+  mutating func dropSamples() {
+    wake()
+    let count = bodies.count
+    for index in bodies.indices {
+      let limits = bodies[index].limits
+      let slot = (index * 7) % count
+      let x = limits.minX + limits.width * CGFloat(slot) / CGFloat(max(1, count - 1))
+      let offset = CGFloat(index * 3 % 7) / 6
+      bodies[index].center = CGPoint(x: x, y: limits.minY + offset * 0.14)
+      bodies[index].velocity = CGPoint(x: 0, y: 0.4 + offset)
+      bodies[index].angularVelocity = 0
+    }
+  }
+
   private struct Grip {
     let index: Int
     let offset: CGPoint

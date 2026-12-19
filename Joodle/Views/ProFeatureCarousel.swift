@@ -13,8 +13,8 @@ import UIKit
 // MARK: - ProFeatureCarousel
 
 struct ProFeatureCarousel: View {
-  private enum Feature: CaseIterable, Identifiable {
-    case unlimited, autotrace, rainbow, wiggly, watermark, backdrop
+  enum Feature: CaseIterable, Identifiable {
+    case unlimited, autotrace, rainbow, wiggly, watermark, backdrop, stickers
 
     var id: Self { self }
 
@@ -23,6 +23,7 @@ struct ProFeatureCarousel: View {
     /// sources fall back to the first card.
     static func matching(source: String) -> Feature {
       switch source {
+      case "sticker_limit": return .stickers
       case "auto_trace": return .autotrace
       case "watermark_toggle", "wiggly_share_card": return .watermark
       case "wiggly_strokes_toggle": return .wiggly
@@ -40,6 +41,7 @@ struct ProFeatureCarousel: View {
       case .rainbow:   return "A color for every month"
       case .wiggly:    return "Strokes that come alive"
       case .watermark: return "Share without the watermark"
+      case .stickers:  return "Sticker Pack"
       case .backdrop:  return "Access to fun experiments"
       }
     }
@@ -51,6 +53,7 @@ struct ProFeatureCarousel: View {
       case .rainbow:   return "Let your year bloom into more vibrant colors, or all twelve shades of the rainbow theme."
       case .wiggly:    return "Give every stroke a lively, hand-drawn wiggle."
       case .watermark: return "Free adds a small Joodle mark. Pro exports are clean — just your doodle."
+      case .stickers:  return "Save 6 stickers with Free or unlimited stickers with Pro."
       case .backdrop:  return "A pool of liquid drifts with passing time, and more future experiments!"
       }
     }
@@ -71,12 +74,26 @@ struct ProFeatureCarousel: View {
       case .rainbow:   return RainbowThemeDemo.playThroughDuration
       case .wiggly:    return WigglyStrokesDemo.playThroughDuration
       case .watermark: return WatermarkFreeDemo.playThroughDuration
-      case .backdrop:  return 4.5
+      case .backdrop, .stickers: return 4.5
       }
     }
   }
 
+  @Environment(\.scenePhase) private var scenePhase
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
   @State private var selection: Feature
+  @State private var visible = false
+  @State private var samples = StickerPackSamples()
+
+  private var showingStickers: Bool {
+    selection == .stickers && visible && scenePhase == .active
+  }
+
+  private var advancing: Feature? {
+    if voiceOver || (selection == .stickers && (!showingStickers || reduceMotion)) { return nil }
+    return selection
+  }
 
   /// The paywall source that triggered this carousel; picks the starting card.
   init(source: String = "unknown") {
@@ -94,12 +111,20 @@ struct ProFeatureCarousel: View {
   var body: some View {
     VStack(spacing: 18) {
       showcase
+        .onGeometryChange(for: Bool.self) { proxy in
+          guard let viewport = proxy.bounds(of: .scrollView) else { return true }
+          return viewport.intersects(CGRect(origin: .zero, size: proxy.size))
+        } action: { visible = $0 }
       caption
     }
     // Dwell = the current card's play-through + a trailing pause. Re-armed every
     // time the visible card changes, so a manual swipe resets the timer and it
     // never advances mid-animation or fights the user.
-    .task(id: selection) {
+    .onChange(of: selection) {
+      if selection != .stickers { samples.needsEntrance = true }
+    }
+    .task(id: advancing) {
+      guard advancing != nil else { return }
       try? await Task.sleep(for: .seconds(selection.playDuration + trailingDelay))
       guard !Task.isCancelled else { return }
       withAnimation(.easeInOut) { selection = selection.next }
@@ -142,6 +167,8 @@ struct ProFeatureCarousel: View {
     case .wiggly:    showcaseTile { WigglyStrokesDemo(isActive: feature == selection) }
     case .watermark: showcaseTile { WatermarkFreeDemo(isActive: feature == selection) }
     case .backdrop:  LivingBackdropDemo()
+    case .stickers:
+      showcaseTile { StickerPackDemo(samples: samples, active: showingStickers) }
     }
   }
 
@@ -297,7 +324,7 @@ private let demoFreeLimit = 30
 
 /// The consistent state pill shown at the top of every card. It only ever says
 /// Free or Pro — the demo itself shows what changes, so the badge stays terse.
-private struct DemoBadge: View {
+struct DemoBadge: View {
   let isPro: Bool
 
   var body: some View {
