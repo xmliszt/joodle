@@ -99,14 +99,15 @@ actor RemoteChangelogService {
     /// Base URL for the changelog API. Debug builds can be pointed at a local
     /// portfolio dev server — see `AppEnvironment.apiBaseURL`.
     private var baseURL: String { "\(AppEnvironment.apiBaseURL)/api/changelogs/joodle" }
-    private var currentLocale: String { LocaleProvider.currentLanguageCode }
+    private let cacheDirectory: URL?
 
     // MARK: - Caching
 
     private var indexCache: [ChangelogIndexEntry]?
     private var indexCacheTimestamp: Date?
     private var indexCacheLocale: String?
-    private var markdownCache: [String: String] = [:] // version -> markdown
+    private var markdownCache: [String: String] = [:]
+    private var pendingRefresh: Set<String> = []
 
     /// Cache duration in seconds (5 minutes)
     private let cacheDuration: TimeInterval = 300
@@ -115,29 +116,36 @@ actor RemoteChangelogService {
     /// than the default 60s: past the timeout the bundled notes are used, which
     /// is a far better outcome than a launch that decides what to show a minute
     /// after the user opened the app.
-    private let session: URLSession = {
+    private let session: URLSession
+
+    private static func makeSession() -> URLSession {
       let configuration = URLSessionConfiguration.default
       configuration.timeoutIntervalForRequest = 5
       configuration.timeoutIntervalForResource = 10
       return URLSession(configuration: configuration)
-    }()
+    }
 
-    private init() {}
+    init(session: URLSession = RemoteChangelogService.makeSession(),
+         cacheDirectory: URL? = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("Changelogs", isDirectory: true)) {
+        self.session = session
+        self.cacheDirectory = cacheDirectory
+    }
 
     // MARK: - Public API
 
     /// Fetch the changelog index (list of all changelogs without full content)
-    func fetchChangelogIndex(forceRefresh: Bool = false) async throws -> [ChangelogIndexEntry] {
+    func fetchChangelogIndex(forceRefresh: Bool = false, locale: String = LocaleProvider.currentLanguageCode) async throws -> [ChangelogIndexEntry] {
         // Return cached data if valid and not forcing refresh
         if !forceRefresh,
            let cached = indexCache,
            let timestamp = indexCacheTimestamp,
-           indexCacheLocale == currentLocale,
+           indexCacheLocale == locale,
            Date().timeIntervalSince(timestamp) < cacheDuration {
             return cached
         }
 
-        guard let url = localizedURL() else {
+        guard let url = localizedURL(locale: locale) else {
             throw ChangelogServiceError.invalidURL
         }
 
@@ -163,10 +171,13 @@ actor RemoteChangelogService {
             // Update cache
             indexCache = sorted
             indexCacheTimestamp = Date()
-            indexCacheLocale = currentLocale
+            indexCacheLocale = locale
+            if forceRefresh {
+                pendingRefresh.formUnion(sorted.map { markdownKey(version: $0.version, locale: locale) })
+            }
 
             // Persist to disk for offline access
-            await persistIndexToDisk(sorted)
+            persistIndexToDisk(sorted, locale: locale)
 
             return sorted
         } catch let error as ChangelogServiceError {
@@ -179,20 +190,15 @@ actor RemoteChangelogService {
     }
 
     /// Fetch the full markdown content for a specific version
-    func fetchChangelogDetail(version: String, forceRefresh: Bool = false) async throws -> String {
-        // Return cached markdown if available and not forcing refresh
-        let cacheKey = markdownCacheKey(version: version)
-        if !forceRefresh, let cached = markdownCache[cacheKey] {
+    func fetchChangelogDetail(version: String, forceRefresh: Bool = false, locale: String = LocaleProvider.currentLanguageCode) async throws -> String {
+        let cacheKey = markdownKey(version: version, locale: locale)
+        let cached = markdownCache[cacheKey] ?? loadMarkdownFromDisk(version: version, locale: locale)
+        if !forceRefresh, !pendingRefresh.contains(cacheKey), let cached {
+            markdownCache[cacheKey] = cached
             return cached
         }
 
-        // Try to load from disk cache first
-        if !forceRefresh, let diskCached = await loadMarkdownFromDisk(version: version) {
-            markdownCache[cacheKey] = diskCached
-            return diskCached
-        }
-
-        guard let url = localizedURL(pathComponent: version) else {
+        guard let url = localizedURL(locale: locale, pathComponent: version) else {
             throw ChangelogServiceError.invalidURL
         }
 
@@ -214,20 +220,28 @@ actor RemoteChangelogService {
             let decoder = JSONDecoder()
             let detailResponse = try decoder.decode(ChangelogDetailResponse.self, from: data)
 
-            // Update cache
+            guard detailResponse.version == version,
+                  !detailResponse.markdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw ChangelogServiceError.decodingError(URLError(.cannotParseResponse))
+            }
+
+            pendingRefresh.remove(cacheKey)
             markdownCache[cacheKey] = detailResponse.markdown
 
             // Persist to disk
-            await persistMarkdownToDisk(version: version, markdown: detailResponse.markdown)
+            persistMarkdownToDisk(version: version, markdown: detailResponse.markdown, locale: locale)
 
             return detailResponse.markdown
-        } catch let error as ChangelogServiceError {
-            throw error
-        } catch let error as DecodingError {
-            throw ChangelogServiceError.decodingError(error)
         } catch {
+            if !forceRefresh, let cached { return cached }
+            if let serviceError = error as? ChangelogServiceError { throw serviceError }
+            if let decodingError = error as? DecodingError { throw ChangelogServiceError.decodingError(decodingError) }
             throw ChangelogServiceError.networkError(error)
         }
+    }
+
+    private func markdownKey(version: String, locale: String) -> String {
+        "\(version)::\(locale)"
     }
 
     /// Convert a remote index entry to a full ChangelogEntry
@@ -248,47 +262,11 @@ actor RemoteChangelogService {
         )
     }
 
-    /// Clear all caches (useful for debugging or force refresh)
-    func clearCaches() {
-        indexCache = nil
-        indexCacheTimestamp = nil
-        indexCacheLocale = nil
-        markdownCache.removeAll()
-
-        // Also clear disk cache
-        clearDiskCache()
-    }
-
-    /// Clear all cached files from disk
-    private func clearDiskCache() {
-        guard let cacheDir = cacheDirectory else { return }
-
-        do {
-            let fileManager = FileManager.default
-            if fileManager.fileExists(atPath: cacheDir.path) {
-                let contents = try fileManager.contentsOfDirectory(at: cacheDir, includingPropertiesForKeys: nil)
-                for fileURL in contents {
-                    try fileManager.removeItem(at: fileURL)
-                }
-            }
-        } catch {
-            print("⚠️ Failed to clear changelog disk cache: \(error)")
-        }
-    }
-
-    /// Get cached index if available (for offline access)
-    func getCachedIndex() async -> [ChangelogIndexEntry]? {
-        if let cached = indexCache {
+    func getCachedIndex(locale: String = LocaleProvider.currentLanguageCode) -> [ChangelogIndexEntry]? {
+        if indexCacheLocale == locale, let cached = indexCache {
             return cached
         }
-        return await loadIndexFromDisk()
-    }
-
-    // MARK: - Disk Persistence
-
-    private var cacheDirectory: URL? {
-        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
-            .appendingPathComponent("Changelogs", isDirectory: true)
+        return loadIndexFromDisk(locale: locale)
     }
 
     private func ensureCacheDirectoryExists() {
@@ -296,24 +274,24 @@ actor RemoteChangelogService {
         try? FileManager.default.createDirectory(at: cacheDir, withIntermediateDirectories: true)
     }
 
-    private func persistIndexToDisk(_ entries: [ChangelogIndexEntry]) async {
+    private func persistIndexToDisk(_ entries: [ChangelogIndexEntry], locale: String) {
         ensureCacheDirectoryExists()
         guard let cacheDir = cacheDirectory else { return }
 
-        let fileURL = cacheDir.appendingPathComponent("index_\(currentLocale).json")
+        let fileURL = cacheDir.appendingPathComponent("index_\(locale).json")
 
         do {
             let data = try JSONEncoder().encode(entries)
-            try data.write(to: fileURL)
+            try data.write(to: fileURL, options: .atomic)
         } catch {
             print("⚠️ Failed to persist changelog index: \(error)")
         }
     }
 
-    private func loadIndexFromDisk() async -> [ChangelogIndexEntry]? {
+    private func loadIndexFromDisk(locale: String) -> [ChangelogIndexEntry]? {
         guard let cacheDir = cacheDirectory else { return nil }
 
-        let fileURL = cacheDir.appendingPathComponent("index_\(currentLocale).json")
+        let fileURL = cacheDir.appendingPathComponent("index_\(locale).json")
 
         do {
             let data = try Data(contentsOf: fileURL)
@@ -323,11 +301,11 @@ actor RemoteChangelogService {
         }
     }
 
-    private func persistMarkdownToDisk(version: String, markdown: String) async {
+    private func persistMarkdownToDisk(version: String, markdown: String, locale: String) {
         ensureCacheDirectoryExists()
         guard let cacheDir = cacheDirectory else { return }
 
-        let fileURL = cacheDir.appendingPathComponent("\(version)_\(currentLocale).md")
+        let fileURL = cacheDir.appendingPathComponent("\(version)_\(locale).md")
 
         do {
             try markdown.write(to: fileURL, atomically: true, encoding: .utf8)
@@ -336,15 +314,17 @@ actor RemoteChangelogService {
         }
     }
 
-    private func loadMarkdownFromDisk(version: String) async -> String? {
+    private func loadMarkdownFromDisk(version: String, locale: String) -> String? {
         guard let cacheDir = cacheDirectory else { return nil }
 
-        let fileURL = cacheDir.appendingPathComponent("\(version)_\(currentLocale).md")
+        let fileURL = cacheDir.appendingPathComponent("\(version)_\(locale).md")
 
-        return try? String(contentsOf: fileURL, encoding: .utf8)
+        guard let markdown = try? String(contentsOf: fileURL, encoding: .utf8),
+              !markdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return markdown
     }
 
-    private func localizedURL(pathComponent: String? = nil) -> URL? {
+    private func localizedURL(locale: String, pathComponent: String? = nil) -> URL? {
         guard var components = URLComponents(string: baseURL) else {
             return nil
         }
@@ -354,13 +334,8 @@ actor RemoteChangelogService {
         }
 
         components.queryItems = [
-            URLQueryItem(name: "locale", value: currentLocale)
+            URLQueryItem(name: "locale", value: locale)
         ]
         return components.url
     }
-
-    private func markdownCacheKey(version: String) -> String {
-        "\(version)::\(currentLocale)"
-    }
-
 }

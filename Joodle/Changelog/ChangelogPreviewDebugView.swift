@@ -32,7 +32,7 @@ struct ChangelogPreviewDebugView: View {
             Section {
                 ForEach(viewModel.changelogIndex) { entry in
                     Button {
-                        previewChangelog(for: entry.version)
+                        previewChangelog(for: entry)
                     } label: {
                         versionRow(for: entry)
                     }
@@ -49,7 +49,7 @@ struct ChangelogPreviewDebugView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
-                    Task { await viewModel.clearCacheAndRefresh() }
+                    Task { await viewModel.fetchChangelogIndex(forceRefresh: true) }
                 } label: {
                     Image(systemName: "arrow.clockwise")
                 }
@@ -93,10 +93,10 @@ struct ChangelogPreviewDebugView: View {
 
     /// Fetch the full changelog for the version (bypassing caches) and present
     /// it in the bottom sheet once loaded.
-    private func previewChangelog(for version: String) {
-        loadingVersion = version
+    private func previewChangelog(for row: ChangelogIndexEntry) {
+        loadingVersion = row.version
         Task {
-            let entry = await viewModel.fetchChangelogDetail(for: version, forceRefresh: true)
+            let entry = try? await viewModel.fetchChangelogDetail(for: row, forceRefresh: true)
             loadingVersion = nil
             previewEntry = entry
         }

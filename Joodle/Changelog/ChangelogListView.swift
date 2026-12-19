@@ -11,6 +11,8 @@ import SwiftUI
 struct ChangelogListView: View {
     @StateObject private var viewModel = ChangelogViewModel()
 
+    @State private var retryCount = 0
+
     /// Check if the current app version is outdated compared to the latest changelog
     private var isAppOutdated: Bool {
         guard let latestVersion = viewModel.latestEntry?.version else {
@@ -26,11 +28,13 @@ struct ChangelogListView: View {
     }
 
     var body: some View {
-        Group {
+        ZStack {
             if viewModel.isLoadingIndex && viewModel.changelogIndex.isEmpty {
                 // Initial loading state
                 ProgressView("Loading changelogs...")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if viewModel.indexFailed && viewModel.changelogIndex.isEmpty {
+                ChangelogFailureView { retryCount += 1 }
             } else if viewModel.changelogIndex.isEmpty {
                 // Empty state
                 ContentUnavailableView(
@@ -70,25 +74,15 @@ struct ChangelogListView: View {
                     }
                 }
                 .refreshable {
-                    await viewModel.clearCacheAndRefresh()
+                    await viewModel.fetchChangelogIndex(forceRefresh: true)
                 }
             }
         }
         .navigationTitle("What's New")
         .navigationBarTitleDisplayMode(.inline)
         .postHogScreenView("Changelog")
-        .task {
-            await viewModel.fetchChangelogIndex()
-        }
-        .alert("Error", isPresented: $viewModel.showError) {
-            Button("OK", role: .cancel) {}
-            Button("Retry") {
-                Task {
-                    await viewModel.fetchChangelogIndex(forceRefresh: true)
-                }
-            }
-        } message: {
-            Text(viewModel.error?.localizedDescription ?? "An unknown error occurred")
+        .task(id: retryCount) {
+            await viewModel.fetchChangelogIndex(forceRefresh: retryCount > 0)
         }
     }
 }
@@ -191,51 +185,46 @@ private struct ChangelogDetailLoadingView: View {
     let indexEntry: ChangelogIndexEntry
     @ObservedObject var viewModel: ChangelogViewModel
 
-    @State private var entry: ChangelogEntry?
-    @State private var isLoading = true
-    @State private var loadError: Error?
+    @State private var result: Result<ChangelogEntry, Error>?
+    @State private var retryCount = 0
 
     var body: some View {
-        Group {
-            if isLoading {
+        ZStack {
+            switch result {
+            case nil:
                 ProgressView("Loading...")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if let entry = entry {
+            case .success(let entry):
                 ChangelogDetailView(entry: entry)
-            } else if loadError != nil {
-                ContentUnavailableView(
-                    "Failed to Load",
-                    systemImage: "exclamationmark.triangle",
-                    description: Text("Could not load changelog content.")
-                )
-            } else {
-                ContentUnavailableView(
-                    "Not Found",
-                    systemImage: "doc.text",
-                    description: Text("Changelog content is unavailable.")
-                )
+            case .failure:
+                ChangelogFailureView { retryCount += 1 }
             }
         }
-        .task {
-            await loadDetail()
+        .task(id: retryCount) {
+            result = nil
+            do {
+                let entry = try await viewModel.fetchChangelogDetail(for: indexEntry, forceRefresh: retryCount > 0)
+                if !Task.isCancelled { result = .success(entry) }
+            } catch {
+                if !Task.isCancelled { result = .failure(error) }
+            }
         }
     }
+}
 
-    private func loadDetail() async {
-        isLoading = true
-        loadError = nil
+private struct ChangelogFailureView: View {
+    let retry: () -> Void
 
-        // First check if we already have the full entry cached
-        if let cached = viewModel.loadedEntries[indexEntry.version] {
-            entry = cached
-            isLoading = false
-            return
+    var body: some View {
+        ContentUnavailableView {
+            Label("Failed to Load", systemImage: "exclamationmark.triangle")
+        } description: {
+            Text("Could not load changelog content.")
+        } actions: {
+            Button("Retry", action: retry)
+                .buttonStyle(.bordered)
+                .controlSize(.large)
         }
-
-        // Fetch from remote
-      entry = await viewModel.fetchChangelogDetail(for: indexEntry.version)
-
-        isLoading = false
     }
 }
 

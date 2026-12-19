@@ -12,6 +12,7 @@ import MarkdownUI
 
 /// Detail view for a single changelog entry, used in Settings navigation
 struct ChangelogDetailView: View {
+    @Environment(\.locale) private var locale
     let entry: ChangelogEntry
 
     var body: some View {
@@ -27,7 +28,7 @@ struct ChangelogDetailView: View {
             VStack(alignment: .leading, spacing: 16) {
                 // Header with date and version
               VStack(alignment: .leading) {
-                  Text(entry.displayHeader)
+                  Text(entry.displayHeader(locale: locale))
                     .font(.appCaption())
                     .fontWeight(.medium)
                     .foregroundStyle(.secondary)
