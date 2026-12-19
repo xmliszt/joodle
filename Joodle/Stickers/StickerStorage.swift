@@ -14,24 +14,33 @@ extension SavedSticker {
 }
 
 extension StickerCollection {
+  struct LimitReached: Error {}
+
   private static let lastNumberKey = "lastIssuedStickerNumber"
 
   @MainActor
   func add(_ image: UIImage, finish: StickerFinish, strokeCount: Int? = nil,
-           preferences: UserDefaults = .standard) throws -> SavedSticker {
+           preferences: UserDefaults = .standard, hasPremiumAccess: Bool? = nil) throws -> SavedSticker {
     guard let png = image.pngData(),
       let pixels = image.cgImage, pixels.width == StickerRenderer.side, pixels.height == StickerRenderer.side
     else { throw CocoaError(.fileWriteUnknown) }
-    return try add(png: png, finish: finish, strokeCount: strokeCount, preferences: preferences)
+    return try add(png: png, finish: finish, strokeCount: strokeCount, preferences: preferences,
+                   hasPremiumAccess: hasPremiumAccess)
   }
 
   @MainActor
-  func add(_ animation: StickerAnimation, preferences: UserDefaults = .standard) throws -> SavedSticker {
-    try add(png: animation.png, finish: animation.finish, strokeCount: animation.strokeCount, preferences: preferences)
+  func add(_ animation: StickerAnimation, preferences: UserDefaults = .standard,
+           hasPremiumAccess: Bool? = nil) throws -> SavedSticker {
+    try add(png: animation.png, finish: animation.finish, strokeCount: animation.strokeCount,
+            preferences: preferences, hasPremiumAccess: hasPremiumAccess)
   }
 
   @MainActor
-  private func add(png: Data, finish: StickerFinish, strokeCount: Int?, preferences: UserDefaults) throws -> SavedSticker {
+  private func add(png: Data, finish: StickerFinish, strokeCount: Int?, preferences: UserDefaults,
+                   hasPremiumAccess: Bool?) throws -> SavedSticker {
+    if !(hasPremiumAccess ?? SubscriptionManager.shared.hasPremiumAccess), try stickers().count >= StickerPages.capacity {
+      throw LimitReached()
+    }
     guard png.count < 500_000 else { throw CocoaError(.fileWriteUnknown) }
     let names = try FileManager.default.contentsOfDirectory(atPath: directory.path)
     let lastNumber = names.reduce(preferences.integer(forKey: Self.lastNumberKey)) { highest, name in

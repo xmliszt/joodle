@@ -82,6 +82,108 @@ struct StickerTests {
     #expect(try Data(contentsOf: store.url(for: first)) == image.pngData())
   }
 
+  @Test func freePageIsSharedByWindowsAndDeletingReopensOneSlot() throws {
+    let container = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    let preferences = try #require(UserDefaults(suiteName: container.lastPathComponent))
+    defer {
+      preferences.removePersistentDomain(forName: container.lastPathComponent)
+      try? FileManager.default.removeItem(at: container)
+    }
+    let store = try StickerCollection(container: container)
+    let other = try StickerCollection(container: container)
+    let image = try renderer().image(for: .original)
+    let legacy = store.directory.appending(path: "\(UUID().uuidString).original.png")
+    try #require(image.pngData()).write(to: legacy)
+    try Data().write(to: store.directory.appending(path: "ignored.png"))
+    for _ in 1..<5 {
+      _ = try store.add(image, finish: .original, preferences: preferences, hasPremiumAccess: false)
+    }
+    let draft = StickerAnimationPreview()
+    let mouth = StickerMouth(frame: CGRect(x: 20, y: 40, width: 240, height: 260))
+    var changes = 0
+    let observer = NotificationCenter.default.publisher(for: .stickerCollectionDidChange).sink { _ in changes += 1 }
+    defer { observer.cancel() }
+    var limits = 0
+    var announcements = 0
+    var insertion = StickerInsertion()
+    func save(_ trigger: StickerInsertion.Trigger) {
+      insertion.save(draft, trigger: trigger, image: image, strokeCount: 2, store: { other },
+                     preferences: preferences, hasPremiumAccess: false, onLimit: { limits += 1 },
+                     announce: { _ in announcements += 1 })
+    }
+    func drop(_ point: CGPoint?) {
+      insertion.lift(draft)
+      insertion.hover(true, reduceMotion: true)
+      save(.release(point, mouth))
+    }
+    var first = StickerInsertion()
+    first.save(draft, image: image, store: { store }, preferences: preferences, hasPremiumAccess: false,
+               announce: { _ in announcements += 1 })
+    save(.add)
+    let sixth = try #require(first.addition)
+    let full = try store.stickers()
+    #expect(full.count == 6 && StickerPages.capacity == 6)
+    #expect(limits == 1)
+    drop(nil)
+    drop(.zero)
+    #expect(limits == 1)
+    drop(mouth.center())
+    save(.add)
+    #expect(limits == 3 && announcements == 1 && changes == 1)
+    #expect(insertion.phase == .editing && insertion.aperture == .closed && !insertion.failed)
+    #expect(insertion.addition == nil && insertion.modified == nil && insertion.selection == nil)
+    #expect(try store.stickers().map(\.id) == full.map(\.id))
+
+    try store.remove(sixth, preferences: preferences)
+    drop(mouth.center())
+    let replacement = try #require(insertion.addition)
+    #expect(replacement.number == 6 && replacement.strokeCount(in: preferences) == 2)
+    #expect(try store.stickers().count == 6)
+    #expect(limits == 3 && announcements == 2 && changes == 3)
+  }
+
+  @Test func explicitSaveUsesCurrentAccessAfterUpgradeDowngradeAndRestore() async throws {
+    let container = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    let preferences = try #require(UserDefaults(suiteName: container.lastPathComponent))
+    defer {
+      preferences.removePersistentDomain(forName: container.lastPathComponent)
+      try? FileManager.default.removeItem(at: container)
+    }
+    let store = try StickerCollection(container: container)
+    let images = try await StickerPreviews.render(animationSource(lines))
+    let image = try #require(images.images[.comic])
+    var draft = StickerAnimationPreview(finish: .comic, enabled: true)
+    draft.complete(await draft.check(images.animationDrawing), for: draft.id)
+    let animated = try #require(draft.selected)
+    var insertion = StickerInsertion()
+    var limits = 0
+    var announcements = 0
+    func save(premium: Bool) -> SavedSticker? {
+      insertion.save(draft, image: image, store: { store }, preferences: preferences, hasPremiumAccess: premium,
+                     onLimit: { limits += 1 }, announce: { _ in announcements += 1 })
+      return insertion.finish()
+    }
+    for _ in 0..<6 { _ = try #require(save(premium: false)) }
+    #expect(save(premium: false) == nil)
+    #expect(limits == 1 && !insertion.failed && announcements == 6)
+    #expect(try store.stickers().count == 6)
+    for _ in 6..<21 { _ = try #require(save(premium: true)) }
+    #expect(save(premium: false) == nil)
+    #expect(limits == 2 && !insertion.failed && announcements == 21)
+    let pack = try await StickerPack().refreshed(from: store)
+    #expect(pack.savedStickers.count == 21 && pack.stickers.count == 21)
+    let pile = try await StickerPreview.loadPile(store: store)
+    #expect(pile.count == 20)
+    let oldest = try #require(pack.savedStickers.last)
+    #expect(try Data(contentsOf: store.url(for: oldest)) == animated.png)
+    for sticker in pack.savedStickers.prefix(15) { try store.remove(sticker, preferences: preferences) }
+    #expect(save(premium: false) == nil)
+    #expect(try store.stickers().count == 6)
+    let restored = try #require(save(premium: true))
+    #expect(restored.number == 22 && announcements == 22 && limits == 3)
+    #expect(try Data(contentsOf: store.url(for: restored)) == animated.png)
+  }
+
   @Test func numbersSurviveDeletionAndUnreadableEntriesAcrossWindows() throws {
     let container = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     let preferences = try #require(UserDefaults(suiteName: container.lastPathComponent))

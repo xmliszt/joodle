@@ -66,6 +66,7 @@ struct StickerInsertion {
   @MainActor
   mutating func save(_ request: StickerAnimationPreview, trigger: Trigger = .add, image: UIImage, strokeCount: Int? = nil,
                      store: () throws -> StickerCollection, preferences: UserDefaults = .standard,
+                     hasPremiumAccess: Bool? = nil, onLimit: () -> Void = {},
                      announce: @MainActor (String) -> Void = { UIAccessibility.post(notification: .announcement, argument: $0) }) {
     switch trigger {
     case .add:
@@ -82,12 +83,16 @@ struct StickerInsertion {
     guard request.id == snapshot.id else { cancel(); return }
     do {
       let collection = try store()
-      let saved = try snapshot.add(image, strokeCount: strokeCount, to: collection, preferences: preferences)
+      let saved = try snapshot.add(image, strokeCount: strokeCount, to: collection,
+                                   preferences: preferences, hasPremiumAccess: hasPremiumAccess)
       addition = saved
       modified = try? collection.url(for: saved).resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
       phase = phase == .lifting ? .inserting : .flying
       failed = false
       announce(String(localized: "Added to Joodle Stickers"))
+    } catch is StickerCollection.LimitReached {
+      self = StickerInsertion()
+      onLimit()
     } catch {
       self = StickerInsertion()
       failed = true
@@ -124,6 +129,7 @@ struct StickerPreview: View {
   @State private var animation = StickerAnimationPreview()
   @State private var previewVisible = false
   @State private var showingBook = false
+  @State private var showingPaywall = false
   @State private var frame: UIImage?
   @State private var unreadable = false
   @State private var insertion = StickerInsertion()
@@ -133,7 +139,7 @@ struct StickerPreview: View {
   @State private var track = StickerCarousel()
   @State private var contents = StickerContents()
 
-  private var visible: Bool { previewVisible && !showingBook && scenePhase == .active }
+  private var visible: Bool { previewVisible && !showingBook && !showingPaywall && scenePhase == .active }
   private var active: Bool { visible && insertion.addition == nil }
   private var editing: Bool { active && insertion.phase == .editing }
   private var cueVisible: Bool { previews != nil && editing && !hasLifted && !insertion.failed && !track.dragging }
@@ -213,6 +219,7 @@ struct StickerPreview: View {
     }
     .background(StickerSurface(pack: true))
     .fullScreenCover(isPresented: $showingBook) { StickerSettingsView() }
+    .sheet(isPresented: $showingPaywall) { StandalonePaywallView(source: "sticker_limit") }
     .onAppear { previewVisible = true }
     .onDisappear { previewVisible = false; cancel() }
     .onChange(of: scenePhase) {
@@ -604,7 +611,7 @@ struct StickerPreview: View {
     let loaded = contents.status == .loaded
     var next = insertion
     next.save(snapshot, trigger: trigger, image: image, strokeCount: previews.strokeCount,
-              store: { try StickerCollection() })
+              store: { try StickerCollection() }, onLimit: { showingPaywall = true })
     if let saved = next.addition {
       contents.didSave(loaded: loaded)
       animation.enabled = snapshot.ready
@@ -764,9 +771,10 @@ struct StickerAnimationPreview {
 
   @MainActor
   func add(_ image: UIImage, strokeCount: Int? = nil, to collection: StickerCollection,
-           preferences: UserDefaults = .standard) throws -> SavedSticker {
-    if let selected { return try collection.add(selected, preferences: preferences) }
-    return try collection.add(image, finish: finish, strokeCount: strokeCount, preferences: preferences)
+           preferences: UserDefaults = .standard, hasPremiumAccess: Bool? = nil) throws -> SavedSticker {
+    if let selected { return try collection.add(selected, preferences: preferences, hasPremiumAccess: hasPremiumAccess) }
+    return try collection.add(image, finish: finish, strokeCount: strokeCount,
+                              preferences: preferences, hasPremiumAccess: hasPremiumAccess)
   }
 
   func shouldAutoplay(visible: Bool, reduceMotion: Bool, scenePhase: ScenePhase) -> Bool {
