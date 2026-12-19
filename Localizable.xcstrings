@@ -1,7 +1,46 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
-    "Save 6 stickers with Free or unlimited stickers with Pro." : {},
+    "Save 6 stickers with Free or unlimited stickers with Pro." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enregistrez jusqu’à 6 autocollants avec la version gratuite, et autant que vous voulez avec Pro."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無料版ではステッカーを6枚まで、Proでは無制限に保存できます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "무료 버전에서는 스티커를 최대 6개까지, Pro에서는 무제한으로 저장할 수 있어요."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ücretsiz sürümde en fazla 6, Pro ile sınırsız sayıda çıkartma kaydedin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "免费版最多可保存 6 张贴纸，Pro 版不限数量。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "免費版最多可儲存 6 張貼圖，Pro 版不限數量。"
+          }
+        }
+      }
+    },
     "" : {
       "shouldTranslate" : false
     },
