@@ -196,6 +196,7 @@ final class ModelContainerManager {
 
 @main
 struct JoodleApp: App {
+  @Environment(\.scenePhase) private var appPhase
   @UIApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
   @AppStorage("hasCompletedOnboarding") private var hasCompletedOnboarding = false
   @State private var colorScheme: ColorScheme? = UserPreferences.shared.preferredColorScheme
@@ -219,6 +220,7 @@ struct JoodleApp: App {
   init() {
     // Initialize app environment detection (TestFlight vs App Store)
     AppEnvironment.initialize()
+    _ = ReviewRequestManager.shared
 
     // Resolve appLocale from UserPreferences (system language sync already
     // happened inside UserPreferences.init() when .shared was first accessed).
@@ -700,6 +702,9 @@ struct JoodleApp: App {
       }
     }
     .modelContainer(modelContainer)
+    .onChange(of: appPhase) {
+      if appPhase == .background { ReviewRequestManager.shared.appEnteredBackground() }
+    }
   }
 
   private func setupColorSchemeObserver() {

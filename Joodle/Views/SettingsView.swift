@@ -422,11 +422,9 @@ struct SettingsView: View {
     } message: {
       Text(languageRestartAlertMessage)
     }
+    .modifier(CommerceReviewSuppression(presented: showRedeemCode))
     .offerCodeRedemption(isPresented: $showRedeemCode) { _ in
-      Task {
-        await storeKitManager.updatePurchasedProducts()
-        await subscriptionManager.updateSubscriptionStatus()
-      }
+      storeKitManager.refreshAfterRedemption()
     }
     .onAppear {
       Task {

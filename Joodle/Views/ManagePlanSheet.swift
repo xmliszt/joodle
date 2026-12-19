@@ -82,6 +82,7 @@ struct ManagePlanSheet: View {
         Text(errorMessage ?? String(localized: "An unexpected error occurred."))
       }
     }
+    .modifier(CommerceReviewSuppression())
     .presentationDetents([.large])
     .presentationDragIndicator(.visible)
   }
@@ -318,7 +319,7 @@ struct ManagePlanSheet: View {
     let wasSubscribed = subscriptionManager.isSubscribed
     isPurchasing = true
 
-    Task {
+    ReviewRequestManager.shared.startStoreOperation {
       do {
         let transaction = try await storeManager.purchase(product, paywallSource: "manage_plan")
 

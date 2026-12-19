@@ -17,15 +17,17 @@ final class PaywallActions: Identifiable {
   private let refresh: @MainActor () async -> Void
   private let ready: @MainActor (String, Bool) -> Bool
   private let timeout: Duration
+  private let review: ReviewRequestManager
   private var slideProductID: String?
   private var dismissed = false
   private var requestID: UUID?
   private var task: Task<Void, Never>?
 
-  init(timeout: Duration = .seconds(8),
+  init(timeout: Duration = .seconds(8), review: ReviewRequestManager? = nil,
        refresh: @escaping @MainActor () async -> Void = { await SubscriptionManager.shared.refreshSubscriptionFromStoreKit() },
        ready: @escaping @MainActor (String, Bool) -> Bool = PaywallActions.planReady) {
     self.timeout = timeout
+    self.review = review ?? .shared
     self.refresh = refresh
     self.ready = ready
   }
@@ -132,7 +134,7 @@ final class PaywallActions: Identifiable {
     let deadline = ContinuousClock.now + timeout
     let (results, continuation) = AsyncStream<Void>.makeStream()
     if refreshWaiter == nil {
-      Task { [weak self, refresh] in
+      review.startStoreOperation { [weak self, refresh] in
         await refresh()
         self?.refreshWaiter?.yield(())
         self?.refreshWaiter?.finish()
@@ -219,30 +221,34 @@ final class PaywallActions: Identifiable {
     }
   }
 
+  @discardableResult
   func redeem(_ result: Result<Void, Error>, request: UUID?, configuration: PaywallConfiguration,
-              active: @autoclosure () -> Bool, refresh: @escaping @MainActor () async -> Void) async {
-    guard let verify = configuration.verifyStickerPurchase else {
-      await refresh()
-      if active() { configuration.onRestoreComplete?() }
-      return
-    }
-    await perform(request) {
-      do {
-        try result.get()
-        let purchase = await verify(true)
-        guard self.isCurrent(request) else { return false }
-        switch purchase {
-        case .premium(let purchase):
-          guard await self.waitForPlan(purchase.productID, inBillingGrace: purchase.inBillingGrace, request: request) else { return false }
-          configuration.onRestoreComplete?()
-          return true
-        case .free:
-          return false
-        case .unresolved:
-          throw StoreError.failedVerification
+              active: @autoclosure @escaping () -> Bool,
+              refresh: @escaping @MainActor () async -> Void) -> Task<Void, Never> {
+    review.startStoreOperation { [self] in
+      guard let verify = configuration.verifyStickerPurchase else {
+        await refresh()
+        if active() { configuration.onRestoreComplete?() }
+        return
+      }
+      await perform(request) {
+        do {
+          try result.get()
+          let purchase = await verify(true)
+          guard self.isCurrent(request) else { return false }
+          switch purchase {
+          case .premium(let purchase):
+            guard await self.waitForPlan(purchase.productID, inBillingGrace: purchase.inBillingGrace, request: request) else { return false }
+            configuration.onRestoreComplete?()
+            return true
+          case .free:
+            return false
+          case .unresolved:
+            throw StoreError.failedVerification
+          }
+        } catch {
+          return self.failed(error)
         }
-      } catch {
-        return self.failed(error)
       }
     }
   }

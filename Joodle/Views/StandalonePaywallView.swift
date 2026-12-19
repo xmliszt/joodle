@@ -33,10 +33,23 @@ struct StandalonePaywallView: View {
         if verifyStickerPurchase != nil {
             dismiss()
         } else {
-            Task { @MainActor in
-                await subscriptionManager.updateSubscriptionStatus()
-                dismiss()
-            }
+            Self.refreshAndDismiss(
+                review: .shared,
+                refresh: { await subscriptionManager.updateSubscriptionStatus() },
+                dismiss: { dismiss() }
+            )
+        }
+    }
+
+    @discardableResult
+    static func refreshAndDismiss(
+        review: ReviewRequestManager,
+        refresh: @escaping @MainActor () async -> Void,
+        dismiss: @escaping @MainActor () -> Void
+    ) -> Task<Void, Never> {
+        review.startStoreOperation {
+            await refresh()
+            dismiss()
         }
     }
 
