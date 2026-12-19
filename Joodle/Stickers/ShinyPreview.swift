@@ -30,11 +30,7 @@ struct ShinyPreview: UIViewRepresentable {
 
   func makeUIView(context: Context) -> FoilView {
     let view = FoilView(image: foil)
-    view.shine.mask = CALayer()
-    view.shine.mask?.contents = mask.cgImage
-    view.shine.colors = [0, 0.92, 0.08, 0.76, 0].map { UIColor.white.withAlphaComponent($0).cgColor }
-    view.shine.locations = [0.31, 0.45, 0.54, 0.59, 0.62]
-    view.layer.addSublayer(view.shine)
+    view.showReflection(mask: mask.cgImage)
     return view
   }
 
@@ -46,21 +42,48 @@ struct ShinyPreview: UIViewRepresentable {
 
   func updateUIView(_ view: FoilView, context: Context) {
     view.tilt = motion.isActive ? StickerTilt(x: motion.gravityX, y: motion.gravityY, z: motion.gravityZ) : nil
-    view.setNeedsLayout()
   }
 
   final class FoilView: UIImageView {
-    let shine = CAGradientLayer()
-    var tilt: StickerTilt?
+    private var shine: CAGradientLayer?
+    var tilt: StickerTilt? {
+      didSet { setNeedsLayout() }
+    }
+
+    func showReflection(mask: CGImage?, foil: UIImage? = nil) {
+      guard let mask else {
+        shine?.superlayer?.removeFromSuperlayer()
+        shine = nil
+        return
+      }
+      CATransaction.begin()
+      CATransaction.setDisableActions(true)
+      if shine == nil {
+        let surface = CALayer()
+        let shine = CAGradientLayer()
+        surface.mask = CALayer()
+        surface.contents = foil?.cgImage
+        shine.colors = StickerRenderer.reflectionColors.map(\.cgColor)
+        shine.locations = StickerRenderer.reflectionStops.map { NSNumber(value: Double($0)) }
+        surface.addSublayer(shine)
+        layer.addSublayer(surface)
+        self.shine = shine
+      }
+      shine?.superlayer?.mask?.contents = mask
+      CATransaction.commit()
+      setNeedsLayout()
+    }
 
     override func layoutSubviews() {
       super.layoutSubviews()
+      guard let shine, let surface = shine.superlayer else { return }
       let orientation = window?.windowScene?.effectiveGeometry.interfaceOrientation ?? .portrait
       let shift = tilt?.reflection(in: orientation) ?? 0
       CATransaction.begin()
       CATransaction.setDisableActions(true)
+      surface.frame = bounds
+      surface.mask?.frame = bounds
       shine.frame = bounds
-      shine.mask?.frame = bounds
       shine.startPoint = CGPoint(x: shift, y: 0.25)
       shine.endPoint = CGPoint(x: shift + 1, y: 0.65)
       CATransaction.commit()

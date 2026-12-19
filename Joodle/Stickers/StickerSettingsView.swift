@@ -358,7 +358,7 @@ struct StickerSettingsView: View {
 
     return Button(action: presentShare) {
       StickerThumbnail(url: collection.url(for: sticker), finish: sticker.finish, retryID: retryID, cache: posters,
-        playback: pack?.isAnimated(sticker) == true ? playback : nil, page: page,
+        playback: playback, animated: pack?.isAnimated(sticker) == true, page: page,
         share: presentShare, delete: { pending = sticker }) { loaded in
         guard let revision, pack?.revision(for: sticker) == revision else { return }
         if !loaded {

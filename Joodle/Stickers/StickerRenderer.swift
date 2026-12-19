@@ -124,15 +124,36 @@ struct StickerRenderer {
     }
   }
 
-  private var imageRenderer: UIGraphicsImageRenderer {
+  private static var imageRenderer: UIGraphicsImageRenderer {
     let format = UIGraphicsImageRendererFormat()
     format.scale = 1
     format.preferredRange = .standard
-    return UIGraphicsImageRenderer(bounds: bounds, format: format)
+    return UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format)
+  }
+
+  static let foil = imageRenderer.image { drawFoil(in: $0.cgContext, reflection: nil) }
+  static let reflectedFoil = imageRenderer.image { drawFoil(in: $0.cgContext, reflection: 0) }
+  static let reflectionColors = [0, 0.92, 0.08, 0.76, 0].map { UIColor.white.withAlphaComponent($0) }
+  static let reflectionStops: [CGFloat] = [0.31, 0.45, 0.54, 0.59, 0.62]
+
+  private static func gradient(_ colors: [UIColor], _ stops: [CGFloat]) -> CGGradient? {
+    CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors.map(\.cgColor) as CFArray, locations: stops)
+  }
+
+  private static func drawFoil(in context: CGContext, reflection: CGFloat?) {
+    let foil = [0xdb97fb, 0xa9d9fa, 0x9af4dc, 0xfff4ae, 0xffb491, 0xdb9cfc].map(UIColor.init(stickerRGB:))
+    if let color = gradient(foil, [0, 0.22, 0.39, 0.55, 0.72, 1]) {
+      context.drawLinearGradient(color, start: .zero, end: CGPoint(x: 347, y: 408), options: .drawsAfterEndLocation)
+    }
+    if let reflection, let shine = gradient(reflectionColors, reflectionStops) {
+      let shift = reflection * CGFloat(side)
+      context.drawLinearGradient(shine, start: CGPoint(x: shift, y: 102),
+        end: CGPoint(x: shift + CGFloat(side), y: 265), options: [])
+    }
   }
 
   func reflectionMask() -> UIImage {
-    imageRenderer.image { output in
+    Self.imageRenderer.image { output in
       let context = output.cgContext
       context.clip(to: bounds, mask: cutout)
       context.fill(bounds)
@@ -142,7 +163,7 @@ struct StickerRenderer {
   }
 
   func image(for finish: StickerFinish, reflection: CGFloat? = 0) -> UIImage {
-    imageRenderer.image { output in
+    Self.imageRenderer.image { output in
       let context = output.cgContext
       func paint(_ mask: CGImage, _ color: UIColor, offset: CGSize = .zero) {
         context.saveGState()
@@ -151,9 +172,6 @@ struct StickerRenderer {
         context.setFillColor(color.cgColor)
         context.fill(bounds)
         context.restoreGState()
-      }
-      func gradient(_ colors: [UIColor], _ stops: [CGFloat]) -> CGGradient? {
-        CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors.map(\.cgColor) as CFArray, locations: stops)
       }
       switch finish {
       case .original:
@@ -183,7 +201,7 @@ struct StickerRenderer {
         context.saveGState()
         context.clip(to: bounds, mask: cutout)
         let colors = [0xfff6da, 0xffc184, 0xff8a45, 0xcc5520].map(UIColor.init(stickerRGB:))
-        if let gel = gradient(colors, [0, 0.6, 0.85, 1]) {
+        if let gel = Self.gradient(colors, [0, 0.6, 0.85, 1]) {
           let center = CGPoint(x: 174, y: 150)
           context.drawRadialGradient(gel, startCenter: center, startRadius: 0, endCenter: center,
             endRadius: 252, options: .drawsAfterEndLocation)
@@ -199,16 +217,7 @@ struct StickerRenderer {
         paint(rim, .white)
         context.saveGState()
         context.clip(to: bounds, mask: cutout)
-        let foil = [0xdb97fb, 0xa9d9fa, 0x9af4dc, 0xfff4ae, 0xffb491, 0xdb9cfc].map(UIColor.init(stickerRGB:))
-        if let color = gradient(foil, [0, 0.22, 0.39, 0.55, 0.72, 1]) {
-          context.drawLinearGradient(color, start: .zero, end: CGPoint(x: 347, y: 408), options: .drawsAfterEndLocation)
-        }
-        let light = [0, 0.92, 0.08, 0.76, 0].map { UIColor.white.withAlphaComponent($0) }
-        if let reflection, let shine = gradient(light, [0.31, 0.45, 0.54, 0.59, 0.62]) {
-          let shift = reflection * bounds.width
-          context.drawLinearGradient(shine, start: CGPoint(x: shift, y: 102),
-            end: CGPoint(x: shift + bounds.width, y: 265), options: [])
-        }
+        Self.drawFoil(in: context, reflection: reflection)
         context.restoreGState()
         paint(ink, UIColor(stickerRGB: 0x7a3353))
       }

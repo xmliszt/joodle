@@ -24,7 +24,8 @@ struct StickerThumbnail: View {
   let finish: StickerFinish
   let retryID: Int
   let cache: StickerBookPosters
-  let playback: StickerBookPlayback?
+  let playback: StickerBookPlayback
+  let animated: Bool
   let page: Int
   let share: () -> Void
   let delete: () -> Void
@@ -37,10 +38,12 @@ struct StickerThumbnail: View {
       .overlay {
         if let poster = poster ?? cache.poster(for: url) {
           Group {
-            if let playback, playback.pages.contains(page) {
+            let playing = playback.pages.contains(page)
+            if animated && playing {
               StickerLoop(poster: poster, url: url, decoder: playback.decoder, share: share, delete: delete)
             } else {
-              StickerBookPreview(image: poster.image, darkBacking: poster.backing == .black, share: share, delete: delete)
+              StickerBookPreview(url: url, image: poster.image, darkBacking: poster.backing == .black,
+                share: share, delete: delete, reflectionMask: playing ? poster.reflectionMask : nil)
             }
           }
           .padding(4)
@@ -75,17 +78,46 @@ struct StickerThumbnail: View {
 struct StickerPoster {
   let image: UIImage
   let backing: Color?
+  private(set) var reflectionMask: CGImage?
 
   @concurrent
   static func load(url: URL, finish: StickerFinish) async -> StickerPoster? {
     guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
-    return StickerPoster(finish: finish, frameCount: CGImageSourceGetCount(source)) { index in
+    var poster = StickerPoster(finish: finish, frameCount: CGImageSourceGetCount(source)) { index in
       let options = [kCGImageSourceShouldCacheImmediately: true] as CFDictionary
       guard let image = CGImageSourceCreateImageAtIndex(source, index, options),
         CGImageSourceGetStatusAtIndex(source, index) == .statusComplete
       else { return nil }
       return image
     }
+    if finish == .shiny, let frame = poster?.image.cgImage {
+      poster?.reflectionMask = reflectionMask(for: frame)
+    }
+    return poster
+  }
+
+  static func reflectionMask(for frame: CGImage) -> CGImage? {
+    let side = frame.width
+    guard side == frame.height, side <= StickerRenderer.side,
+      let foil = StickerRenderer.reflectedFoil.cgImage,
+      let difference = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8,
+        bytesPerRow: side * 4, space: CGColorSpaceCreateDeviceRGB(),
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+      let mask = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8,
+        bytesPerRow: side, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue),
+      let colors = difference.data?.assumingMemoryBound(to: UInt8.self),
+      let alpha = mask.data?.assumingMemoryBound(to: UInt8.self)
+    else { return nil }
+    let bounds = CGRect(x: 0, y: 0, width: side, height: side)
+    difference.draw(frame, in: bounds)
+    difference.setBlendMode(.difference)
+    difference.interpolationQuality = .high
+    difference.draw(foil, in: bounds)
+    for index in 0..<(side * side) {
+      let offset = index * 4
+      alpha[index] = max(colors[offset], colors[offset + 1], colors[offset + 2]) <= 3 ? 255 : 0
+    }
+    return mask.makeImage()
   }
 
   init?(finish: StickerFinish, frameCount: Int, frameAt: (Int) -> CGImage?) {
@@ -128,13 +160,15 @@ actor StickerFrameDecoder {
   struct Frame {
     let image: UIImage
     let delay: Duration
+    let reflectionMask: CGImage?
   }
 
   func frames(for url: URL) throws -> [Frame] {
     try Task.checkCancellation()
     let movie = try StickerMovie(data: Data(contentsOf: url))
     let bytesPerFrame = 2 * 1024 * 1024 / movie.delays.count
-    let side = min(256, Int(sqrt(Double(bytesPerFrame / 4))))
+    let shiny = SavedSticker(url: url)?.finish == .shiny
+    let side = min(256, Int(sqrt(Double(bytesPerFrame / (shiny ? 5 : 4)))))
     return try movie.delays.enumerated().map { index, delay in
       try autoreleasepool {
         let frame = try movie.frame(at: index)
@@ -145,7 +179,8 @@ actor StickerFrameDecoder {
         context.interpolationQuality = .high
         context.draw(frame, in: CGRect(x: 0, y: 0, width: side, height: side))
         guard let image = context.makeImage() else { throw CocoaError(.fileReadCorruptFile) }
-        return Frame(image: UIImage(cgImage: image), delay: .seconds(delay))
+        return Frame(image: UIImage(cgImage: image), delay: .seconds(delay),
+          reflectionMask: shiny ? StickerPoster.reflectionMask(for: image) : nil)
       }
     }
   }
@@ -157,21 +192,28 @@ private struct StickerLoop: View {
   let decoder: StickerFrameDecoder
   let share: () -> Void
   let delete: () -> Void
-  @State private var frame: UIImage?
+  @State private var frames: [StickerFrameDecoder.Frame] = []
+  @State private var index = 0
+  @State private var paused = false
 
   var body: some View {
-    StickerBookPreview(image: frame ?? poster.image, darkBacking: poster.backing == .black, share: share, delete: delete)
-      .task(id: url) {
-        guard let frames = try? await decoder.frames(for: url) else { return }
+    let frame = frames.isEmpty ? nil : frames[index]
+    StickerBookPreview(url: url, image: frame?.image ?? poster.image,
+      darkBacking: poster.backing == .black, share: share, delete: delete, paused: $paused,
+      reflectionMask: frame == nil ? poster.reflectionMask : frame?.reflectionMask)
+      .task(id: paused) {
+        guard !paused else { return }
+        if frames.isEmpty {
+          guard let decoded = try? await decoder.frames(for: url), !decoded.isEmpty, !Task.isCancelled else { return }
+          frames = decoded
+        }
         var deadline = ContinuousClock.now
         while !Task.isCancelled {
-          for next in frames {
-            guard !Task.isCancelled else { return }
-            frame = next.image
-            deadline = max(deadline + next.delay, .now)
-            do { try await Task.sleep(until: deadline, clock: .continuous) }
-            catch { return }
-          }
+          deadline = max(deadline + frames[index].delay, .now)
+          do { try await Task.sleep(until: deadline, clock: .continuous) }
+          catch { return }
+          guard !paused, !Task.isCancelled else { return }
+          index = (index + 1) % frames.count
         }
       }
   }
