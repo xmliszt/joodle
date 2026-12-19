@@ -15,7 +15,6 @@ extension SavedSticker {
 }
 
 protocol StickerEntitlement {
-  var id: UInt64 { get }
   var productID: String { get }
   var expirationDate: Date? { get }
   var stickerOfferType: Transaction.OfferType? { get }
@@ -32,18 +31,15 @@ extension Transaction: StickerEntitlement {
 }
 
 struct VerifiedStickerPurchase: Equatable, Sendable {
-  let id: UInt64
   let productID: String
-  let expirationDate: Date?
   let inBillingGrace: Bool
   let isTrial: Bool
   let isOfferCode: Bool
   let offerCodeID: String?
 
   private init(_ transaction: some StickerEntitlement) {
-    id = transaction.id
     productID = transaction.productID
-    expirationDate = JoodleProducts.lifetimeIDs.contains(productID) ? nil : transaction.expirationDate
+    let expirationDate = JoodleProducts.lifetimeIDs.contains(productID) ? nil : transaction.expirationDate
     inBillingGrace = expirationDate.map { $0 <= Date() } ?? false
     isTrial = transaction.stickerOfferType == .introductory && transaction.stickerPaymentMode == .freeTrial
     isOfferCode = transaction.stickerOfferType == .code

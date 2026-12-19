@@ -221,7 +221,7 @@ class StoreKitManager: NSObject, ObservableObject {
             case .success(let verification):
                 if stickerRequest != nil {
                     let transaction = try Self.confirmStickerPurchase(
-                        verification, productID: product.id, subscriptions: .shared
+                        verification, productID: product.id
                     ) { purchase in
                         AnalyticsManager.shared.trackSubscriptionStarted(
                             productId: purchase.productID,
@@ -232,15 +232,22 @@ class StoreKitManager: NSObject, ObservableObject {
                         )
                     }
                     await transaction.finish()
-                    Task { await SubscriptionManager.shared.refreshSubscriptionFromStoreKit() }
                     return transaction
                 }
 
                 let transaction = try checkVerified(verification)
                 await updatePurchasedProducts()
                 await SubscriptionManager.shared.refreshSubscriptionFromStoreKit()
-                trackPurchase(product, paywallSource: paywallSource)
+                AnalyticsManager.shared.trackSubscriptionStarted(
+                    productId: product.id,
+                    isTrial: isInTrialPeriod,
+                    isOfferCode: hasRedeemedOfferCode,
+                    offerCodeId: offerCodeId,
+                    paywallSource: paywallSource
+                )
+
                 await transaction.finish()
+
                 return transaction
 
             case .userCancelled:
@@ -271,25 +278,14 @@ class StoreKitManager: NSObject, ObservableObject {
     }
 
     static func confirmStickerPurchase<Entry: StickerEntitlement>(
-        _ result: VerificationResult<Entry>, productID: String, subscriptions: SubscriptionManager,
+        _ result: VerificationResult<Entry>, productID: String,
         record: (VerifiedStickerPurchase) -> Void
     ) throws -> Entry {
         guard case .verified(let transaction) = result, let purchase = VerifiedStickerPurchase.verified(result),
               purchase.productID == productID, !purchase.inBillingGrace
         else { throw StoreError.failedVerification }
-        subscriptions.publishStickerPurchase(purchase)
         record(purchase)
         return transaction
-    }
-
-    private func trackPurchase(_ product: Product, paywallSource: String?) {
-        AnalyticsManager.shared.trackSubscriptionStarted(
-            productId: product.id,
-            isTrial: isInTrialPeriod,
-            isOfferCode: hasRedeemedOfferCode,
-            offerCodeId: offerCodeId,
-            paywallSource: paywallSource
-        )
     }
 
     // MARK: - Restore Purchase
@@ -307,13 +303,7 @@ class StoreKitManager: NSObject, ObservableObject {
         let result = await Self.restoreResult(
             verify: verify,
             sync: { try await AppStore.sync() },
-            refresh: { [stickerRestore = verify != nil] in
-                if !stickerRestore {
-                    await self.updatePurchasedProducts()
-                } else {
-                    await SubscriptionManager.shared.updateSubscriptionStatus()
-                }
-            },
+            refresh: { await self.updatePurchasedProducts() },
             sharedStatus: { (hasActiveSubscription, currentProductID) }
         ) { success, productID in
             AnalyticsManager.shared.trackRestorePurchasesAttempted(success: success)
@@ -331,7 +321,7 @@ class StoreKitManager: NSObject, ObservableObject {
     static func restoreResult(
         verify: RestoreVerification?,
         sync: () async throws -> Void,
-        refresh: @escaping @MainActor () async -> Void,
+        refresh: () async -> Void,
         sharedStatus: () -> (active: Bool, productID: String?),
         record: (Bool, String?) -> Void
     ) async -> Result<Bool, Error> {
@@ -340,7 +330,6 @@ class StoreKitManager: NSObject, ObservableObject {
             try await sync()
             if let verify {
                 try Task.checkCancellation()
-                defer { Task { await refresh() } }
                 let verifiedID = try await verify()
                 try Task.checkCancellation()
                 record(verifiedID != nil, verifiedID)
@@ -543,7 +532,6 @@ class StoreKitManager: NSObject, ObservableObject {
                 do {
                     // Only process verified transactions
                     let transaction = try self.checkVerified(verificationResult)
-                    SubscriptionManager.shared.revokeStickerPurchase(transaction)
 
                     // Update our purchased products state
                     await self.updatePurchasedProducts()

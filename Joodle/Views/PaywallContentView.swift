@@ -411,10 +411,9 @@ struct PaywallContentView: View {
     }
     .offerCodeRedemption(isPresented: $showRedeemCode) { [redemptionID] result in
       Task {
-        let stickerRedemption = configuration.verifyStickerPurchase != nil
         await actions.redeem(result, request: redemptionID, configuration: configuration,
                              active: storeManager.hasActiveSubscription) { [storeManager, subscriptionManager] in
-          if !stickerRedemption { await storeManager.updatePurchasedProducts() }
+          await storeManager.updatePurchasedProducts()
           await subscriptionManager.updateSubscriptionStatus()
         }
       }
@@ -796,13 +795,22 @@ struct PaywallContentView: View {
 
   private var ctaSection: some View {
     VStack(spacing: 12) {
-      // Main CTA Slider
-      mainCTAButton
-
-      // Spotify-style disclaimer below CTA
-      if let selectedID = selectedProductID,
-         let product = storeManager.products.first(where: { $0.id == selectedID }) {
-        spotifyStyleDisclaimer(for: product)
+      if actions.awaitingPlan {
+        if actions.busy {
+          ProgressView("Syncing...")
+        } else {
+          Button("Retry") {
+            Task { await actions.retry(configuration) }
+          }
+          .buttonStyle(.borderedProminent)
+          .controlSize(.large)
+        }
+      } else {
+        mainCTAButton
+        if let selectedID = selectedProductID,
+           let product = storeManager.products.first(where: { $0.id == selectedID }) {
+          spotifyStyleDisclaimer(for: product)
+        }
       }
     }
     .padding(.horizontal, 24)
@@ -992,7 +1000,10 @@ struct PaywallContentView: View {
   private func handlePurchase(_ product: Product, request: UUID? = nil) {
     Task {
       await actions.purchase(configuration, request: request, productID: product.id,
-                             selection: { stickerSelection }, active: storeManager.hasActiveSubscription) {
+                             selection: { stickerSelection }, active: storeManager.hasActiveSubscription, celebrate: {
+        Haptic.play(with: .medium)
+        celebration = JoodleProducts.lifetimeIDs.contains(product.id) ? .lifetime : .subscription
+      }) {
         await buy(product, request: request)
       }
     }
@@ -1006,14 +1017,13 @@ struct PaywallContentView: View {
           { actions.beginPurchase(id, productID: product.id, selection: stickerSelection) }
         }
       )
-      guard !Task.isCancelled else { return false }
-
       if transaction != nil {
-        if configuration.verifyStickerPurchase == nil { await subscriptionManager.updateSubscriptionStatus() }
-        Haptic.play(with: .medium)
-        celebration = JoodleProducts.lifetimeIDs.contains(product.id) ? .lifetime : .subscription
+        if request == nil {
+          guard !Task.isCancelled else { return false }
+          await subscriptionManager.updateSubscriptionStatus()
+        }
         return true
-      } else {
+      } else if !Task.isCancelled {
         errorMessage = String(localized: "Purchase could not be completed. It may be pending approval or was cancelled. Please check your subscription status from \"Settings > [Your Name] > Subscriptions\"")
         showError = true
       }

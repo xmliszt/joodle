@@ -222,7 +222,6 @@ struct StickerQuotaTests {
 
   private struct Purchase: StickerEntitlement, Sendable {
     let productID: String
-    var id: UInt64 = 1
     var stickerOfferType: Transaction.OfferType?
     var stickerPaymentMode: Transaction.Offer.PaymentMode?
     var stickerOfferID: String?
@@ -255,7 +254,7 @@ struct StickerQuotaTests {
     var completions = 0
     var attempts = 0
     let configuration = PaywallConfiguration(verifyStickerPurchase: { _ in access }, onPurchaseComplete: { completions += 1 })
-    let actions = PaywallActions()
+    let actions = PaywallActions(refresh: {}, ready: { _, _ in true })
     @MainActor func slide(active: Bool) async {
       await actions.purchase(configuration, request: actions.reserve(), productID: JoodleProducts.yearly,
                              selection: { JoodleProducts.yearly }, active: active) {
@@ -413,7 +412,7 @@ struct StickerQuotaTests {
           output.finish()
         })
       }, onRestoreComplete: { restored += 1 })
-      let actions = PaywallActions()
+      let actions = PaywallActions(refresh: {}, ready: { _, _ in true })
       for expected in [nil, JoodleProducts.yearly] {
         await actions.restore(configuration, active: true) { verify in
           #expect(verify != nil)
@@ -462,7 +461,7 @@ struct StickerQuotaTests {
   }
 
   @Test func redemptionRequiresCurrentAccessAndBlocksConcurrentPurchaseAndRestore() async {
-    let actions = PaywallActions()
+    let actions = PaywallActions(refresh: {}, ready: { _, _ in true })
     var access = StickerPurchase.free
     var restored = 0
     let configuration = PaywallConfiguration(verifyStickerPurchase: { _ in
@@ -486,53 +485,114 @@ struct StickerQuotaTests {
     #expect(restored == 1)
   }
 
-  @Test(arguments: [true, false])
-  func sharedRefreshCannotBlockStickerCompletion(restore: Bool) async {
-    let subscriptions = SubscriptionManager()
-    let actions = PaywallActions()
+  @Test(arguments: ["purchase", "restore", "redemption", "owned"],
+        [JoodleProducts.monthly, JoodleProducts.lifetime])
+  func waitsForSharedPlanBeforeSuccess(action: String, plan: String) async throws {
     let (waiting, release) = AsyncStream<Void>.makeStream()
     let (started, signal) = AsyncStream<Void>.makeStream()
-    var completed = 0
-    var syncs = 0
-    var refreshes = 0
-    var events: [String?] = []
-    @MainActor func refresh() async {
-      refreshes += 1
+    var ready = false
+    var events: [String] = []
+    var completed: [String] = []
+    let actions = PaywallActions(refresh: {
       signal.finish()
       for await _ in waiting {}
-    }
-    let timeout = Task {
-      try await Task.sleep(for: .seconds(5))
-      Issue.record("Sticker action stalled on shared refresh")
-      signal.finish()
-      release.finish()
-    }
-    defer {
-      timeout.cancel()
-      release.finish()
-    }
+      ready = true
+    }, ready: { ready && $0 == plan && !$1 })
     let configuration = PaywallConfiguration(verifyStickerPurchase: { preferLifetime in
-      #expect(preferLifetime == restore)
-      return await subscriptions.verifyStickerPurchase { await Self.verified(JoodleProducts.yearly) }
-    }, onRestoreComplete: {
-      #expect(subscriptions.isSubscribed && subscriptions.hasPremiumAccess)
-      completed += 1
-    })
-    if restore {
-      await actions.restore(configuration, active: false) { verify in
-        await StoreKitManager.restoreResult(
-          verify: verify, sync: { syncs += 1 }, refresh: refresh, sharedStatus: { (false, nil) }
-        ) { _, id in events.append(id) }
+      #expect(preferLifetime == (action == "restore"))
+      if action == "purchase" { return .free }
+      return await Self.verified(plan)
+    }, onPurchaseComplete: { completed.append("owned") }, onRestoreComplete: { completed.append("restore") })
+    let work = Task {
+      defer { signal.finish() }
+      switch action {
+      case "restore":
+        await actions.restore(configuration, active: false) { verify in
+          await StoreKitManager.restoreResult(
+            verify: verify, sync: {}, refresh: { Issue.record("Duplicate refresh") }, sharedStatus: { (false, nil) }
+          ) { _, id in events.append(id ?? "") }
+        }
+      case "redemption":
+        await actions.redeem(.success(()), request: actions.reserve(), configuration: configuration,
+                             active: false) { Issue.record("Legacy refresh") }
+      default:
+        actions.selectedProductID = plan
+        let request = try #require(actions.reserveSlide(plan))
+        await actions.purchase(configuration, request: request, productID: plan, selection: { plan }, active: false,
+                               celebrate: { completed.append("purchase") }) {
+          #expect(actions.beginPurchase(request, productID: plan, selection: plan))
+          return (try? StoreKitManager.confirmStickerPurchase(
+            Entry.verified(Purchase(productID: plan)), productID: plan
+          ) { events.append($0.productID) }) != nil
+        }
       }
-    } else {
-      await actions.redeem(.success(()), request: actions.reserve(), configuration: configuration,
-                           active: false, refresh: refresh)
     }
     for await _ in started {}
-    #expect(subscriptions.hasPremiumAccess)
-    #expect(completed == 1 && refreshes == 1)
-    #expect(syncs == (restore ? 1 : 0))
-    #expect(events == (restore ? [JoodleProducts.yearly] : []))
+    #expect(actions.busy && !ready && completed.isEmpty)
+    #expect(events == (action == "purchase" || action == "restore" ? [plan] : []))
+    #expect(actions.reserve() == nil)
+    release.finish()
+    try await work.value
+    #expect(ready && completed == [action == "redemption" ? "restore" : action])
+    #expect(actions.errorMessage == nil)
+  }
+
+  @Test(arguments: ["timeout", "dismiss", "cancel", "missing"])
+  func verifiedChargeCannotBeRepeatedWhileSyncing(outcome: String) async throws {
+    let plan = JoodleProducts.monthly
+    let (waiting, release) = AsyncStream<Void>.makeStream()
+    let (started, signal) = AsyncStream<Void>.makeStream()
+    let (finished, finish) = AsyncStream<Void>.makeStream()
+    var ready = false
+    var attempts = 0
+    var completed = 0
+    var access = StickerPurchase.free
+    var refreshes = 0
+    let actions = PaywallActions(timeout: outcome == "timeout" ? .zero : .seconds(8), refresh: {
+      refreshes += 1
+      signal.finish()
+      if outcome != "missing" { for await _ in waiting {} }
+      #expect(!Task.isCancelled)
+      finish.finish()
+    }, ready: { _, _ in ready })
+    let configuration = PaywallConfiguration(verifyStickerPurchase: { _ in access }, onPurchaseComplete: {
+      Issue.record("Unexpected completion")
+    }, onRestoreComplete: { completed += 1 })
+    actions.selectedProductID = plan
+    let request = try #require(actions.reserveSlide(plan))
+    let work = Task {
+      await actions.purchase(configuration, request: request, productID: plan, selection: { plan }, active: false,
+                             celebrate: { Issue.record("Premature celebration") }) {
+        attempts += 1
+        return actions.beginPurchase(request, productID: plan, selection: plan)
+      }
+    }
+    for await _ in started {}
+    if outcome == "dismiss" { actions.dismiss() }
+    if outcome == "cancel" { work.cancel() }
+    await work.value
+    #expect(!actions.busy && actions.errorMessage == nil && actions.awaitingPlan)
+    actions.selectedProductID = JoodleProducts.lifetime
+    #expect(actions.reserveSlide(JoodleProducts.lifetime) == nil)
+    await actions.purchase(configuration, request: request, productID: plan, selection: { plan }, active: false) {
+      attempts += 1
+      return true
+    }
+    await actions.retry(configuration)
+    #expect(!actions.busy && completed == 0 && attempts == 1)
+    if outcome == "timeout" {
+      access = await Self.verified(plan)
+      await actions.retry(configuration)
+      #expect(refreshes == 1 && !actions.busy)
+    }
+    release.finish()
+    for await _ in finished {}
+    #expect(!actions.busy && completed == 0)
+    ready = true
+    access = await Self.verified(plan)
+    await actions.retry(configuration)
+    #expect(completed == (outcome == "cancel" || outcome == "missing" ? 1 : 0))
+    #expect(attempts == 1 && actions.errorMessage == nil)
   }
 
   @Test(arguments: [true, false])
@@ -556,57 +616,22 @@ struct StickerQuotaTests {
     #expect(!actions.busy && actions.errorMessage == nil)
   }
 
-  @Test func confirmedPurchasePublishesAndRecordsBeforeOlderEmptyRefreshReturns() async throws {
-    let subscriptions = SubscriptionManager()
+  @Test func verifiedPurchaseRecordsTransactionOfferDetails() throws {
     var events: [VerifiedStickerPurchase] = []
     let yearly = Purchase(productID: JoodleProducts.yearly, stickerOfferType: .code, stickerOfferID: "gift")
-    let (waiting, release) = AsyncStream<Void>.makeStream()
-    let (started, signal) = AsyncStream<Void>.makeStream()
-    let refresh = Task {
-      await subscriptions.refreshAccess {
-        signal.finish()
-        for await _ in waiting {}
-      } apply: {
-        Issue.record("Stale empty refresh applied")
+    let trial = Purchase(productID: JoodleProducts.monthly, stickerOfferType: .introductory,
+                         stickerPaymentMode: .freeTrial, stickerOfferID: "intro")
+    for purchase in [yearly, trial] {
+      _ = try StoreKitManager.confirmStickerPurchase(Entry.verified(purchase), productID: purchase.productID) {
+        events.append($0)
       }
     }
-    defer { release.finish() }
-    for await _ in started {}
-    let confirmed = try StoreKitManager.confirmStickerPurchase(
-      Entry.verified(yearly), productID: yearly.productID, subscriptions: subscriptions
-    ) { events.append($0) }
-    #expect(confirmed.id == yearly.id)
-    #expect(subscriptions.isSubscribed && subscriptions.hasPremiumAccess && subscriptions.hasAllShareTemplates)
-    #expect(events.count == 1)
+    #expect(events.count == 2)
     let event = try #require(events.first)
     #expect(event.productID == JoodleProducts.yearly && event.isOfferCode && event.offerCodeID == "gift")
     #expect(!event.isTrial)
-    release.finish()
-    await refresh.value
-    #expect(subscriptions.hasPremiumAccess && events.count == 1)
-    subscriptions.revokeStickerPurchase(Purchase(productID: yearly.productID, id: 2, revocationDate: .now))
-    #expect(subscriptions.hasPremiumAccess)
-    subscriptions.revokeStickerPurchase(Purchase(productID: yearly.productID, revocationDate: .now))
-    #expect(!subscriptions.isSubscribed)
-    let trial = Purchase(productID: JoodleProducts.monthly, stickerOfferType: .introductory,
-                         stickerPaymentMode: .freeTrial, stickerOfferID: "intro")
-    _ = try StoreKitManager.confirmStickerPurchase(
-      Entry.verified(trial), productID: trial.productID, subscriptions: subscriptions
-    ) { events.append($0) }
     let intro = try #require(events.last)
-    #expect(events.count == 2 && intro.isTrial && !intro.isOfferCode && intro.offerCodeID == nil)
-  }
-
-  @Test func olderEmptyRefreshCannotReplaceReconciledStickerAccess() async {
-    let subscriptions = SubscriptionManager()
-    _ = await subscriptions.verifyStickerPurchase { await Self.verified(JoodleProducts.yearly) }
-    var applied: [String] = []
-    await subscriptions.refreshAccess {
-      await subscriptions.refreshAccess(read: {}, apply: { applied.append("current") })
-    } apply: {
-      applied.append("stale")
-    }
-    #expect(applied == ["current"] && subscriptions.hasPremiumAccess)
+    #expect(intro.isTrial && !intro.isOfferCode && intro.offerCodeID == nil)
   }
 
   @Test func promoEligibilityCanReturnBeforeTheFinalPurchaseCheck() throws {
@@ -620,8 +645,7 @@ struct StickerQuotaTests {
     #expect(!actions.busy)
   }
 
-  @Test func invalidPurchaseCannotPublishOrRecordSuccess() {
-    let subscriptions = SubscriptionManager()
+  @Test func invalidPurchaseCannotRecordSuccess() {
     let id = JoodleProducts.monthly
     let results: [Entry] = [
       .unverified(Purchase(productID: id), .invalidSignature),
@@ -634,28 +658,11 @@ struct StickerQuotaTests {
     ]
     for result in results {
       #expect(throws: StoreError.self) {
-        _ = try StoreKitManager.confirmStickerPurchase(result, productID: id, subscriptions: subscriptions) { _ in
+        _ = try StoreKitManager.confirmStickerPurchase(result, productID: id) { _ in
           Issue.record("Invalid purchase reached success analytics")
         }
       }
-      #expect(!subscriptions.isSubscribed)
     }
-  }
-
-  @Test func newerStickerEvidenceWinsAndOnlyVerifiedAccessPublishes() async {
-    let subscriptions = SubscriptionManager()
-    let unavailable = await subscriptions.verifyStickerPurchase { .unresolved }
-    #expect(unavailable == .unresolved && !subscriptions.isSubscribed)
-    let stale = await subscriptions.verifyStickerPurchase {
-      _ = await subscriptions.verifyStickerPurchase { await Self.verified(JoodleProducts.lifetime) }
-      return .free
-    }
-    #expect(stale == .unresolved && subscriptions.hasPremiumAccess)
-    let stalePaid = await subscriptions.verifyStickerPurchase {
-      _ = await subscriptions.verifyStickerPurchase { .free }
-      return await Self.verified(JoodleProducts.yearly)
-    }
-    #expect(stalePaid == .unresolved && !subscriptions.isSubscribed)
   }
 
   @Test func restoreRecordsOnlyVerifiedOutcomesAndPrefersLifetime() async {
@@ -664,7 +671,7 @@ struct StickerQuotaTests {
     let unverified = Entry.unverified(Purchase(productID: JoodleProducts.yearly), .invalidSignature)
     let lifetime = Entry.verified(Purchase(productID: JoodleProducts.lifetimePromo))
     for entries in [[unverified], [], [subscription, unverified], [subscription, lifetime]] {
-      let actions = PaywallActions()
+      let actions = PaywallActions(refresh: {}, ready: { _, _ in true })
       let configuration = PaywallConfiguration(verifyStickerPurchase: { preferLifetime in
         await StickerPurchase.read(AsyncStream { output in
           for entry in entries { output.yield(entry) }
@@ -743,16 +750,6 @@ struct StickerQuotaTests {
     let grace = Purchase(productID: JoodleProducts.yearly, expirationDate: .distantPast)
     #expect(await Self.read([.verified(active)]) == .premium)
     #expect(await Self.read([.verified(grace)]) == .premium)
-    let subscriptions = SubscriptionManager()
-    _ = await subscriptions.verifyStickerPurchase {
-      await StickerPurchase.read(AsyncStream<Entry> { output in
-        output.yield(.verified(grace))
-        output.finish()
-      })
-    }
-    #expect(subscriptions.hasPremiumAccess)
-    _ = await subscriptions.verifyStickerPurchase { .free }
-    #expect(!subscriptions.isSubscribed)
     for id in [JoodleProducts.lifetime, JoodleProducts.lifetimePromo] {
       #expect(await Self.read([.verified(Purchase(productID: id))]) == .premium)
     }

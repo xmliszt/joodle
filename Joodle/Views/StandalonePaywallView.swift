@@ -15,10 +15,8 @@ struct StandalonePaywallView: View {
 
     static func stickerLimit(actions: PaywallActions) -> Self {
         Self(source: "sticker_limit", verifyStickerPurchase: { preferLifetime in
-            await SubscriptionManager.shared.verifyStickerPurchase {
-                await StickerPurchase.verify {
-                    await StickerPurchase.read(Transaction.currentEntitlements, preferLifetime: preferLifetime)
-                }
+            await StickerPurchase.verify {
+                await StickerPurchase.read(Transaction.currentEntitlements, preferLifetime: preferLifetime)
             }
         }, actions: actions)
     }
