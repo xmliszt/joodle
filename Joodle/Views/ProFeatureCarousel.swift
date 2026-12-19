@@ -34,6 +34,10 @@ struct ProFeatureCarousel: View {
       }
     }
 
+    func showsStillStickers(reduceMotion: Bool, partiallyVisible: Bool) -> Bool {
+      reduceMotion && (self == .stickers || partiallyVisible)
+    }
+
     var title: LocalizedStringResource {
       switch self {
       case .unlimited: return "Doodle every day, forever"
@@ -85,9 +89,14 @@ struct ProFeatureCarousel: View {
   @State private var selection: Feature
   @State private var visible = false
   @State private var samples = StickerPackSamples()
+  @State private var stickerPreviewVisible = false
 
-  private var showingStickers: Bool {
-    selection == .stickers && visible && scenePhase == .active
+  private var showcaseVisible: Bool { visible && scenePhase == .active }
+
+  private var showingStickers: Bool { selection == .stickers && showcaseVisible }
+
+  private var showingStillPreview: Bool {
+    showcaseVisible && selection.showsStillStickers(reduceMotion: reduceMotion, partiallyVisible: stickerPreviewVisible)
   }
 
   private var advancing: Feature? {
@@ -117,12 +126,12 @@ struct ProFeatureCarousel: View {
         } action: { visible = $0 }
       caption
     }
+    .onChange(of: showingStillPreview, initial: true) { _, shown in
+      if shown { samples = StickerPackSamples(settled: true) }
+    }
     // Dwell = the current card's play-through + a trailing pause. Re-armed every
     // time the visible card changes, so a manual swipe resets the timer and it
     // never advances mid-animation or fights the user.
-    .onChange(of: reduceMotion, initial: true) { _, reduced in
-      if reduced { samples = StickerPackSamples(settled: true) }
-    }
     .task(id: advancing) {
       guard advancing != nil else { return }
       try? await Task.sleep(for: .seconds(selection.playDuration + trailingDelay))
@@ -170,6 +179,8 @@ struct ProFeatureCarousel: View {
     case .stickers:
       showcaseTile {
         StickerPackDemo(samples: reduceMotion ? .still : samples, active: showingStickers && !reduceMotion)
+          .onAppear { stickerPreviewVisible = true }
+          .onDisappear { stickerPreviewVisible = false }
       }
     }
   }

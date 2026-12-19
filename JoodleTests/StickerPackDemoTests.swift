@@ -112,6 +112,17 @@ struct StickerPackDemoTests {
     }
   }
 
+  @Test func onlyAnExposedReducedPreviewConsumesTheFirstDrop() {
+    typealias Feature = ProFeatureCarousel.Feature
+    for page in Feature.allCases where page != .stickers {
+      #expect(!page.showsStillStickers(reduceMotion: true, partiallyVisible: false))
+    }
+    #expect(!Feature.backdrop.showsStillStickers(reduceMotion: false, partiallyVisible: true))
+    #expect(!Feature.stickers.showsStillStickers(reduceMotion: false, partiallyVisible: false))
+    #expect(Feature.backdrop.showsStillStickers(reduceMotion: true, partiallyVisible: true))
+    #expect(Feature.stickers.showsStillStickers(reduceMotion: true, partiallyVisible: false))
+  }
+
   @Test func reducedComparisonStartsSettledBeforeSelection() {
     let samples = StickerPackSamples.still
     #expect(samples.isComplete)
