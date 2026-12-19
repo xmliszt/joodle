@@ -775,12 +775,12 @@ struct StickerTests {
     }
   }
 
-  @Test func dropRequiresAnActiveLiftInsideTheRotatedSeam() throws {
+  @Test func dropAcceptsTheRotatedBodyImmediatelyAndTheRearLipWhenOpen() throws {
     let mouth = StickerMouth(frame: CGRect(x: 64, y: 95, width: 280, height: 330))
     let point = mouth.center()
     let air = CGPoint(x: point.x, y: mouth.frame.minY - 20)
     let side = CGPoint(x: mouth.frame.maxX + 4, y: point.y)
-    #expect(mouth.approaches(air))
+    #expect(!mouth.accepts(air, opened: true))
     #expect(!mouth.contains(air))
     #expect(!mouth.contains(side))
     #expect(!mouth.contains(CGPoint(x: point.x, y: mouth.frame.midY)))
@@ -838,6 +838,8 @@ struct StickerTests {
     insertion.save(preview, image: image, store: { store }, preferences: preferences)
     #expect(try store.stickers().count == 1)
     let id = try #require(insertion.addition?.id)
+    #expect(insertion.phase == .flying)
+    insertion.insert()
     #expect(insertion.phase == .inserting)
     #expect(insertion.finish()?.id == id)
     #expect(insertion.phase == .editing)
@@ -853,13 +855,30 @@ struct StickerTests {
     }
   }
 
-  @Test func compactMouthBoundsFollowTheExpandedFilm() {
-    let resting = CGRect(x: 140, y: 64, width: 40, height: 47)
-    let frame = StickerMouth.dropFrame(resting)
-    let mouth = StickerMouth(frame: frame)
-    #expect(frame.minY == resting.minY)
-    #expect(frame.midX == resting.midX)
-    #expect(frame.width > 90)
+  @Test func immediateDropAcrossTheBodySavesOnce() throws {
+    let mouth = StickerMouth(frame: CGRect(x: 48, y: 88, width: 280, height: 330))
+    let container = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: container) }
+    let store = try StickerCollection(container: container)
+    let image = try renderer().image(for: .outline)
+    let preview = StickerAnimationPreview(finish: .outline)
+    for (index, point) in [CGPoint(x: 0.5, y: 0.5), CGPoint(x: 0.01, y: 0.99), CGPoint(x: 0.99, y: 0.99),
+                           CGPoint(x: 0.99, y: 0.4), CGPoint(x: 0.01, y: 0.4), CGPoint(x: 0.5, y: 0.001)].enumerated() {
+      let location = mouth.position(point)
+      #expect(mouth.accepts(location, opened: false))
+      var insertion = StickerInsertion()
+      insertion.lift(preview)
+      if index > 0 { insertion.hover(true, reduceMotion: false) }
+      for _ in 0..<2 {
+        insertion.save(preview, trigger: .release(location, mouth), image: image, store: { store })
+      }
+      #expect(insertion.phase == .flying)
+      #expect(try store.stickers().count == index + 1)
+    }
+  }
+
+  @Test func compactMouthBoundsFollowTheFilm() {
+    let mouth = StickerMouth(frame: CGRect(x: 140, y: 64, width: 93.5, height: 110))
     #expect(mouth.front - mouth.rear >= 44)
     let point = mouth.center()
     #expect(mouth.contains(CGPoint(x: point.x, y: point.y - 21)))
