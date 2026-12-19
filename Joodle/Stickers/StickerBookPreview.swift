@@ -258,10 +258,10 @@ final class StickerPeel {
     let stride = side + 2
     var ink = [Bool](repeating: false, count: stride * stride)
     var furthestAxis = 0
-    for index in 0..<(side * side) where pixels[index * 4 + 3] > 32 {
+    for index in 0..<(side * side) where pixels[index * 4 + 3] > 0 {
       let column = x > 0 ? index % side : side - 1 - index % side
       let row = y > 0 ? index / side : side - 1 - index / side
-      ink[(row + 1) * stride + column + 1] = true
+      ink[(row + 1) * stride + column + 1] = pixels[index * 4 + 3] > 32
       furthestAxis = max(furthestAxis, column + 1, row + 1)
     }
 

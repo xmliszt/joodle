@@ -222,6 +222,56 @@ struct StickerBookTests {
     }
   }
 
+  @Test(arguments: 0...3, [false, true])
+  func peelKeepsReflectedInkInsideTheImage(corner: Int, faintMark: Bool) throws {
+    let id = try #require(UUID(uuidString: "00000000-0000-0000-0000-00000000000\(corner)"))
+    let bounds = CGRect(x: 0, y: 0, width: 128, height: 128)
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 1
+    let mirrorX = corner & 1 != 0
+    let mirrorY = corner & 2 != 0
+    let image = UIGraphicsImageRenderer(bounds: bounds, format: format).image { renderer in
+      let context = renderer.cgContext
+      context.translateBy(x: mirrorX ? 128 : 0, y: mirrorY ? 128 : 0)
+      context.scaleBy(x: mirrorX ? -1 : 1, y: mirrorY ? -1 : 1)
+      if faintMark {
+        context.fill(CGRect(x: 20, y: 7, width: 92, height: 8))
+        context.setAlpha(30.0 / 255)
+        context.fill(CGRect(x: 121, y: 1, width: 3, height: 3))
+      } else {
+        context.fill(CGRect(x: 8, y: 8, width: 112, height: 8))
+      }
+    }
+    let view = UIImageView(image: image)
+    let peel = try #require(StickerPeel(image: image, id: id, bounds: bounds))
+    let preview = try #require(StickerPeel.visiblePath(image, in: bounds, peel: peel))
+    peel.attach(to: view)
+    for progress in [0.0, 0.5, 1, 0.5, 0] {
+      peel.setProgress(progress)
+      let context = try #require(CGContext(data: nil, width: 128, height: 128, bitsPerComponent: 8,
+        bytesPerRow: 512, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+      context.translateBy(x: 0, y: bounds.height)
+      context.scaleBy(x: 1, y: -1)
+      context.addPath(preview.cgPath)
+      context.clip()
+      view.layer.render(in: context)
+      let pixels = try #require(context.data?.assumingMemoryBound(to: UInt8.self))
+      func alpha(_ x: Int, _ y: Int) -> UInt8 {
+        let index = (mirrorY ? 127 - y : y) * 128 + (mirrorX ? 127 - x : x)
+        return pixels[index * 4 + 3]
+      }
+      if faintMark {
+        if progress == 1 {
+          #expect(alpha(121, 1) > 30)
+        } else {
+          #expect(alpha(122, 2) >= 25)
+        }
+      } else {
+        #expect(alpha(110, progress == 1 ? 1 : 9) > 200)
+      }
+    }
+  }
+
   @Test(arguments: [false, true])
   func resizingAndReholdingKeepPlaybackPausedUntilTheCurrentMenuEnds(reduceMotion: Bool) throws {
     let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
