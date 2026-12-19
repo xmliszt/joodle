@@ -1,7 +1,8 @@
 import SwiftUI
 
 struct StickerGesture: UIViewRepresentable {
-  let vertical: Bool
+  let layout: StickerEditorLayout
+  let tap: (Int) -> Void
   let lift: () -> Void
   let move: (CGPoint) -> Void
   let release: (CGPoint?) -> Void
@@ -16,7 +17,11 @@ struct StickerGesture: UIViewRepresentable {
     hold.minimumPressDuration = 0.32
     let pan = UIPanGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.pan))
     pan.maximumNumberOfTouches = 1
-    pan.require(toFail: hold)
+    let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tap))
+    hold.delegate = context.coordinator
+    pan.delegate = context.coordinator
+    tap.delegate = context.coordinator
+    view.addGestureRecognizer(tap)
     view.addGestureRecognizer(hold)
     view.addGestureRecognizer(pan)
     return view
@@ -27,7 +32,10 @@ struct StickerGesture: UIViewRepresentable {
   enum Route {
     case lift, swipe
 
-    static func resolve(_ delta: CGPoint, vertical: Bool) -> Self? {
+    static func resolve(_ delta: CGPoint, vertical: Bool, current: Self?, fromCenter: Bool, overPouch: Bool) -> Self? {
+      if !fromCenter { return .swipe }
+      if overPouch { return .lift }
+      if let current { return current }
       let travel = vertical ? delta.y : delta.x
       let toward = vertical ? -delta.x : -delta.y
       guard max(abs(travel), abs(toward)) >= 4 else { return nil }
@@ -36,13 +44,31 @@ struct StickerGesture: UIViewRepresentable {
   }
 
   @MainActor
-  final class Coordinator: NSObject {
+  final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+    private var start = CGPoint.zero
+    private var neighbor = 0
     private var route: Route?
     var input: StickerGesture
     init(_ input: StickerGesture) { self.input = input }
 
+    func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+      let point = touch.location(in: recognizer.view)
+      let slot = input.layout.slot(at: point)
+      if recognizer is UILongPressGestureRecognizer { return slot == 0 }
+      if recognizer is UITapGestureRecognizer { return slot != 0 }
+      guard recognizer.numberOfTouches == 0 else { return false }
+      start = point
+      neighbor = slot
+      route = nil
+      return true
+    }
+
+    @objc func tap(_ sender: UITapGestureRecognizer) {
+      if sender.state == .ended { input.tap(neighbor) }
+    }
+
     @objc func hold(_ sender: UILongPressGestureRecognizer) {
-      let location = sender.location(in: sender.view)
+      let location = input.layout.position(sender.location(in: sender.view))
       switch sender.state {
       case .began: input.lift()
       case .changed: input.move(location)
@@ -53,13 +79,19 @@ struct StickerGesture: UIViewRepresentable {
     }
 
     @objc func pan(_ sender: UIPanGestureRecognizer) {
-      let delta = sender.translation(in: sender.view)
-      let travel = input.vertical ? delta.y : delta.x
-      let location = sender.location(in: sender.view)
-      if sender.state == .began { route = nil }
-      if route == nil, sender.state != .cancelled, sender.state != .failed {
-        route = Route.resolve(delta, vertical: input.vertical)
-        if route == .lift { input.lift() }
+      let layout = input.layout
+      let point = sender.location(in: sender.view)
+      let location = layout.position(point)
+      let delta = CGPoint(x: point.x - start.x, y: point.y - start.y)
+      let travel = layout.vertical ? delta.y : delta.x
+      if sender.state != .cancelled, sender.state != .failed {
+        let next = Route.resolve(delta, vertical: layout.vertical, current: route, fromCenter: neighbor == 0,
+                                 overPouch: StickerMouth(frame: layout.pouch).accepts(location, opened: false))
+        if next == .lift, route != .lift {
+          input.lift()
+          if sender.state == .ended { input.move(location) }
+        }
+        route = next
       }
       guard let route else { return }
       switch sender.state {
@@ -71,7 +103,7 @@ struct StickerGesture: UIViewRepresentable {
         } else {
           let velocity = sender.velocity(in: sender.view)
           input.swipe(travel)
-          input.endSwipe(input.vertical ? velocity.y : velocity.x)
+          input.endSwipe(layout.vertical ? velocity.y : velocity.x)
         }
       case .cancelled, .failed:
         if route == .lift { input.release(nil) } else { input.endSwipe(nil) }

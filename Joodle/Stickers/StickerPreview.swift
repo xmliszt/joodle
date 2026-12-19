@@ -242,6 +242,7 @@ struct StickerPreview: View {
           .zIndex(1)
         if eligible {
           lever
+            .id([size.width, size.height])
             .frame(width: layout.arm.width, height: layout.arm.height)
             .position(x: layout.arm.midX, y: layout.arm.midY)
             .transition(.offset(x: layout.arm.width + 12))
@@ -330,14 +331,17 @@ struct StickerPreview: View {
         Text("Couldn’t add sticker.")
           .font(.caption).lineLimit(2).minimumScaleFactor(0.7)
         let fill = Self.buttonFill(for: UserPreferences.shared.accentColor)
-        Button("Retry") {
+        Button {
           if insertion.failed { save(animation) } else { contents.invalidate() }
+        } label: {
+          Text("Retry")
+            .font(.headline).lineLimit(1).minimumScaleFactor(0.6)
+            .foregroundStyle(Self.foreground(for: fill.resolve(in: environment)))
+            .padding(.horizontal, 12).frame(minWidth: 44, minHeight: 44)
+            .background(fill, in: Capsule())
+            .contentShape(Rectangle())
         }
-          .font(.headline).lineLimit(1).minimumScaleFactor(0.6)
-          .foregroundStyle(Self.foreground(for: fill.resolve(in: environment)))
-          .padding(.horizontal, 12).frame(minHeight: 44)
-          .background(fill, in: Capsule())
-          .disabled(!canAdd)
+        .disabled(!canAdd)
         Spacer()
       }
       Button {
@@ -397,7 +401,7 @@ struct StickerPreview: View {
     let sign: CGFloat = vertical || direction == .rightToLeft ? -1 : 1
     let size = layout.carousel.size
     let length = vertical ? size.height : size.width
-    let edge = max(44, (length - layout.side) / 2)
+    let edge = layout.edge
     let center = max(44, length - edge * 2)
     let mouth = StickerMouth(frame: layout.pouch)
     return ZStack {
@@ -412,30 +416,6 @@ struct StickerPreview: View {
       Color.clear
         .frame(width: vertical ? size.width : center, height: vertical ? center : size.height)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("pack")) } action: { origin = $0 }
-        .overlay {
-          StickerGesture(vertical: vertical, lift: {
-            guard editing, track.adjacentPage(0) != nil else { return }
-            insertion.lift(insertion.selection ?? animation, contents: contents)
-            guard insertion.phase == .lifting else { return }
-            hasLifted = true
-            Haptic.play()
-          }, move: { point in
-            guard insertion.phase == .lifting else { return }
-            let location = position(point)
-            drag = location
-            hover(mouth.accepts(location, opened: open))
-          }, release: { point in
-            guard insertion.phase == .lifting else { return }
-            guard active else { cancel(); return }
-            save(animation, trigger: .release(point.map(position), mouth))
-          }, swipe: { value in
-            guard editing else { return }
-            track.track(translation: sign * value, stride: layout.stride)
-          }, endSwipe: { velocity in
-            guard editing, track.dragging else { return }
-            select(page: velocity.map { track.destination(velocity: sign * $0, stride: layout.stride) } ?? track.target)
-          })
-        }
         .focusable()
         .onKeyPress(.return) {
           guard canAdd else { return .ignored }
@@ -446,8 +426,10 @@ struct StickerPreview: View {
         .accessibilityLabel(finish.label)
         .accessibilityHint((insertion.selection ?? animation).addHint)
         .accessibilityAdjustableAction { select(page: track.target + ($0 == .increment ? 1 : -1)) }
-        .accessibilityAction(named: Text(insertion.failed ? "Retry" : "Add")) {
-          if canAdd { save(animation) }
+        .accessibilityActions {
+          if canAdd {
+            Button(insertion.failed ? "Retry" : "Add") { save(animation) }
+          }
         }
       ForEach([-1, 1], id: \.self) { delta in
         if let page = track.adjacentPage(delta) {
@@ -466,6 +448,32 @@ struct StickerPreview: View {
     }
     .frame(width: size.width, height: size.height)
     .clipped()
+    .overlay {
+      StickerGesture(layout: layout, tap: { slot in
+        if let page = track.adjacentPage(Int(sign) * slot) { select(page: page) }
+      }, lift: {
+        guard editing else { return }
+        track.select(track.target, reduceMotion: true)
+        insertion.lift(insertion.selection ?? animation, contents: contents)
+        guard insertion.phase == .lifting else { return }
+        hasLifted = true
+        Haptic.play()
+      }, move: { location in
+        guard insertion.phase == .lifting else { return }
+        drag = location
+        hover(mouth.accepts(location, opened: open))
+      }, release: { point in
+        guard insertion.phase == .lifting else { return }
+        guard active else { cancel(); return }
+        save(animation, trigger: .release(point, mouth))
+      }, swipe: { value in
+        guard editing else { return }
+        track.track(translation: sign * value, stride: layout.stride)
+      }, endSwipe: { velocity in
+        guard editing, track.dragging else { return }
+        select(page: velocity.map { track.destination(velocity: sign * $0, stride: layout.stride) } ?? track.target)
+      })
+    }
     .task(id: track.dragging ? nil : track.transition) {
       guard !track.dragging, track.position != CGFloat(track.target) else { return }
       let start = CACurrentMediaTime()
@@ -510,10 +518,6 @@ struct StickerPreview: View {
 
   private var open: Bool { contents.open }
 
-  private func position(_ point: CGPoint) -> CGPoint {
-    CGPoint(x: point.x + origin.minX, y: point.y + origin.minY)
-  }
-
   private func flyingSticker(_ image: UIImage, pouch: CGRect, side: CGFloat) -> some View {
     let mouth = StickerMouth(frame: pouch)
     let resting = CGPoint(x: origin.midX, y: origin.midY)
@@ -535,6 +539,7 @@ struct StickerPreview: View {
 
   private func cancel() {
     if let saved = insertion.addition {
+      drag = nil
       finishDrop(saved.id)
       return
     }

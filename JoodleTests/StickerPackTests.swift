@@ -1042,14 +1042,51 @@ struct StickerPackTests {
     #expect(pile.bodies != stopped)
   }
 
-  @Test func firstDirectionalSampleLocksTheCarouselOrLift() {
+  @Test func centerSwipeCanBecomeADropWithoutChangingTheSelectedFinish() {
     for vertical in [true, false] {
-      #expect(StickerGesture.Route.resolve(.zero, vertical: vertical) == nil)
+      let layout = StickerEditorLayout(size: vertical ? CGSize(width: 820, height: 1120) : CGSize(width: 375, height: 647),
+                                       regular: vertical, eligible: true, tip: false)
+      let start = vertical ? CGPoint(x: 495, y: 472) : CGPoint(x: 245, y: 460)
+      let end = vertical ? CGPoint(x: 330, y: 751) : CGPoint(x: 60, y: 380)
+      let local = CGPoint(x: start.x - layout.carousel.minX, y: start.y - layout.carousel.minY)
+      #expect(layout.carousel.contains(start))
+      #expect(layout.slot(at: local) == 0)
+      #expect(layout.position(local) == start)
+      let mouth = StickerMouth(frame: layout.pouch)
+      #expect(mouth.accepts(end, opened: false))
+      let delta = CGPoint(x: end.x - start.x, y: end.y - start.y)
+      let swipe = StickerGesture.Route.resolve(delta, vertical: vertical, current: nil, fromCenter: true, overPouch: false)
+      #expect(swipe == .swipe)
+      var track = StickerCarousel()
+      track.select(1, reduceMotion: false)
+      track.settle(from: 0, fraction: 0.55)
+      track.track(translation: vertical ? delta.y : delta.x, stride: layout.stride)
+      #expect(StickerGesture.Route.resolve(.zero, vertical: vertical, current: nil, fromCenter: true, overPouch: true) == .lift)
+      for route in [nil, swipe] {
+        #expect(StickerGesture.Route.resolve(delta, vertical: vertical, current: route, fromCenter: true, overPouch: true) == .lift)
+      }
+      #expect(StickerGesture.Route.resolve(.zero, vertical: vertical, current: .lift, fromCenter: true, overPouch: false) == .lift)
+      track.select(track.target, reduceMotion: true)
+      #expect(track.target == 1 && track.position == 1 && !track.dragging)
+      #expect(track.finish(at: track.target) == .outline)
+    }
+  }
+
+  @Test func onlyTheCenterCanLiftAndEitherNeighborCanSwipe() {
+    for vertical in [true, false] {
+      let layout = StickerEditorLayout(size: vertical ? CGSize(width: 820, height: 1120) : CGSize(width: 375, height: 647),
+                                       regular: vertical, eligible: true, tip: false)
+      #expect(StickerGesture.Route.resolve(.zero, vertical: vertical, current: nil, fromCenter: true, overPouch: false) == nil)
       for direction in [-1.0, 1.0] {
+        let offset = direction * (vertical ? layout.carousel.height : layout.carousel.width) * 0.42
+        let point = CGPoint(x: layout.carousel.width / 2 + (vertical ? 0 : offset),
+                            y: layout.carousel.height / 2 + (vertical ? offset : 0))
+        #expect(layout.slot(at: point) == Int(direction))
         let swipe = CGPoint(x: vertical ? 1 : direction * 8, y: vertical ? direction * 8 : 1)
         let lift = CGPoint(x: vertical ? -7 : direction * 8, y: vertical ? direction * 8 : -7)
-        #expect(StickerGesture.Route.resolve(swipe, vertical: vertical) == .swipe)
-        #expect(StickerGesture.Route.resolve(lift, vertical: vertical) == .lift)
+        #expect(StickerGesture.Route.resolve(swipe, vertical: vertical, current: nil, fromCenter: true, overPouch: false) == .swipe)
+        #expect(StickerGesture.Route.resolve(lift, vertical: vertical, current: nil, fromCenter: true, overPouch: false) == .lift)
+        #expect(StickerGesture.Route.resolve(lift, vertical: vertical, current: nil, fromCenter: false, overPouch: true) == .swipe)
       }
     }
   }

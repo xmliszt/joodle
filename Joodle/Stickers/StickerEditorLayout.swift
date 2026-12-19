@@ -10,6 +10,20 @@ struct StickerEditorLayout {
   let side: CGFloat
   let stride: CGFloat
 
+  var edge: CGFloat { max(44, ((vertical ? carousel.height : carousel.width) - side) / 2) }
+
+  func slot(at point: CGPoint) -> Int {
+    let offset = vertical ? point.y : point.x
+    let length = vertical ? carousel.height : carousel.width
+    if offset < edge { return -1 }
+    if offset >= length - edge { return 1 }
+    return 0
+  }
+
+  func position(_ point: CGPoint) -> CGPoint {
+    CGPoint(x: point.x + carousel.minX, y: point.y + carousel.minY)
+  }
+
   init(size: CGSize, regular: Bool, eligible: Bool, tip: Bool) {
     vertical = (regular && size.width >= 600) || (size.width >= 440 && size.height < 500)
     let width = size.width
