@@ -1,5 +1,9 @@
-import CryptoKit
 import SwiftUI
+
+struct StickerBookItem {
+  let sticker: SavedSticker
+  let revision: StickerPack.Revision
+}
 
 @Observable
 private final class StickerBookShare {
@@ -32,7 +36,7 @@ struct StickerSettingsView: View {
   @State private var failedPosters: Set<UUID> = []
   @State private var removalFailed = false
   @State private var collection: StickerCollection?
-  @State private var pending: SavedSticker?
+  @State private var pending: StickerBookItem?
   @State private var sharing = StickerBookShare()
   @State private var book = StickerBookLayout(bounds: .zero, spread: false, insets: EdgeInsets())
   @State private var turning = false
@@ -246,16 +250,11 @@ struct StickerSettingsView: View {
     }
     .alert("Delete sticker?", isPresented: Binding(
       get: { pending != nil }, set: { if !$0 { pending = nil } }
-    ), presenting: pending) { sticker in
-      Button("Delete", role: .destructive) {
-        do {
-          try collection?.remove(sticker)
-        } catch {
-          removalFailed = true
-        }
-      }
+    ), presenting: pending) { item in
+      Button("Delete", role: .destructive) { _ = delete(item) }
       Button("Cancel", role: .cancel) {}
-    } message: { sticker in
+    } message: { item in
+      let sticker = item.sticker
       let detail = String(localized: "Removing a sticker from this device won’t change your drawing or sent messages.")
       Text(verbatim: "\(sticker.label) · \(status(for: sticker))\n\n\(detail)")
     }
@@ -264,18 +263,19 @@ struct StickerSettingsView: View {
     }
   }
 
-  private func shred(_ sticker: SavedSticker) -> Bool {
-    guard let collection, let pack, let revision = pack.revision(for: sticker),
-      let index = pack.savedStickers.firstIndex(where: { $0.filename == sticker.filename })
+  private func shred(_ item: StickerBookItem) -> Bool {
+    guard let pack, !posters.isRemoved(item),
+      let index = pack.savedStickers.firstIndex(where: { $0.filename == item.sticker.filename })
     else { return false }
     let pages = pages(spread: book.spread)
     guard (pages.first..<(pages.first + pages.stride)).contains(index / StickerPages.capacity) else { return false }
+    return delete(item)
+  }
+
+  private func delete(_ item: StickerBookItem) -> Bool {
+    guard let collection, let pack else { return false }
     do {
-      let url = collection.url(for: sticker)
-      guard try url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate == revision.modified,
-        try SHA256.hash(data: Data(contentsOf: url)) == revision.digest
-      else { throw CocoaError(.fileReadUnknown) }
-      try collection.remove(sticker)
+      try posters.remove(item, from: collection, in: pack)
       return true
     } catch {
       removalFailed = true
@@ -339,10 +339,12 @@ struct StickerSettingsView: View {
             .position(x: content.midX, y: content.midY)
             .accessibilityHidden(true)
           ForEach(Array(stickers.enumerated()), id: \.element.id) { slot, sticker in
-            tile(sticker, page: index, slot: slot, in: collection)
-              .frame(width: layout.side, height: layout.side)
-              .rotationEffect(.degrees([-7, 9, -13, 7, -8, 9][slot]))
-              .position(layout.center(slot: slot))
+            if let revision = pack.revision(for: sticker) {
+              tile(StickerBookItem(sticker: sticker, revision: revision), page: index, slot: slot, in: collection)
+                .frame(width: layout.side, height: layout.side)
+                .rotationEffect(.degrees([-7, 9, -13, 7, -8, 9][slot]))
+                .position(layout.center(slot: slot))
+            }
           }
           if index < pages.count {
             Text((index + 1).formatted()).font(.system(size: 14, weight: .medium))
@@ -391,19 +393,27 @@ struct StickerSettingsView: View {
     }
   }
 
-  private func tile(_ sticker: SavedSticker, page: Int, slot: Int, in collection: StickerCollection) -> some View {
-    let revision = pack?.revision(for: sticker)
+  private func tile(_ item: StickerBookItem, page: Int, slot: Int, in collection: StickerCollection) -> some View {
+    let sticker = item.sticker
+    let revision = item.revision
+    func confirmDelete() {
+      guard !shredder.busy, !posters.isRemoved(item), pack?.revision(for: sticker) == revision else { return }
+      pending = item
+    }
     func presentShare() {
-      guard !shredder.busy, let revision, sharing.item == nil, sharing.request == nil, !turning else { return }
+      guard !shredder.busy, !posters.isRemoved(item), sharing.item == nil, sharing.request == nil, !turning else { return }
       sharing.request = StickerBookShare.Request(sticker: sticker, revision: revision,
         index: page * StickerPages.capacity + slot, layout: book)
     }
 
-    return Button(action: presentShare) {
-      StickerThumbnail(url: collection.url(for: sticker), finish: sticker.finish, retryID: retryID, cache: posters,
+    return Button {
+      if failedPosters.contains(sticker.id) { confirmDelete() }
+      else { presentShare() }
+    } label: {
+      StickerThumbnail(url: collection.url(for: sticker), item: item, retryID: retryID, cache: posters,
         playback: playback, animated: pack?.isAnimated(sticker) == true, page: page,
         shredder: shredder) { loaded in
-        guard let revision, pack?.revision(for: sticker) == revision else { return }
+        guard pack?.revision(for: sticker) == revision else { return }
         if !loaded {
           failedPosters.insert(sticker.id)
         } else if failedPosters.contains(sticker.id) {
@@ -414,12 +424,15 @@ struct StickerSettingsView: View {
       .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
+    .opacity(posters.isRemoved(item) ? 0 : 1)
+    .disabled(posters.isRemoved(item))
+    .accessibilityHidden(posters.isRemoved(item))
     .accessibilityLabel(sticker.label)
     .accessibilityValue(status(for: sticker))
     .accessibilityAction(named: "Share", presentShare)
-    .accessibilityAction(named: "Delete") { pending = sticker }
+    .accessibilityAction(named: "Delete", confirmDelete)
     .onKeyPress(.delete) {
-      pending = sticker
+      confirmDelete()
       return .handled
     }
   }
@@ -442,18 +455,15 @@ struct StickerSettingsView: View {
       }
       if pack?.savedStickers.map(\.filename) != updated.savedStickers.map(\.filename)
         || updated.savedStickers.contains(where: { pack?.revision(for: $0) != updated.revision(for: $0) }) {
-        let next = StickerBookPosters()
         if let pack {
           shredder.reflow(from: pack.savedStickers, to: updated.savedStickers, pages: pages(spread: book.spread))
-          for sticker in updated.savedStickers where pack.revision(for: sticker) == updated.revision(for: sticker) {
-            let url = store.url(for: sticker)
-            if let poster = posters.poster(for: url) { next.store(poster, for: url) }
-          }
+          posters = posters.refreshed(from: pack, to: updated, in: store)
+        } else {
+          posters = StickerBookPosters()
         }
-        posters = next
       }
       pack = updated
-      if let pending, !updated.savedStickers.contains(where: { $0.id == pending.id }) {
+      if let pending, updated.revision(for: pending.sticker) != pending.revision {
         self.pending = nil
       }
     } catch {

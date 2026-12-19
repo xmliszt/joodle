@@ -1,9 +1,37 @@
+import CryptoKit
 import SwiftUI
 
-@MainActor
+@MainActor @Observable
 final class StickerBookPosters: Identifiable {
   private let limit = StickerPages.capacity * 6
-  private var recent: [(URL, StickerPoster)] = []
+  @ObservationIgnored private var recent: [(URL, StickerPoster)] = []
+  private var removed: [String: StickerPack.Revision] = [:]
+
+  func isRemoved(_ item: StickerBookItem) -> Bool {
+    removed[item.sticker.filename] == item.revision
+  }
+
+  func remove(_ item: StickerBookItem, from collection: StickerCollection, in pack: StickerPack,
+    preferences: UserDefaults = .standard) throws {
+    let url = collection.url(for: item.sticker)
+    guard pack.revision(for: item.sticker) == item.revision,
+      StickerFile(item.sticker, at: url)?.modified == item.revision.modified,
+      try SHA256.hash(data: Data(contentsOf: url)) == item.revision.digest
+    else { throw CocoaError(.fileReadUnknown) }
+    try collection.remove(item.sticker, preferences: preferences)
+    removed[item.sticker.filename] = item.revision
+  }
+
+  func refreshed(from old: StickerPack, to pack: StickerPack, in collection: StickerCollection) -> StickerBookPosters {
+    let next = StickerBookPosters()
+    for sticker in pack.savedStickers {
+      guard let revision = pack.revision(for: sticker) else { continue }
+      if removed[sticker.filename] == revision { next.removed[sticker.filename] = revision }
+      let url = collection.url(for: sticker)
+      if old.revision(for: sticker) == revision, let poster = poster(for: url) { next.store(poster, for: url) }
+    }
+    return next
+  }
 
   func poster(for url: URL) -> StickerPoster? {
     guard let index = recent.firstIndex(where: { $0.0 == url }) else { return nil }
@@ -21,7 +49,7 @@ final class StickerBookPosters: Identifiable {
 
 struct StickerThumbnail: View {
   let url: URL
-  let finish: StickerFinish
+  let item: StickerBookItem
   let retryID: Int
   let cache: StickerBookPosters
   let playback: StickerBookPlayback
@@ -39,16 +67,21 @@ struct StickerThumbnail: View {
           Group {
             let playing = playback.pages.contains(page)
             if animated && playing {
-              StickerLoop(poster: poster, url: url, decoder: playback.decoder, shredder: shredder)
+              StickerLoop(poster: poster, url: url, item: item, decoder: playback.decoder, shredder: shredder)
             } else {
-              StickerBookPreview(url: url, image: poster.image, darkBacking: poster.backing == .black,
+              StickerBookPreview(item: item, image: poster.image, darkBacking: poster.backing == .black,
                 shredder: shredder, reflectionMask: playing ? poster.reflectionMask : nil)
             }
           }
           .padding(4)
         } else if failed {
-          Image(systemName: "exclamationmark.triangle")
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+          VStack {
+            Image(systemName: "exclamationmark.triangle")
+            Label("Delete", systemImage: "trash")
+              .font(.subheadline)
+              .foregroundStyle(.red)
+          }
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
           ProgressView()
         }
@@ -60,7 +93,7 @@ struct StickerThumbnail: View {
           return
         }
         failed = false
-        let result = await StickerPoster.load(url: url, finish: finish)
+        let result = await StickerPoster.load(url: url, finish: item.sticker.finish)
         guard !Task.isCancelled else { return }
         if let result { cache.store(result, for: url) }
         poster = result
@@ -184,6 +217,7 @@ actor StickerFrameDecoder {
 private struct StickerLoop: View {
   let poster: StickerPoster
   let url: URL
+  let item: StickerBookItem
   let decoder: StickerFrameDecoder
   let shredder: StickerShredder
   @State private var frames: [StickerFrameDecoder.Frame] = []
@@ -192,7 +226,7 @@ private struct StickerLoop: View {
 
   var body: some View {
     let frame = frames.isEmpty ? nil : frames[index]
-    StickerBookPreview(url: url, image: frame?.image ?? poster.image,
+    StickerBookPreview(item: item, image: frame?.image ?? poster.image,
       darkBacking: poster.backing == .black, shredder: shredder, paused: $paused,
       reflectionMask: frame == nil ? poster.reflectionMask : frame?.reflectionMask)
       .task(id: paused) {

@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct StickerBookPreview: UIViewRepresentable {
-  let url: URL
+  let item: StickerBookItem
   let image: UIImage
   let darkBacking: Bool
   let shredder: StickerShredder
@@ -28,7 +28,7 @@ struct StickerBookPreview: UIViewRepresentable {
   }
 
   func updateUIView(_ view: Tile, context: Context) {
-    view.sticker = SavedSticker(url: url)
+    view.item = item
     view.shredder = shredder
     view.paused = paused
     if !view.lifted { view.art.image = image }
@@ -44,7 +44,7 @@ struct StickerBookPreview: UIViewRepresentable {
   final class Tile: UIView {
     let art = ShinyPreview.FoilView()
     weak var shredder: StickerShredder?
-    var sticker: SavedSticker?
+    var item: StickerBookItem?
     var paused: Binding<Bool>?
     private(set) var samples: GravitySamples?
     var reflectionMask: CGImage? {
@@ -117,46 +117,6 @@ struct StickerBookPreview: UIViewRepresentable {
 
 @MainActor
 final class StickerPeel {
-  static func visiblePath(_ image: UIImage, in bounds: CGRect, peel: StickerPeel? = nil) -> UIBezierPath? {
-    let side = 128
-    guard let source = image.cgImage, let context = bitmap(source, side: side),
-      let pixels = context.data?.assumingMemoryBound(to: UInt8.self)
-    else { return nil }
-    var ink = (0..<(side * side)).map { pixels[$0 * 4 + 3] > 0 }
-    if let peel {
-      let dx = Int(peel.x)
-      let dy = Int(peel.y)
-      let crease = Int(floor((peel.edge - peel.depth) * CGFloat(side)))
-      for index in ink.indices where pixels[index * 4 + 3] > 0 {
-        var column = index % side
-        var row = index / side
-        let distance = dx * (column - side / 2) + dy * (row - side / 2) + (dx + dy) / 2 - crease
-        for _ in 0..<max(0, distance) {
-          column -= dx
-          row -= dy
-          guard (0..<side).contains(column), (0..<side).contains(row) else { break }
-          ink[row * side + column] = true
-        }
-      }
-    }
-    let path = CGMutablePath()
-    let scale = bounds.width / CGFloat(side)
-    for row in 0..<side {
-      var column = 0
-      while column < side {
-        let start = column
-        while column < side, ink[row * side + column] { column += 1 }
-        if column > start {
-          let run = CGRect(x: CGFloat(start) * scale, y: CGFloat(row) * scale,
-            width: CGFloat(column - start) * scale, height: scale)
-          path.addRect(run.insetBy(dx: -scale, dy: -scale).intersection(bounds))
-        }
-        column += 1
-      }
-    }
-    return UIBezierPath(cgPath: path)
-  }
-
   private let clip = UIView()
   private let back = UIView()
   private let bounds: CGRect

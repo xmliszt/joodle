@@ -74,10 +74,6 @@ struct StickerBookTests {
     let preview = UIGraphicsImageRenderer(size: image.size, format: format).image { renderer in
       view.layer.render(in: renderer.cgContext)
     }
-    let path = try #require(StickerPeel.visiblePath(preview, in: CGRect(x: 0, y: 0, width: 200, height: 200)))
-    #expect(path.contains(CGPoint(x: 100, y: 80)))
-    #expect(!path.contains(CGPoint(x: 20, y: 20)))
-    #expect(!path.contains(CGPoint(x: 145, y: 125)))
     let peeled = try #require(preview.cgImage)
     let context = try #require(CGContext(data: nil, width: 100, height: 100, bitsPerComponent: 8,
       bytesPerRow: 400, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
@@ -89,6 +85,14 @@ struct StickerBookTests {
     #expect(pixels[(57 * 100 + 66) * 4 + 1] > 100)
     #expect(pixels[(10 * 100 + 10) * 4 + 3] == 0)
     #expect(pixels[(90 * 100 + 90) * 4 + 3] == 0)
+  }
+
+  private func hasInk(_ image: UIImage, at point: CGPoint) throws -> Bool {
+    let pixel = try #require(image.cgImage?.cropping(to: CGRect(origin: point, size: CGSize(width: 1, height: 1))))
+    let context = try #require(CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 1,
+      space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue))
+    context.draw(pixel, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+    return try #require(context.data).load(as: UInt8.self) > 0
   }
 
   @Test(arguments: 0...3)
@@ -108,8 +112,7 @@ struct StickerBookTests {
 
     func visibleCorners() throws -> [Int] {
       let frame = renderer.image { view.layer.render(in: $0.cgContext) }
-      let path = try #require(StickerPeel.visiblePath(frame, in: bounds))
-      return corners.indices.filter { path.contains(corners[$0]) }
+      return try corners.indices.filter { try hasInk(frame, at: corners[$0]) }
     }
 
     for _ in 0..<2 {
@@ -128,7 +131,7 @@ struct StickerBookTests {
   }
 
   @Test(arguments: 0...3)
-  func disconnectedDotsKeepTheirInkInsideThePreview(_ corner: Int) throws {
+  func peelKeepsBothDotsAndClearsTheCenter(_ corner: Int) throws {
     let id = try #require(UUID(uuidString: "00000000-0000-0000-0000-00000000000\(corner)"))
     let x: CGFloat = corner.isMultiple(of: 2) ? 1 : -1
     let y: CGFloat = corner < 2 ? 1 : -1
@@ -144,23 +147,18 @@ struct StickerBookTests {
     }
     let view = UIImageView(image: image)
     let peel = try #require(StickerPeel(image: image, id: id, bounds: view.bounds))
-    let preview = try #require(StickerPeel.visiblePath(image, in: view.bounds, peel: peel))
     peel.attach(to: view)
     for lifted in [true, false] {
       peel.setLifted(lifted)
-      let frame = renderer.image { context in
-        preview.addClip()
-        view.layer.render(in: context.cgContext)
-      }
-      let visible = try #require(StickerPeel.visiblePath(frame, in: view.bounds))
-      #expect(visible.contains(selected))
-      #expect(visible.contains(opposite))
-      #expect(!visible.contains(CGPoint(x: 64, y: 64)))
+      let frame = renderer.image { view.layer.render(in: $0.cgContext) }
+      #expect(try hasInk(frame, at: selected))
+      #expect(try hasInk(frame, at: opposite))
+      #expect(try !hasInk(frame, at: CGPoint(x: 64, y: 64)))
     }
   }
 
   @Test(arguments: 0...3, [3, 4, 0])
-  func previewContainsTheReflectedInkThroughoutTheFold(corner: Int, dotRadius: Int) throws {
+  func foldShowsTheCornerInkAndExtendsPastTheFlatShape(corner: Int, dotRadius: Int) throws {
     let id = try #require(UUID(uuidString: "00000000-0000-0000-0000-00000000000\(corner)"))
     let bounds = CGRect(x: 0, y: 0, width: 128, height: 128)
     let diagonal = dotRadius == 3
@@ -185,38 +183,29 @@ struct StickerBookTests {
     }
     let view = UIImageView(image: image)
     let peel = try #require(StickerPeel(image: image, id: id, bounds: bounds))
-    let preview = try #require(StickerPeel.visiblePath(image, in: bounds, peel: peel))
     peel.attach(to: view)
 
-    func ink(through clip: UIBezierPath? = nil) throws -> Set<Int> {
+    func ink() throws -> Set<Int> {
       let context = try #require(CGContext(data: nil, width: 128, height: 128, bitsPerComponent: 8,
         bytesPerRow: 512, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
       context.translateBy(x: 0, y: bounds.height)
       context.scaleBy(x: 1, y: -1)
-      if let clip {
-        context.addPath(clip.cgPath)
-        context.clip()
-      }
       view.layer.render(in: context)
       let pixels = try #require(context.data?.assumingMemoryBound(to: UInt8.self))
       return Set((0..<(128 * 128)).filter { pixels[$0 * 4 + 3] > 160 })
     }
 
-    let flat = try ink(through: preview)
-    let flatPath = try #require(StickerPeel.visiblePath(image, in: bounds))
+    let flat = try ink()
     for progress in [0.25, 0.5, 0.75, 1, 0.6, 0.3, 0] {
       peel.setProgress(progress)
-      let visible = try ink(through: preview)
-      let reflected = try ink()
-      #expect(reflected.subtracting(visible).isEmpty)
+      let visible = try ink()
       #expect(!visible.contains(64 * 128 + 64))
       if dotRadius > 0 {
         let x = corner & 1 == 0 ? Int(center.x) : 127 - Int(center.x)
         let y = corner & 2 == 0 ? Int(center.y) : 127 - Int(center.y)
         #expect(visible.contains(y * 128 + x))
       } else if progress == 1 {
-        let clipped = try ink(through: flatPath)
-        #expect(!visible.subtracting(clipped).isEmpty)
+        #expect(!visible.subtracting(flat).isEmpty)
       }
       if progress == 0 { #expect(visible == flat) }
     }
@@ -244,7 +233,6 @@ struct StickerBookTests {
     }
     let view = UIImageView(image: image)
     let peel = try #require(StickerPeel(image: image, id: id, bounds: bounds))
-    let preview = try #require(StickerPeel.visiblePath(image, in: bounds, peel: peel))
     peel.attach(to: view)
     for progress in [0.0, 0.5, 1, 0.5, 0] {
       peel.setProgress(progress)
@@ -252,8 +240,6 @@ struct StickerBookTests {
         bytesPerRow: 512, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
       context.translateBy(x: 0, y: bounds.height)
       context.scaleBy(x: 1, y: -1)
-      context.addPath(preview.cgPath)
-      context.clip()
       view.layer.render(in: context)
       let pixels = try #require(context.data?.assumingMemoryBound(to: UInt8.self))
       func alpha(_ x: Int, _ y: Int) -> UInt8 {

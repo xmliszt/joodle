@@ -1,3 +1,4 @@
+import CryptoKit
 import SwiftUI
 import Testing
 @testable import Joodle
@@ -43,12 +44,16 @@ struct StickerShredderTests {
     }
   }
 
+  private func item(_ sticker: SavedSticker) -> StickerBookItem {
+    StickerBookItem(sticker: sticker, revision: .init(modified: .distantPast, digest: SHA256.hash(data: Data())))
+  }
+
   private func stage() throws -> (UIWindow, StickerShredder, StickerBookPreview.Tile) {
     let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
     let window = UIWindow(windowScene: scene)
     let stage = StickerShredder(frame: CGRect(x: 0, y: 0, width: 400, height: 800))
     let tile = StickerBookPreview.Tile(frame: CGRect(x: 40, y: 40, width: 128, height: 128))
-    tile.sticker = SavedSticker(finish: .outline, number: 1)
+    tile.item = item(SavedSticker(finish: .outline, number: 1))
     tile.shredder = stage
     tile.art.image = image()
     tile.addSubview(tile.art)
@@ -96,27 +101,90 @@ struct StickerShredderTests {
     #expect(!stage.busy && stage.subviews.isEmpty)
   }
 
+  @Test(arguments: [CGSize(width: 402, height: 874), CGSize(width: 1210, height: 834)])
+  func dropsRequireEntryAndReleaseOverTheSlot(size: CGSize) throws {
+    let (window, stage, tile) = try stage()
+    defer { window.isHidden = true }
+    stage.bounds.size = size
+    let inlet = size.width == 402 ? CGPoint(x: 201, y: 683) : CGPoint(x: 605, y: 603)
+    let start = CGPoint(x: inlet.x - 92, y: inlet.y - 7)
+    let paper = CGPoint(x: start.x, y: start.y - 30)
+    var removals = 0
+    stage.remove = { _ in removals += 1; return true }
+    stage.lift(tile, at: start)
+    let highlight = try #require(stage.subviews.first?.subviews.first)
+    stage.move(tile, to: inlet)
+    #expect(highlight.alpha == 0)
+    stage.release(tile, at: inlet)
+    #expect(removals == 0)
+    stage.reset()
+
+    stage.lift(tile, at: start)
+    stage.move(tile, to: paper)
+    stage.release(tile, at: paper)
+    #expect(removals == 0)
+    stage.reset()
+
+    stage.lift(tile, at: paper)
+    stage.move(tile, to: inlet)
+    stage.release(tile, at: CGPoint(x: inlet.x + 112, y: inlet.y))
+    #expect(removals == 0)
+    stage.reset()
+
+    stage.lift(tile, at: paper)
+    stage.release(tile, at: CGPoint(x: inlet.x, y: inlet.y + 30))
+    #expect(removals == 0)
+    stage.reset()
+
+    let edge = CGPoint(x: start.x, y: inlet.y - 19)
+    stage.lift(tile, at: edge)
+    stage.move(tile, to: CGPoint(x: edge.x, y: edge.y + 13))
+    stage.release(tile, at: CGPoint(x: edge.x, y: edge.y + 13))
+    #expect(removals == 0)
+    stage.reset()
+
+    stage.lift(tile, at: start)
+    stage.move(tile, to: paper)
+    stage.move(tile, to: start)
+    #expect(stage.subviews.first?.subviews.first?.alpha == 1)
+    stage.release(tile, at: start)
+    #expect(removals == 1)
+    stage.reset()
+
+    stage.lift(tile, at: paper)
+    stage.release(tile, at: inlet)
+    #expect(removals == 2)
+    stage.reset()
+  }
+
   @Test(arguments: [false, true])
   func releaseOnlyCommitsTheOriginalStickerOnce(succeeds: Bool) throws {
     let (window, stage, tile) = try stage()
     defer { window.isHidden = true }
     var attempts: [UUID] = []
-    stage.remove = { sticker in attempts.append(sticker.id); return succeeds }
-    let sticker = try #require(tile.sticker)
+    stage.remove = { item in attempts.append(item.sticker.id); return succeeds }
+    let original = try #require(tile.item)
     stage.lift(tile, at: tile.center)
     stage.detach(tile)
     stage.release(tile, at: stage.inlet)
     #expect(attempts.isEmpty)
     stage.lift(tile, at: tile.center)
-    tile.sticker = SavedSticker(finish: .comic, number: 3)
+    tile.item = item(SavedSticker(finish: .comic, number: 3))
     stage.release(tile, at: stage.inlet)
     #expect(attempts.isEmpty)
     stage.reset()
-    tile.sticker = sticker
+    tile.item = original
+    stage.lift(tile, at: tile.center)
+    tile.item = StickerBookItem(sticker: original.sticker,
+      revision: .init(modified: .now, digest: SHA256.hash(data: Data([1]))))
+    stage.release(tile, at: stage.inlet)
+    #expect(attempts.isEmpty)
+    stage.reset()
+    tile.item = original
     stage.lift(tile, at: tile.center)
     stage.release(tile, at: stage.inlet)
     stage.release(tile, at: stage.inlet)
-    #expect(attempts == [sticker.id])
+    #expect(attempts == [original.sticker.id])
     stage.reset()
     #expect(!tile.art.isHidden && !stage.busy)
   }
@@ -127,9 +195,9 @@ extension StickerShredderTests {
     let (window, stage, left) = try stage()
     defer { window.isHidden = true }
     let saved = (1...12).map { SavedSticker(finish: .outline, number: $0) }
-    left.sticker = saved[5]
+    left.item = item(saved[5])
     let right = StickerBookPreview.Tile(frame: CGRect(x: 240, y: 160, width: 128, height: 128))
-    right.sticker = saved[6]
+    right.item = item(saved[6])
     right.art.image = image()
     right.addSubview(right.art)
     window.addSubview(right)
@@ -143,5 +211,155 @@ extension StickerShredderTests {
     #expect(right.art.isHidden)
     stage.reset()
     #expect(!right.art.isHidden && stage.subviews.isEmpty)
+  }
+}
+
+extension StickerShredderTests {
+  @Test func inkOverADividerShiftsOntoTheNearestLaneAndStillShreds() throws {
+    let (window, stage, tile) = try stage()
+    defer { window.isHidden = true }
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 1
+    let sparse = UIGraphicsImageRenderer(size: tile.bounds.size, format: format).image { renderer in
+      renderer.fill(CGRect(x: 64, y: 50, width: 1, height: 24))
+    }
+    let source = try #require(sparse.cgImage)
+    let boundary = stage.inlet.x - StickerCut.width / 2 + 13 * StickerCut.pitch
+    let open = try #require(StickerCut(image: source, side: 128, center: boundary - 5, inlet: stage.inlet))
+    #expect(open.aligned.minX == boundary - 69)
+    let centered = try #require(StickerCut(image: source, side: 128, center: boundary - 0.5, inlet: stage.inlet))
+    #expect(centered.strips.map(\.lane) == [12])
+    #expect(abs(centered.aligned.minX - (boundary - 64.5 - StickerCut.divider)) < 0.001)
+    #expect(centered.aligned.minY == open.aligned.minY && centered.aligned.width == 128)
+    let grazing = try #require(StickerCut(image: source, side: 128, center: boundary - 0.66, inlet: stage.inlet))
+    #expect(grazing.strips.map(\.lane) == [12])
+    #expect(abs(grazing.aligned.minX - (boundary - 64.66 - StickerCut.divider)) < 0.001)
+    let pair = UIGraphicsImageRenderer(size: tile.bounds.size, format: format).image { renderer in
+      renderer.fill(CGRect(x: 64, y: 50, width: 1, height: 24))
+      renderer.fill(CGRect(x: 73, y: 50, width: 1, height: 24))
+    }
+    let pairSource = try #require(pair.cgImage)
+    let twoLines = try #require(StickerCut(image: pairSource, side: 128, center: 185.93, inlet: stage.inlet))
+    #expect(twoLines.strips.map(\.lane) == [11, 12])
+    #expect(abs(twoLines.aligned.minX - (121.93 + StickerCut.divider)) < 0.001)
+    let left = stage.inlet.x - StickerCut.width / 2
+    let clamped = try #require(StickerCut(image: source, side: 32, center: left - 60, inlet: stage.inlet))
+    #expect(clamped.strips.map(\.lane) == [0])
+    #expect(abs(clamped.aligned.minX - (left - 16 + StickerCut.divider)) < 0.001)
+    tile.art.image = sparse
+    stage.reduceMotion = true
+    var removals = 0
+    stage.remove = { _ in removals += 1; return true }
+    stage.lift(tile, at: tile.center)
+    stage.release(tile, at: CGPoint(x: boundary - 0.5, y: stage.inlet.y))
+    #expect(removals == 1)
+    stage.reset()
+  }
+
+  @Test(arguments: [6, 12], [false, true])
+  func onlyTheIncomingStickerFadesAfterTheLastVisibleSlotIsDeleted(capacity: Int, reduced: Bool) throws {
+    let (window, stage, tile) = try stage()
+    defer { window.isHidden = true }
+    stage.reduceMotion = reduced
+    let saved = (0...capacity).map { SavedSticker(finish: .original, number: $0) }
+    let pages = StickerPages(stickers: saved.count, page: 0, spread: capacity == 12)
+    var remaining = saved
+    remaining.remove(at: capacity - 1)
+    #expect(tile.art.layer.animation(forKey: "reflow") == nil)
+    stage.reflow(from: saved, to: remaining, pages: pages)
+    tile.item = item(saved[0])
+    stage.register(tile)
+    #expect(tile.art.layer.animation(forKey: "reflow") == nil)
+    tile.item = item(saved[capacity])
+    stage.register(tile)
+    #expect(tile.art.layer.animation(forKey: "reflow")?.duration == 0.33)
+    tile.art.layer.removeAllAnimations()
+    stage.register(tile)
+    #expect(tile.art.layer.animation(forKey: "reflow") == nil)
+    stage.reflow(from: saved, to: remaining, pages: pages)
+    stage.reset()
+    stage.register(tile)
+    #expect(tile.art.layer.animation(forKey: "reflow") == nil)
+  }
+
+  @Test func collectionRefreshCancelsOnlyAnUncommittedLift() async throws {
+    let (window, stage, tile) = try stage()
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer {
+      window.isHidden = true
+      try? FileManager.default.removeItem(at: directory)
+    }
+    let store = try StickerCollection(container: directory)
+    let other = try StickerCollection(container: directory)
+    for _ in 0..<3 {
+      let url = store.directory.appending(path: "\(UUID().uuidString).original.png")
+      try #require(image().pngData()).write(to: url)
+    }
+    let old = try await StickerPack().refreshed(from: store)
+    try #require(old.savedStickers.count == 3)
+    let first = old.savedStickers[0]
+    let second = old.savedStickers[1]
+    let selected = StickerBookItem(sticker: second, revision: try #require(old.revision(for: second)))
+    tile.item = selected
+    let pages = StickerPages(stickers: 3, page: 0, spread: false)
+    stage.remove = { _ in Issue.record("Stale release"); return false }
+    stage.lift(tile, at: tile.center)
+    try other.remove(first)
+    let updated = try await old.refreshed(from: store)
+    stage.reflow(from: old.savedStickers, to: updated.savedStickers, pages: pages)
+    #expect(!tile.lifted && !tile.art.isHidden)
+    stage.release(tile, at: stage.inlet)
+    #expect(try store.stickers().count == 2)
+
+    let posters = StickerBookPosters()
+    stage.reduceMotion = true
+    stage.remove = { item in
+      do {
+        try posters.remove(item, from: store, in: updated)
+        return true
+      } catch {
+        Issue.record(error)
+        return false
+      }
+    }
+    stage.lift(tile, at: tile.center)
+    stage.release(tile, at: stage.inlet)
+    #expect(posters.isRemoved(selected))
+    let confirmed = try await updated.refreshed(from: store)
+    stage.reflow(from: updated.savedStickers, to: confirmed.savedStickers, pages: pages)
+    #expect(stage.busy)
+    try await Task.sleep(for: .milliseconds(500))
+    #expect(!stage.busy)
+    #expect(posters.refreshed(from: updated, to: updated, in: store).isRemoved(selected))
+    #expect(!posters.refreshed(from: updated, to: confirmed, in: store).isRemoved(selected))
+    #expect(try store.stickers().count == 1)
+  }
+
+  @Test func removedRevisionStaysHiddenUntilAScanNoLongerListsIt() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = try StickerCollection(container: directory)
+    for _ in 0..<3 {
+      try #require(image().pngData()).write(to: store.directory.appending(path: "\(UUID().uuidString).original.png"))
+    }
+    let old = try await StickerPack().refreshed(from: store)
+    let first = old.savedStickers[0]
+    let second = old.savedStickers[1]
+    try #require(image(narrow: true).pngData()).write(to: store.url(for: second))
+    let stale = try await old.refreshed(from: store)
+    #expect(stale.revision(for: second) != old.revision(for: second))
+    let selected = StickerBookItem(sticker: first, revision: try #require(old.revision(for: first)))
+    let posters = StickerBookPosters()
+    try posters.remove(selected, from: store, in: old)
+    let held = posters.refreshed(from: old, to: stale, in: store)
+    #expect(held.isRemoved(selected))
+    let confirmed = try await stale.refreshed(from: store)
+    #expect(!confirmed.savedStickers.contains { $0.id == first.id })
+    let settled = held.refreshed(from: stale, to: confirmed, in: store)
+    #expect(!settled.isRemoved(selected))
+    try #require(image().pngData()).write(to: store.url(for: first))
+    let restored = try await confirmed.refreshed(from: store)
+    let replacement = StickerBookItem(sticker: first, revision: try #require(restored.revision(for: first)))
+    #expect(!held.refreshed(from: stale, to: restored, in: store).isRemoved(replacement))
   }
 }

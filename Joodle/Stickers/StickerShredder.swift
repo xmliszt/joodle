@@ -5,6 +5,7 @@ struct StickerCut {
   static let pitch = width / 25
   static let travel: CGFloat = 80
   static let speed: CGFloat = 208
+  static let divider: CGFloat = 1.3
 
   struct Strip {
     let lane: Int
@@ -36,22 +37,32 @@ struct StickerCut {
     guard !ink.isNull else { return nil }
     ink = ink.applying(CGAffineTransform(scaleX: scale, y: scale))
     let left = inlet.x - Self.width / 2
-    let x = min(max(center - side / 2, left - ink.minX), left + Self.width - ink.maxX)
-    aligned = CGRect(x: x, y: inlet.y - ink.maxY, width: side, height: side)
-    height = ink.height
-    strips = (0..<25).compactMap { lane in
-      let start = left + CGFloat(lane) * Self.pitch
-      let low = max(start + 0.65, x + ink.minX)
-      let high = min(start + Self.pitch - 0.65, x + ink.maxX)
-      guard high > low else { return nil }
-      let first = max(0, Int((low - x) / scale))
-      let end = min(size, Int(ceil((high - x) / scale)))
-      guard columns[first..<end].contains(true) else { return nil }
-      let rect = CGRect(x: low, y: -ink.height, width: high - low, height: ink.height)
-      let contents = CGRect(x: (low - x) / side, y: ink.minY / side,
-        width: rect.width / side, height: rect.height / side)
-      return Strip(lane: lane, rect: rect, contents: contents)
+    func slices(at x: CGFloat) -> [Strip] {
+      (0..<25).compactMap { lane in
+        let start = left + CGFloat(lane) * Self.pitch
+        let low = max(start + Self.divider / 2, x + ink.minX)
+        let high = min(start + Self.pitch - Self.divider / 2, x + ink.maxX)
+        guard high > low else { return nil }
+        let first = max(0, Int((low - x) / scale))
+        let end = min(size, Int(ceil((high - x) / scale)))
+        let inked = (first..<end).filter { columns[$0] }.reduce(CGFloat(0)) { total, column in
+          total + max(0, min(high, x + CGFloat(column + 1) * scale) - max(low, x + CGFloat(column) * scale))
+        }
+        guard inked >= scale / 2 else { return nil }
+        let rect = CGRect(x: low, y: -ink.height, width: high - low, height: ink.height)
+        let contents = CGRect(x: (low - x) / side, y: ink.minY / side,
+          width: rect.width / side, height: rect.height / side)
+        return Strip(lane: lane, rect: rect, contents: contents)
+      }
     }
+    let fitted = min(max(center - side / 2, left - ink.minX), left + Self.width - ink.maxX)
+    let towardInlet = fitted + ink.midX < inlet.x ? Self.divider : -Self.divider
+    guard let cut = [fitted, fitted + towardInlet].lazy.map({ (x: $0, strips: slices(at: $0)) })
+      .first(where: { !$0.strips.isEmpty })
+    else { return nil }
+    aligned = CGRect(x: cut.x, y: inlet.y - ink.maxY, width: side, height: side)
+    height = ink.height
+    strips = cut.strips
   }
 
   func offset(lane: Int, elapsed: TimeInterval) -> CGAffineTransform {
@@ -66,7 +77,7 @@ struct StickerCut {
 struct StickerShredderOverlay: UIViewRepresentable {
   let view: StickerShredder
   let enabled: Bool
-  let remove: (SavedSticker) -> Bool
+  let remove: (StickerBookItem) -> Bool
 
   func makeUIView(context: Context) -> StickerShredder { view }
 
@@ -85,7 +96,7 @@ final class StickerShredder: UIView {
   typealias Tile = StickerBookPreview.Tile
   @MainActor private final class Lift {
     let tile: Tile
-    let sticker: SavedSticker
+    let item: StickerBookItem
     let start: CGPoint
     let origin: CGPoint
     let angle: CGFloat
@@ -95,12 +106,14 @@ final class StickerShredder: UIView {
     let input = UIView()
     let output = UIView()
     let highlight = UIView()
+    var canEnter = false
     var hovering = false
-    var released = false
+    enum Phase { case dragging, returning, shredding }
+    var phase = Phase.dragging
 
-    init(tile: Tile, sticker: SavedSticker, image: UIImage, point: CGPoint, stage: StickerShredder) {
+    init(tile: Tile, item: StickerBookItem, image: UIImage, point: CGPoint, stage: StickerShredder) {
       self.tile = tile
-      self.sticker = sticker
+      self.item = item
       start = point
       let bounds = tile.art.bounds
       origin = tile.art.convert(CGPoint(x: bounds.midX, y: bounds.midY), to: stage)
@@ -114,21 +127,27 @@ final class StickerShredder: UIView {
       art.layer.shadowOpacity = tile.art.layer.shadowOpacity
       art.layer.shadowRadius = tile.art.layer.shadowRadius
       art.layer.shadowOffset = tile.art.layer.shadowOffset
-      peel = stage.reduceMotion ? nil : StickerPeel(image: image, id: sticker.id, bounds: bounds)
+      peel = stage.reduceMotion ? nil : StickerPeel(image: image, id: item.sticker.id, bounds: bounds)
       peel?.attach(to: art)
     }
   }
 
-  var remove: ((SavedSticker) -> Bool)?
+  var remove: ((StickerBookItem) -> Bool)?
   var reduceMotion = false
   private let tiles = NSHashTable<Tile>.weakObjects()
   private var current: Lift?
   private var link: CADisplayLink?
   private var feed: (cut: StickerCut, start: CFTimeInterval)?
+  private var incoming: UUID?
   private var reflow: [UUID: UIImageView] = [:]
   var busy: Bool { current != nil || !reflow.isEmpty }
   var inlet: CGPoint {
     CGPoint(x: bounds.midX, y: bounds.maxY - min(bounds.height * 0.32, bounds.width > 700 ? 231 : 191))
+  }
+
+  private var dropTarget: CGRect {
+    let slot = CGRect(x: inlet.x - StickerCut.width / 2, y: inlet.y - 4, width: StickerCut.width, height: 6)
+    return slot.insetBy(dx: 0, dy: -10)
   }
 
   override var bounds: CGRect {
@@ -137,17 +156,26 @@ final class StickerShredder: UIView {
 
   func register(_ tile: Tile) {
     tiles.add(tile)
-    tile.art.isHidden = tile.lifted || tile.sticker.map { reflow[$0.id] != nil } == true
+    if let incoming, tile.item?.sticker.id == incoming {
+      self.incoming = nil
+      let fade = CABasicAnimation(keyPath: "opacity")
+      fade.fromValue = 0
+      fade.toValue = 1
+      fade.duration = 0.33
+      fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+      tile.art.layer.add(fade, forKey: "reflow")
+    }
+    tile.art.isHidden = tile.lifted || tile.item.map { reflow[$0.sticker.id] != nil } == true
   }
 
   func detach(_ tile: Tile) {
-    if current?.tile === tile, current?.released == false { reset() }
+    if current?.tile === tile, current?.phase == .dragging { reset() }
   }
 
   func lift(_ tile: Tile, at point: CGPoint) {
     guard !busy, remove != nil, !bounds.isEmpty, window != nil, tile.window === window,
-      let sticker = tile.sticker, let image = tile.frozenImage, !tile.art.bounds.isEmpty else { return }
-    let lift = Lift(tile: tile, sticker: sticker, image: image, point: point, stage: self)
+      let item = tile.item, let image = tile.frozenImage, !tile.art.bounds.isEmpty else { return }
+    let lift = Lift(tile: tile, item: item, image: image, point: point, stage: self)
     current = lift
     tile.lifted = true
     tile.art.isHidden = true
@@ -185,12 +213,15 @@ final class StickerShredder: UIView {
   }
 
   func move(_ tile: Tile, to point: CGPoint) {
-    guard let lift = current, lift.tile === tile, !lift.released else { return }
+    guard let lift = current, lift.tile === tile, lift.phase == .dragging else { return }
     let dx = point.x - lift.start.x
     let dy = point.y - lift.start.y
     lift.art.center = CGPoint(x: lift.origin.x + dx, y: lift.origin.y + dy)
-    let over = abs(point.x - inlet.x) <= StickerCut.width / 2 + 10
-      && (-44...35).contains(point.y - inlet.y) && hypot(dx, dy) > 12
+    if !lift.canEnter, hypot(dx, dy) > 12 {
+      let approach = dropTarget.insetBy(dx: -12, dy: -12)
+      lift.canEnter = !approach.contains(lift.start) || !approach.contains(point)
+    }
+    let over = lift.canEnter && dropTarget.contains(point)
     guard lift.hovering != over else { return }
     lift.hovering = over
     UIView.animate(withDuration: 0.13, delay: 0, options: [.beginFromCurrentState, .curveEaseOut]) {
@@ -202,17 +233,19 @@ final class StickerShredder: UIView {
   }
 
   func release(_ tile: Tile, at point: CGPoint) {
-    guard let lift = current, lift.tile === tile, !lift.released else { return }
+    guard let lift = current, lift.tile === tile, lift.phase == .dragging else { return }
     move(tile, to: point)
-    lift.released = true
+    lift.phase = .returning
     let side = lift.art.bounds.width * hypot(lift.art.transform.a, lift.art.transform.b)
-    guard lift.hovering, tile.sticker?.filename == lift.sticker.filename,
+    guard lift.hovering, tile.item?.sticker.filename == lift.item.sticker.filename,
+      tile.item?.revision == lift.item.revision,
       let image = lift.art.image?.cgImage,
       let cut = StickerCut(image: image, side: side, center: lift.art.center.x, inlet: inlet),
-      remove?(lift.sticker) == true else {
+      remove?(lift.item) == true else {
       settle(lift, returning: true)
       return
     }
+    lift.phase = .shredding
     if reduceMotion {
       settle(lift, returning: false)
       return
@@ -296,20 +329,25 @@ final class StickerShredder: UIView {
   }
 
   func reset() {
+    incoming = nil
     finish()
     endReflow()
   }
 
   func reflow(from old: [SavedSticker], to new: [SavedSticker], pages: StickerPages) {
-    guard !reduceMotion, old.count == new.count + 1, reflow.isEmpty else { return }
+    incoming = nil
+    if current?.phase != .shredding { finish() }
+    guard old.count == new.count + 1, reflow.isEmpty else { return }
     let missing = zip(old, new).prefix { $0.id == $1.id }.count
     guard old.dropFirst(missing + 1).elementsEqual(new.dropFirst(missing), by: { $0.id == $1.id }) else { return }
     let start = pages.first * StickerPages.capacity
     let end = min(old.count, start + pages.stride * StickerPages.capacity)
     guard start <= missing, missing < end else { return }
+    if end < old.count { incoming = old[end].id }
+    guard !reduceMotion else { return }
     let visible = tiles.allObjects.filter { $0.window === window && bounds.contains(center($0)) }
     func tile(_ index: Int) -> Tile? {
-      visible.first { $0.sticker?.id == old[index].id }
+      visible.first { $0.item?.sticker.id == old[index].id }
     }
     func center(_ tile: Tile) -> CGPoint {
       tile.convert(CGPoint(x: tile.bounds.midX, y: tile.bounds.midY), to: self)

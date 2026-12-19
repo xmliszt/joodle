@@ -190,6 +190,56 @@ struct StickerQuotaTests {
     }
   }
 
+  @Test func deleteRequestKeepsASameNameReplacement() async throws {
+    try await withCollection { store, preferences, _ in
+      let sticker = try #require(try store.stickers().first)
+      let url = store.url(for: sticker)
+      let date = Date(timeIntervalSince1970: 1_800_000_000)
+      try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: url.path)
+      let pack = try await StickerPack().refreshed(from: store)
+      let selected = StickerBookItem(sticker: sticker, revision: try #require(pack.revision(for: sticker)))
+      let replacement = try #require(try StickerRenderer(
+        drawingData: JSONEncoder().encode([PathData(points: [.zero, CGPoint(x: 100, y: 40)])]), inkColor: .red
+      ).image(for: .original).pngData())
+      try replacement.write(to: url, options: .atomic)
+      try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: url.path)
+      let refreshed = try await pack.refreshed(from: store)
+      let posters = StickerBookPosters()
+      for snapshot in [pack, refreshed] {
+        #expect(throws: CocoaError.self) {
+          try posters.remove(selected, from: store, in: snapshot, preferences: preferences)
+        }
+      }
+      #expect(!posters.isRemoved(selected))
+      #expect(try Data(contentsOf: url) == replacement)
+      let current = StickerBookItem(sticker: sticker, revision: try #require(refreshed.revision(for: sticker)))
+      try posters.remove(current, from: store, in: refreshed, preferences: preferences)
+      #expect(posters.isRemoved(current) && !FileManager.default.fileExists(atPath: url.path))
+    }
+  }
+
+  @Test func transparentPosterCountsTowardTheLimitAndCanBeDeleted() async throws {
+    try await withCollection { store, preferences, image in
+      let format = UIGraphicsImageRendererFormat()
+      format.scale = 1
+      let side = CGFloat(StickerRenderer.side)
+      let blank = UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format).image { _ in }
+      let sticker = SavedSticker(finish: .original, number: 99)
+      let url = store.url(for: sticker)
+      try #require(blank.pngData()).write(to: url)
+      let pack = try await StickerPack().refreshed(from: store)
+      #expect(pack.savedStickers.count == 6 && pack.status == .loaded)
+      #expect(await StickerPoster.load(url: url, finish: .original) == nil)
+      #expect(throws: StickerCollection.LimitReached.self) {
+        try store.add(image, finish: .original, preferences: preferences, access: { .free })
+      }
+      let item = StickerBookItem(sticker: sticker, revision: try #require(pack.revision(for: sticker)))
+      try StickerBookPosters().remove(item, from: store, in: pack, preferences: preferences)
+      _ = try store.add(image, finish: .original, preferences: preferences, access: { .free })
+      #expect(try store.stickers().count == 6)
+    }
+  }
+
   @Test func sameDateReplacementInvalidatesBookAndReopensSixthSlot() async throws {
     try await withCollection { store, preferences, image in
       let sixth = try store.add(image, finish: .original, preferences: preferences)
