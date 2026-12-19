@@ -147,6 +147,24 @@ struct StickerTrialTests {
     #expect(TrialOfferManager.resolvePhase(state) == .stickerOffer)
   }
 
+  @Test func aLateOriginalClaimWindowSurvivesStickerTrialExpiry() {
+    let stickerEnd = now.addingTimeInterval(7 * day)
+    let originalWindowEnd = now.addingTimeInterval(9 * day)
+    var state = snapshot(claimWindowEnd: originalWindowEnd)
+    state.stickerTrial = StickerTrial(eligible: true, start: now)
+    state.now = stickerEnd.addingTimeInterval(-1)
+    #expect(TrialOfferManager.resolvePhase(state) == .trialActive)
+
+    state.now = stickerEnd
+    state.stickerTrial.expired = true
+    #expect(TrialOfferManager.resolvePhase(state) == .claimWindow(end: originalWindowEnd))
+    var claimed = state
+    claimed.claimedTrialStart = stickerEnd
+    #expect(TrialOfferManager.resolvePhase(claimed) == .trialActive)
+    state.now = originalWindowEnd
+    #expect(TrialOfferManager.resolvePhase(state) == .postTrial(reason: .trialEnded))
+  }
+
   @Test(arguments: [true, false])
   func originalAndStickerClaimsKeepIndependentDeadlines(stickerFirst: Bool) throws {
     let suite = UUID().uuidString

@@ -213,8 +213,8 @@ final class TrialOfferManager: ObservableObject {
     let access = TrialAccess(original: s.claimedTrialStart, legacy: s.legacyStart, sticker: s.stickerTrial, now: s.now)
     if access.activeStart != nil { return .trialActive }
     if access.pendingStart != nil { return .trialPending }
-    if s.stickerTrial.start != nil || s.stickerTrial.expired { return .postTrial(reason: .trialEnded) }
     if s.claimedTrialStart == nil, let end = s.claimWindowEnd, end > s.now { return .claimWindow(end: end) }
+    if s.stickerTrial.start != nil || s.stickerTrial.expired { return .postTrial(reason: .trialEnded) }
     if s.stickerTrial.eligible { return .stickerOffer }
     if s.claimedTrialStart != nil { return .postTrial(reason: .trialEnded) }
 
@@ -677,7 +677,7 @@ final class TrialOfferManager: ObservableObject {
   private func scheduleWindowExpiryTick() {
     windowExpiryTimer?.invalidate()
     windowExpiryTimer = nil
-    guard let end = claimWindowEnd, !isTrialClaimed else { return }
+    guard let end = claimWindowEnd, GracePeriodManager.shared.originalClaimStartDate == nil else { return }
     let interval = end.timeIntervalSinceNow
     guard interval > 0 else { return }
     windowExpiryTimer = Timer.scheduledTimer(withTimeInterval: interval, repeats: false) { [weak self] _ in

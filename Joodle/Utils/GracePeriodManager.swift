@@ -244,7 +244,7 @@ class GracePeriodManager: ObservableObject {
                 return false
             }
         } else {
-            guard !paid, TrialOfferManager.shared.phase != .stickerOffer, claimedTrialStartDate == nil, !isInGracePeriod else {
+            guard !paid, TrialOfferManager.shared.phase != .stickerOffer, originalClaimStartDate == nil, !isInGracePeriod else {
                 updateState()
                 return false
             }
