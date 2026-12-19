@@ -43,7 +43,6 @@ struct StickerLeverTravel {
 struct StickerMarquee {
   static let ignition: TimeInterval = 0.5
   static let lap: TimeInterval = 3
-  private static let levels = [(0.0, 0.0), (0.07, 0.82), (0.15, 0.58), (0.26, 0.93), (0.37, 0.73), (ignition, 1.0)]
 
   private(set) var elapsed: TimeInterval = 0
 
@@ -52,12 +51,8 @@ struct StickerMarquee {
   }
 
   var power: CGFloat {
-    guard elapsed < Self.ignition else { return 1 }
-    for (start, end) in zip(Self.levels, Self.levels.dropFirst()) where elapsed < end.0 {
-      let t = (elapsed - start.0) / (end.0 - start.0)
-      return start.1 + (end.1 - start.1) * t * t * (3 - 2 * t)
-    }
-    return 1
+    let t = min(1, elapsed / Self.ignition)
+    return t * t * (3 - 2 * t)
   }
 
   mutating func advance(by interval: TimeInterval) {

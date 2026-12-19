@@ -44,19 +44,15 @@ struct StickerLeverTests {
     #expect(lamp.power == 0)
   }
 
-  @Test func ignitionHasTwoDipsBeforeTheThreeSecondChase() {
+  @Test func powerRisesSmoothlyBeforeTheThreeSecondChase() {
     var lights = StickerMarquee()
-    var peaks = 0
-    var rising = false
     for sample in 1...500 {
       let previous = lights.power
       lights.advance(by: 0.001)
-      if rising && lights.power < previous { peaks += 1 }
-      rising = lights.power > previous
-      #expect(lights.power >= 0 && lights.power <= 1)
+      #expect(lights.power >= previous && lights.power <= 1)
       if sample < 500 { #expect(lights.phase == 0) }
     }
-    #expect(peaks == 2 && lights.power == 1)
+    #expect(lights.power == 1)
     lights.advance(by: 1.5)
     #expect(abs(lights.phase - 0.5) < 0.0001)
     lights.advance(by: 1.4999)
@@ -87,8 +83,8 @@ struct StickerLeverTests {
     #expect(off == false)
     lights.pause(powered: off == true)
     #expect(lights.phase == 0 && lights.power == 0)
-    lights.advance(by: 0.07)
-    #expect(lights.phase == 0 && lights.power == 0.82)
+    lights.advance(by: 0.25)
+    #expect(lights.phase == 0 && lights.power == 0.5)
   }
 
   @Test(arguments: [false, true])
