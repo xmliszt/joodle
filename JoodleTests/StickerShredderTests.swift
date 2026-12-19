@@ -73,7 +73,8 @@ struct StickerShredderTests {
     stage.reduceMotion = reduced
     stage.remove = { _ in Issue.record("Unexpected removal"); return false }
     stage.move(tile, to: stage.inlet)
-    stage.release(tile, at: stage.inlet)
+    stage.move(tile, to: stage.inlet)
+    stage.release(tile)
     #expect(stage.subviews.isEmpty)
     stage.lift(tile, at: tile.center)
     #expect(stage.busy && paused && tile.art.isHidden)
@@ -86,8 +87,8 @@ struct StickerShredderTests {
     #expect(machine.subviews.first?.alpha == 1)
     stage.move(tile, to: CGPoint(x: 12, y: 650))
     #expect(machine.subviews.first?.alpha == 0)
-    stage.release(tile, at: CGPoint(x: 12, y: 650))
-    stage.release(tile, at: stage.inlet)
+    stage.release(tile)
+    stage.release(tile)
     stage.reset()
     #expect(!paused && !tile.art.isHidden)
     stage.lift(tile, at: tile.center)
@@ -96,65 +97,76 @@ struct StickerShredderTests {
     tile.layoutIfNeeded()
     #expect(!stage.busy && !paused)
     stage.lift(tile, at: stage.inlet)
-    stage.release(tile, at: stage.inlet)
+    stage.move(tile, to: stage.inlet)
+    stage.release(tile)
     stage.reset()
     #expect(!stage.busy && stage.subviews.isEmpty)
   }
 
-  @Test(arguments: [CGSize(width: 402, height: 874), CGSize(width: 1210, height: 834)])
-  func dropsRequireEntryAndReleaseOverTheSlot(size: CGSize) throws {
+  @Test(arguments: [CGSize(width: 402, height: 874), CGSize(width: 1210, height: 834)], [false, true])
+  func scaleUpOverTheHousingAlwaysShredsOnRelease(size: CGSize, reduced: Bool) throws {
     let (window, stage, tile) = try stage()
     defer { window.isHidden = true }
     stage.bounds.size = size
-    let inlet = size.width == 402 ? CGPoint(x: 201, y: 683) : CGPoint(x: 605, y: 603)
-    let start = CGPoint(x: inlet.x - 92, y: inlet.y - 7)
-    let paper = CGPoint(x: start.x, y: start.y - 30)
+    stage.reduceMotion = reduced
+    let housing = stage.housing
+    #expect(housing == (size.width == 402 ? CGRect(x: 71, y: 672, width: 260, height: 102)
+      : CGRect(x: 475, y: 592, width: 260, height: 102)))
+    let side = reduced ? 128 : 128 * min(1.11, StickerCut.width / 128)
     var removals = 0
     stage.remove = { _ in removals += 1; return true }
-    stage.lift(tile, at: start)
-    let highlight = try #require(stage.subviews.first?.subviews.first)
-    stage.move(tile, to: inlet)
-    #expect(highlight.alpha == 0)
-    stage.release(tile, at: inlet)
-    #expect(removals == 0)
-    stage.reset()
 
-    stage.lift(tile, at: start)
-    stage.move(tile, to: paper)
-    stage.release(tile, at: paper)
-    #expect(removals == 0)
-    stage.reset()
+    func drop(at center: CGPoint, grab: CGFloat = 0, via path: [CGPoint] = []) throws -> Bool {
+      let origin = tile.convert(CGPoint(x: 64, y: 64), to: stage)
+      let start = CGPoint(x: origin.x + grab, y: origin.y)
+      stage.lift(tile, at: start)
+      let machine = try #require(stage.subviews.first)
+      let highlight = try #require(machine.subviews.first)
+      let art = try #require(stage.subviews.last?.subviews.first)
+      #expect(machine.frame == housing)
+      for point in path + [center] {
+        stage.move(tile, to: CGPoint(x: point.x + grab, y: point.y))
+      }
+      #expect(hypot(art.center.x - center.x, art.center.y - center.y) < 0.001)
+      let scaled = highlight.alpha == 1
+      #expect(scaled == (machine.transform.a > 1) || reduced)
+      let before = removals
+      stage.release(tile)
+      let shredded = removals == before + 1
+      #expect(scaled == shredded)
+      if shredded {
+        #expect(abs(art.center.x - stage.inlet.x) < 0.5)
+        #expect(abs(art.center.y - (stage.inlet.y - 50 * side / 128)) < 0.5)
+      } else if !reduced {
+        #expect(hypot(art.center.x - origin.x, art.center.y - origin.y) < 0.001)
+      }
+      stage.reset()
+      return scaled
+    }
 
-    stage.lift(tile, at: paper)
-    stage.move(tile, to: inlet)
-    stage.release(tile, at: CGPoint(x: inlet.x + 112, y: inlet.y))
-    #expect(removals == 0)
-    stage.reset()
+    #expect(try drop(at: CGPoint(x: housing.minX, y: housing.midY), grab: -80))
+    #expect(try drop(at: CGPoint(x: housing.maxX, y: housing.midY), grab: 80))
+    #expect(try drop(at: CGPoint(x: housing.minX, y: housing.minY), grab: -80))
+    #expect(try drop(at: CGPoint(x: housing.maxX - 20, y: housing.maxY - 10)))
+    #expect(try !drop(at: CGPoint(x: housing.midX, y: housing.minY - 150)))
+    #expect(try !drop(at: CGPoint(x: housing.midX, y: housing.minY - 61)))
+    #expect(try !drop(at: CGPoint(x: housing.midX, y: housing.minY + 0.19 * side - side / 2)))
+    #expect(try drop(at: CGPoint(x: housing.midX, y: housing.minY + 0.21 * side - side / 2)))
+    #expect(try !drop(at: CGPoint(x: housing.minX - 75, y: housing.midY), grab: -80))
 
-    stage.lift(tile, at: paper)
-    stage.release(tile, at: CGPoint(x: inlet.x, y: inlet.y + 30))
-    #expect(removals == 0)
-    stage.reset()
-
-    let edge = CGPoint(x: start.x, y: inlet.y - 19)
-    stage.lift(tile, at: edge)
-    stage.move(tile, to: CGPoint(x: edge.x, y: edge.y + 13))
-    stage.release(tile, at: CGPoint(x: edge.x, y: edge.y + 13))
-    #expect(removals == 0)
-    stage.reset()
-
-    stage.lift(tile, at: start)
-    stage.move(tile, to: paper)
-    stage.move(tile, to: start)
-    #expect(stage.subviews.first?.subviews.first?.alpha == 1)
-    stage.release(tile, at: start)
-    #expect(removals == 1)
-    stage.reset()
-
-    stage.lift(tile, at: paper)
-    stage.release(tile, at: inlet)
-    #expect(removals == 2)
-    stage.reset()
+    func rest(at center: CGPoint) {
+      let offset = stage.convert(center, to: tile)
+      tile.frame.origin.x += offset.x - 64
+      tile.frame.origin.y += offset.y - 64
+    }
+    rest(at: CGPoint(x: housing.midX, y: housing.minY - 50))
+    #expect(try !drop(at: CGPoint(x: housing.midX, y: housing.minY - 35)))
+    rest(at: CGPoint(x: housing.midX, y: housing.minY + 24))
+    let resting = tile.convert(CGPoint(x: 64, y: 64), to: stage)
+    #expect(try !drop(at: resting, via: [CGPoint(x: resting.x + 20, y: resting.y), stage.inlet]))
+    let away = CGPoint(x: resting.x, y: housing.minY - 200)
+    #expect(try drop(at: stage.inlet, via: [away]))
+    #expect(removals == 6)
   }
 
   @Test(arguments: [false, true])
@@ -166,24 +178,28 @@ struct StickerShredderTests {
     let original = try #require(tile.item)
     stage.lift(tile, at: tile.center)
     stage.detach(tile)
-    stage.release(tile, at: stage.inlet)
+    stage.move(tile, to: stage.inlet)
+    stage.release(tile)
     #expect(attempts.isEmpty)
     stage.lift(tile, at: tile.center)
     tile.item = item(SavedSticker(finish: .comic, number: 3))
-    stage.release(tile, at: stage.inlet)
+    stage.move(tile, to: stage.inlet)
+    stage.release(tile)
     #expect(attempts.isEmpty)
     stage.reset()
     tile.item = original
     stage.lift(tile, at: tile.center)
     tile.item = StickerBookItem(sticker: original.sticker,
       revision: .init(modified: .now, digest: SHA256.hash(data: Data([1]))))
-    stage.release(tile, at: stage.inlet)
+    stage.move(tile, to: stage.inlet)
+    stage.release(tile)
     #expect(attempts.isEmpty)
     stage.reset()
     tile.item = original
     stage.lift(tile, at: tile.center)
-    stage.release(tile, at: stage.inlet)
-    stage.release(tile, at: stage.inlet)
+    stage.move(tile, to: stage.inlet)
+    stage.release(tile)
+    stage.release(tile)
     #expect(attempts == [original.sticker.id])
     stage.reset()
     #expect(!tile.art.isHidden && !stage.busy)
@@ -246,12 +262,15 @@ extension StickerShredderTests {
     let clamped = try #require(StickerCut(image: source, side: 32, center: left - 60, inlet: stage.inlet))
     #expect(clamped.strips.map(\.lane) == [0])
     #expect(abs(clamped.aligned.minX - (left - 16 + StickerCut.divider)) < 0.001)
-    tile.art.image = sparse
+    tile.art.image = UIGraphicsImageRenderer(size: tile.bounds.size, format: format).image { renderer in
+      renderer.fill(CGRect(x: 68, y: 50, width: 1, height: 24))
+    }
     stage.reduceMotion = true
     var removals = 0
     stage.remove = { _ in removals += 1; return true }
     stage.lift(tile, at: tile.center)
-    stage.release(tile, at: CGPoint(x: boundary - 0.5, y: stage.inlet.y))
+    stage.move(tile, to: stage.inlet)
+    stage.release(tile)
     #expect(removals == 1)
     stage.reset()
   }
@@ -308,7 +327,8 @@ extension StickerShredderTests {
     let updated = try await old.refreshed(from: store)
     stage.reflow(from: old.savedStickers, to: updated.savedStickers, pages: pages)
     #expect(!tile.lifted && !tile.art.isHidden)
-    stage.release(tile, at: stage.inlet)
+    stage.move(tile, to: stage.inlet)
+    stage.release(tile)
     #expect(try store.stickers().count == 2)
 
     let posters = StickerBookPosters()
@@ -323,12 +343,14 @@ extension StickerShredderTests {
       }
     }
     stage.lift(tile, at: tile.center)
-    stage.release(tile, at: stage.inlet)
+    stage.move(tile, to: stage.inlet)
+    stage.release(tile)
     #expect(posters.isRemoved(selected))
     let confirmed = try await updated.refreshed(from: store)
     stage.reflow(from: updated.savedStickers, to: confirmed.savedStickers, pages: pages)
     #expect(stage.busy)
-    try await Task.sleep(for: .milliseconds(500))
+    let deadline = ContinuousClock.now + .seconds(2)
+    while stage.busy, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(50)) }
     #expect(!stage.busy)
     #expect(posters.refreshed(from: updated, to: updated, in: store).isRemoved(selected))
     #expect(!posters.refreshed(from: updated, to: confirmed, in: store).isRemoved(selected))

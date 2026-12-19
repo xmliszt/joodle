@@ -66,7 +66,7 @@ struct StickerBookPreview: UIViewRepresentable {
       switch gesture.state {
       case .began: shredder.lift(self, at: point)
       case .changed: shredder.move(self, to: point)
-      case .ended: shredder.release(self, at: point)
+      case .ended: shredder.release(self)
       default: shredder.detach(self)
       }
     }

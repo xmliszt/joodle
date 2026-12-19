@@ -105,6 +105,7 @@ final class StickerShredder: UIView {
     let input = UIView()
     let output = UIView()
     let highlight = UIView()
+    var cut: StickerCut?
     var canEnter = false
     var hovering = false
     enum Phase { case dragging, returning, shredding }
@@ -142,10 +143,12 @@ final class StickerShredder: UIView {
     CGPoint(x: bounds.midX, y: bounds.maxY - min(bounds.height * 0.32, bounds.width > 700 ? 231 : 191))
   }
 
-  private var dropTarget: CGRect {
-    let slot = CGRect(x: inlet.x - StickerCut.width / 2, y: inlet.y - 4, width: StickerCut.width, height: 6)
-    return slot.insetBy(dx: 0, dy: -10)
+  var housing: CGRect {
+    CGRect(x: inlet.x - 130, y: inlet.y - 11, width: 260, height: 102)
   }
+
+  private static let dropOverlap: CGFloat = 0.2
+  private static let clearOverlap: CGFloat = 0.1
 
   override var bounds: CGRect {
     didSet { if bounds.size != oldValue.size { reset() } }
@@ -177,8 +180,7 @@ final class StickerShredder: UIView {
     tile.lifted = true
     tile.art.isHidden = true
     let machine = lift.machine
-    machine.bounds.size = CGSize(width: 260, height: 102)
-    machine.center = CGPoint(x: inlet.x, y: inlet.y + 40)
+    machine.frame = housing
     machine.layer.shadowOpacity = 0.29
     machine.layer.shadowRadius = 10
     machine.layer.shadowOffset = CGSize(width: 0, height: 7)
@@ -202,6 +204,24 @@ final class StickerShredder: UIView {
         lift.art.layer.shadowOffset = CGSize(width: 0, height: 10)
       }
     }
+    let side = lift.art.bounds.width * hypot(lift.art.transform.a, lift.art.transform.b)
+    lift.cut = image.cgImage.flatMap { StickerCut(image: $0, side: side, center: inlet.x, inlet: inlet) }
+    lift.canEnter = lift.cut != nil && clears(lift, at: point)
+  }
+
+  private func overlap(_ lift: Lift) -> CGFloat {
+    let sticker = lift.art.frame
+    let shared = sticker.intersection(housing)
+    guard !shared.isNull else { return 0 }
+    return shared.width * shared.height / min(sticker.width * sticker.height, housing.width * housing.height)
+  }
+
+  private func reaches(_ lift: Lift, at point: CGPoint) -> Bool {
+    housing.contains(point) || overlap(lift) >= Self.dropOverlap
+  }
+
+  private func clears(_ lift: Lift, at point: CGPoint) -> Bool {
+    !housing.insetBy(dx: -12, dy: -12).contains(point) && overlap(lift) < Self.clearOverlap
   }
 
   private var hiddenTransform: CGAffineTransform {
@@ -213,11 +233,8 @@ final class StickerShredder: UIView {
     let dx = point.x - lift.start.x
     let dy = point.y - lift.start.y
     lift.art.center = CGPoint(x: lift.origin.x + dx, y: lift.origin.y + dy)
-    if !lift.canEnter, hypot(dx, dy) > 12 {
-      let approach = dropTarget.insetBy(dx: -12, dy: -12)
-      lift.canEnter = !approach.contains(lift.start) || !approach.contains(point)
-    }
-    let over = lift.canEnter && dropTarget.contains(point)
+    lift.canEnter = lift.canEnter || (lift.cut != nil && clears(lift, at: point))
+    let over = lift.canEnter && reaches(lift, at: point)
     guard lift.hovering != over else { return }
     lift.hovering = over
     UIView.animate(withDuration: 0.13, delay: 0, options: [.beginFromCurrentState, .curveEaseOut]) {
@@ -228,33 +245,30 @@ final class StickerShredder: UIView {
     }
   }
 
-  func release(_ tile: Tile, at point: CGPoint) {
+  func release(_ tile: Tile) {
     guard let lift = current, lift.tile === tile, lift.phase == .dragging else { return }
-    move(tile, to: point)
     lift.phase = .returning
-    let side = lift.art.bounds.width * hypot(lift.art.transform.a, lift.art.transform.b)
-    guard lift.hovering, tile.item?.sticker.filename == lift.item.sticker.filename,
+    guard lift.hovering, let cut = lift.cut, let image = lift.art.image?.cgImage,
+      tile.item?.sticker.filename == lift.item.sticker.filename,
       tile.item?.revision == lift.item.revision,
-      let image = lift.art.image?.cgImage,
-      let cut = StickerCut(image: image, side: side, center: lift.art.center.x, inlet: inlet),
       remove?(lift.item) == true else {
       settle(lift, returning: true)
       return
     }
     lift.phase = .shredding
-    if reduceMotion {
-      settle(lift, returning: false)
-      return
-    }
-    UIView.animate(withDuration: 0.17, delay: 0, options: [.beginFromCurrentState, .curveEaseOut]) {
+    UIView.animate(withDuration: reduceMotion ? 0.12 : 0.24, delay: 0, options: [.beginFromCurrentState, .curveEaseOut]) {
       lift.machine.transform = .identity
       lift.highlight.alpha = 0.3
       lift.art.layer.shadowOpacity = 0
       lift.art.center = CGPoint(x: cut.aligned.midX, y: cut.aligned.midY)
-      let scale = side / lift.art.bounds.width
+      let scale = cut.aligned.width / lift.art.bounds.width
       lift.art.transform = CGAffineTransform(scaleX: scale, y: scale)
     } completion: { [weak self] _ in
       guard let self, current === lift else { return }
+      guard !reduceMotion else {
+        settle(lift, returning: false)
+        return
+      }
       lift.input.clipsToBounds = true
       let outlet = inlet.y + StickerCut.travel
       lift.output.frame = CGRect(x: 0, y: outlet, width: bounds.width, height: bounds.height - outlet)
