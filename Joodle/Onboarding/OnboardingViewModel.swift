@@ -282,7 +282,7 @@ class OnboardingViewModel: ObservableObject {
             onboardingDefaults?.removeObject(forKey: pendingFirstDrawingKey)
             throw error
         }
-        review?.recordActivityDay()
+        review?.recordActivityDay(on: date)
 
         let slot = DayEntry.DrawingSlot(date: date, entry: entry, index: 0)
         Task {

@@ -90,11 +90,13 @@ struct ReviewRequestTests {
     }
     #expect(defaults.stringArray(forKey: "review_activity_days") == nil)
     _ = try OnboardingViewModel.persistDrawing(drawing, context: context, date: firstDay, premium: false,
-        limit: 7, onboardingDefaults: defaults, review: manager)
+        limit: 7, onboardingDefaults: defaults, review: manager) { writer in
+      now = start.addingTimeInterval(day)
+      try writer.save()
+    }
     #expect(defaults.stringArray(forKey: "review_activity_days") == [firstDay.dateString])
 
     defaults.removeObject(forKey: "review_activity_days")
-    now = start.addingTimeInterval(day)
     _ = try OnboardingViewModel.persistDrawing(drawing, context: context, date: .from(now), premium: false,
         limit: 7, onboardingDefaults: defaults, review: manager)
     #expect(try context.fetchCount(SubscriptionManager.drawnDays) == 1)

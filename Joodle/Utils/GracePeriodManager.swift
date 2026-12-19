@@ -108,6 +108,7 @@ struct StickerTrial {
 
 struct TrialAccess {
     let now: Date
+    private let originalStart: Date?
     let activeStart: Date?
     let pendingStart: Date?
     let latestStart: Date?
@@ -115,6 +116,7 @@ struct TrialAccess {
 
     init(original: Date?, legacy: Date?, sticker: StickerTrial, now: Date) {
         self.now = now
+        originalStart = original
         let starts = [original, legacy, sticker.expired ? nil : sticker.start].compactMap { $0 }
         activeStart = starts.filter { GracePeriodManager.hasAccess(start: $0, now: now) }.max()
         pendingStart = starts.filter { $0 > now }.min()
@@ -124,6 +126,10 @@ struct TrialAccess {
 
     var activeEnd: Date? {
         activeStart?.addingTimeInterval(GracePeriodManager.gracePeriodDuration)
+    }
+
+    var canClaimOriginal: Bool {
+        originalStart == nil && activeStart == nil && pendingStart == nil
     }
 
     var daysRemaining: Int {
@@ -244,7 +250,7 @@ class GracePeriodManager: ObservableObject {
                 return false
             }
         } else {
-            guard !paid, TrialOfferManager.shared.phase != .stickerOffer, originalClaimStartDate == nil, !isInGracePeriod else {
+            guard !paid, TrialOfferManager.shared.phase != .stickerOffer, access.canClaimOriginal else {
                 updateState()
                 return false
             }

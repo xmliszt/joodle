@@ -154,13 +154,20 @@ struct StickerTrialTests {
     state.stickerTrial = StickerTrial(eligible: true, start: now)
     state.now = stickerEnd.addingTimeInterval(-1)
     #expect(TrialOfferManager.resolvePhase(state) == .trialActive)
+    func canClaimOriginal(_ snapshot: TrialFunnelSnapshot) -> Bool {
+      TrialAccess(original: snapshot.claimedTrialStart, legacy: snapshot.legacyStart,
+                  sticker: snapshot.stickerTrial, now: snapshot.now).canClaimOriginal
+    }
+    #expect(!canClaimOriginal(state))
 
     state.now = stickerEnd
     state.stickerTrial.expired = true
     #expect(TrialOfferManager.resolvePhase(state) == .claimWindow(end: originalWindowEnd))
+    #expect(canClaimOriginal(state))
     var claimed = state
     claimed.claimedTrialStart = stickerEnd
     #expect(TrialOfferManager.resolvePhase(claimed) == .trialActive)
+    #expect(!canClaimOriginal(claimed))
     state.now = originalWindowEnd
     #expect(TrialOfferManager.resolvePhase(state) == .postTrial(reason: .trialEnded))
   }
