@@ -54,8 +54,6 @@ class StoreKitManager: NSObject, ObservableObject {
     /// Whether the user owns the lifetime (non-consumable) purchase
     @Published var hasLifetimePurchase = false
 
-    private(set) var entitlement = EntitlementRead()
-
     private var updateListenerTask: Task<Void, Never>?
     private var foregroundObserver: AnyCancellable?
 
@@ -76,7 +74,7 @@ class StoreKitManager: NSObject, ObservableObject {
         setupForegroundObserver()
 
         Task {
-            guard entitlement.id == nil else { return }
+            await loadProducts()
             await updatePurchasedProducts()
         }
     }
@@ -293,43 +291,11 @@ class StoreKitManager: NSObject, ObservableObject {
 
     // MARK: - Check Subscription Status
 
-    struct EntitlementRead {
-        private(set) var id: UUID?
-        private(set) var started: ContinuousClock.Instant?
-        private(set) var confirmedFree = false
-        private(set) var billingGraceEnd: Date?
-
-        mutating func begin(at now: ContinuousClock.Instant = .now) -> UUID {
-            let request = UUID()
-            id = request
-            started = now
-            confirmedFree = false
-            return request
-        }
-
-        mutating func finish(_ request: UUID, purchased: Bool, complete: Bool, graceEnd: Date?) -> Bool {
-            guard request == id, started != nil else { return false }
-            started = nil
-            guard !Task.isCancelled, purchased || complete else { return false }
-            confirmedFree = !purchased
-            billingGraceEnd = graceEnd
-            return true
-        }
-    }
-
-    @discardableResult
-    func updatePurchasedProducts() async -> Bool {
+    func updatePurchasedProducts() async {
         #if DEBUG
-        guard !isPreviewMode else { return false }
+        guard !isPreviewMode else { return }
         #endif
 
-        guard !Task.isCancelled else { return false }
-        let request = entitlement.begin()
-        let online = NetworkMonitor.shared.isConnected
-        if products.isEmpty { await loadProducts() }
-        guard request == entitlement.id else { return false }
-        var complete = false
-        var graceEnd: Date?
         var purchasedIDs: Set<String> = []
         var expirationDate: Date?
         var inTrial = false
@@ -350,16 +316,14 @@ class StoreKitManager: NSObject, ObservableObject {
                 let statuses = try await subscription.status
 
                 for status in statuses {
-                    let renewalInfo = try checkVerified(status.renewalInfo)
-                    let transactionInfo = try checkVerified(status.transaction)
                     // Only process active subscription states
                     guard status.state == .subscribed || status.state == .inGracePeriod || status.state == .inBillingRetryPeriod else {
                         continue
                     }
 
-                    if status.state == .inGracePeriod {
-                        graceEnd = renewalInfo.gracePeriodExpirationDate
-                    }
+                    // Verify the status components
+                    let renewalInfo = try checkVerified(status.renewalInfo)
+                    let transactionInfo = try checkVerified(status.transaction)
 
                     // The transaction's productID is the CURRENTLY active subscription
                     currentProduct = transactionInfo.productID
@@ -404,7 +368,6 @@ class StoreKitManager: NSObject, ObservableObject {
                     // We found an active subscription, no need to continue
                     break
                 }
-                complete = online
             } catch {
                 debugPrint("Failed to get subscription status: \(error)")
             }
@@ -439,11 +402,9 @@ class StoreKitManager: NSObject, ObservableObject {
                     } else if currentProduct == nil {
                         // Only set subscription as current if we don't have one yet
                         currentProduct = transaction.productID
-                        expirationDate = transaction.expirationDate
                     }
                 }
             } catch {
-                complete = false
                 debugPrint("Failed to verify transaction: \(error)")
             }
         }
@@ -460,9 +421,8 @@ class StoreKitManager: NSObject, ObservableObject {
             pendingPlanProduct = nil
         }
 
-        guard entitlement.finish(request, purchased: !purchasedIDs.isEmpty,
-                                 complete: complete && NetworkMonitor.shared.isConnected,
-                                 graceEnd: graceEnd) else { return false }
+        // StoreKit is the source of truth - always trust its response
+        // If it returns empty, that means no active subscription
         self.purchasedProductIDs = purchasedIDs
         self.currentProductID = currentProduct
         self.isInTrialPeriod = inTrial
@@ -489,7 +449,6 @@ class StoreKitManager: NSObject, ObservableObject {
         print("   Eligible for Intro Offer: \(eligibleForIntro)")
         print("   Lifetime Purchase: \(foundLifetime)")
         print("   Pending Plan Change: \(pendingPlanProduct ?? "None")")
-        return true
     }
 
     // MARK: - Transaction Verification

@@ -1,3 +1,4 @@
+import StoreKit
 import UIKit
 
 extension Notification.Name {
@@ -13,45 +14,59 @@ extension SavedSticker {
   }
 }
 
-enum StickerAccess {
+protocol StickerEntitlement {
+  var productID: String { get }
+  var revocationDate: Date? { get }
+  var isUpgraded: Bool { get }
+}
+
+extension Transaction: StickerEntitlement {}
+
+enum StickerAccess: Sendable {
   case premium, free, unresolved
 
   typealias Reader = @MainActor () -> StickerAccess
 
-  @MainActor
-  static func current() -> Self { SubscriptionManager.shared.stickerAccess }
-
-  static func resolve(lifetime: Bool, subscriptionEnd: Date?, trialEnd: Date?,
-                      entitlement: StoreKitManager.EntitlementRead, now: Date = .now) -> Self {
-    if lifetime || (trialEnd ?? .distantPast) > now { return .premium }
-    if entitlement.confirmedFree { return .free }
-    if (subscriptionEnd ?? .distantPast) > now || (entitlement.billingGraceEnd ?? .distantPast) > now {
-      return .premium
+  static func read<Entries: AsyncSequence, Entry: StickerEntitlement>(_ entries: Entries) async -> Self
+    where Entries.Element == VerificationResult<Entry> {
+    func relevant(_ transaction: Entry) -> Bool {
+      let id = transaction.productID
+      return id == JoodleProducts.monthly || id == JoodleProducts.yearly || JoodleProducts.lifetimeIDs.contains(id)
     }
-    return .unresolved
+    var access = Self.free
+    do {
+      for try await result in entries {
+        guard !Task.isCancelled else { return .unresolved }
+        switch result {
+        case .verified(let transaction):
+          if relevant(transaction), transaction.revocationDate == nil, !transaction.isUpgraded { return .premium }
+        case .unverified(let transaction, _):
+          if relevant(transaction) { access = .unresolved }
+        }
+      }
+    } catch {
+      return .unresolved
+    }
+    return Task.isCancelled ? .unresolved : access
   }
 
-  @MainActor
-  static func wait(timeout: Duration = .seconds(8), current: Reader, connected: () -> Bool,
-                   started: () -> ContinuousClock.Instant?, refresh: @escaping @MainActor () async -> Void) async -> Self {
+  static func verify(timeout: Duration = .seconds(8),
+                     lookup: @escaping @Sendable () async -> Self = { await read(Transaction.currentEntitlements) }) async -> Self {
     let deadline = ContinuousClock.now + timeout
-    var requested = false
-    while !Task.isCancelled, ContinuousClock.now < deadline {
-      let access = current()
-      if access != .unresolved { return access }
-      let waiting = started().map { $0 + timeout > .now } ?? false
-      if connected(), !waiting {
-        guard !requested else { return .unresolved }
-        requested = true
-        Task { await refresh() }
-      }
-      do {
-        try await Task.sleep(until: min(deadline, .now + .milliseconds(100)), clock: .continuous)
-      } catch {
-        break
-      }
+    let (results, continuation) = AsyncStream<Self>.makeStream()
+    let reader = Task { _ = continuation.yield(await lookup()) }
+    let timer = Task {
+      try await Task.sleep(until: deadline, clock: .continuous)
+      continuation.finish()
     }
-    return .unresolved
+    defer {
+      reader.cancel()
+      timer.cancel()
+      continuation.finish()
+    }
+    var iterator = results.makeAsyncIterator()
+    guard let result = await iterator.next(), !Task.isCancelled, ContinuousClock.now < deadline else { return .unresolved }
+    return result
   }
 }
 
@@ -64,7 +79,7 @@ extension StickerCollection {
 
   @MainActor
   func add(_ image: UIImage, finish: StickerFinish, strokeCount: Int? = nil,
-           preferences: UserDefaults = .standard, access: StickerAccess.Reader = StickerAccess.current) throws -> SavedSticker {
+           preferences: UserDefaults = .standard, access: StickerAccess.Reader = { .unresolved }) throws -> SavedSticker {
     guard let png = image.pngData(),
       let pixels = image.cgImage, pixels.width == StickerRenderer.side, pixels.height == StickerRenderer.side
     else { throw CocoaError(.fileWriteUnknown) }
@@ -74,7 +89,7 @@ extension StickerCollection {
 
   @MainActor
   func add(_ animation: StickerAnimation, preferences: UserDefaults = .standard,
-           access: StickerAccess.Reader = StickerAccess.current) throws -> SavedSticker {
+           access: StickerAccess.Reader = { .unresolved }) throws -> SavedSticker {
     try add(png: animation.png, finish: animation.finish, strokeCount: animation.strokeCount,
             preferences: preferences, access: access)
   }
@@ -83,22 +98,21 @@ extension StickerCollection {
   private func add(png: Data, finish: StickerFinish, strokeCount: Int?, preferences: UserDefaults,
                    access: StickerAccess.Reader) throws -> SavedSticker {
     let urls = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [])
-    func checkLimit(_ status: StickerAccess) throws {
-      guard status != .premium else { return }
+    let highest = urls.lazy.compactMap { SavedSticker(url: $0)?.number }.max() ?? 0
+    let lastNumber = max(highest, preferences.integer(forKey: Self.lastNumberKey))
+    if urls.count >= StickerPages.capacity {
       var readable = 0
       for url in urls {
         guard let sticker = SavedSticker(url: url), let file = StickerFile(sticker, at: url),
               StickerPack.read(file, at: url) != nil else { continue }
         readable += 1
-        if readable == StickerPages.capacity { throw LimitReached(access: status) }
+        if readable == StickerPages.capacity {
+          let status = access()
+          guard status == .premium else { throw LimitReached(access: status) }
+          break
+        }
       }
     }
-
-    let status = urls.count >= StickerPages.capacity ? access() : nil
-    if let status { try checkLimit(status) }
-    let highest = urls.lazy.compactMap { SavedSticker(url: $0)?.number }.max() ?? 0
-    let lastNumber = max(highest, preferences.integer(forKey: Self.lastNumberKey))
-    if status == .premium { try checkLimit(access()) }
     guard png.count < 500_000 else { throw CocoaError(.fileWriteUnknown) }
     guard lastNumber < Int.max else { throw CocoaError(.fileWriteUnknown) }
     try Task.checkCancellation()

@@ -1,4 +1,5 @@
 import Combine
+import StoreKit
 import Testing
 import UIKit
 @testable import Joodle
@@ -50,14 +51,14 @@ struct StickerQuotaTests {
     var limits = 0
     var announcements = 0
     var insertion = StickerInsertion()
-    func submit(_ trigger: StickerInsertion.Trigger) {
+    @MainActor func submit(_ trigger: StickerInsertion.Trigger) {
       insertion.save(draft, trigger: trigger, image: image, strokeCount: 2, store: { other },
-                     preferences: preferences, access: { .free }, onLimit: { limits += 1 },
+                     preferences: preferences, onLimit: { limits += 1 },
                      announce: { _ in announcements += 1 })
     }
     func save(_ trigger: StickerInsertion.Trigger) {
       submit(trigger)
-      if let id = insertion.verificationID { submit(.verified(id)) }
+      if let id = insertion.verificationID { submit(.verified(id, .free)) }
     }
     func drop(_ point: CGPoint?) {
       insertion.lift(draft)
@@ -65,7 +66,7 @@ struct StickerQuotaTests {
       save(.release(point, mouth))
     }
     var first = StickerInsertion()
-    first.save(draft, image: image, store: { store }, preferences: preferences, access: { .free },
+    first.save(draft, image: image, store: { store }, preferences: preferences,
                announce: { _ in announcements += 1 })
     save(.add)
     let sixth = try #require(first.addition)
@@ -112,12 +113,12 @@ struct StickerQuotaTests {
     var limits = 0
     var announcements = 0
     func save(premium: Bool) -> SavedSticker? {
-      func submit(_ trigger: StickerInsertion.Trigger) {
+      @MainActor func submit(_ trigger: StickerInsertion.Trigger) {
         insertion.save(draft, trigger: trigger, image: image, store: { store }, preferences: preferences,
-                       access: { premium ? .premium : .free }, onLimit: { limits += 1 }, announce: { _ in announcements += 1 })
+                       onLimit: { limits += 1 }, announce: { _ in announcements += 1 })
       }
       submit(.add)
-      if let id = insertion.verificationID { submit(.verified(id)) }
+      if let id = insertion.verificationID { submit(.verified(id, premium ? .premium : .free)) }
       return insertion.finish()
     }
     for _ in 0..<6 { _ = try #require(save(premium: false)) }
@@ -162,59 +163,28 @@ struct StickerQuotaTests {
       let other = try StickerCollection(container: store.directory.deletingLastPathComponent())
       let attempts = [store, other].map { collection in
         Task { @MainActor in
-          do {
-            return try collection.add(image, finish: .comic, preferences: preferences, access: { .free }).number
-          } catch is StickerCollection.LimitReached {
-            return nil
+          var insertion = StickerInsertion()
+          var limited = false
+          let draft = StickerAnimationPreview()
+          @MainActor func submit(_ trigger: StickerInsertion.Trigger) {
+            insertion.save(draft, trigger: trigger, image: image, store: { collection }, preferences: preferences,
+                           onLimit: { limited = true }, announce: { _ in })
           }
+          submit(.add)
+          if let id = insertion.verificationID {
+            submit(.verified(id, await Self.read([])))
+          }
+          return (insertion.finish()?.number, limited)
         }
       }
       var saved: [Int] = []
-      for attempt in attempts {
-        if let number = try await attempt.value { saved.append(number) }
-      }
-      #expect(saved == [6])
-      #expect(try store.stickers().count == 6)
-    }
-  }
-
-  @Test func pendingRequestChecksIdentityAndLiveCount() async throws {
-    try await withCollection { store, preferences, image in
-      let sixth = try store.add(image, finish: .comic, preferences: preferences)
-      var insertion = StickerInsertion()
-      let draft = StickerAnimationPreview()
       var limits = 0
-      @MainActor func save(_ trigger: StickerInsertion.Trigger = .add) {
-        let insertionAccess: StickerAccess = insertion.verificationID == nil ? .unresolved : .free
-        insertion.save(draft, trigger: trigger, image: image, store: { store }, preferences: preferences,
-                       access: { insertionAccess }, onLimit: { limits += 1 }, announce: { _ in })
+      for attempt in attempts {
+        let (number, limited) = await attempt.value
+        if let number { saved.append(number) }
+        if limited { limits += 1 }
       }
-      save()
-      let cancelled = try #require(insertion.verificationID)
-      save()
-      #expect(insertion.verificationID == cancelled)
-      insertion.cancel()
-      save()
-      let expired = try #require(insertion.verificationID)
-      save(.verified(cancelled))
-      #expect(insertion.verificationID == expired)
-      insertion.timeOut(expired)
-      #expect(insertion.failed)
-      save(.verified(expired))
-      #expect(limits == 0)
-      save()
-      let free = try #require(insertion.verificationID)
-      save(.verified(free))
-      #expect(limits == 1)
-      #expect(try store.stickers().count == 6)
-      save()
-      let pending = try #require(insertion.verificationID)
-      try store.remove(sixth, preferences: preferences)
-      save(.verified(free))
-      save(.verified(pending))
-      #expect(insertion.finish()?.number == 7)
-      save(.verified(pending))
-      #expect(insertion.verificationID == nil && limits == 1)
+      #expect(saved == [6] && limits == 1)
       #expect(try store.stickers().count == 6)
     }
   }
@@ -249,149 +219,200 @@ struct StickerQuotaTests {
     }
   }
 
-  @Test func expiryWhileRefreshingNeedsEvidenceAtWrite() async throws {
-    try await withCollection { store, preferences, image in
-      _ = try store.add(image, finish: .original, preferences: preferences)
-      let expiry = Date.now
-      var entitlement = StoreKitManager.EntitlementRead()
-      let pending = entitlement.begin()
-      func access() -> StickerAccess {
-        .resolve(lifetime: false, subscriptionEnd: expiry, trialEnd: nil, entitlement: entitlement, now: expiry)
-      }
-      var insertion = StickerInsertion()
-      var limits = 0
-      let draft = StickerAnimationPreview()
-      @MainActor func save(_ trigger: StickerInsertion.Trigger) {
-        insertion.save(draft, trigger: trigger, image: image, store: { store }, preferences: preferences,
-                       access: access, onLimit: { limits += 1 }, announce: { _ in })
-      }
-      save(.add)
-      let id = try #require(insertion.verificationID)
-      #expect(limits == 0 && insertion.addition == nil)
-      #expect(entitlement.finish(pending, purchased: false, complete: true, graceEnd: nil) == true)
-      save(.verified(id))
-      #expect(limits == 1 && insertion.verificationID == nil)
-      #expect(try store.stickers().count == 6)
-      let grace = entitlement.begin()
-      #expect(entitlement.finish(grace, purchased: true, complete: true, graceEnd: expiry.addingTimeInterval(60)) == true)
-      save(.add)
-      #expect(insertion.finish()?.number == 7 && limits == 1)
+  private struct Purchase: StickerEntitlement, Sendable {
+    let productID: String
+    var expirationDate: Date? = nil
+    var ownership: Transaction.OwnershipType = .purchased
+    var revocationDate: Date? = nil
+    var isUpgraded = false
+  }
+
+  private typealias Entry = VerificationResult<Purchase>
+
+  private static func read(_ entries: [Entry]) async -> StickerAccess {
+    await StickerAccess.verify {
+      await StickerAccess.read(AsyncStream { continuation in
+        for entry in entries { continuation.yield(entry) }
+        continuation.finish()
+      })
     }
   }
 
-  @Test func lifetimeTrialPaidAndVerifiedBillingGraceRespectTheirEndDates() {
-    let now = Date.now
-    let later = now.addingTimeInterval(10)
-    var entitlement = StoreKitManager.EntitlementRead()
-    func access(lifetime: Bool = false, trial: Date? = nil, paid: Date? = nil, at date: Date = now) -> StickerAccess {
-      .resolve(lifetime: lifetime, subscriptionEnd: paid, trialEnd: trial, entitlement: entitlement, now: date)
+  @Test func activeAndBillingGraceSubscriptionsAndLifetimeAreCurrent() async {
+    let active = Purchase(productID: JoodleProducts.monthly, expirationDate: .distantFuture)
+    let grace = Purchase(productID: JoodleProducts.yearly, expirationDate: .distantPast)
+    #expect(await Self.read([.verified(active)]) == .premium)
+    #expect(await Self.read([.verified(grace)]) == .premium)
+    for id in [JoodleProducts.lifetime, JoodleProducts.lifetimePromo] {
+      #expect(await Self.read([.verified(Purchase(productID: id))]) == .premium)
     }
-    #expect(access(lifetime: true) == .premium)
-    #expect(access(trial: later) == .premium)
-    #expect(access(paid: later) == .premium)
-    #expect(access(trial: now, paid: now) == .unresolved)
-    let grace = entitlement.begin()
-    #expect(entitlement.finish(grace, purchased: true, complete: true, graceEnd: later) == true)
-    #expect(access(paid: now) == .premium)
-    #expect(access(paid: now, at: later) == .unresolved)
   }
 
-  @Test func coldLaunchWaitsForConnectivityAndPaidEvidence() async {
-    var connected = false
-    var paidUntil: Date?
-    var refreshes = 0
-    let access = await StickerAccess.wait(current: {
-      .resolve(lifetime: false, subscriptionEnd: paidUntil, trialEnd: nil, entitlement: .init())
-    }, connected: {
-      defer { connected = true }
-      return connected
-    }, started: { nil }, refresh: {
-      #expect(connected)
-      refreshes += 1
-      paidUntil = .distantFuture
-    })
-    #expect(access == .premium && refreshes == 1)
+  @Test func familyEntitlementWinsAmongIneligibleEntries() async {
+    let family = Purchase(productID: JoodleProducts.yearly, ownership: .familyShared)
+    let ineligible: [Entry] = [
+      .verified(Purchase(productID: "unrelated")),
+      .unverified(Purchase(productID: "unrelated"), .invalidSignature),
+      .verified(Purchase(productID: JoodleProducts.monthly, isUpgraded: true)),
+      .verified(Purchase(productID: JoodleProducts.lifetime, revocationDate: .distantPast))
+    ]
+    #expect(await Self.read(ineligible) == .free)
+    let incomplete = ineligible + [.unverified(Purchase(productID: JoodleProducts.monthly), .invalidSignature)]
+    #expect(await Self.read(incomplete) == .unresolved)
+    #expect(await Self.read(incomplete + [.verified(family)]) == .premium)
   }
 
-  @Test func unavailableAndAlreadyFreeDoNotStartExtraChecks() async {
-    var refreshes = 0
-    let offline = await StickerAccess.wait(timeout: .milliseconds(10), current: { .unresolved },
-                                         connected: { false }, started: { nil }, refresh: { refreshes += 1 })
-    #expect(offline == .unresolved && refreshes == 0)
-    let free = await StickerAccess.wait(current: { .free }, connected: { true }, started: { nil },
-                                        refresh: { refreshes += 1 })
-    #expect(free == .free && refreshes == 0)
-    let unavailable = await StickerAccess.wait(current: { .unresolved }, connected: { true }, started: { nil },
-                                               refresh: { refreshes += 1 })
-    #expect(unavailable == .unresolved && refreshes == 1)
+  @Test func lapsedOrRevokedPurchasesAreAbsentFromNextRead() async {
+    #expect(await Self.read([]) == .free)
+    for id in [JoodleProducts.yearly, JoodleProducts.lifetime] {
+      #expect(await Self.read([.verified(Purchase(productID: id))]) == .premium)
+      #expect(await Self.read([]) == .free)
+      #expect(await Self.read([.unverified(Purchase(productID: id), .invalidSignature)]) == .unresolved)
+    }
+    let failed = AsyncThrowingStream<Entry, Error> { $0.finish(throwing: CocoaError(.fileReadUnknown)) }
+    #expect(await StickerAccess.read(failed) == .unresolved)
     #expect(StandalonePaywallView.stickerLimit.verifiedFree)
     #expect(!StandalonePaywallView(source: "widget").verifiedFree)
   }
 
-  @Test func onlyCurrentCompleteReadsCanConfirmFree() async {
-    var entitlement = StoreKitManager.EntitlementRead()
-    let incomplete = entitlement.begin()
-    #expect(entitlement.finish(incomplete, purchased: false, complete: false, graceEnd: nil) == false)
-    #expect(!entitlement.confirmedFree)
-    let cancelled = entitlement.begin()
-    let task = Task { @MainActor in
-      entitlement.finish(cancelled, purchased: false, complete: true, graceEnd: nil)
-    }
-    task.cancel()
-    #expect(await !task.value)
-    #expect(!entitlement.confirmedFree)
-    let slow = entitlement.begin()
-    let latest = entitlement.begin()
-    #expect(entitlement.finish(latest, purchased: false, complete: true, graceEnd: nil) == true)
-    #expect(entitlement.finish(slow, purchased: true, complete: true, graceEnd: .distantFuture) == false)
-    #expect(entitlement.confirmedFree && entitlement.billingGraceEnd == nil)
-  }
-
-  @Test func laterRefreshResolvesBeforeSlowReadAndRejectsItsStaleEmptyResult() async {
-    var entitlement = StoreKitManager.EntitlementRead()
-    let (gate, release) = AsyncStream<Void>.makeStream()
+  @Test(arguments: [true, false])
+  func cancelledOrTimedOutReadNeverConfirmsFree(cancel: Bool) async {
+    let (entries, output) = AsyncStream<Entry>.makeStream()
     let (started, signal) = AsyncStream<Void>.makeStream()
-    let (finished, done) = AsyncStream<Void>.makeStream()
-    let waiter = Task { @MainActor in
-      await StickerAccess.wait(current: {
-        .resolve(lifetime: false, subscriptionEnd: nil, trialEnd: nil, entitlement: entitlement)
-      }, connected: { true }, started: { entitlement.started }, refresh: {
-        let slow = entitlement.begin()
+    let wait = Task {
+      await StickerAccess.verify(timeout: cancel ? .seconds(8) : .milliseconds(20)) {
         signal.finish()
-        for await _ in gate {}
-        #expect(!Task.isCancelled)
-        #expect(entitlement.finish(slow, purchased: false, complete: true, graceEnd: nil) == false)
-        done.finish()
-      })
+        return await StickerAccess.read(entries)
+      }
     }
     for await _ in started {}
-    let later = entitlement.begin()
-    #expect(entitlement.finish(later, purchased: true, complete: true, graceEnd: .distantFuture) == true)
-    #expect(await waiter.value == .premium)
-    release.finish()
-    for await _ in finished {}
-    #expect(!entitlement.confirmedFree)
+    if cancel { wait.cancel() }
+    #expect(await wait.value == .unresolved)
+    output.finish()
+  }
+
+  @Test func trialAppliesOnlyAtCapacityAndIsCheckedAtCommit() async throws {
+    try await withCollection { store, preferences, image in
+      var insertion = StickerInsertion()
+      let draft = StickerAnimationPreview()
+      var end = Date.distantPast
+      var checks = 0
+      @MainActor func submit(_ trigger: StickerInsertion.Trigger) {
+        insertion.save(draft, trigger: trigger, image: image, store: { store }, preferences: preferences,
+                       trialEnd: { checks += 1; return end }, announce: { _ in })
+      }
+      submit(.add)
+      #expect(insertion.finish()?.number == 6 && checks == 0)
+      submit(.add)
+      let id = try #require(insertion.verificationID)
+      end = .distantFuture
+      submit(.verified(id, .free))
+      #expect(insertion.finish()?.number == 7)
+      submit(.add)
+      #expect(insertion.finish()?.number == 8)
+      end = .distantPast
+      submit(.add)
+      #expect(insertion.verificationID != nil && insertion.addition == nil)
+    }
   }
 
   @Test(arguments: [true, false])
-  func cancelledOrTimedOutWaitDoesNotCancelSharedRefresh(cancel: Bool) async {
-    let (gate, release) = AsyncStream<Void>.makeStream()
-    let (started, signal) = AsyncStream<Void>.makeStream()
-    let (finished, done) = AsyncStream<Void>.makeStream()
-    let waiter = Task { @MainActor in
-      await StickerAccess.wait(timeout: cancel ? .seconds(8) : .milliseconds(50), current: { .unresolved },
-                               connected: { true }, started: { nil }, refresh: {
-        signal.finish()
-        for await _ in gate {}
-        #expect(!Task.isCancelled)
-        done.finish()
-      })
+  func delayedLaunchReadBelongsOnlyToItsAdd(paid: Bool) async throws {
+    try await withCollection { store, preferences, image in
+      _ = try store.add(image, finish: .comic, preferences: preferences)
+      var insertion = StickerInsertion()
+      let draft = StickerAnimationPreview()
+      var limits = 0
+      @MainActor func submit(_ trigger: StickerInsertion.Trigger) {
+        insertion.save(draft, trigger: trigger, image: image, store: { store }, preferences: preferences,
+                       onLimit: { limits += 1 }, announce: { _ in })
+      }
+      submit(.add)
+      let id = try #require(insertion.verificationID)
+      let (entries, output) = AsyncStream<Entry>.makeStream()
+      let (started, signal) = AsyncStream<Void>.makeStream()
+      let read = Task {
+        await StickerAccess.verify {
+          signal.finish()
+          return await StickerAccess.read(entries)
+        }
+      }
+      for await _ in started {}
+      submit(.add)
+      #expect(insertion.verificationID == id && limits == 0)
+      #expect(try store.stickers().count == 6)
+      if paid { output.yield(.verified(Purchase(productID: JoodleProducts.yearly))) }
+      output.finish()
+      submit(.verified(id, await read.value))
+      #expect(limits == (paid ? 0 : 1))
+      #expect(insertion.finish()?.number == (paid ? 7 : nil))
+      submit(.verified(id, .premium))
+      #expect(try store.stickers().count == (paid ? 7 : 6))
+      submit(.add)
+      let next = try #require(insertion.verificationID)
+      submit(.verified(next, await Self.read([])))
+      #expect(limits == (paid ? 1 : 2))
     }
-    for await _ in started {}
-    if cancel { waiter.cancel() }
-    #expect(await waiter.value == .unresolved)
-    release.finish()
-    for await _ in finished {}
+  }
+
+  @Test func departureRetryAndDeletionRecheckTheCurrentRequest() async throws {
+    try await withCollection { store, preferences, image in
+      let sixth = try store.add(image, finish: .comic, preferences: preferences)
+      var insertion = StickerInsertion()
+      var draft = StickerAnimationPreview()
+      var limits = 0
+      @MainActor func submit(_ trigger: StickerInsertion.Trigger) {
+        insertion.save(draft, trigger: trigger, image: image, store: { store }, preferences: preferences,
+                       onLimit: { limits += 1 }, announce: { _ in })
+      }
+      submit(.add)
+      let cancelled = try #require(insertion.verificationID)
+      insertion.cancel()
+      submit(.verified(cancelled, .premium))
+      submit(.add)
+      let expired = try #require(insertion.verificationID)
+      submit(.verified(cancelled, .free))
+      #expect(insertion.verificationID == expired)
+      let unverified = Entry.unverified(Purchase(productID: JoodleProducts.yearly), .invalidSignature)
+      submit(.verified(expired, await Self.read([unverified])))
+      #expect(insertion.failed && insertion.selection == nil)
+      draft.select(.outline)
+      submit(.add)
+      let pending = try #require(insertion.verificationID)
+      submit(.verified(expired, .premium))
+      #expect(try store.stickers().count == 6)
+      try store.remove(sixth, preferences: preferences)
+      submit(.verified(pending, await Self.read([])))
+      let saved = try #require(insertion.addition)
+      _ = insertion.finish()
+      #expect(saved.number == 7 && saved.finish == .outline)
+      submit(.verified(pending, .premium))
+      #expect(insertion.verificationID == nil && limits == 0)
+      #expect(try store.stickers().count == 6)
+    }
+  }
+
+  @Test(arguments: [StickerAccess.premium, .free])
+  func dropRejectsChangedPileAfterRelease(access: StickerAccess) async throws {
+    try await withCollection { store, preferences, image in
+      _ = try store.add(image, finish: .comic, preferences: preferences)
+      let contents = StickerContents()
+      await contents.reload(store: store)
+      let mouth = StickerMouth(frame: CGRect(x: 20, y: 40, width: 240, height: 260))
+      var insertion = StickerInsertion()
+      let draft = StickerAnimationPreview()
+      insertion.lift(draft, contents: contents)
+      insertion.hover(true, reduceMotion: true)
+      insertion.save(draft, trigger: .release(mouth.center(), mouth), image: image, store: { store },
+                     preferences: preferences)
+      let pending = try #require(insertion.verificationID)
+      contents.invalidate()
+      await contents.reload(store: store)
+      insertion.save(draft, trigger: .verified(pending, access), image: image, store: { store }, preferences: preferences,
+                     onLimit: { Issue.record("Stale drop opened the sheet") }, announce: { _ in Issue.record("Stale save") })
+      #expect(insertion.verificationID == nil && insertion.addition == nil && !insertion.failed)
+      #expect(try store.stickers().count == 6)
+    }
   }
 
   @Test func acceptedFormatStaysFrozenButRetryUsesVisibleAnimatedSelection() async throws {
@@ -406,58 +427,23 @@ struct StickerQuotaTests {
       _ = try store.add(image, finish: .comic, preferences: preferences)
       var draft = StickerAnimationPreview(finish: .comic, enabled: true)
       var insertion = StickerInsertion()
-      insertion.save(draft, image: image, store: { store }, preferences: preferences, access: { .unresolved })
+      insertion.save(draft, image: image, store: { store }, preferences: preferences)
       let id = try #require(insertion.verificationID)
       var accepted = insertion
       draft.complete(await draft.check(images.animationDrawing), for: draft.id)
       let animated = try #require(draft.selected)
-      accepted.save(draft, trigger: .verified(id), image: image, store: { store }, preferences: preferences,
-                    access: { .premium }, announce: { _ in })
+      accepted.save(draft, trigger: .verified(id, .premium), image: image, store: { store }, preferences: preferences,
+                    announce: { _ in })
       let still = try #require(accepted.addition)
       #expect(try Data(contentsOf: store.url(for: still)) == image.pngData())
-      insertion.timeOut(id)
+      insertion.save(draft, trigger: .verified(id, .unresolved), image: image, store: { store }, preferences: preferences)
       #expect(insertion.selection == nil && insertion.controls(draft).ready)
-      insertion.save(draft, image: image, store: { store }, preferences: preferences, access: { .premium },
+      insertion.save(draft, image: image, store: { store }, preferences: preferences)
+      let retryID = try #require(insertion.verificationID)
+      insertion.save(draft, trigger: .verified(retryID, .premium), image: image, store: { store }, preferences: preferences,
                      announce: { _ in })
       let retry = try #require(insertion.addition)
       #expect(try Data(contentsOf: store.url(for: retry)) == animated.png)
     }
-  }
-
-  @Test func expiredDuringNumberingAndUnavailableCompletionLeaveRetry() async throws {
-    try await withCollection { store, preferences, image in
-      _ = try store.add(image, finish: .original, preferences: preferences)
-      var reads = 0
-      var insertion = StickerInsertion()
-      var limits = 0
-      let draft = StickerAnimationPreview()
-      insertion.save(draft, image: image, store: { store }, preferences: preferences, access: {
-        reads += 1
-        return reads == 1 ? .premium : .unresolved
-      }, onLimit: { limits += 1 })
-      let id = try #require(insertion.verificationID)
-      insertion.save(draft, trigger: .verified(id), image: image, store: { store }, preferences: preferences,
-                     access: { .unresolved }, onLimit: { limits += 1 })
-      #expect(insertion.failed && insertion.selection == nil && insertion.verificationID == nil)
-      insertion.save(draft, trigger: .verified(id), image: image, store: { store }, preferences: preferences,
-                     access: { .premium }, onLimit: { limits += 1 })
-      #expect(try store.stickers().count == 6)
-      #expect(limits == 0)
-    }
-  }
-
-  @Test func retryCanSupersedeStalledRefreshAndConfirmFree() async {
-    var entitlement = StoreKitManager.EntitlementRead()
-    let stalled = entitlement.begin(at: .now - .seconds(10))
-    let result = await StickerAccess.wait(current: {
-      .resolve(lifetime: false, subscriptionEnd: nil, trialEnd: nil, entitlement: entitlement)
-    }, connected: { true }, started: { entitlement.started }, refresh: {
-      let next = entitlement.begin()
-      #expect(entitlement.finish(next, purchased: false, complete: true, graceEnd: nil) == true)
-    })
-    #expect(result == .free)
-    #expect(entitlement.finish(stalled, purchased: true, complete: true, graceEnd: .distantFuture) == false)
-    #expect(StickerAccess.resolve(lifetime: false, subscriptionEnd: .distantFuture, trialEnd: nil,
-                                  entitlement: entitlement) == .free)
   }
 }

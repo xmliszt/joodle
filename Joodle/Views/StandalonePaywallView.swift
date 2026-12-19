@@ -86,8 +86,7 @@ struct StandalonePaywallView: View {
             // (via the grace period), and seeing their own trial status is the whole point.
             switch context {
             case .expired, .trialEnded:
-                let premium = verifiedFree ? subscriptionManager.stickerAccess == .premium : subscriptionManager.hasPremiumAccess
-                if premium {
+                if !verifiedFree, subscriptionManager.hasPremiumAccess {
                     dismiss()
                     return
                 }
