@@ -5,6 +5,7 @@
 //  Created by Li Yuxuan on 10/8/25.
 //
 
+import StoreKit
 import SwiftData
 import SwiftUI
 
@@ -17,6 +18,9 @@ struct ContentView: View {
   @Environment(\.layoutContext) private var layoutContext
   @Environment(\.layoutSpec) private var layoutSpec
 
+  @Environment(\.requestReview) private var requestReview
+  @State private var review = CalendarReview(manager: .shared)
+
   @Query private var entries: [DayEntry]
   @StateObject private var subscriptionManager = SubscriptionManager.shared
 
@@ -24,6 +28,7 @@ struct ContentView: View {
   @StateObject private var dataProvider = AppDataProvider()
 
   @Binding var selectedDateFromWidget: Date?
+  var rootModalPresented = false
 
   /// The auto-trace button is a Pro feature the user opts into: it shows only
   /// when the setting is on and the user has premium access.
@@ -190,7 +195,7 @@ struct ContentView: View {
           moveSourceDateString: isMovingDrawing ? moveSourceDateString : nil
         )
       }
-      .initialGridPosition(for: dataProvider.selectedYear)
+      .initialGridPosition(for: dataProvider.selectedYear, review: review)
       .onChange(of: DayEntry.duplicatesToMerge(
         selectedDayEntries, editing: showDrawingCanvas || isNoteEditing || showNotePromptPopup
       ), initial: true) { _, matches in
@@ -395,6 +400,11 @@ struct ContentView: View {
     }
   }
 
+  private var reviewBlocked: Bool {
+    rootModalPresented || navigateToSettings || showingShareSheet || isNoteEditing || isMovingDrawing
+      || showTrialClaimSheet || showPostTrialSheet || subscriptionManager.subscriptionJustExpired
+  }
+
   var body: some View {
     ZStack {
       GeometryReader { geometry in
@@ -577,7 +587,10 @@ struct ContentView: View {
                 performDrawingCanvasDismiss()
               },
               isShowing: showDrawingCanvas,
-              saveDismissTrigger: $canvasSaveDismissTrigger
+              saveDismissTrigger: $canvasSaveDismissTrigger,
+              onDoodleSaved: {
+                if showDrawingCanvas && !reviewBlocked { review.doodleSaved() }
+              }
             )
             .environmentObject(cameraContext)
           },
@@ -929,6 +942,17 @@ struct ContentView: View {
     .onPreferenceChange(SplitEntryPanelFramePreferenceKey.self) { frame in
       entryPanelFrame = frame
     }
+    .background(CalendarReview.Observer(review: review))
+    .onReceive(NotificationCenter.default.publisher(for: UIWindow.didResignKeyNotification)) {
+      review.lostFocus($0)
+    }
+    .onDisappear { review.cancel() }
+    .onChange(of: dataProvider.selectedDateItem) { review.cancel() }
+    .onChange(of: dataProvider.selectedYear) { review.cancel() }
+    .onChange(of: reviewBlocked) { if reviewBlocked { review.cancel() } }
+    .onChange(of: showNotePromptPopup) {
+      review.noteChanged(presented: showNotePromptPopup, request: requestReview)
+    }
     .postHogScreenView("Home")
     .alert("Subscription Ended", isPresented: $subscriptionManager.subscriptionJustExpired) {
       Button("OK") {
@@ -939,13 +963,6 @@ struct ContentView: View {
     }
     .sheet(isPresented: $showPostTrialSheet, onDismiss: {
       LaunchModalCoordinator.shared.release(.postTrial)
-      // Ask for the App Store review right after the trial-ended sheet goes
-      // away — the user just lived a week with full Pro, so perceived value
-      // peaks here. Never for the never-claimed path, and never stacked on
-      // top of the sheet itself.
-      if !postTrialOfferExpired {
-        ReviewRequestManager.shared.requestReviewAfterTrialEnded()
-      }
     }) {
       StandalonePaywallView(
         source: postTrialOfferExpired ? "trial_offer_expired" : "trial_ended",
@@ -1014,6 +1031,7 @@ struct ContentView: View {
       }
     }
     .onChange(of: scenePhase) { _, newPhase in
+      if newPhase != .active { review.cancel() }
       switch newPhase {
       case .background:
         // Avoid extra fetch/write contention if CloudKit is actively syncing while backgrounding.
@@ -1035,12 +1053,16 @@ struct ContentView: View {
       // The 7th-doodle moment: the canvas just closed, possibly having saved
       // the doodle that used up the free allowance. Give the collapse
       // animation room, then offer the trial claim.
-      guard !isShowing else { return }
+      guard !isShowing else { return review.cancel() }
       DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
         maybeAutoPresentClaimOffer()
+        if !reviewBlocked && !showDrawingCanvas {
+          review.calendarReady(request: requestReview)
+        }
       }
     }
     .onChange(of: selectedDateFromWidget) { _, newDate in
+      review.cancel()
       // Handle deep link from widget
       guard let date = newDate, let scrollProxy = scrollProxy else { return }
       guard !isMovingDrawing else { return }
@@ -1508,9 +1530,10 @@ struct ContentView: View {
 }
 
 private extension View {
-  @ViewBuilder func initialGridPosition(for year: Int) -> some View {
+  @ViewBuilder func initialGridPosition(for year: Int, review: CalendarReview) -> some View {
     if #available(iOS 18, *) {
       defaultScrollAnchor(CalendarGridHelper.initialScrollAnchor(for: year), for: .initialOffset)
+        .onScrollPhaseChange(review.gridPhaseChanged)
     } else {
       self
     }

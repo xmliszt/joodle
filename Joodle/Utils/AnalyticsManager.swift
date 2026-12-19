@@ -35,6 +35,8 @@ final class AnalyticsManager {
         case onboardingDrawingCreated = "onboarding_drawing_created"
 
         // Navigation & UI
+        case reviewEligible = "review_eligible"
+        case reviewRequested = "review_requested"
         case calendarYearNavigated = "calendar_year_navigated"
 
         // Subscription

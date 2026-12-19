@@ -387,6 +387,7 @@ struct PaywallContentView: View {
         Text(String(localized: "\(error)\n\nIf this issue persists, please contact the developer."))
       }
     }
+    .modifier(CommerceReviewSuppression())
     .onAppear {
       handleOnAppear()
     }
@@ -410,12 +411,10 @@ struct PaywallContentView: View {
       }
     }
     .offerCodeRedemption(isPresented: $showRedeemCode) { [redemptionID] result in
-      Task {
-        await actions.redeem(result, request: redemptionID, configuration: configuration,
-                             active: storeManager.hasActiveSubscription) { [storeManager, subscriptionManager] in
-          await storeManager.updatePurchasedProducts()
-          await subscriptionManager.updateSubscriptionStatus()
-        }
+      actions.redeem(result, request: redemptionID, configuration: configuration,
+                     active: storeManager.hasActiveSubscription) { [storeManager, subscriptionManager] in
+        await storeManager.updatePurchasedProducts()
+        await subscriptionManager.updateSubscriptionStatus()
       }
     }
     // The paywall commits to a dark, premium look on every surface it appears
@@ -800,7 +799,7 @@ struct PaywallContentView: View {
           ProgressView("Syncing...")
         } else {
           Button("Retry") {
-            Task { await actions.retry(configuration) }
+            ReviewRequestManager.shared.startStoreOperation { await actions.retry(configuration) }
           }
           .buttonStyle(.borderedProminent)
           .controlSize(.large)
@@ -937,7 +936,7 @@ struct PaywallContentView: View {
     HStack(spacing: 0) {
       // Restore Purchases
       Button {
-        Task {
+        ReviewRequestManager.shared.startStoreOperation {
           await actions.restore(configuration, active: storeManager.hasActiveSubscription) { verify in
             await storeManager.restorePurchases(paywallSource: configuration.paywallSource, verify: verify)
           }
@@ -998,7 +997,7 @@ struct PaywallContentView: View {
   }
 
   private func handlePurchase(_ product: Product, request: UUID? = nil) {
-    Task {
+    ReviewRequestManager.shared.startStoreOperation {
       await actions.purchase(configuration, request: request, productID: product.id,
                              selection: { stickerSelection }, active: storeManager.hasActiveSubscription, celebrate: {
         Haptic.play(with: .medium)

@@ -40,6 +40,7 @@ struct DrawingCanvasView: View {
   /// The canvas runs its saving-state flow, persists, then calls `onDismiss`
   /// to drive the collapse. Reset to false by the canvas once the flow starts.
   var saveDismissTrigger: Binding<Bool> = .constant(false)
+  var onDoodleSaved: (() -> Void)?
 
   /// Optional mock store for tutorial mode - when provided, uses mock data instead of real database
   var mockStore: MockDataStore?
@@ -1376,7 +1377,7 @@ struct DrawingCanvasView: View {
       } else {
         // Persist drawing data now (masked by the saving state); hold the
         // thumbnail write until after the collapse so it can't stutter it.
-        saveDrawingToStore(thumbnailSaveDelay: 0.5)
+        saveDrawingToStore(thumbnailSaveDelay: 0.5, onSaved: onDoodleSaved)
       }
 
       // Collapse now — the note prompt sees the freshly-saved drawing data,
@@ -1461,7 +1462,8 @@ struct DrawingCanvasView: View {
   private func saveDrawingToStore(
     generateThumbnails: Bool = true,
     scheduleWidgetSync: Bool = true,
-    thumbnailSaveDelay: TimeInterval = 0
+    thumbnailSaveDelay: TimeInterval = 0,
+    onSaved: (() -> Void)? = nil
   ) {
     guard drawingStateLoaded, var slot = drawingSlot else { return }
     if paths != savedPaths {
@@ -1471,7 +1473,9 @@ struct DrawingCanvasView: View {
           return PathData(points: path.extractPoints(), isDot: isDot)
         }
         let bytes = pathsData.isEmpty ? nil : try JSONEncoder().encode(pathsData)
-        guard let saved = try slot.save(bytes, in: modelContext) else { return }
+        guard let saved = try Self.persistDrawing(review: .shared, onSaved: onSaved, write: {
+          try slot.save(bytes, in: modelContext)
+        }) else { return }
         slot = saved
         drawingSlot = saved
         savedPaths = paths
@@ -1502,6 +1506,17 @@ struct DrawingCanvasView: View {
         NSLog("Failed to save thumbnails: %@", error.localizedDescription)
       }
     }
+  }
+
+  static func persistDrawing(
+    review: ReviewRequestManager, onSaved: (() -> Void)?, write: () throws -> DayEntry.DrawingSlot?
+  ) rethrows -> DayEntry.DrawingSlot? {
+    let saved = try write()
+    if saved?.data?.isEmpty == false {
+      review.recordActivityDay()
+      onSaved?()
+    }
+    return saved
   }
 
   private func beginBackgroundSaveTaskIfNeeded() {

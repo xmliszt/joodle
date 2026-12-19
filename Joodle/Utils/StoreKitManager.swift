@@ -215,6 +215,8 @@ class StoreKitManager: NSObject, ObservableObject {
 
         guard stickerRequest?() != false else { throw CancellationError() }
         do {
+            ReviewRequestManager.shared.storeOperationStarted()
+            defer { ReviewRequestManager.shared.storeOperationEnded() }
             let result = try await product.purchase()
 
             switch result {
@@ -288,6 +290,13 @@ class StoreKitManager: NSObject, ObservableObject {
         return transaction
     }
 
+    func refreshAfterRedemption() {
+        ReviewRequestManager.shared.startStoreOperation {
+            await self.updatePurchasedProducts()
+            await SubscriptionManager.shared.updateSubscriptionStatus()
+        }
+    }
+
     // MARK: - Restore Purchase
 
     typealias RestoreVerification = @MainActor () async throws -> String?
@@ -300,6 +309,8 @@ class StoreKitManager: NSObject, ObservableObject {
 
         defer { isLoading = false }
 
+        ReviewRequestManager.shared.storeOperationStarted()
+        defer { ReviewRequestManager.shared.storeOperationEnded() }
         let result = await Self.restoreResult(
             verify: verify,
             sync: { try await AppStore.sync() },
@@ -532,15 +543,11 @@ class StoreKitManager: NSObject, ObservableObject {
                 do {
                     // Only process verified transactions
                     let transaction = try self.checkVerified(verificationResult)
-
-                    // Update our purchased products state
-                    await self.updatePurchasedProducts()
-
-                    // Notify SubscriptionManager to sync state and update widget
-                    await SubscriptionManager.shared.refreshSubscriptionFromStoreKit()
-
-                    // Finish the transaction only after successful processing
-                    await transaction.finish()
+                    await Self.processUpdate(reason: transaction.reason, review: .shared) {
+                        await self.updatePurchasedProducts()
+                        await SubscriptionManager.shared.refreshSubscriptionFromStoreKit()
+                        await transaction.finish()
+                    }
 
                     debugPrint("✅ Transaction update processed: \(transaction.productID)")
                 } catch {
@@ -549,6 +556,16 @@ class StoreKitManager: NSObject, ObservableObject {
                     debugPrint("❌ Transaction verification failed: \(error)")
                 }
             }
+        }
+    }
+
+    static func processUpdate(
+        reason: Transaction.Reason, review: ReviewRequestManager, process: () async -> Void
+    ) async {
+        if reason == .purchase {
+            await review.withStoreOperation(process)
+        } else {
+            await process()
         }
     }
 
@@ -651,6 +668,7 @@ extension StoreKitManager: SKPaymentTransactionObserver {
     /// Return true to continue the purchase immediately
     /// Return false to defer the purchase to a later time
     nonisolated func paymentQueue(_ queue: SKPaymentQueue, shouldAddStorePayment payment: SKPayment, for product: SKProduct) -> Bool {
+        Task { @MainActor in ReviewRequestManager.shared.suppressForSession() }
         // Return true to allow the purchase to proceed immediately
         // The transaction will be processed through StoreKit 2's Transaction.updates
         //

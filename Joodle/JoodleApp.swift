@@ -196,6 +196,7 @@ final class ModelContainerManager {
 
 @main
 struct JoodleApp: App {
+  @Environment(\.scenePhase) private var appPhase
   @UIApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
   @AppStorage("hasCompletedOnboarding") private var hasCompletedOnboarding = false
   @State private var colorScheme: ColorScheme? = UserPreferences.shared.preferredColorScheme
@@ -219,6 +220,7 @@ struct JoodleApp: App {
   init() {
     // Initialize app environment detection (TestFlight vs App Store)
     AppEnvironment.initialize()
+    _ = ReviewRequestManager.shared
 
     // Resolve appLocale from UserPreferences (system language sync already
     // happened inside UserPreferences.init() when .shared was first accessed).
@@ -535,7 +537,11 @@ struct JoodleApp: App {
           // the stack proposes the full size back with no clipping.
           GeometryReader { navProxy in
           NavigationStack {
-            ContentView(selectedDateFromWidget: $selectedDateFromWidget)
+            ContentView(
+              selectedDateFromWidget: $selectedDateFromWidget,
+              rootModalPresented: changelogEntry != nil || showPendingRestartAlert
+                || showPaywallFromWidget || showLimitedTimeOffer || remoteAlertService.currentAlert != nil
+            )
               .frame(width: navProxy.size.width, height: navProxy.size.height)
               .environment(\.userPreferences, UserPreferences.shared)
               .environment(\.cloudSyncManager, CloudSyncManager.shared)
@@ -687,6 +693,9 @@ struct JoodleApp: App {
       }
     }
     .modelContainer(modelContainer)
+    .onChange(of: appPhase) {
+      if appPhase == .background { ReviewRequestManager.shared.appEnteredBackground() }
+    }
   }
 
   private func setupColorSchemeObserver() {

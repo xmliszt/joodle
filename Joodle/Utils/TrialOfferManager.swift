@@ -93,7 +93,7 @@ enum FunnelDebugScenario: String, CaseIterable, Identifiable {
     case .trialEndingSoon:
       return "Trial expires in ~2 minutes — keep the app open to watch Pro switch off live, or relaunch after it lapses for the post-trial sheet."
     case .trialEnded:
-      return "Trial is over. Relaunch to see the trial-ended sheet, the 50%-off window, and the review prompt after dismissing the sheet."
+      return "Trial is over. Relaunch to see the trial-ended sheet and the 50%-off window."
     case .legacyWinback:
       return "Legacy cohort (30-doodle limit), auto-trial expired a month ago. Relaunch to auto-present the winback claim paywall."
     case .legacyMidTrial:
@@ -451,23 +451,14 @@ final class TrialOfferManager: ObservableObject {
     print("🔄 [Funnel] Trial offer state reset")
   }
 
-  /// Applies a canonical funnel state for the Developer console: wipes all
-  /// trial/claim/review state first, then layers exactly what the scenario
-  /// needs. Runtime-gated (not #if DEBUG) so TestFlight builds can run
-  /// reviewer flows, mirroring GracePeriodManager.resetGracePeriod().
-  ///
-  /// Launch-time sheets (claim auto-present, post-trial sheet) fire on the
-  /// next cold launch — the console's footer tells the tester to relaunch.
   func applyDebugScenario(_ scenario: FunnelDebugScenario, currentDoodleCount: Int) {
     guard AppEnvironment.isActuallyNonProduction else { return }
     let defaults = UserDefaults.standard
     let grace = GracePeriodManager.shared
     let day: TimeInterval = 24 * 60 * 60
 
-    // Clean slate: trial dates, claim window, one-shots, review flags.
     grace.resetGracePeriod()
     resetFunnelState()
-    ReviewRequestManager.shared.resetForTesting()
     defaults.set(true, forKey: "hasCompletedOnboarding")
 
     switch scenario {
