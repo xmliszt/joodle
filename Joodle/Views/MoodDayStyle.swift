@@ -9,7 +9,7 @@ import SwiftUI
 struct MoodDayStyle: Equatable {
   let mood: Mood?
   let isFuture: Bool
-  /// If `true`, the day gets an underline unless it is outlined.
+  /// If `true`, a line marks the day unless it is selected.
   let isToday: Bool
 
   init(date: CalendarDate, today: CalendarDate, moodsByDate: [String: Mood]) {

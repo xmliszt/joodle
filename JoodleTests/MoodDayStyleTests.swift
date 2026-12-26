@@ -36,7 +36,7 @@ struct MoodDayStyleTests {
     #expect(style(on: tomorrow, moodsByDate: [tomorrow.dateString: .good]) == style(on: tomorrow))
   }
 
-  @Test func onlyTodayIsUnderlined() {
+  @Test func onlyTodayIsMarkedAsToday() {
     #expect([yesterday, today, tomorrow].map { style(on: $0).isToday } == [false, true, false])
   }
 
@@ -68,109 +68,96 @@ struct MoodDayStyleTests {
 
   private func cell(
     mood: Mood? = nil, moodView: Bool = false, dotStyle: DotStyle = .past, isSelected: Bool = false,
-    isInMoveMode: Bool = false, outlineSide: CGFloat = 55, scale: CGFloat = 1, entry: DayEntry? = nil
+    isInMoveMode: Bool = false, daySide: CGFloat = 55, scale: CGFloat = 1, entry: DayEntry? = nil
   ) -> YearGridDotCell {
     let date = dotStyle == .present ? today : yesterday
     return YearGridDotCell(
       dotStyle: dotStyle, hasEntry: false, hasDrawing: entry != nil, entry: entry, entryID: nil,
       isHighlighted: false, isSelected: isSelected, scale: scale, hasAnimated: true, animationDelay: 0,
       isInMoveMode: isInMoveMode, isAvailableForMove: false, isSourceDate: false, month: 3,
-      outlineSide: outlineSide,
+      daySide: daySide,
       moodStyle: moodView ? style(on: date, moodsByDate: mood.map { [date.dateString: $0] } ?? [:]) : nil)
   }
 
-  /// Return whether the day's outline and underline are drawn, and its dot's color.
-  @MainActor private func marks(
-    of cell: YearGridDotCell
-  ) async throws -> (outline: Bool, underline: Bool, dot: [UInt8]) {
-    let image = try await snapshot(of: cell.frame(width: 100, height: 100), size: CGSize(width: 100, height: 100))
-    func isDrawn(_ x: Int, _ y: Int) throws -> Bool { try image.pixel(atX: x, y: y)[0] < 128 }
-    let bottom = 50 + Int(cell.outlineSide / 2) - 1
-    return (try isDrawn(50, 50 - Int(cell.outlineSide / 2)), try isDrawn(50, bottom), try image.pixel(atX: 50, y: 50))
+  @MainActor private func image(of cell: YearGridDotCell) async throws -> CGImage {
+    try await snapshot(of: cell.frame(width: 100, height: 100), size: CGSize(width: 100, height: 100))
   }
 
   @MainActor @Test(arguments: [false, true])
-  func theSelectedDayGetsAnOutlineAndKeepsItsColor(moodView: Bool) async throws {
-    let plain = try await marks(of: cell(mood: .good, moodView: moodView))
-    let selected = try await marks(of: cell(mood: .good, moodView: moodView, isSelected: true))
-    #expect(!plain.outline)
-    #expect(selected.outline)
-    #expect(selected.dot == plain.dot)
+  func aSelectedDotKeepsItsColor(moodView: Bool) async throws {
+    let plain = try await image(of: cell(mood: .good, moodView: moodView)).pixel(atX: 50, y: 50)
+    let selected = try await image(of: cell(mood: .good, moodView: moodView, isSelected: true)).pixel(atX: 50, y: 50)
+    #expect(selected == plain)
   }
 
-  @MainActor @Test func aDayUnderAMovedDoodleGetsTheAccentAndNoOutline() async throws {
-    let moving = try await marks(of: cell(isSelected: true, isInMoveMode: true))
-    #expect(!moving.outline)
-    #expect(try await moving.dot != marks(of: cell()).dot)
+  @MainActor @Test func aDotUnderAMovedDoodleTakesTheAccent() async throws {
+    let target = try await image(of: cell(isSelected: true, isInMoveMode: true)).pixel(atX: 50, y: 50)
+    #expect(try await target != image(of: cell(isInMoveMode: true)).pixel(atX: 50, y: 50))
   }
 
-  @MainActor @Test func onlyMoodViewUnderlinesToday() async throws {
-    #expect(try await marks(of: cell(moodView: true, dotStyle: .present)).underline)
-    #expect(try await !marks(of: cell(dotStyle: .present)).underline)
+  @MainActor @Test func onlyMoodViewDrawsTodaysLineAndNotWhileTodayIsSelected() async throws {
+    func hasLine(_ cell: YearGridDotCell) async throws -> Bool {
+      try await image(of: cell).pixel(atX: 50, y: 50 + Int(cell.daySide / 2) - 1)[0] < 128
+    }
+    #expect(try await hasLine(cell(moodView: true, dotStyle: .present)))
+    #expect(try await !hasLine(cell(dotStyle: .present)))
+    #expect(try await !hasLine(cell(moodView: true, dotStyle: .present, isSelected: true)))
   }
 
-  /// Return the color of a day's doodle, a band across its whole width, and where the ink to its left begins.
-  @MainActor private func doodleBand(
-    isSelected: Bool = false, isInMoveMode: Bool = false
-  ) async throws -> (color: [UInt8], left: Int) {
+  /// Return the color of a day's doodle, a band across its middle.
+  @MainActor private func doodleColor(isSelected: Bool = false, isInMoveMode: Bool = false) async throws -> [UInt8] {
     let band = stride(from: -30.0, through: 30, by: 3).map {
       PathData(points: [CGPoint(x: 0, y: CANVAS_SIZE / 2 + $0), CGPoint(x: CANVAS_SIZE, y: CANVAS_SIZE / 2 + $0)])
     }
     let entry = DayEntry(body: "", createdAt: Date(), drawingData: try JSONEncoder().encode(band))
-    let cell = cell(isSelected: isSelected, isInMoveMode: isInMoveMode, entry: entry)
-    let image = try await snapshot(of: cell.frame(width: 100, height: 100), size: CGSize(width: 100, height: 100))
-    let outline = isSelected && !isInMoveMode ? Int(cell.outlineSide / 2) - 3 : 50
-    let left = try #require(try (50 - outline..<50).first { try image.pixel(atX: $0, y: 50).prefix(3).contains { channel in channel < 200 } })
-    return (try image.pixel(atX: 50, y: 50), left)
+    return try await image(of: cell(isSelected: isSelected, isInMoveMode: isInMoveMode, entry: entry)).pixel(atX: 50, y: 50)
   }
 
-  @MainActor @Test func aSelectedDoodleKeepsItsColorAndShrinksInsideTheOutline() async throws {
-    let plain = try await doodleBand()
-    let selected = try await doodleBand(isSelected: true)
-    #expect(selected.color == plain.color)
-    #expect(selected.left > plain.left)
+  /// Return whether two doodles have the same color. Seams between a doodle's lines shift it by up to 9 levels,
+  /// depending on the screen's pixel density.
+  private func isSameColor(_ a: [UInt8], _ b: [UInt8]) -> Bool {
+    zip(a, b).allSatisfy { abs(Int($0) - Int($1)) <= 16 }
+  }
+
+  @MainActor @Test func aSelectedDoodleKeepsItsColor() async throws {
+    #expect(try await isSameColor(doodleColor(isSelected: true), doodleColor()))
   }
 
   @MainActor @Test func aDoodleUnderAMovedDoodleTakesTheAccent() async throws {
-    #expect(try await doodleBand(isSelected: true, isInMoveMode: true).color != doodleBand().color)
-  }
-
-  @MainActor @Test func theOutlineGrowsWithTheDoodleUnderTheFinger() async throws {
-    let entry = DayEntry(body: "", createdAt: Date(), drawingData: Data())
-    let cell = cell(isSelected: true, outlineSide: 40, scale: 2, entry: entry)
-    let image = try await snapshot(of: cell.frame(width: 100, height: 100), size: CGSize(width: 100, height: 100))
-    #expect(try image.pixel(atX: 10, y: 50)[0] < 128)
+    let target = try await doodleColor(isSelected: true, isInMoveMode: true)
+    #expect(try await !isSameColor(target, doodleColor(isInMoveMode: true)))
   }
 
   @MainActor @Test(arguments: [375, 440] as [CGFloat])
-  func theOutlineClearsItsDoodleAndTheDaysAround(screenWidth: CGFloat) {
+  func todaysLineClearsItsDoodleAndTheDayBelow(screenWidth: CGFloat) {
     let spacing = CalendarGridHelper.calculateSpacing(
       containerWidth: screenWidth, horizontalPadding: 40, columns: CalendarGridHelper.columns)
-    let side = CalendarGridHelper.outlineSide(spacing: spacing)
-    let reachOfNextDoodle = CalendarGridHelper.dotSize + spacing - CalendarGridHelper.drawingSize / 2
-    #expect(side / 2 < reachOfNextDoodle)
-    #expect(side <= CalendarGridHelper.drawingSize + CalendarGridHelper.outlinePadding)
+    let side = CalendarGridHelper.daySide(spacing: spacing)
+    #expect(side / 2 < CalendarGridHelper.dotSize + spacing - CalendarGridHelper.drawingSize / 2)
+    #expect(side <= CalendarGridHelper.drawingSize + CalendarGridHelper.dayPadding)
 
-    let doodle = cell(isSelected: true, outlineSide: side).doodleSide
-    let curveCenter = side / 2 - DayMarks.cornerRadius
-    let corner = max(doodle / 2 - curveCenter, 0) * 2.squareRoot()
-    #expect(corner < DayMarks.cornerRadius - DayMarks.lineWidth, "The doodle's corner stays inside the round corner")
-    #expect(doodle / 2 < side / 2 - DayMarks.lineWidth)
-
-    let today = cell(moodView: true, dotStyle: .present, outlineSide: side).doodleSide
-    #expect(today / 2 < side / 2 - DayMarks.lineWidth, "Today's doodle stays above the underline")
+    let today = cell(moodView: true, dotStyle: .present, daySide: side).doodleSide
+    #expect(today / 2 < side / 2 - TodayLine.height)
     #expect(today <= CalendarGridHelper.drawingSize)
   }
 
-  @MainActor @Test func aSelectedDoodleStaysReadableInANarrowGrid() {
-    #expect(cell(isSelected: true, outlineSide: CalendarGridHelper.outlineSide(spacing: 20)).doodleSide > 24)
+  @MainActor @Test func aLensHalfwayThroughItsFadeHasItsFullSizeWithReducedMotion() async throws {
+    let lens = Color.white.frame(width: LensGlass.pictureSide, height: LensGlass.pictureSide)
+      .modifier(LensGlass(rise: 0.5, bends: true, reduceMotion: true, offset: .zero))
+    let image = try await snapshot(of: lens.frame(width: 200, height: 200), size: CGSize(width: 200, height: 200))
+    #expect(try image.pixel(atX: 100 - Int(LensGlass.side / 2), y: 100)[0] < 200)
   }
 
-  @MainActor @Test func aCalendarCellRedrawsWhenOnlyTheMoodOrTheOutlineSizeChanges() {
+  @MainActor @Test func todaysDoodleStaysReadableInANarrowGrid() {
+    let side = CalendarGridHelper.daySide(spacing: 20)
+    #expect(cell(moodView: true, dotStyle: .present, daySide: side).doodleSide > 24)
+  }
+
+  @MainActor @Test func aCalendarCellRedrawsWhenOnlyTheMoodOrTheDaySizeChanges() {
     let good = cell(mood: .good, moodView: true)
     #expect(good == cell(mood: .good, moodView: true))
     #expect(good != cell(mood: .low, moodView: true))
     #expect(good != cell(moodView: true))
-    #expect(good != cell(mood: .good, moodView: true, outlineSide: 40))
+    #expect(good != cell(mood: .good, moodView: true, daySide: 40))
   }
 }

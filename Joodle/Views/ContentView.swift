@@ -183,7 +183,7 @@ struct ContentView: View {
       ScrollView(showsIndicators: false) {
         // Add spacer at top to account for header overlay
         Spacer()
-          .frame(height: headerHeight)
+          .frame(height: headerHeight + layoutSpec.gridTopPadding)
           .id("topSpacer")
 
         JoodleGridInteractionView(

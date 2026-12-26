@@ -84,86 +84,82 @@ struct YearGridView: View {
     // Adjust highlighted index to account for leading offset (computed once)
     let adjustedHighlightedIndex = highlightedIndex.map { $0 + leadingOffset }
 
-    let outlineSide = CalendarGridHelper.outlineSide(spacing: dotsSpacing)
+    // While a doodle is moved, the accent color marks the day instead.
+    let lensIndex = isInMoveMode ? nil : items.firstIndex { $0.id == selectedItemId }.map { $0 + leadingOffset }
+
+    let daySide = CalendarGridHelper.daySide(spacing: dotsSpacing)
+
+    /// Draw the day at a place in the grid, or nothing where the year has none.
+    @ViewBuilder func cell(at virtualIndex: Int, _ moodsByDate: [String: Mood]?) -> some View {
+      if items.indices.contains(virtualIndex - leadingOffset) {
+        let item = items[virtualIndex - leadingOffset]
+        // Pre-compute all cell state to pass to equatable cell view
+        let calendarDate = CalendarDate.from(item.date)
+        let dateString = calendarDate.dateString
+        let dotStyle = getDotStyle(for: item.date, todayStart: today)
+        let entry = entriesByDateKey[dateString]
+        let hasEntry = entry?.body.isEmpty == false
+        let hasDrawing = entry?.drawingData?.isEmpty == false
+        let isHighlighted = highlightedItemId == item.id
+        let isSelected = selectedItemId == item.id
+        let scale = calculateScale(
+          currentIndex: virtualIndex,
+          highlightedIndex: adjustedHighlightedIndex,
+          dotsPerRow: columns,
+          isEmpty: entry == nil
+        )
+        let hashValue = item.id.hashValue.magnitude
+        let animationDelay = Double(hashValue % 500) / 1000.0
+        let isSourceDate = isInMoveMode && moveSourceDateString == dateString
+        let isAvailableForMove = isInMoveMode && !isSourceDate && (entry?.canAddDoodle ?? true)
+        let month = calendarDate.month
+        let moodStyle = moodsByDate.map {
+          MoodDayStyle(date: calendarDate, today: todayDate, moodsByDate: $0)
+        }
+
+        YearGridDotCell(
+          dotStyle: dotStyle,
+          hasEntry: hasEntry,
+          hasDrawing: hasDrawing,
+          entry: entry,
+          entryID: entry.map(ObjectIdentifier.init),
+          isHighlighted: isHighlighted,
+          isSelected: isSelected,
+          scale: scale,
+          hasAnimated: hasAnimated,
+          animationDelay: animationDelay,
+          isInMoveMode: isInMoveMode,
+          isAvailableForMove: isAvailableForMove,
+          isSourceDate: isSourceDate,
+          month: month,
+          daySide: daySide,
+          moodStyle: moodStyle
+        )
+        .equatable()
+        .id(item.id)
+      } else {
+        Color.clear
+          .frame(width: CalendarGridHelper.dotSize, height: CalendarGridHelper.dotSize)
+      }
+    }
 
     // Split into rows accounting for leading empty slots
     let rows: [(virtualStart: Int, count: Int)] = stride(from: 0, to: totalVirtualItems, by: columns).map { rowStart in
       (rowStart, min(columns, totalVirtualItems - rowStart))
     }
 
-    VStack(spacing: dotsSpacing) {
+    return VStack(spacing: dotsSpacing) {
       ForEach(Array(rows.enumerated()), id: \.offset) { rowIndex, rowInfo in
         // Coloring every row at once takes longer than a frame.
         YearGridRow(spacing: dotsSpacing, calendarMoods: calendarMoods, delayFrames: rowIndex % 3) { moodsByDate in
           ForEach(0..<rowInfo.count, id: \.self) { colIndex in
-            let virtualIndex = rowInfo.virtualStart + colIndex
-            let isEmptySlot = virtualIndex < leadingOffset
-            let itemIndex = isEmptySlot ? 0 : virtualIndex - leadingOffset
-            let item: DateItem? = isEmptySlot ? nil : items[itemIndex]
-
-            if let item = item {
-              // Pre-compute all cell state to pass to equatable cell view
-              let calendarDate = CalendarDate.from(item.date)
-              let dateString = calendarDate.dateString
-              let dotStyle = getDotStyle(for: item.date, todayStart: today)
-              let entry = entriesByDateKey[dateString]
-              let hasEntry = entry?.body.isEmpty == false
-              let hasDrawing = entry?.drawingData?.isEmpty == false
-              let isHighlighted = highlightedItemId == item.id
-              let isSelected = selectedItemId == item.id
-              let scale = calculateScale(
-                currentIndex: virtualIndex,
-                highlightedIndex: adjustedHighlightedIndex,
-                dotsPerRow: columns,
-                isEmpty: entry == nil
-              )
-              let hashValue = item.id.hashValue.magnitude
-              let animationDelay = Double(hashValue % 500) / 1000.0
-              let isSourceDate = isInMoveMode && moveSourceDateString == dateString
-              let isAvailableForMove = isInMoveMode && !isSourceDate && (entry?.canAddDoodle ?? true)
-              let month = calendarDate.month
-              let moodStyle = moodsByDate.map {
-                MoodDayStyle(date: calendarDate, today: todayDate, moodsByDate: $0)
-              }
-
-              YearGridDotCell(
-                dotStyle: dotStyle,
-                hasEntry: hasEntry,
-                hasDrawing: hasDrawing,
-                entry: entry,
-                entryID: entry.map(ObjectIdentifier.init),
-                isHighlighted: isHighlighted,
-                isSelected: isSelected,
-                scale: scale,
-                hasAnimated: hasAnimated,
-                animationDelay: animationDelay,
-                isInMoveMode: isInMoveMode,
-                isAvailableForMove: isAvailableForMove,
-                isSourceDate: isSourceDate,
-                month: month,
-                outlineSide: outlineSide,
-                moodStyle: moodStyle
-              )
-              .equatable()
-              .id(item.id)
-            } else {
-              // Empty slot - render invisible spacer
-              Color.clear
-                .frame(width: CalendarGridHelper.dotSize, height: CalendarGridHelper.dotSize)
-            }
+            cell(at: rowInfo.virtualStart + colIndex, moodsByDate)
           }
         }
         .id(rowIndex)
       }
     }
-    .padding(
-      .init(
-        top: 0, leading: horizontalPadding,
-        bottom: horizontalPadding,
-        trailing: horizontalPadding)
-    )
-    .frame(maxWidth: .infinity, alignment: .top)
-    .overlay(alignment: .top) {
+    .overlay(alignment: .topLeading) {
       let labels = weekdayLabels
       HStack(alignment: .center, spacing: dotsSpacing) {
         ForEach(0..<columns, id: \.self) { index in
@@ -177,10 +173,37 @@ struct YearGridView: View {
             }
         }
       }
-      .frame(maxWidth: .infinity, alignment: .leading)
-      .padding(.leading, horizontalPadding)
       .offset(y: -(dotsSpacing + 10))
     }
+    // Above the whole grid, so that a lens that settles back stays above the days around it too.
+    .overlay(alignment: .topLeading) {
+      MoodViewReader(calendarMoods: calendarMoods, delayFrames: 0) { moodsByDate in
+        ZStack {
+          if let lensIndex {
+            let pitch = CalendarGridHelper.dotSize + dotsSpacing
+            let (lensRow, lensColumn) = lensIndex.quotientAndRemainder(dividingBy: columns)
+            DayLens(
+              pitch: pitch, offset: CGSize(width: CGFloat(lensColumn) * pitch, height: CGFloat(lensRow) * pitch)
+            ) { column, row in
+              if (0..<columns).contains(lensColumn + column) {
+                cell(at: lensIndex + row * columns + column, moodsByDate)
+              }
+            }
+            // Not the bare number, which is the id of a week to scroll to.
+            .id("lens \(lensIndex)")
+          }
+        }
+        .animation(.springFkingSatifying, value: lensIndex)
+      }
+    }
+    .padding(
+      .init(
+        top: 0, leading: horizontalPadding,
+        // Keeps the last row's lens clear of the panel's round corners.
+        bottom: max(horizontalPadding, LensGlass.side / 2 + 24),
+        trailing: horizontalPadding)
+    )
+    .frame(maxWidth: .infinity, alignment: .top)
     .onAppear {
       // Trigger initial animation
       DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
@@ -289,7 +312,8 @@ struct YearGridDotCell: View, Equatable {
   let isAvailableForMove: Bool
   let isSourceDate: Bool
   let month: Int
-  let outlineSide: CGFloat
+  /// The side of the square around the day that is its own, see `CalendarGridHelper.daySide(spacing:)`.
+  let daySide: CGFloat
   /// How mood view draws the day, `nil` in doodle view.
   let moodStyle: MoodDayStyle?
 
@@ -306,32 +330,25 @@ struct YearGridDotCell: View, Equatable {
     lhs.isAvailableForMove == rhs.isAvailableForMove &&
     lhs.isSourceDate == rhs.isSourceDate &&
     lhs.month == rhs.month &&
-    lhs.outlineSide == rhs.outlineSide &&
+    lhs.daySide == rhs.daySide &&
     lhs.moodStyle == rhs.moodStyle
   }
 
   private var isMarked: Bool { isHighlighted || isSelected }
-  /// If `true`, the day gets an outline. While a doodle is moved, the accent color marks the day instead.
-  private var isOutlined: Bool { isMarked && !isInMoveMode }
-  private var isUnderlined: Bool { moodStyle?.isToday == true }
+  /// If `true`, today's line is drawn. The lens of a selected day has no line.
+  private var showsTodayLine: Bool { moodStyle?.isToday == true && !isSelected }
 
-  /// The doodle's size, smaller where it would touch the day's own outline or underline.
+  /// The doodle's size, smaller where it would touch today's line.
   var doodleSide: CGFloat {
-    let room = if isOutlined {
-      outlineSide - CalendarGridHelper.outlinePadding
-    } else if isUnderlined {
-      // The underline and a gap as high, on both sides to keep the doodle centered.
-      outlineSide - 4 * DayMarks.lineWidth
-    } else {
-      CalendarGridHelper.drawingSize
-    }
-    return min(room, CalendarGridHelper.drawingSize)
+    guard showsTodayLine else { return CalendarGridHelper.drawingSize }
+    // The line and a gap as high, on both sides to keep the doodle centered.
+    return min(daySide - 4 * TodayLine.height, CalendarGridHelper.drawingSize)
   }
 
   var body: some View {
     day.overlay {
-      if isOutlined || isUnderlined {
-        DayMarks(outlined: isOutlined, side: outlineSide, scale: hasDrawing ? scale : 1)
+      if showsTodayLine {
+        TodayLine(side: daySide, scale: hasDrawing ? scale : 1)
       }
     }
   }
