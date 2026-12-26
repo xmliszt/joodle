@@ -189,8 +189,8 @@ struct YearGridView: View {
     .padding(
       .init(
         top: 0, leading: horizontalPadding,
-        // Keeps the last row's raised day clear of the panel's round corners.
-        bottom: max(horizontalPadding, DayRise.side / 2 + 24),
+        // Keeps the last row's raised day clear of the panel's round corners and of a sheet over its edge.
+        bottom: max(horizontalPadding, DayRise.side / 2 + 36),
         trailing: horizontalPadding)
     )
     .frame(maxWidth: .infinity, alignment: .top)
