@@ -1606,7 +1606,30 @@ struct CustomizationSettingsView: View {
           }
           .tint(.appAccent)
           .id("notePromptSetting")
-          
+
+          Toggle(isOn: Binding(
+            get: { userPreferences.promptForMoodAfterDoodling },
+            set: { newValue in
+              let previousValue = userPreferences.promptForMoodAfterDoodling
+              userPreferences.promptForMoodAfterDoodling = newValue
+              if newValue != previousValue {
+                AnalyticsManager.shared.trackSettingChanged(
+                  name: "prompt_for_mood_after_doodling",
+                  value: newValue,
+                  previousValue: previousValue
+                )
+              }
+            }
+          )) {
+            VStack(alignment: .leading, spacing: 4) {
+              Text("Ask for mood after doodling")
+              Text("Show a popup to pick a mood after doodling")
+                .font(.appCaption())
+                .foregroundStyle(.secondary)
+            }
+          }
+          .tint(.appAccent)
+
           Toggle(isOn: shareCardWatermarkBinding) {
             HStack(spacing: 8) {
               VStack(alignment: .leading, spacing: 2) {
