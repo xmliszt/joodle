@@ -13,19 +13,10 @@ if /usr/bin/plutil -extract "$key" raw "$plist" >/dev/null 2>&1; then
   /usr/bin/plutil -remove "$key" "$plist"
 fi
 
-internal_branch=feat/2.14-whats-new-internal
-if [[ "${CI_XCODEBUILD_ACTION:-}" == archive && "${JOODLE_INTERNAL_CHANGELOG_214:-}" == 1 && "${CI_BRANCH:-}" != "$internal_branch" ]]; then
-  echo "error: JOODLE_INTERNAL_CHANGELOG_214=1 requires branch $internal_branch" >&2
+# Only the internal-only workflow sets JOODLE_INTERNAL_CHANGELOG_214. This code
+# keeps moods out of iCloud, so no other workflow may make an archive of it.
+if [[ "${JOODLE_INTERNAL_CHANGELOG_214:-}" != 1 ]]; then
+  echo "error: Mood 2.15 builds are internal only; use the internal TestFlight workflow" >&2
   exit 1
 fi
-
-if [[ "${CI_XCODEBUILD_ACTION:-}" == archive && "${CI_BRANCH:-}" == "$internal_branch" ]]; then
-  if [[ "${JOODLE_INTERNAL_CHANGELOG_214:-}" != 1 ]]; then
-    echo "error: Internal 2.14 archives require JOODLE_INTERNAL_CHANGELOG_214=1" >&2
-    exit 1
-  fi
-  /usr/bin/plutil -insert "$key" -string "https://portfolio-3ijoxosvz-xmliszts-projects.vercel.app/api/changelogs/joodle/2.14" "$plist"
-  echo "Joodle internal 2.14 changelog enabled (6306416c)"
-else
-  echo "Joodle published changelogs only"
-fi
+echo "Joodle internal mood 2.15 build"
