@@ -4,6 +4,7 @@ import SwiftUI
 struct MoodFilmSheet: View {
   static let widest: CGFloat = 400
 
+  let date: Date
   let doodle: Doodle?
   let onChange: (FilmMood?) -> Void
   let onClose: () -> Void
@@ -18,7 +19,9 @@ struct MoodFilmSheet: View {
   @Environment(\.simulatedTilt) private var simulatedTilt
 #endif
 
-  init(doodle: Doodle?, mood: FilmMood?, onChange: @escaping (FilmMood?) -> Void, onClose: @escaping () -> Void) {
+  init(date: Date, doodle: Doodle?, mood: FilmMood?, onChange: @escaping (FilmMood?) -> Void,
+       onClose: @escaping () -> Void) {
+    self.date = date
     self.doodle = doodle
     self.onChange = onChange
     self.onClose = onClose
@@ -68,6 +71,11 @@ struct MoodFilmSheet: View {
     62 + FilmGauge.stage * FilmPath(sheetWidth: width).scale + captionHeight
   }
 
+  private var title: Text {
+    let day = CalendarDate.from(date)
+    return day.isToday ? Text("How’s today?") : Text(verbatim: day.displayStringWithoutYear)
+  }
+
   private var header: some View {
     VStack(spacing: 2) {
       Capsule()
@@ -79,7 +87,7 @@ struct MoodFilmSheet: View {
           .opacity(reel.mood == nil ? 0 : 1)
           .disabled(reel.mood == nil)
           .frame(maxWidth: .infinity, alignment: .leading)
-        Text("How’s today?")
+        title
           .font(.appHeadline())
           .fixedSize()
           .accessibilityAddTraits(.isHeader)
@@ -186,6 +194,7 @@ private struct FilmTable: View {
 
 private struct MoodFilmPresentation: ViewModifier {
   @Binding var presented: Bool
+  let date: Date
   let doodle: Doodle?
   let mood: FilmMood?
   let onChange: (FilmMood?) -> Void
@@ -206,7 +215,7 @@ private struct MoodFilmPresentation: ViewModifier {
               .onTapGesture(perform: close)
               .accessibilityHidden(true)
               .transition(.identity)
-            MoodFilmSheet(doodle: doodle, mood: mood, onChange: onChange, onClose: close)
+            MoodFilmSheet(date: date, doodle: doodle, mood: mood, onChange: onChange, onClose: close)
               .frame(width: width, height: MoodFilmSheet.height(width: width, captionHeight: captionHeight + foot))
               .padding(.bottom, 8)
               .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .offset(y: 60)))
@@ -224,8 +233,8 @@ private struct MoodFilmPresentation: ViewModifier {
 
 extension View {
   /// Float the mood film over the bottom of this view. `onChange` runs when the strip settles on a new mood.
-  func moodFilmSheet(isPresented: Binding<Bool>, doodle: Doodle?, mood: FilmMood?,
+  func moodFilmSheet(isPresented: Binding<Bool>, date: Date, doodle: Doodle?, mood: FilmMood?,
                      onChange: @escaping (FilmMood?) -> Void) -> some View {
-    modifier(MoodFilmPresentation(presented: isPresented, doodle: doodle, mood: mood, onChange: onChange))
+    modifier(MoodFilmPresentation(presented: isPresented, date: date, doodle: doodle, mood: mood, onChange: onChange))
   }
 }

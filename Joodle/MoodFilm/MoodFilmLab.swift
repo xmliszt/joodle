@@ -13,6 +13,7 @@ extension Notification.Name {
 /// Shows the picker over the real day panel for
 /// `joodle://debug/mood-film?mood=good&empty=1&tilt=sway&meter=1`. Nothing is saved.
 private struct MoodFilmLab: ViewModifier {
+  let date: Date?
   let doodle: Doodle?
   let sideBySide: Bool
 
@@ -26,7 +27,7 @@ private struct MoodFilmLab: ViewModifier {
 
   func body(content: Content) -> some View {
     content
-      .moodFilmSheet(isPresented: $presented, doodle: empty ? nil : doodle, mood: mood) { mood = $0 }
+      .moodFilmSheet(isPresented: $presented, date: date ?? .now, doodle: empty ? nil : doodle, mood: mood) { mood = $0 }
       .environment(\.simulatedTilt, tilt)
       .onReceive(NotificationCenter.default.publisher(for: .openMoodFilmFromDebug)) { notification in
         guard (layoutContext.layoutClass == .wide) == sideBySide, let url = notification.object as? URL else { return }
@@ -113,8 +114,8 @@ private final class FilmFrameMeter {
 }
 
 extension View {
-  func moodFilmLab(doodle: Doodle?, sideBySide: Bool) -> some View {
-    modifier(MoodFilmLab(doodle: doodle, sideBySide: sideBySide))
+  func moodFilmLab(date: Date?, doodle: Doodle?, sideBySide: Bool) -> some View {
+    modifier(MoodFilmLab(date: date, doodle: doodle, sideBySide: sideBySide))
   }
 }
 #endif

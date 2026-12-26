@@ -469,7 +469,7 @@ struct ContentView: View {
               .padding(.top, splitPanelTopInset)
               .background(Color.backgroundColor)
 #if DEBUG
-              .moodFilmLab(doodle: selectedEntry?.doodles.first, sideBySide: true)
+              .moodFilmLab(date: dataProvider.selectedDateItem?.date, doodle: selectedEntry?.doodles.first, sideBySide: true)
 #endif
             }, hasBottomView: dataProvider.selectedDateItem != nil,
             onBottomDismissed: {
@@ -1091,7 +1091,7 @@ struct ContentView: View {
       dateForNotePrompt = Date()
       showNotePromptPopup = true
     }
-    .moodFilmLab(doodle: selectedEntry?.doodles.first, sideBySide: false)
+    .moodFilmLab(date: dataProvider.selectedDateItem?.date, doodle: selectedEntry?.doodles.first, sideBySide: false)
 #endif
     .onReceive(NotificationCenter.default.publisher(for: .openShareSheetFromDebug)) { _ in
       openShareSheet()
