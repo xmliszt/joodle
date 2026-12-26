@@ -547,6 +547,9 @@ struct ContentView: View {
                 ? layoutSpec.splitPanelCornerRadii(in: layoutContext).topTrailing : 0,
               style: .continuous))
           .frame(maxWidth: .infinity, alignment: .leading)
+          // The grid runs under the sensor bar's top inset; without this the clip
+          // starts the header below it, and rows show above the year.
+          .ignoresSafeArea(.container, edges: layoutSpec.controlsInSensorBar ? .top : [])
 
         }
       }
