@@ -12,9 +12,9 @@ import SwiftUI
 struct LayoutSpec: Equatable {
   /// Floating header over the year grid, including the space the grid scrolls under.
   var headerHeight: CGFloat = 100
-  /// Space between the header and the year grid that keeps the lens of a selected
-  /// day in the first row out of the header's fade.
-  var gridTopPadding: CGFloat = 40
+  /// Space between the header and the year grid that keeps a selected day
+  /// in the first row out of the header's fade.
+  var gridTopPadding: CGFloat = 36
 
   /// Side padding of the year grid inside its container.
   var gridHorizontalPadding: CGFloat = 40
@@ -172,7 +172,7 @@ struct LayoutSpec: Equatable {
     // lays a navigation bar's items out down that bar.
     spec.controlsInSensorBar = context.safeArea.trailing >= 60
     // Controls that do not fit in the sensor bar move to a row above the header, which pushes it down.
-    if spec.controlsInSensorBar { spec.gridTopPadding = 66 }
+    if spec.controlsInSensorBar { spec.gridTopPadding = 62 }
     switch context.layoutClass {
     case .compact, .phone:
       // The shipped phone layout.

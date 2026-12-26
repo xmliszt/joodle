@@ -37,8 +37,7 @@ final class DrawingThumbnailCache {
   }
 
   /// Return the saved picture at first, and a copy at the size the calendar needs once that is ready.
-  /// The lens copies its pictures to the GPU at every selection, which drops frames with large ones,
-  /// and making the small ones while a row scrolls in would do the same.
+  /// Making it while a row scrolls in would drop frames.
   func image(for data: Data) -> UIImage? {
     if let image = images.object(forKey: data as NSData) { return image }
     guard let image = UIImage(data: data), image.cgImage != nil else { return nil }
@@ -243,6 +242,8 @@ struct DrawingDisplayView: View {
           .frame(width: displaySize * scale, height: displaySize * scale)
           .scaleEffect(isVisible ? 1.0 : 0.9)
           .blur(radius: isVisible ? 0 : 5)
+          // The picture loads right after the view appears, and must not fade in when a day rises.
+          .transition(.identity)
       } else {
         // Use TimelineView to drive animation when animating, otherwise static Canvas
         if isAnimatingDrawing {

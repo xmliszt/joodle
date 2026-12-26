@@ -5,7 +5,7 @@
 
 import SwiftUI
 
-/// The line under today in mood view.
+/// The line under today.
 struct TodayLine: View {
   /// The side of the square whose bottom edge the line lies on.
   let side: CGFloat

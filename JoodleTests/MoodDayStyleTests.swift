@@ -36,10 +36,6 @@ struct MoodDayStyleTests {
     #expect(style(on: tomorrow, moodsByDate: [tomorrow.dateString: .good]) == style(on: tomorrow))
   }
 
-  @Test func onlyTodayIsMarkedAsToday() {
-    #expect([yesterday, today, tomorrow].map { style(on: $0).isToday } == [false, true, false])
-  }
-
   @Test func voiceOverReadsTheMoodExceptOnAFutureDay() {
     let moods: [String: Mood] = [today.dateString: .great]
     #expect(style(on: today, moodsByDate: moods).accessibilityValue?.key == "Great")
@@ -95,13 +91,14 @@ struct MoodDayStyleTests {
     #expect(try await target != image(of: cell(isInMoveMode: true)).pixel(atX: 50, y: 50))
   }
 
-  @MainActor @Test func onlyMoodViewDrawsTodaysLineAndNotWhileTodayIsSelected() async throws {
+  @MainActor @Test(arguments: [false, true])
+  func onlyTodayHasALineAndNotWhileItIsSelected(moodView: Bool) async throws {
     func hasLine(_ cell: YearGridDotCell) async throws -> Bool {
       try await image(of: cell).pixel(atX: 50, y: 50 + Int(cell.daySide / 2) - 1)[0] < 128
     }
-    #expect(try await hasLine(cell(moodView: true, dotStyle: .present)))
-    #expect(try await !hasLine(cell(dotStyle: .present)))
-    #expect(try await !hasLine(cell(moodView: true, dotStyle: .present, isSelected: true)))
+    #expect(try await hasLine(cell(moodView: moodView, dotStyle: .present)))
+    #expect(try await !hasLine(cell(moodView: moodView)))
+    #expect(try await !hasLine(cell(moodView: moodView, dotStyle: .present, isSelected: true)))
   }
 
   /// Return the color of a day's doodle, a band across its middle.
@@ -141,11 +138,10 @@ struct MoodDayStyleTests {
     #expect(today <= CalendarGridHelper.drawingSize)
   }
 
-  @MainActor @Test func aLensHalfwayThroughItsFadeHasItsFullSizeWithReducedMotion() async throws {
-    let lens = Color.white.frame(width: LensGlass.pictureSide, height: LensGlass.pictureSide)
-      .modifier(LensGlass(rise: 0.5, bends: true, reduceMotion: true, offset: .zero))
-    let image = try await snapshot(of: lens.frame(width: 200, height: 200), size: CGSize(width: 200, height: 200))
-    #expect(try image.pixel(atX: 100 - Int(LensGlass.side / 2), y: 100)[0] < 200)
+  @MainActor @Test func aDayHalfwayThroughItsFadeHasItsFullSizeWithReducedMotion() async throws {
+    let day = Color.clear.modifier(DayRise(rise: 0.5, reduceMotion: true, offset: .zero))
+    let image = try await snapshot(of: day.frame(width: 200, height: 200), size: CGSize(width: 200, height: 200))
+    #expect(try image.pixel(atX: 100 - Int(DayRise.side / 2), y: 100)[0] < 200)
   }
 
   @MainActor @Test func todaysDoodleStaysReadableInANarrowGrid() {

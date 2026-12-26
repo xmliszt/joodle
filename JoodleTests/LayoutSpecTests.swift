@@ -157,7 +157,7 @@ struct LayoutSpecTests {
       // The Duo cover alone moves its controls into the sensor bar, and the rest above the header.
       var expected = LayoutSpec()
       expected.controlsInSensorBar = fixture == .duoCover
-      expected.gridTopPadding = fixture == .duoCover ? 66 : 40
+      expected.gridTopPadding = fixture == .duoCover ? 62 : 36
       #expect(spec == expected, "\(fixture.name)")
       #expect(spec.splitAxis == .vertical, "\(fixture.name)")
       #expect(spec.splitSnapPositions == [0.15, 0.5, 1.0], "\(fixture.name)")

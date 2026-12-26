@@ -85,7 +85,7 @@ struct YearGridView: View {
     let adjustedHighlightedIndex = highlightedIndex.map { $0 + leadingOffset }
 
     // While a doodle is moved, the accent color marks the day instead.
-    let lensIndex = isInMoveMode ? nil : items.firstIndex { $0.id == selectedItemId }.map { $0 + leadingOffset }
+    let raisedIndex = isInMoveMode ? nil : items.firstIndex { $0.id == selectedItemId }.map { $0 + leadingOffset }
 
     let daySide = CalendarGridHelper.daySide(spacing: dotsSpacing)
 
@@ -175,32 +175,28 @@ struct YearGridView: View {
       }
       .offset(y: -(dotsSpacing + 10))
     }
-    // Above the whole grid, so that a lens that settles back stays above the days around it too.
+    // Above the whole grid, so that a day that settles back stays above the days around it too.
     .overlay(alignment: .topLeading) {
       MoodViewReader(calendarMoods: calendarMoods, delayFrames: 0) { moodsByDate in
         ZStack {
-          if let lensIndex {
+          if let raisedIndex {
             let pitch = CalendarGridHelper.dotSize + dotsSpacing
-            let (lensRow, lensColumn) = lensIndex.quotientAndRemainder(dividingBy: columns)
-            DayLens(
-              pitch: pitch, offset: CGSize(width: CGFloat(lensColumn) * pitch, height: CGFloat(lensRow) * pitch)
-            ) { column, row in
-              if (0..<columns).contains(lensColumn + column) {
-                cell(at: lensIndex + row * columns + column, moodsByDate)
-              }
+            let (row, column) = raisedIndex.quotientAndRemainder(dividingBy: columns)
+            RaisedDay(offset: CGSize(width: CGFloat(column) * pitch, height: CGFloat(row) * pitch)) {
+              cell(at: raisedIndex, moodsByDate)
             }
             // Not the bare number, which is the id of a week to scroll to.
-            .id("lens \(lensIndex)")
+            .id("raised \(raisedIndex)")
           }
         }
-        .animation(.springFkingSatifying, value: lensIndex)
+        .animation(.springFkingSatifying, value: raisedIndex)
       }
     }
     .padding(
       .init(
         top: 0, leading: horizontalPadding,
-        // Keeps the last row's lens clear of the panel's round corners.
-        bottom: max(horizontalPadding, LensGlass.side / 2 + 24),
+        // Keeps the last row's raised day clear of the panel's round corners.
+        bottom: max(horizontalPadding, DayRise.side / 2 + 24),
         trailing: horizontalPadding)
     )
     .frame(maxWidth: .infinity, alignment: .top)
@@ -335,8 +331,8 @@ struct YearGridDotCell: View, Equatable {
   }
 
   private var isMarked: Bool { isHighlighted || isSelected }
-  /// If `true`, today's line is drawn. The lens of a selected day has no line.
-  private var showsTodayLine: Bool { moodStyle?.isToday == true && !isSelected }
+  /// If `true`, today's line is drawn. The raised copy of a selected day has none.
+  private var showsTodayLine: Bool { dotStyle == .present && !isSelected }
 
   /// The doodle's size, smaller where it would touch today's line.
   var doodleSide: CGFloat {

@@ -29,7 +29,7 @@ struct MoodViewReaderTests {
 
   private func grid(
     entries: [DayEntry] = [], highlightedItemId: String? = nil, selectedItemId: String? = nil,
-    isInMoveMode: Bool = false, contrast: UIAccessibilityContrast = .normal, reduceTransparency: Bool = false
+    isInMoveMode: Bool = false
   ) throws -> HostedView {
     try HostedView(
       ScrollView {
@@ -37,8 +37,7 @@ struct MoodViewReaderTests {
           year: 2025, dotsSpacing: 46, horizontalPadding: 42, items: items, entries: entries,
           highlightedItemId: highlightedItemId, selectedItemId: selectedItemId, isInMoveMode: isInMoveMode, moveSourceDateString: nil,
           calendarMoods: calendarMoods)
-      }
-      .environment(\._accessibilityReduceTransparency, reduceTransparency), size: Self.size, contrast: contrast)
+      }, size: Self.size)
   }
 
   /// Return whether the dot of each of the first full weeks is drawn in a mood color.
@@ -84,9 +83,9 @@ struct MoodViewReaderTests {
 
   private var middleDay: Int { 7 + 3 - CalendarGridHelper.leadingEmptySlots(for: 2025) }
 
-  /// Return the colors at these distances from a day of the second week, the middle one unless
-  /// a column is given, and close the grid.
-  private func colors(_ grid: HostedView, column: Int = 3, x: ClosedRange<Int>, y: Int = 0) async throws -> [[UInt8]] {
+  /// Return the colors at these distances from a day of the second week,
+  /// and close the grid.
+  private func colors(_ grid: HostedView, x: ClosedRange<Int>, y: Int = 0) async throws -> [[UInt8]] {
     defer { close(grid) }
     // Doodles bounce in after a random delay of up to half a second.
     try await Task.sleep(for: .milliseconds(800))
@@ -99,14 +98,13 @@ struct MoodViewReaderTests {
     }
     let step = CalendarGridHelper.dotSize + 46
     let center = CalendarGridHelper.dotSize / 2
-    return try x.map { try image.pixel(atX: Int(42 + CGFloat(column) * step + center) + $0, y: Int(step + center) + y) }
+    return try x.map { try image.pixel(atX: Int(42 + 3 * step + center) + $0, y: Int(step + center) + y) }
   }
 
-  /// Return an entry this many days after the middle day. Its doodle is a filled square,
-  /// without this share of it on the left.
-  private func filledDoodle(daysLater: Int = 0, emptyShare: CGFloat = 0) throws -> DayEntry {
+  /// Return an entry this many days after the middle day. Its doodle is a filled square.
+  private func filledDoodle(daysLater: Int = 0) throws -> DayEntry {
     let ink = stride(from: 0, through: CANVAS_SIZE, by: 3).map {
-      PathData(points: [CGPoint(x: CANVAS_SIZE * emptyShare, y: $0), CGPoint(x: CANVAS_SIZE, y: $0)])
+      PathData(points: [CGPoint(x: 0, y: $0), CGPoint(x: CANVAS_SIZE, y: $0)])
     }
     return DayEntry(
       body: "", createdAt: items[middleDay + daysLater].date, drawingData: try JSONEncoder().encode(ink))
@@ -118,65 +116,36 @@ struct MoodViewReaderTests {
   }
 
   @Test(arguments: [false, true])
-  func onlyTheSelectedDayGetsALens(moodView: Bool) async throws {
+  func onlyTheSelectedDayRises(moodView: Bool) async throws {
     preferences.showsMoodView = moodView
     let day = items[middleDay].id
-    let edge = -Int(LensGlass.side / 2)...(2 - Int(LensGlass.side / 2))
-    func hasLens(_ grid: HostedView) async throws -> Bool {
+    let edge = -Int(DayRise.side / 2)...(2 - Int(DayRise.side / 2))
+    func isRaised(_ grid: HostedView) async throws -> Bool {
       try await colors(grid, x: edge).contains { $0[0] < 128 }
     }
-    #expect(try await hasLens(grid(selectedItemId: day)))
-    #expect(try await !hasLens(grid(highlightedItemId: day)), "The day under the finger only grows")
-    #expect(try await !hasLens(grid(selectedItemId: day, isInMoveMode: true)))
+    #expect(try await isRaised(grid(selectedItemId: day)))
+    #expect(try await !isRaised(grid(highlightedItemId: day)), "The day under the finger only grows")
+    #expect(try await !isRaised(grid(selectedItemId: day, isInMoveMode: true)))
   }
 
-  @Test func theLensShowsTheMoodColorInMoodView() async throws {
+  @Test func aRaisedDayKeepsItsMoodColor() async throws {
     preferences.showsMoodView = true
     let dot = try await colors(grid(selectedItemId: items[middleDay].id), x: 0...0)[0]
     #expect(Int(dot[0]) > Int(dot[2]) + 60)
   }
 
-  @Test func theLensShowsTheSelectedDoodleLarger() async throws {
+  @Test func aRaisedDoodleIsLarger() async throws {
     let doodle = try filledDoodle()
     #expect(try await colors(doodleViewGrid(doodle), x: 26...26)[0][0] > 200)
     #expect(try await colors(doodleViewGrid(doodle, isSelected: true), x: 26...26)[0][0] < 60)
   }
 
-  @Test(arguments: [(day: 1, x: 29, y: 0), (day: 7, x: 0, y: 29)])
-  func theLensCoversTheNextDayAndTheNextWeek(neighbor: (day: Int, x: Int, y: Int)) async throws {
+  @Test(arguments: [(day: 1, x: 33, y: 0), (day: 7, x: 0, y: 33)])
+  func aRaisedDayHidesWhatLiesUnderItsSquare(neighbor: (day: Int, x: Int, y: Int)) async throws {
     let doodle = try filledDoodle(daysLater: neighbor.day)
     let x = neighbor.x...neighbor.x
     #expect(try await colors(doodleViewGrid(doodle), x: x, y: neighbor.y)[0][0] < 60)
     #expect(try await colors(doodleViewGrid(doodle, isSelected: true), x: x, y: neighbor.y)[0][0] > 200)
-  }
-
-  @Test func theEdgeOfTheLensBendsTheNextDayInward() async throws {
-    let edge = try await colors(doodleViewGrid(filledDoodle(daysLater: 1), isSelected: true), x: 32...32)
-    #expect(edge[0][0] < 100, "Without the bend the next day starts at 33.6")
-  }
-
-  @Test(arguments: [(contrast: .high, reduceTransparency: false), (contrast: .normal, reduceTransparency: true)]
-    as [(contrast: UIAccessibilityContrast, reduceTransparency: Bool)])
-  func theLensShowsOnlyItsOwnDayWithIncreasedContrastOrReducedTransparency(
-    setting: (contrast: UIAccessibilityContrast, reduceTransparency: Bool)
-  ) async throws {
-    preferences.showsMoodView = false
-    let grid = try grid(
-      entries: [filledDoodle(daysLater: 1)], selectedItemId: items[middleDay].id,
-      contrast: setting.contrast, reduceTransparency: setting.reduceTransparency)
-    #expect(try await colors(grid, x: 34...36).allSatisfy { $0[0] > 200 })
-  }
-
-  @Test func theLensOfTheFirstDayOfAWeekDoesNotShowTheWeekBeforeBesideIt() async throws {
-    preferences.showsMoodView = false
-    let grid = try grid(entries: [filledDoodle(daysLater: -4)], selectedItemId: items[middleDay - 3].id)
-    #expect(try await colors(grid, column: 0, x: -36...(-34)).allSatisfy { $0[0] > 200 })
-  }
-
-  @Test func theRimOfTheLensSplitsRedFromBlue() async throws {
-    let doodle = try filledDoodle(daysLater: 1, emptyShare: 0.33)
-    let rim = try await colors(doodleViewGrid(doodle, isSelected: true), x: 34...38)
-    #expect(rim.contains { abs(Int($0[0]) - Int($0[2])) > 30 })
   }
 
   @Test func aPartThatAppearsAfterTheSwitchNeverShowsTheOldView() async throws {
