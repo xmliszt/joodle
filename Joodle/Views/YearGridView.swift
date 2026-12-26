@@ -84,6 +84,8 @@ struct YearGridView: View {
     // Adjust highlighted index to account for leading offset (computed once)
     let adjustedHighlightedIndex = highlightedIndex.map { $0 + leadingOffset }
 
+    let outlineSide = CalendarGridHelper.outlineSide(spacing: dotsSpacing)
+
     // Split into rows accounting for leading empty slots
     let rows: [(virtualStart: Int, count: Int)] = stride(from: 0, to: totalVirtualItems, by: columns).map { rowStart in
       (rowStart, min(columns, totalVirtualItems - rowStart))
@@ -121,8 +123,7 @@ struct YearGridView: View {
               let isAvailableForMove = isInMoveMode && !isSourceDate && (entry?.canAddDoodle ?? true)
               let month = calendarDate.month
               let moodStyle = moodsByDate.map {
-                MoodDayStyle(
-                  date: calendarDate, today: todayDate, isSelected: isHighlighted || isSelected, moodsByDate: $0)
+                MoodDayStyle(date: calendarDate, today: todayDate, moodsByDate: $0)
               }
 
               YearGridDotCell(
@@ -140,6 +141,7 @@ struct YearGridView: View {
                 isAvailableForMove: isAvailableForMove,
                 isSourceDate: isSourceDate,
                 month: month,
+                outlineSide: outlineSide,
                 moodStyle: moodStyle
               )
               .equatable()
@@ -287,6 +289,7 @@ struct YearGridDotCell: View, Equatable {
   let isAvailableForMove: Bool
   let isSourceDate: Bool
   let month: Int
+  let outlineSide: CGFloat
   /// How mood view draws the day, `nil` in doodle view.
   let moodStyle: MoodDayStyle?
 
@@ -303,12 +306,33 @@ struct YearGridDotCell: View, Equatable {
     lhs.isAvailableForMove == rhs.isAvailableForMove &&
     lhs.isSourceDate == rhs.isSourceDate &&
     lhs.month == rhs.month &&
+    lhs.outlineSide == rhs.outlineSide &&
     lhs.moodStyle == rhs.moodStyle
+  }
+
+  private var isMarked: Bool { isHighlighted || isSelected }
+  /// If `true`, the day gets an outline. While a doodle is moved, the accent color marks the day instead.
+  private var isOutlined: Bool { isMarked && !isInMoveMode }
+  private var isUnderlined: Bool { moodStyle?.isToday == true }
+
+  /// The doodle's size, smaller where it would touch the day's own outline or underline.
+  var doodleSide: CGFloat {
+    let room = if isOutlined {
+      outlineSide - CalendarGridHelper.outlinePadding
+    } else if isUnderlined {
+      // The underline and a gap as high, on both sides to keep the doodle centered.
+      outlineSide - 4 * DayMarks.lineWidth
+    } else {
+      CalendarGridHelper.drawingSize
+    }
+    return min(room, CalendarGridHelper.drawingSize)
   }
 
   var body: some View {
     day.overlay {
-      if let moodStyle { MoodDayMarks(style: moodStyle, scale: hasDrawing ? scale : 1) }
+      if isOutlined || isUnderlined {
+        DayMarks(outlined: isOutlined, side: outlineSide, scale: hasDrawing ? scale : 1)
+      }
     }
   }
 
@@ -324,8 +348,8 @@ struct YearGridDotCell: View, Equatable {
         displaySize: CalendarGridHelper.drawingSize,
         dotStyle: isInMoveMode && !isSourceDate ? .past : dotStyle,
         accent: false,
-        highlighted: isHighlighted || isSelected,
-        scale: scale,
+        highlighted: isMarked && isInMoveMode,
+        scale: scale * doodleSide / CalendarGridHelper.drawingSize,
         skipAppearAnimation: hasAnimated,
         tint: moodStyle?.color
       )
@@ -352,7 +376,7 @@ struct YearGridDotCell: View, Equatable {
       // Show regular dot
       DotView(
         size: CalendarGridHelper.dotSize,
-        highlighted: isHighlighted || isSelected,
+        highlighted: isMarked && isInMoveMode,
         withEntry: hasEntry,
         dotStyle: dotStyle,
         scale: scale,
