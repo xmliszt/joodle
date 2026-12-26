@@ -20,10 +20,13 @@ struct HeaderView: View {
   var tutorialMode: Bool = false
   /// False when the buttons live in a trailing rail instead of the header.
   var showsButtons: Bool = true
+  /// How mood view draws the highlighted day, `nil` in doodle view.
+  var moodStyle: MoodDayStyle?
 
   private let drawingSize: CGFloat = 52.0
 
   private var dotColor: Color {
+    if let moodStyle { return moodStyle.doodleColor }
     guard let highlightedItem else { return .textColor }
     let isHighlightedToday = Calendar.current.isDate(highlightedItem.date, inSameDayAs: Date())
     return isHighlightedToday ? .appAccent : .textColor
@@ -46,7 +49,8 @@ struct HeaderView: View {
         HStack(spacing: hasDrawing ? 12 : 6) {
           YearSelectorView(
             highlightedItem: highlightedItem,
-            selectedYear: $selectedYear
+            selectedYear: $selectedYear,
+            showsMoods: moodStyle != nil
           )
           .lineLimit(1)
           .applyIf(tutorialMode) { view in
@@ -62,7 +66,8 @@ struct HeaderView: View {
                 .overlay(
                   DoodleCarouselCell(
                     entry: entry, doodles: entry.doodles, displaySize: drawingSize,
-                    dotStyle: .present, accent: true, highlighted: false, scale: 1.0
+                    dotStyle: .present, accent: true, highlighted: false, scale: 1.0,
+                    tint: moodStyle?.doodleColor
                   )
                   .frame(width: drawingSize, height: drawingSize)
                   .animation(.interactiveSpring, value: highlightedEntry)

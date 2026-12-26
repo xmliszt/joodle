@@ -16,6 +16,7 @@ struct EntryEditingView: View {
   @Environment(\.locale) private var locale
   @Environment(\.layoutContext) private var layoutContext
   @Environment(\.layoutSpec) private var layoutSpec
+  @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
 
   private let date: Date?
   private let selectedEntry: DayEntry?
@@ -41,6 +42,8 @@ struct EntryEditingView: View {
   private let disableDrawingTap: Bool
   /// Called with the carousel page on screen whenever it changes.
   private let onDisplayedDoodleChange: ((Int) -> Void)?
+  /// How mood view draws the day, `nil` in doodle view.
+  private let moodStyle: MoodDayStyle?
   /// `true` if the header's toolbar items show in the Duo's sensor bar now;
   /// `false` to hide them.
   private let showsSensorBarControls: Bool
@@ -59,6 +62,7 @@ struct EntryEditingView: View {
     onMoveDrawingRequested: ((Int) -> Void)? = nil,
     onDisplayedDoodleChange: ((Int) -> Void)? = nil,
     disableDrawingTap: Bool = false,
+    moodStyle: MoodDayStyle? = nil,
     showsSensorBarControls: Bool = true
   ) {
     self.date = date
@@ -74,6 +78,7 @@ struct EntryEditingView: View {
     self.onMoveDrawingRequested = onMoveDrawingRequested
     self.onDisplayedDoodleChange = onDisplayedDoodleChange
     self.disableDrawingTap = disableDrawingTap
+    self.moodStyle = moodStyle
     self.showsSensorBarControls = showsSensorBarControls
     _textContent = State(initialValue: entry?.body ?? "")
     _entry = State(initialValue: entry)
@@ -338,8 +343,10 @@ struct EntryEditingView: View {
             doodle: doodle,
             isPlaceholder: false,
             size: drawingDisplaySize,
+            tint: moodStyle?.doodleColor,
             onTap: { onOpenDrawingCanvas?(index) }
           )
+          .overlay(alignment: .bottomTrailing) { moodFaceBesideDoodle }
           .contextMenu {
             Button {
               onOpenDrawingCanvas?(index)
@@ -367,6 +374,7 @@ struct EntryEditingView: View {
             doodle: nil,
             isPlaceholder: true,
             size: drawingDisplaySize,
+            tint: nil,
             onTap: { onOpenDrawingCanvas?(placeholderIndex) }
           )
           .frame(maxWidth: .infinity)
@@ -400,7 +408,7 @@ struct EntryEditingView: View {
                   .frame(width: 6, height: 6)
               }
             }
-            .foregroundColor(index == carouselIndex ? .appAccent : .secondaryTextColor.opacity(0.3))
+            .foregroundColor(index == carouselIndex ? detailAccent : .secondaryTextColor.opacity(0.3))
           }
         }
         .animation(.easeInOut(duration: 0.2), value: carouselIndex)
@@ -418,6 +426,19 @@ struct EntryEditingView: View {
         .modifier(StickerPresentation(source: $stickerSource))
     }
   }
+
+  /// The day's mood as a shape, in the gap between the doodle card and the panel's edge.
+  @ViewBuilder
+  private var moodFaceBesideDoodle: some View {
+    if differentiateWithoutColor, let mood = moodStyle?.mood {
+      MoodFaceView(mood: mood, side: 22)
+        .offset(x: 22)
+        .allowsHitTesting(false)
+    }
+  }
+
+  /// The accent of the day's details. Mood view keeps color for moods.
+  private var detailAccent: Color { moodStyle == nil ? .appAccent : .textColor }
 
   private var emptyState: some View {
     VStack(spacing: 10) {
@@ -454,16 +475,17 @@ struct EntryEditingView: View {
       if let countdown = countdownText {
         Text(countdown)
           .font(.appSubheadline())
-          .foregroundColor(.appAccent.opacity(0.7))
+          .foregroundColor(detailAccent.opacity(0.7))
       } else {
         Text(weekdayLabel)
           .font(.appSubheadline())
-          .foregroundColor(isToday ? .appAccent : .secondaryTextColor)
+          .foregroundColor(isToday ? detailAccent : .secondaryTextColor)
       }
     }
     .multilineTextAlignment(.center)
     .frame(maxWidth: .infinity)
     .accessibilityElement(children: .combine)
+    .accessibilityValue(moodStyle?.accessibilityValue.map { Text($0) } ?? Text(verbatim: ""))
   }
 
   private var entryContent: some View {
@@ -1021,6 +1043,7 @@ private struct DoodleCardView: View {
   let doodle: Doodle?
   let isPlaceholder: Bool
   let size: CGFloat
+  let tint: Color?
   let onTap: () -> Void
 
   var body: some View {
@@ -1040,7 +1063,8 @@ private struct DoodleCardView: View {
           entry: entry,
           doodle: doodle,
           displaySize: size,
-          animateDrawing: true
+          animateDrawing: true,
+          tint: tint
         )
         .frame(width: size, height: size)
       }
