@@ -124,6 +124,18 @@ struct JoodleGridInteractionView<DataProvider: JoodleDataProvider>: View {
     )
   }
 
+  private func selectedDayCenter() -> CGPoint? {
+    guard let id = dataProvider.selectedDateItem?.id,
+      let index = dataProvider.itemsInYear.firstIndex(where: { $0.id == id })
+    else { return nil }
+    let place = CalendarGridHelper.gridPosition(
+      forItemIndex: index, columns: CalendarGridHelper.columns, year: dataProvider.selectedYear)
+    let pitch = CalendarGridHelper.dotSize + itemsSpacing
+    let radius = CalendarGridHelper.dotSize / 2
+    return CGPoint(
+      x: gridHorizontalPadding + CGFloat(place.col) * pitch + radius, y: CGFloat(place.row) * pitch + radius)
+  }
+
   // MARK: - Body
 
   var body: some View {
@@ -166,5 +178,6 @@ struct JoodleGridInteractionView<DataProvider: JoodleDataProvider>: View {
         }
       }
     )
+    .modifier(MoodSheetClearance(dayCenter: selectedDayCenter))
   }
 }

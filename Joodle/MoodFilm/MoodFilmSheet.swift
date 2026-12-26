@@ -112,12 +112,16 @@ private struct FilmTable: View {
 }
 
 private struct DayMoodSheet: ViewModifier {
+  private static let bottomMargin: CGFloat = 8
+  private static let rise = Animation.smooth(duration: 0.34)
+
   @Binding var day: CalendarDate?
   let doodle: Doodle?
   let panel: CGRect?
 
   @State private var opened: MoodSheetDay?
   @State private var risen = false
+  @State private var frame: CGRect?
   /// Counts the times the sheet opened or closed.
   @State private var turn = 0
   @State private var saveFailed = false
@@ -126,11 +130,16 @@ private struct DayMoodSheet: ViewModifier {
   @ScaledMetric(relativeTo: .headline) private var captionHeight: CGFloat = 34
 
   func body(content: Content) -> some View {
-    content.overlay {
+    content.environment(\.moodSheetFrame, frame).overlay {
       GeometryReader { proxy in
         let area = panel ?? CGRect(origin: .zero, size: proxy.size)
         let width = min(MoodFilmSheet.widest, area.width - 16)
         let foot = max(12, proxy.safeAreaInsets.bottom - 8)
+        let height = MoodFilmSheet.height(width: width, captionHeight: captionHeight + foot)
+        let window = proxy.frame(in: .global)
+        let place = CGRect(
+          x: window.minX + area.midX - width / 2,
+          y: window.maxY + proxy.safeAreaInsets.bottom - Self.bottomMargin - height, width: width, height: height)
         ZStack(alignment: .bottom) {
           if let opened {
             Color.clear
@@ -146,8 +155,8 @@ private struct DayMoodSheet: ViewModifier {
               return kept
             }
               .id(opened.day)
-              .frame(width: width, height: MoodFilmSheet.height(width: width, captionHeight: captionHeight + foot))
-              .padding(.bottom, 8)
+              .frame(width: width, height: height)
+              .padding(.bottom, Self.bottomMargin)
               .offset(x: area.midX - proxy.size.width / 2)
               // Without it, a view replaced or redrawn inside the sheet ignores the running transition.
               .geometryGroup()
@@ -156,6 +165,9 @@ private struct DayMoodSheet: ViewModifier {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         .ignoresSafeArea(edges: .bottom)
+        .onChange(of: opened == nil ? nil : place) { _, place in
+          withAnimation(reduceMotion ? nil : Self.rise) { frame = place }
+        }
       }
     }
     .onChange(of: day, initial: true, open)
@@ -168,7 +180,7 @@ private struct DayMoodSheet: ViewModifier {
     let current = turn
     if next == nil { close() } else { risen = false }
     withAnimation(
-      reduceMotion ? .easeOut(duration: 0.15) : .smooth(duration: 0.34), completionCriteria: .removed
+      reduceMotion ? .easeOut(duration: 0.15) : Self.rise, completionCriteria: .removed
     ) {
       opened = next
     } completion: {
