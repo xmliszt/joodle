@@ -34,4 +34,11 @@ struct FilmPathTests {
     #expect(!path.covers(y: 106))
     #expect(!path.covers(y: -106))
   }
+
+  @Test func aLowStageShrinksTheFilmButStillReachesPastTheSheet() {
+    let path = FilmPath(sheetWidth: 360, height: 139)
+    #expect(FilmGauge.stage * path.scale == 139)
+    #expect(path.reach * path.scale >= 180)
+    #expect(path.bend > 0 && path.flatReach > 0)
+  }
 }
