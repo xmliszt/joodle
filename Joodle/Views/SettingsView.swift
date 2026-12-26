@@ -2167,7 +2167,7 @@ struct BackupRestoreSettingsView: View {
         let context = ModelContext(container)
         let descriptor = FetchDescriptor<DayEntry>()
         let entries = try context.fetch(descriptor)
-        let moods = try context.fetch(FetchDescriptor<DayMood>())
+        let moods = try ModelContext(container.moodContainer).fetch(FetchDescriptor<DayMood>())
         let data = try BackupManager.shared.serializeEntries(entries, moods: moods)
         _ = try BackupManager.shared.writeBackupToICloudDrive(data: data)
         UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: BackupScheduler.lastAutoBackupAtKey)

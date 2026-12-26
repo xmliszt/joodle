@@ -34,8 +34,8 @@ struct AfterDoodlePrompt: Equatable {
   /// Save the popup's answers to the day.
   /// - Returns: `false` if the mood could not be saved. The note is then not saved
   ///   either, so that the popup can stay open with both.
-  func save(mood: Mood?, note: String, entry: DayEntry?, in context: ModelContext, now: Date = Date()) -> Bool {
-    if let mood, !DayMood.savePicked(mood, on: day, in: context, now: now) { return false }
+  @MainActor func save(mood: Mood?, note: String, entry: DayEntry?, in context: ModelContext, now: Date = Date()) -> Bool {
+    if let mood, !DayMood.savePicked(mood, on: day, in: context.moodContext, now: now) { return false }
     _ = try? DayEntry.NoteDraft(date: day.displayDate, entry: entry, initialText: "").save(note, in: context)
     return true
   }

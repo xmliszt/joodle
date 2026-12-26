@@ -85,7 +85,7 @@ struct YearSelectorView: View {
     )
     descriptor.fetchLimit = 1
     let entryYears = try context.fetch(descriptor).map { Calendar.current.component(.year, from: $0.createdAt) }
-    let moodYears = DayMood.newestByDate(try context.fetch(FetchDescriptor<DayMood>())).values
+    let moodYears = DayMood.newestByDate(try context.moodContext.fetch(FetchDescriptor<DayMood>())).values
       .filter { $0.mood != nil }
       .compactMap { CalendarDate(dateString: $0.dateString)?.year }
     return (entryYears + moodYears).min()

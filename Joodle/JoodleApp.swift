@@ -172,7 +172,7 @@ final class ModelContainerManager {
   }
 
   private static func createContainer(shouldUseCloud: Bool) -> ModelContainer {
-    let schema = Schema([DayEntry.self, DayMood.self])
+    let schema = Schema([DayEntry.self])
 
     let config = ModelConfiguration(
       schema: schema,
@@ -349,7 +349,7 @@ struct JoodleApp: App {
   /// This runs on EVERY app launch because iCloud sync conflicts can add them at any time
   private static func runReplacedMoodCleanup(container: ModelContainer) {
     do {
-      let deletedCount = try DayMood.deleteReplacedRecords(in: ModelContext(container))
+      let deletedCount = try DayMood.deleteReplacedRecords(in: ModelContext(container.moodContainer))
       if deletedCount > 0 {
         print("ReplacedMoodCleanup: Deleted \(deletedCount) mood records")
       }

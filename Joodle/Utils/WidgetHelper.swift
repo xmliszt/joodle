@@ -310,7 +310,7 @@ class WidgetHelper {
 
     do {
       let entries = try modelContext.fetch(descriptor)
-      let moods = try modelContext.fetch(FetchDescriptor<DayMood>())
+      let moods = try modelContext.moodContext.fetch(FetchDescriptor<DayMood>())
       updateWidgetData(with: entries, moods: moods, reload: reload)
     } catch {
       print("Failed to fetch entries for widget update: \(error)")

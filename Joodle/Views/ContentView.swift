@@ -21,7 +21,6 @@ struct ContentView: View {
   @State private var review = CalendarReview(manager: .shared)
 
   @Query private var entries: [DayEntry]
-  @Query private var moods: [DayMood]
   @Query(SubscriptionManager.drawnDays) private var drawnDays: [DayEntry]
   @StateObject private var subscriptionManager = SubscriptionManager.shared
 
@@ -413,7 +412,7 @@ struct ContentView: View {
 
   private var calendarContent: some View {
     // Built once here, because every scrub step renders this view again.
-    let calendarMoods = CalendarMoods(allMoodsByDate: DayMood.moodsByDate(moods), isMovingDrawing: isMovingDrawing)
+    let calendarMoods = CalendarMoods(allMoodsByDate: MoodStore.shared.moodsByDate, isMovingDrawing: isMovingDrawing)
     return ZStack {
       GeometryReader { geometry in
         ZStack(alignment: .top) {
@@ -1075,7 +1074,7 @@ struct ContentView: View {
       WidgetHelper.shared.updateSubscriptionStatus(reload: false)
       WidgetHelper.shared.updateWidgetData(in: modelContext)
     }
-    .onMoodsChange { WidgetHelper.shared.scheduleWidgetDataUpdate(in: modelContext) }
+    .onChange(of: MoodStore.shared.moodsByDate) { WidgetHelper.shared.scheduleWidgetDataUpdate(in: modelContext) }
     .task {
       await subscriptionManager.updateSubscriptionStatus()
       await launchModals.awaitChangelogDecision()
@@ -1323,7 +1322,7 @@ struct ContentView: View {
         selectDateItem(item: item, scrollProxy: scrollProxy)
         Haptic.play()
         let day = CalendarDate.from(item.date)
-        if userPreferences.showsMoodView && MoodSheetDay.opensOnTap(day, in: modelContext) { moodSheetDay = day }
+        if userPreferences.showsMoodView && MoodSheetDay.opensOnTap(day, in: modelContext.moodContext) { moodSheetDay = day }
       }
     )
   }
@@ -1604,7 +1603,7 @@ struct ContentView: View {
       isFirstDoodle: !entryHadDoodleOnCanvasOpen && entry?.drawingData != nil,
       settings: afterDoodleSettings,
       // A day whose mood cannot be read is not asked for one.
-      hasMood: (try? DayMood.hasMood(on: day, in: modelContext)) ?? true,
+      hasMood: (try? DayMood.hasMood(on: day, in: modelContext.moodContext)) ?? true,
       hasNote: !(entry?.body.isEmpty ?? true)
     ) else { return }
 

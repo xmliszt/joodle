@@ -9,6 +9,7 @@ import Testing
 
 @testable import Joodle
 
+@MainActor
 struct AfterDoodlePromptTests {
   private let today = CalendarDate(year: 2026, month: 3, day: 14)
 

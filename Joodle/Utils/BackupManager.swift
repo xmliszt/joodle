@@ -123,7 +123,8 @@ final class BackupManager {
       context.delete(entry)
     }
 
-    var moodsByDate = DayMood.newestByDate(try context.fetch(FetchDescriptor<DayMood>()))
+    let moodContext = ModelContext(container.moodContainer)
+    var moodsByDate = DayMood.newestByDate(try moodContext.fetch(FetchDescriptor<DayMood>()))
     var restoredCount = 0
     for dto in dtos {
       let calendarDate = (dto.dateString.flatMap { CalendarDate(dateString: $0) })
@@ -144,12 +145,13 @@ final class BackupManager {
         current.moodRawValue = moodRawValue
         current.updatedAt = updatedAt
       } else {
-        context.insert(backedUp)
+        moodContext.insert(backedUp)
         moodsByDate[calendarDate.dateString] = backedUp
       }
     }
 
     try context.save()
+    try moodContext.save()
     return restoredCount
   }
 

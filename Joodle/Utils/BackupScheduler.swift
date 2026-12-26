@@ -73,7 +73,7 @@ final class BackupScheduler {
         let container = ModelContainerManager.shared.container
         let context = ModelContext(container)
         let entries = try context.fetch(FetchDescriptor<DayEntry>())
-        let moods = try context.fetch(FetchDescriptor<DayMood>())
+        let moods = try ModelContext(container.moodContainer).fetch(FetchDescriptor<DayMood>())
         let data = try BackupManager.shared.serializeEntries(entries, moods: moods)
         _ = try BackupManager.shared.writeBackupToICloudDrive(data: data)
         UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: Self.lastAutoBackupAtKey)
@@ -97,7 +97,7 @@ final class BackupScheduler {
         let container = ModelContainerManager.shared.container
         let context = ModelContext(container)
         let entries = try context.fetch(FetchDescriptor<DayEntry>())
-        let moods = try context.fetch(FetchDescriptor<DayMood>())
+        let moods = try ModelContext(container.moodContainer).fetch(FetchDescriptor<DayMood>())
         let data = try BackupManager.shared.serializeEntries(entries, moods: moods)
         _ = try BackupManager.shared.writeBackupToICloudDrive(data: data)
         UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: Self.lastAutoBackupAtKey)

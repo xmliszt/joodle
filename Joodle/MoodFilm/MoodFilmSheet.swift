@@ -133,7 +133,7 @@ private struct DayMoodSheet: ViewModifier {
               .accessibilityHidden(true)
               .transition(.identity)
             MoodFilmSheet(day: opened.day, doodle: doodle, mood: opened.mood, onClose: close) { mood in
-              let kept = DayMood.savePicked(mood, on: opened.day, in: modelContext)
+              let kept = DayMood.savePicked(mood, on: opened.day, in: modelContext.moodContext)
               saveFailed = !kept
               return kept
             }
@@ -154,7 +154,7 @@ private struct DayMoodSheet: ViewModifier {
   }
 
   private func open() {
-    opened = day.flatMap { MoodSheetDay($0, in: modelContext) }
+    opened = day.flatMap { MoodSheetDay($0, in: modelContext.moodContext) }
     if opened == nil { close() }
   }
 
