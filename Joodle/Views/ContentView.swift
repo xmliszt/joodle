@@ -70,12 +70,11 @@ struct ContentView: View {
   /// Flipped true to ask `DrawingCanvasView` to run its save flow (saving-state
   /// UI → persist) before collapsing. The canvas resets it once it begins.
   @State private var canvasSaveDismissTrigger: Bool = false
-  @State private var showNotePromptPopup: Bool = false
+  @State private var afterDoodlePrompt: AfterDoodlePrompt?
   @State private var isNoteEditing: Bool = false
   @State private var noteEditingInitialText: String = ""
   @State private var noteEditingSaveHandler: ((String) -> Void)?
-  @State private var dateForNotePrompt: Date? = nil
-  /// Tracks whether the entry had a doodle when the drawing canvas was opened (for note prompt logic)
+  /// Tracks whether the entry had a doodle when the drawing canvas was opened (for the after-doodle popup)
   @State private var entryHadDoodleOnCanvasOpen: Bool = false
 
   @State private var navigateToSettings = false
@@ -203,7 +202,7 @@ struct ContentView: View {
       }
       .initialGridPosition(for: dataProvider.selectedYear, review: review)
       .onChange(of: DayEntry.duplicatesToMerge(
-        selectedDayEntries, editing: showDrawingCanvas || isNoteEditing || showNotePromptPopup
+        selectedDayEntries, editing: showDrawingCanvas || isNoteEditing || afterDoodlePrompt != nil
       ), initial: true) { _, matches in
         if DayEntry.mergeSelectedDuplicates(matches, in: modelContext) {
           WidgetHelper.shared.scheduleWidgetDataUpdate(in: modelContext)
@@ -650,20 +649,22 @@ struct ContentView: View {
         .zIndex(100)
       }
 
-      // Note prompt popup - shown after first doodle
-      if showNotePromptPopup {
-        NotePromptPopupView(
-          isPresented: $showNotePromptPopup,
-          onSave: { note in
-            saveNoteForEntry(note: note)
+      // After-doodle popup - asks for the day's mood and note after its first doodle
+      if let afterDoodlePrompt {
+        AfterDoodlePopupView(
+          prompt: afterDoodlePrompt,
+          doodle: DayEntry.preferredEntry(for: afterDoodlePrompt.day.displayDate, in: entries)?.doodles.first,
+          onSave: { mood, note in
+            let entry = DayEntry.preferredEntry(for: afterDoodlePrompt.day.displayDate, in: entries)
+            guard afterDoodlePrompt.save(mood: mood, note: note, entry: entry, in: modelContext) else { return false }
+            WidgetHelper.shared.scheduleWidgetDataUpdate(in: modelContext)
+            return true
           },
+          onDismiss: { self.afterDoodlePrompt = nil },
           onNavigateToSettings: {
             // Navigate to Customization settings and scroll to note prompt setting
             navigateToNotePromptSetting = true
             navigateToSettings = true
-          },
-          drawingData: dateForNotePrompt.flatMap { date in
-            DayEntry.preferredEntry(for: date, in: entries)?.drawingData
           }
         )
         .zIndex(100)
@@ -969,8 +970,8 @@ struct ContentView: View {
     .onChange(of: dataProvider.selectedDateItem) { review.cancel() }
     .onChange(of: dataProvider.selectedYear) { review.cancel() }
     .onChange(of: reviewBlocked) { if reviewBlocked { review.cancel() } }
-    .onChange(of: showNotePromptPopup) {
-      review.noteChanged(presented: showNotePromptPopup, request: requestReview)
+    .onChange(of: afterDoodlePrompt) {
+      review.noteChanged(presented: afterDoodlePrompt != nil, request: requestReview)
     }
     .postHogScreenView("Home")
     .alert("Subscription Ended", isPresented: $subscriptionManager.subscriptionJustExpired) {
@@ -1101,8 +1102,9 @@ struct ContentView: View {
       navigateToSettings = true
     }
     .onReceive(NotificationCenter.default.publisher(for: .openNotePromptFromDebug)) { _ in
-      dateForNotePrompt = Date()
-      showNotePromptPopup = true
+      afterDoodlePrompt = AfterDoodlePrompt(
+        day: .from(dataProvider.selectedDateItem?.date ?? Date()), isFirstDoodle: true,
+        settings: afterDoodleSettings, hasMood: false, hasNote: false)
     }
 #endif
     .onReceive(NotificationCenter.default.publisher(for: .openShareSheetFromDebug)) { _ in
@@ -1182,7 +1184,7 @@ struct ContentView: View {
   }
 
   private var quietCalendar: Bool {
-    calendarAvailable && !showDrawingCanvas && !showNotePromptPopup
+    calendarAvailable && !showDrawingCanvas && afterDoodlePrompt == nil
   }
 
   private var reviewBlocked: Bool {
@@ -1576,54 +1578,30 @@ struct ContentView: View {
 
     // Close the drawing canvas first
     showDrawingCanvas = false
-    guard calendarNavigation == nil else { return }
+    guard calendarNavigation == nil, let date = selectedDate else { return }
 
-    // Check if we should show note prompt popup
-    // Conditions: setting is enabled, entry didn't have doodle when canvas opened, and now has doodle
-    guard userPreferences.promptForNotesAfterDoodling,
-          !entryHadDoodleOnCanvasOpen,
-          let date = selectedDate
-    else { return }
-
-    // Get the entry for this date
+    let day = CalendarDate.from(date)
     let entry = DayEntry.preferredEntry(for: date, in: entries)
+    guard let prompt = AfterDoodlePrompt(
+      day: day,
+      isFirstDoodle: !entryHadDoodleOnCanvasOpen && entry?.drawingData != nil,
+      settings: afterDoodleSettings,
+      // A day whose mood cannot be read is not asked for one.
+      hasMood: (try? DayMood.hasMood(on: day, in: modelContext)) ?? true,
+      hasNote: !(entry?.body.isEmpty ?? true)
+    ) else { return }
 
-    // Check if the entry now has drawing data (user actually saved something new)
-    let entryHasDrawingNow = entry?.drawingData != nil
-
-    // Only show prompt if: entry had no doodle before AND has doodle now
-    guard entryHasDrawingNow else { return }
-
-    // Don't show prompt if entry already has notes
-    let entryHasNotes = !(entry?.body.isEmpty ?? true)
-    guard !entryHasNotes else { return }
-
-    // Store the date for saving notes later
-    dateForNotePrompt = date
-
-    // Show the note prompt popup after a short delay for smooth transition
+    // Show the popup after a short delay for smooth transition
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
       withAnimation {
-        showNotePromptPopup = true
+        afterDoodlePrompt = prompt
       }
     }
   }
 
-  /// Save note from the popup to the entry
-  private func saveNoteForEntry(note: String) {
-    guard let date = dateForNotePrompt else { return }
-
-    let draft = DayEntry.NoteDraft(
-      date: date, entry: DayEntry.preferredEntry(for: date, in: entries), initialText: "")
-    if (try? draft.save(note, in: modelContext)) == true {
-      WidgetHelper.shared.scheduleWidgetDataUpdate(in: modelContext)
-    }
-
-    // Defer clearing until after the popup's dismiss animation completes,
-    // so the doodle preview keeps its drawing data while the dialog animates out.
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-      dateForNotePrompt = nil
-    }
+  private var afterDoodleSettings: AfterDoodlePrompt.Settings {
+    AfterDoodlePrompt.Settings(
+      asksMood: userPreferences.promptForMoodAfterDoodling, asksNote: userPreferences.promptForNotesAfterDoodling)
   }
 }
 

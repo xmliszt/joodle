@@ -1388,7 +1388,7 @@ struct DrawingCanvasView: View {
   /// Drive the dismiss so persistence never stutters the collapse animation:
   ///   1. show the saving state (spinner + dim),
   ///   2. persist the drawing data — the brief synchronous write is masked by
-  ///      the saving state, and the note prompt can read the saved data,
+  ///      the saving state, and the after-doodle popup can read the saved data,
   ///   3. start the collapse with the main thread otherwise free; the heavier
   ///      thumbnail write is held until after the animation, and the in-memory
   ///      clear is deferred past it too.
@@ -1436,7 +1436,7 @@ struct DrawingCanvasView: View {
         }
       }
 
-      // Collapse now — the note prompt sees the freshly-saved drawing data,
+      // Collapse now — the after-doodle popup sees the freshly-saved drawing data,
       // and the main thread is free for the animation.
       onDismiss()
 
@@ -1515,7 +1515,7 @@ struct DrawingCanvasView: View {
   /// - Parameter thumbnailSaveDelay: seconds to hold the thumbnail's
   ///   main-thread write after generation. Used on dismiss to push that save
   ///   past the collapse animation so it doesn't stutter the transition; the
-  ///   drawing-data save itself stays synchronous so the note prompt sees it.
+  ///   drawing-data save itself stays synchronous so the after-doodle popup sees it.
   private func saveDrawingToStore(
     generateThumbnails: Bool = true,
     scheduleWidgetSync: Bool = true,
