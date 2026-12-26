@@ -37,7 +37,7 @@ struct MoodFilmSheet: View {
       VStack(spacing: 0) {
         header
         MoodFilmStrip(doodle: doodle, reel: reel, path: path, tilt: tilt)
-          .background { FilmLamp(scale: path.scale) }
+          .background { FilmLight(scale: path.scale) }
           .frame(width: proxy.size.width, height: FilmGauge.stage * path.scale)
         FilmCaption(mood: reel.mood)
           .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -137,26 +137,27 @@ private struct FilmCaption: View {
   }
 }
 
-/// The opal lamp set into the table under the gate.
-private struct FilmLamp: View {
+/// The light under the film in the gate. It stops beneath the film's edges and
+/// fades out along its length, so it has no edge of its own.
+private struct FilmLight: View {
   let scale: CGFloat
   @Environment(\.colorScheme) private var scheme
 
   var body: some View {
     let dark = scheme == .dark
-    let shape = RoundedRectangle(cornerRadius: 18 * scale, style: .continuous)
-    shape
+    Rectangle()
       .fill(RadialGradient(
         colors: dark ? [Color(red: 0.36, green: 0.41, blue: 0.47), Color(red: 0.22, green: 0.26, blue: 0.31)]
           : [.white, Color(red: 0.90, green: 0.94, blue: 0.97)],
-        center: UnitPoint(x: 0.44, y: 0.42), startRadius: 10, endRadius: 170 * scale)
-        .shadow(.inner(color: .black.opacity(dark ? 0.55 : 0.28), radius: 3, x: 1, y: 2)))
-      .overlay {
-        shape.strokeBorder(LinearGradient(colors: [.black.opacity(dark ? 0.6 : 0.25), .white.opacity(dark ? 0.2 : 0.9)],
-                                          startPoint: .top, endPoint: .bottom), lineWidth: 1)
+        center: UnitPoint(x: 0.46, y: 0.4), startRadius: 10, endRadius: 170 * scale))
+      .mask {
+        LinearGradient(stops: [
+          .init(color: .clear, location: 0), .init(color: .black.opacity(0.35), location: 0.09),
+          .init(color: .black, location: 0.2), .init(color: .black, location: 0.8),
+          .init(color: .black.opacity(0.35), location: 0.91), .init(color: .clear, location: 1)
+        ], startPoint: .leading, endPoint: .trailing)
       }
-      .frame(width: 232 * scale, height: 262 * scale)
-      .shadow(color: dark ? Color(red: 0.55, green: 0.68, blue: 0.85).opacity(0.22) : .white.opacity(0.85), radius: 22)
+      .frame(width: 330 * scale, height: (FilmGauge.height - 8) * scale)
       .accessibilityHidden(true)
   }
 }
