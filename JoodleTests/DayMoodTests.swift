@@ -113,4 +113,19 @@ struct DayMoodTests {
     #expect(try DayMood.deleteReplacedRecords(in: context) == 1)
     #expect(try storedRawValues(in: context) == ["good", "good", "low"])
   }
+
+  // MARK: - Year menu
+
+  @Test func yearMenuStartsAtTheFirstEntryOrKnownMood() throws {
+    let context = try makeContext()
+    context.insert(DayEntry(body: "note", calendarDate: CalendarDate(year: 2025, month: 1, day: 1)))
+    #expect(try YearSelectorView.earliestYear(in: context) == 2025)
+
+    try insert("low", on: CalendarDate(year: 2024, month: 1, day: 1), updatedAtSeconds: 100, in: context)
+    let clearedDay = CalendarDate(year: 2022, month: 1, day: 1)
+    try insert("good", on: clearedDay, updatedAtSeconds: 100, in: context)
+    try insert("", on: clearedDay, updatedAtSeconds: 200, in: context)
+    try insert("ecstatic", on: CalendarDate(year: 2021, month: 1, day: 1), updatedAtSeconds: 100, in: context)
+    #expect(try YearSelectorView.earliestYear(in: context) == 2024)
+  }
 }
