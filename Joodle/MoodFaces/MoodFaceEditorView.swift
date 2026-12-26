@@ -180,6 +180,7 @@ struct MoodFaceEditorView: View {
   }
 
   private func open(_ take: MoodFaceTake) {
+    guard take.id != takeID else { return }
     resetSession()
     takeID = take.id
     drawing = Drawing(

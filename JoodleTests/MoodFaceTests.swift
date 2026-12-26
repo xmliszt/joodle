@@ -166,6 +166,29 @@ struct MoodFaceTests {
     #expect(document.chosenTake(for: .good)?.id == original)
   }
 
+  @Test func removingACopyThatWasNotChosenLeavesTheChoiceAlone() {
+    let (chosen, original, copy) = (UUID(), UUID(), UUID())
+    var document = MoodFaceDocument()
+    document.setStrokes([outline], id: chosen, mood: .good)
+    document.setStrokes([shortTick], id: original, mood: .good)
+    document.copyTake(id: original, as: copy)
+    document.removeCopy(id: copy, of: original)
+    #expect(document.chosenTake(for: .good)?.id == chosen)
+  }
+
+  @Test func loadingAgainKeepsTakesThatAreNotOnDisk() throws {
+    try withDirectory { directory in
+      let store = MoodFaceStore(directory: directory)
+      store.update { _ in }
+      store.load()
+      let empty = try Data(contentsOf: directory.appending(path: "mood-faces.json"))
+      store.update { $0.setStrokes([dot], id: UUID(), mood: .good) }
+      try empty.write(to: directory.appending(path: "mood-faces.json"))
+      store.load()
+      #expect(store.document.takes.count == 1)
+    }
+  }
+
   @Test func aFailedSaveIsReportedUntilASaveSucceeds() throws {
     try withDirectory { directory in
       try Data().write(to: directory)
