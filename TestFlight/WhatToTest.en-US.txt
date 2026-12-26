@@ -1,0 +1,1 @@
+The day you select now floats up and glides to the next one. Today has its underline in both views. The share sheet has mood cards for a single day, week, month and year. New mood widgets in the gallery: Today's Mood (Home Screen, Lock Screen, StandBy) and this week's, month's and year's moods. Test moods stay on this device only.
