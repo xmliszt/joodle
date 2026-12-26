@@ -48,7 +48,8 @@ struct ShareSheetMetrics: Equatable {
 }
 
 struct ShareCardSelectorView: View {
-  /// The entry and date to share as a card, or `nil` when no day is selected.
+  /// The entry and date to share as a card, or `nil` when there is no day to share.
+  /// A day with only a mood has no entry.
   let day: (entry: DayEntry?, date: Date)?
   let initialYear: Int
   @Environment(\.dismiss) private var dismiss
@@ -153,33 +154,10 @@ struct ShareCardSelectorView: View {
     ShareCardScope.available(hasDay: day != nil)
   }
 
-  /// Check if the entry has a drawing (required for animated styles)
-  private var hasDrawing: Bool {
-    switch mode {
-    case .entry(let entry, _):
-      return entry?.drawingData != nil && !(entry?.drawingData?.isEmpty ?? true)
-    case .yearGrid:
-      return false
-    }
-  }
-
   private var availableStyles: [ShareCardStyle] {
-    guard scope == .day, let date = day?.date else { return scope.gridStyles }
-    let isFuture = Calendar.current.startOfDay(for: date) > Calendar.current.startOfDay(for: Date())
-
-    var styles: [ShareCardStyle]
-    if isFuture {
-      styles = ShareCardStyle.entryStyles
-    } else {
-      styles = ShareCardStyle.entryStyles.filter { $0 != .anniversary }
-    }
-
-    // Add animated styles only if entry has a drawing
-    if hasDrawing {
-      styles += ShareCardStyle.animatedStyles
-    }
-
-    return styles
+    guard scope == .day, let day else { return scope.gridStyles }
+    let isFuture = Calendar.current.startOfDay(for: day.date) > Calendar.current.startOfDay(for: Date())
+    return ShareCardStyle.dayStyles(for: day.entry, isFuture: isFuture)
   }
 
   private var navigationTitle: String {
@@ -876,6 +854,12 @@ struct ShareCardSelectorView: View {
         case .anniversary:
           AnniversaryView(entry: entry, date: date, highResDrawing: nil, showWatermark: false)
             .preferredColorScheme(previewColorScheme)
+        case .dayMoodDoodle:
+          MinimalView(entry: entry, date: date, highResDrawing: nil, showWatermark: false, moods: style.moods(from: moodsByDate))
+            .preferredColorScheme(previewColorScheme)
+        case .dayMoodFace:
+          ExcerptView(entry: nil, date: date, highResDrawing: nil, showWatermark: false, moods: style.moods(from: moodsByDate))
+            .preferredColorScheme(previewColorScheme)
         default:
           EmptyView()
         }
@@ -1022,6 +1006,7 @@ struct ShareCardSelectorView: View {
         style: style,
         entry: entry,
         date: date,
+        moods: style.moods(from: moodsByDate),
         colorScheme: previewColorScheme,
         showWatermark: watermarkSetting
       )
@@ -1200,6 +1185,7 @@ struct ShareCardSelectorView: View {
         style: style,
         entry: entry,
         date: date,
+        moods: moods,
         colorScheme: colorScheme,
         showWatermark: watermarkSetting
       )
@@ -1411,7 +1397,7 @@ extension ShareCardSelectorView {
     self.day = (entry, date)
     self.initialYear = Calendar.current.component(.year, from: date)
     _scope = State(initialValue: .opening(hasDay: true))
-    _selectedStyle = State(initialValue: .minimal)
+    _selectedStyle = State(initialValue: ShareCardStyle.dayStyles(for: entry, isFuture: false).first ?? .minimal)
   }
 
   /// Create a selector for `year`'s grids.

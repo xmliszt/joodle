@@ -13,15 +13,44 @@ struct ShareCardMoodTests {
   /// A Monday.
   private let day = CalendarDate(year: 2026, month: 3, day: 9)
 
-  @Test(arguments: [.weekMoodDoodles, .monthMoodDoodles, .yearMoodDoodles] as [ShareCardStyle], [ColorScheme.light, .dark])
-  func aDoodleTakesItsDaysMoodColor(style: ShareCardStyle, colorScheme: ColorScheme) throws {
-    // More pixels than a dot has.
-    #expect(try awfulPixelCount(in: card(style, colorScheme: colorScheme), colorScheme: colorScheme) > 400)
+  /// Each count is above the pixels of a dot on that card.
+  @Test(
+    arguments: [
+      (.dayMoodDoodle, 20_000), (.weekMoodDoodles, 400), (.monthMoodDoodles, 400), (.yearMoodDoodles, 400),
+    ] as [(ShareCardStyle, Int)], [ColorScheme.light, .dark])
+  func aDoodleTakesItsDaysMoodColor(expected: (style: ShareCardStyle, leastPixelCount: Int), colorScheme: ColorScheme) throws {
+    let card = try card(expected.style, colorScheme: colorScheme)
+    #expect(try awfulPixelCount(in: card, colorScheme: colorScheme) > expected.leastPixelCount)
   }
 
   @Test(arguments: [.weekMoodFaces, .monthMoodFaces, .yearMoodFaces] as [ShareCardStyle])
   func aFaceReplacesItsDaysDoodle(style: ShareCardStyle) throws {
     #expect(try 5..<400 ~= awfulPixelCount(in: card(style)))
+  }
+
+  @Test(arguments: [ColorScheme.light, .dark])
+  func theDayFaceTakesItsDaysMoodColor(colorScheme: ColorScheme) throws {
+    // A dot in its place has about 6,000 pixels, and the face about 9,000.
+    #expect(try awfulPixelCount(in: card(.dayMoodFace, colorScheme: colorScheme), colorScheme: colorScheme) > 8_000)
+  }
+
+  @Test func theDayFaceLeavesTheNoteOut() throws {
+    // The line between the square and the date.
+    func noteIsBlank(on card: CGImage) throws -> Bool {
+      let note = CGRect(
+        x: card.width / 10, y: card.height * 74 / 100, width: card.width * 4 / 5, height: card.height / 12)
+      return try isBlank(#require(card.cropping(to: note)))
+    }
+    #expect(try noteIsBlank(on: card(.dayMoodFace)))
+    #expect(try !noteIsBlank(on: card(.excerpt)))
+  }
+
+  @Test func aFutureDayHasNoFace() throws {
+    #expect(try awfulPixelCount(in: card(.dayMoodFace, today: "2026-03-08")) == 0)
+  }
+
+  @Test func aDoodleOnAFutureDayIsGray() throws {
+    #expect(try pixelCount(of: [0x84, 0x88, 0x8F], in: card(.dayMoodDoodle, today: "2026-03-08")) > 400)
   }
 
   @Test func aPreviewDoodleTakesItsDaysMoodColor() async throws {
@@ -57,15 +86,16 @@ struct ShareCardMoodTests {
   private var entry: DayEntry {
     get throws {
       let square = DoodlePathData(points: (0..<50).flatMap { [CGPoint(x: 70, y: 70 + $0 * 4), CGPoint(x: 270, y: 70 + $0 * 4)] })
-      return DayEntry(body: "", calendarDate: day, drawingData: try JSONEncoder().encode([square]))
+      return DayEntry(body: "A note", calendarDate: day, drawingData: try JSONEncoder().encode([square]))
     }
   }
 
   /// Render the exported card, by default with a doodle and the mood `.awful` on `day`.
   private func card(
-    _ style: ShareCardStyle, moodsByDate: [String: Mood]? = nil, hasDrawing: Bool = true, colorScheme: ColorScheme = .light
+    _ style: ShareCardStyle, moodsByDate: [String: Mood]? = nil, hasDrawing: Bool = true, today: String? = nil,
+    colorScheme: ColorScheme = .light
   ) throws -> CGImage {
-    let moods = style.moods(from: moodsByDate ?? [day.dateString: .awful], today: day.dateString)
+    let moods = style.moods(from: moodsByDate ?? [day.dateString: .awful], today: today ?? day.dateString)
     let entries = hasDrawing ? [try entry] : []
     let renderer = ShareCardRenderer.shared
     let card = if style.isWeekStyle {
@@ -76,6 +106,8 @@ struct ShareCardMoodTests {
       renderer.renderMonthGridCard(
         style: style, year: 2026, month: 3, startOfWeek: "monday", entries: entries, moods: moods,
         colorScheme: colorScheme)
+    } else if !style.isYearGridStyle {
+      renderer.renderCard(style: style, entry: entries.first, date: day.displayDate, moods: moods, colorScheme: colorScheme)
     } else {
       renderer.renderYearGridCard(
         style: style, year: 2026, percentage: nil, entries: entries.map(ShareCardDayEntry.init(from:)), moods: moods,

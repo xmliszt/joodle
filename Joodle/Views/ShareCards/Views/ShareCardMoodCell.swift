@@ -5,7 +5,7 @@
 
 import SwiftUI
 
-/// One day of a Week or Month share card that shows moods. A day with neither a mood nor a doodle to show stays empty.
+/// One day of a Day, Week or Month share card that shows moods. A day with neither a mood nor a doodle to show stays empty.
 struct ShareCardMoodCell: View {
   let moods: WidgetMoods
   let date: Date

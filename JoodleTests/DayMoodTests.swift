@@ -67,6 +67,14 @@ struct DayMoodTests {
     #expect(try storedRawValues(in: context).isEmpty)
   }
 
+  @Test(arguments: [("good", 14, true), ("good", 13, false), ("", 14, false)])
+  func aDayShowsAMoodOnlyWhenItIsSetAndNotInTheFuture(moodRawValue: String, todaysDay: Int, showsMood: Bool) throws {
+    let context = try makeContext()
+    try insert(moodRawValue, updatedAtSeconds: 100, in: context)
+    let today = CalendarDate(year: 2026, month: 3, day: todaysDay)
+    #expect(DayMood.showsMood(on: day, today: today, in: context) == showsMood)
+  }
+
   @Test func savingNoMoodKeepsAnUnknownMood() throws {
     let context = try makeContext()
     try insert("ecstatic", updatedAtSeconds: 100, in: context)

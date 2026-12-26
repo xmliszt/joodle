@@ -117,6 +117,7 @@ class ShareCardRenderer {
   ///   - style: The card style to render
   ///   - entry: The day entry containing the content
   ///   - date: The date for the entry
+  ///   - moods: The moods to show, for the mood styles
   ///   - colorScheme: The color scheme to use for rendering
   ///   - showWatermark: Whether to show the watermark (default: true)
   /// - Returns: A UIImage representation of the card
@@ -125,6 +126,7 @@ class ShareCardRenderer {
     style: ShareCardStyle,
     entry: DayEntry?,
     date: Date,
+    moods: WidgetMoods? = nil,
     colorScheme: ColorScheme,
     showWatermark: Bool = true
   ) -> UIImage? {
@@ -138,7 +140,8 @@ class ShareCardRenderer {
         entry: entry,
         targetPixelSize: highResPixelSize,
         colorScheme: colorScheme,
-        logicalDisplaySize: 800
+        logicalDisplaySize: 800,
+        tint: moods.map { Mood.color(of: $0.mood(on: CalendarDate.from(date).dateString)) }
       )
     }
 
@@ -157,7 +160,8 @@ class ShareCardRenderer {
         entry: entry,
         date: date,
         highResDrawing: highResDrawing,
-        showWatermark: showWatermark
+        showWatermark: showWatermark,
+        moods: moods
       )
       .frame(width: style.cardSize.width, height: style.cardSize.height)
       .background(cardBackground)
@@ -231,7 +235,8 @@ class ShareCardRenderer {
     entry: DayEntry?,
     date: Date,
     highResDrawing: UIImage?,
-    showWatermark: Bool
+    showWatermark: Bool,
+    moods: WidgetMoods?
   ) -> some View {
     switch style {
     case .minimal:
@@ -242,6 +247,10 @@ class ShareCardRenderer {
       DetailedView(entry: entry, date: date, highResDrawing: highResDrawing, showWatermark: showWatermark)
     case .anniversary:
       AnniversaryView(entry: entry, date: date, highResDrawing: highResDrawing, showWatermark: showWatermark)
+    case .dayMoodDoodle:
+      MinimalView(entry: entry, date: date, highResDrawing: highResDrawing, showWatermark: showWatermark, moods: moods)
+    case .dayMoodFace:
+      ExcerptView(entry: nil, date: date, highResDrawing: nil, showWatermark: showWatermark, moods: moods)
     case .yearGridDots, .yearGridJoodles, .yearGridJoodlesOnly, .yearMoodDoodles, .yearMoodFaces:
       // Year grid styles should use renderYearGridCard instead
       EmptyView()

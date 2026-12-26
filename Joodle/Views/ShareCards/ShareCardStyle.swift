@@ -18,7 +18,9 @@ enum ShareCardStyle: String, CaseIterable, Identifiable {
   case yearGridDots = "Year Grid"
   case yearGridJoodles = "Year Grid with Joodles"
   case yearGridJoodlesOnly = "Year Grid with Joodles Only"
-  // Mood versions of the grid styles
+  // Mood versions of the day and grid styles
+  case dayMoodDoodle = "Day Colored by Mood"
+  case dayMoodFace = "Day Mood Face"
   case weekMoodDoodles = "Week Grid Colored by Mood"
   case weekMoodFaces = "Week Grid Mood Faces"
   case monthMoodDoodles = "Month Grid Colored by Mood"
@@ -37,7 +39,7 @@ enum ShareCardStyle: String, CaseIterable, Identifiable {
   /// Deprecated, do not use
   var icon: String {
     switch self {
-    case .minimal, .excerpt, .detailed, .anniversary:
+    case .minimal, .excerpt, .detailed, .anniversary, .dayMoodDoodle, .dayMoodFace:
       return "photo.on.rectangle"
     case .weekGrid, .monthGrid, .yearGridDots, .yearGridJoodles, .yearGridJoodlesOnly,
          .weekMoodDoodles, .weekMoodFaces, .monthMoodDoodles, .monthMoodFaces, .yearMoodDoodles, .yearMoodFaces:
@@ -67,6 +69,10 @@ enum ShareCardStyle: String, CaseIterable, Identifiable {
       return "Year Grid with Joodles"
     case .yearGridJoodlesOnly:
       return "Year Grid with Joodles Only"
+    case .dayMoodDoodle:
+      return "Doodle colored by mood"
+    case .dayMoodFace:
+      return "Mood face"
     case .weekMoodDoodles, .monthMoodDoodles, .yearMoodDoodles:
       return "Doodles colored by mood"
     case .weekMoodFaces, .monthMoodFaces, .yearMoodFaces:
@@ -102,6 +108,10 @@ enum ShareCardStyle: String, CaseIterable, Identifiable {
       return "Your week in doodles"
     case .monthGrid:
       return "Your month in doodles"
+    case .dayMoodDoodle:
+      return "Your doodle in the color of the day’s mood"
+    case .dayMoodFace:
+      return "A face for the day’s mood"
     case .weekMoodDoodles, .monthMoodDoodles, .yearMoodDoodles:
       return "Each doodle in the color of its day’s mood"
     case .weekMoodFaces, .monthMoodFaces, .yearMoodFaces:
@@ -137,12 +147,12 @@ enum ShareCardStyle: String, CaseIterable, Identifiable {
     Self.monthGridStyles.contains(self)
   }
 
-  /// What a grid style shows for each day.
+  /// What a style shows for a day.
   var moodDisplay: WidgetMoodDisplay {
     switch self {
-    case .weekMoodDoodles, .monthMoodDoodles, .yearMoodDoodles:
+    case .dayMoodDoodle, .weekMoodDoodles, .monthMoodDoodles, .yearMoodDoodles:
       return .coloredDoodles
-    case .weekMoodFaces, .monthMoodFaces, .yearMoodFaces:
+    case .dayMoodFace, .weekMoodFaces, .monthMoodFaces, .yearMoodFaces:
       return .faces
     default:
       return .doodles
@@ -196,7 +206,7 @@ enum ShareCardStyle: String, CaseIterable, Identifiable {
     }
   }
 
-  /// Styles for single day entry sharing (static images)
+  /// Styles for sharing a single day without its mood (static images)
   static var entryStyles: [ShareCardStyle] {
     [.minimal, .excerpt, .detailed, .anniversary]
   }
@@ -221,9 +231,27 @@ enum ShareCardStyle: String, CaseIterable, Identifiable {
     [.animatedMinimalVideo, .animatedExcerptVideo, .animatedWigglyMinimalVideo, .animatedWigglyExcerptVideo]
   }
 
-  /// All entry styles including animated (static + animated)
+  /// Mood styles for sharing a single day
+  static var dayMoodStyles: [ShareCardStyle] {
+    [.dayMoodDoodle, .dayMoodFace]
+  }
+
+  /// All styles for sharing a single day
   static var allEntryStyles: [ShareCardStyle] {
-    entryStyles + animatedStyles
+    entryStyles + animatedStyles + dayMoodStyles
+  }
+
+  /// Return the styles for sharing a day. A day with no `entry` has only a mood to show.
+  static func dayStyles(for entry: DayEntry?, isFuture: Bool) -> [ShareCardStyle] {
+    guard let entry else { return [.dayMoodFace] }
+    let hasDrawing = entry.drawingData?.isEmpty == false
+    return allEntryStyles.filter { style in
+      switch style {
+      case .anniversary: isFuture
+      case .dayMoodDoodle: hasDrawing
+      default: hasDrawing || !style.isAnimatedStyle
+      }
+    }
   }
 
   /// Size for the actual share card, this is the dimension of the image/video saved.
