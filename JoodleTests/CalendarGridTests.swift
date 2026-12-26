@@ -328,11 +328,21 @@ struct CalendarGridTests {
     try await Task.sleep(for: .milliseconds(200))
     let proxy = try #require(reader)
 
+    /// Scroll to the day and return its ink once the drawing has stopped changing.
     func centerInk(_ item: DateItem) async throws -> Int {
       provider.selectDate(item.date)
       let row = try #require(provider.gridRow(for: item.id))
       proxy.scrollTo(row, anchor: .center)
-      try await Task.sleep(for: .milliseconds(500))
+      var samples: [Int] = []
+      for _ in 0..<50 {
+        try await Task.sleep(for: .milliseconds(100))
+        samples = try samples.suffix(3) + [visibleInk()]
+        if samples.count == 4, samples[0] > 0, Set(samples).count == 1 { break }
+      }
+      return try #require(samples.last)
+    }
+
+    func visibleInk() throws -> Int {
       let format = UIGraphicsImageRendererFormat()
       format.scale = 1
       let result = UIGraphicsImageRenderer(size: window.bounds.size, format: format).image { _ in
