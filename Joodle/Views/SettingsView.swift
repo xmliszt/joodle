@@ -345,6 +345,7 @@ struct SettingsView: View {
   var body: some View {
     Form {
       if isNonProductionEnvironment {
+        moodFacesSection
         betaTesterSection
       }
       membershipBannerSection
@@ -454,6 +455,26 @@ struct SettingsView: View {
     }
   }
   
+  // MARK: - Mood Faces Section
+
+  private var moodFacesSection: some View {
+    Section {
+      NavigationLink {
+        MoodFacesView()
+      } label: {
+        HStack {
+          SettingsIconView(systemName: "face.smiling.inverse", backgroundColor: .orange)
+          Text(verbatim: "Mood Faces")
+            .foregroundColor(.primary)
+          Spacer()
+          Text(verbatim: "Internal")
+            .font(.appSubheadline())
+            .foregroundColor(.secondary)
+        }
+      }
+    }
+  }
+
   // MARK: - Beta Tester Section
   @ViewBuilder
   private var betaTesterSection: some View {

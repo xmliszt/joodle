@@ -15,7 +15,7 @@ let DRAWING_LINE_WIDTH: CGFloat = 5.0
 
 // MARK: - Drawing Data Types
 
-struct PathData: Codable {
+struct PathData: Codable, Equatable {
   let points: [CGPoint]
   let isDot: Bool
 
