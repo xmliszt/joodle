@@ -14,6 +14,8 @@ struct YearGridJoodlesView: View {
   let entries: [ShareCardDayEntry]
   var showWatermark: Bool = true
   var showEmptyDots: Bool = true
+  /// The moods to show, or `nil` for plain doodles.
+  var moods: WidgetMoods?
 
   // Base dimensions for 1080x1080 card
   private let baseDotSize: CGFloat = 22
@@ -158,15 +160,28 @@ struct YearGridJoodlesView: View {
             ? .appDrawingColor(for: item.date)
             : nil
 
-          ShareCardDotView(
-            size: dotSize,
-            hasEntry: hasEntry,
-            dotStyle: dotStyle,
-            drawingData: dayEntry?.drawingData, // Render directly with current theme color
-            strokeColor: .appDrawingColor(for: item.date),
-            showEmpty: showEmptyDots,
-            emptyDotColor: emptyDotColor
-          )
+          if let mark = moods?.mark(
+            on: CalendarDate.from(item.date).dateString, hasDrawing: dayEntry?.hasDrawing == true, fullColor: true
+          ) {
+            MoodDayView(
+              mark: mark, date: item.date, faceSide: dotSize * 2, dotSide: dotSize / 2, showEmptyDots: false
+            ) { color in
+              ShareCardDotView(
+                size: dotSize, hasEntry: true, dotStyle: dotStyle, drawingData: dayEntry?.drawingData, strokeColor: color)
+            }
+            .frame(width: dotSize, height: dotSize)
+            .accessibilityHidden(true)
+          } else {
+            ShareCardDotView(
+              size: dotSize,
+              hasEntry: hasEntry,
+              dotStyle: dotStyle,
+              drawingData: dayEntry?.drawingData, // Render directly with current theme color
+              strokeColor: .appDrawingColor(for: item.date),
+              showEmpty: showEmptyDots,
+              emptyDotColor: emptyDotColor
+            )
+          }
         }
 
         // Add spacer for the last row if it's not full

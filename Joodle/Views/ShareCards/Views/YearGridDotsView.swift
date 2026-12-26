@@ -16,6 +16,8 @@ struct ShareCardDayEntry: Identifiable {
   let thumbnail: Data?
   let drawingData: Data?
 
+  var hasDrawing: Bool { drawingData?.isEmpty == false }
+
   init(from dayEntry: DayEntry) {
     self.dateString = dayEntry.dateString
     self.date = dayEntry.displayDate

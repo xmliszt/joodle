@@ -5,14 +5,14 @@
 
 import Foundation
 
-/// What a calendar widget shows for each day.
+/// What a calendar widget or share card shows for each day.
 enum WidgetMoodDisplay: String, CaseIterable {
   case doodles
   case coloredDoodles
   case faces
 }
 
-/// Decides how a calendar widget draws a day's mood.
+/// Decides how a calendar widget or share card draws a day's mood.
 struct WidgetMoods {
   enum Mark: Equatable {
     /// The day's doodle in its mood's color, gray without a mood.
@@ -39,11 +39,16 @@ struct WidgetMoods {
   /// Today as "yyyy-MM-dd".
   let today: String
 
-  /// Return how to draw a day, or `nil` when the widget shows plain doodles.
+  /// Return the day's mood, or `nil` for a future day or a day without one.
+  func mood(on dateString: String) -> Mood? {
+    dateString > today ? nil : moodsByDate[dateString]
+  }
+
+  /// Return how to draw a day, or `nil` for a plain doodle.
   /// - Parameter fullColor: `false` in the tinted and clear styles, which lose
   ///   the mood colors and so show faces instead. A doodle without a mood stays.
   func mark(on dateString: String, hasDrawing: Bool, fullColor: Bool) -> Mark? {
-    let mood = dateString > today ? nil : moodsByDate[dateString]
+    let mood = mood(on: dateString)
     switch (display, fullColor) {
     case (.doodles, _):
       return nil
