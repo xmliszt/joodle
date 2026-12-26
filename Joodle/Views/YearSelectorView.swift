@@ -14,6 +14,8 @@ struct YearSelectorView: View {
 
   let highlightedItem: DateItem?
   @Binding var selectedYear: Int
+  /// If `true`, today is not drawn in the accent color, because color only means mood.
+  var showsMoods: Bool = false
 
   private var availableYears: [Int] {
     let currentYear = Calendar.current.component(.year, from: Date())
@@ -33,7 +35,7 @@ struct YearSelectorView: View {
   private var headerColor: Color {
     guard let highlightedItem else { return .textColor }
     let isHighlightedToday = Calendar.current.isDate(highlightedItem.date, inSameDayAs: Date())
-    return isHighlightedToday ? .appAccent: .textColor
+    return isHighlightedToday && !showsMoods ? .appAccent : .textColor
   }
 
   var body: some View {
