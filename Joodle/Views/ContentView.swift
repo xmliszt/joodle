@@ -1062,6 +1062,7 @@ struct ContentView: View {
       WidgetHelper.shared.updateSubscriptionStatus(reload: false)
       WidgetHelper.shared.updateWidgetData(in: modelContext)
     }
+    .onMoodsChange { WidgetHelper.shared.scheduleWidgetDataUpdate(in: modelContext) }
     .task {
       await subscriptionManager.updateSubscriptionStatus()
       await launchModals.awaitChangelogDecision()
