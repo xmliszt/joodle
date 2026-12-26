@@ -23,7 +23,11 @@ extension Path {
       return [center]
     }
 
-    // For regular paths, extract all points
+    return vertices
+  }
+
+  /// Every vertex of the path in drawing order, however small the path is.
+  var vertices: [CGPoint] {
     var points: [CGPoint] = []
 
     self.forEach { element in
