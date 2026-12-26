@@ -320,7 +320,17 @@ struct EntryEditingView: View {
         Label {
           Text("Add to Joodle Stickers")
         } icon: {
-          StickerIcon().frame(width: 20, height: 20)
+          let icon = StickerIcon().frame(width: 20, height: 20)
+          if controlsInBar {
+            // The Duo's sensor bar shows only pictures; any other icon falls back to the title.
+            Image(uiImage: {
+              let renderer = ImageRenderer(content: icon)
+              renderer.scale = 3
+              return (renderer.uiImage ?? UIImage()).withRenderingMode(.alwaysTemplate)
+            }())
+          } else {
+            icon
+          }
         }
         .applyIf(!controlsInBar) {
           $0.labelStyle(.iconOnly)
