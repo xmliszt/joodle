@@ -133,7 +133,6 @@ private struct SensorBarBackdropInstaller: UIViewControllerRepresentable {
 
     override func viewIsAppearing(_ animated: Bool) {
       super.viewIsAppearing(animated)
-      view.isUserInteractionEnabled = false
       guard backdrop.superview == nil else { return }
       if let navigationController {
         backdrop.frame = navigationController.view.bounds
@@ -175,7 +174,8 @@ private final class SensorBarBackdrop: UIView {
     // Reading the trait here also makes UIKit lay this view out when it changes.
     let verticalBarEdge = ScreenHardware.verticalBarEdge(in: traitCollection)
     bar.frame = LayoutSpec.sensorBarFrame(
-      in: bounds, safeArea: safeAreaInsets, verticalBarEdge: navigationBarIndex == nil ? nil : verticalBarEdge)
+      in: bounds, safeArea: safeAreaInsets, verticalBarEdge: verticalBarEdge,
+      inNavigationStack: navigationBarIndex != nil)
     styleButtons(besideBar: bar.frame.width > 0)
   }
 

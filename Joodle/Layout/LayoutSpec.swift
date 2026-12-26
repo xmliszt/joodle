@@ -178,10 +178,13 @@ struct LayoutSpec: Equatable {
   static func sensorBarInset(_ inset: CGFloat) -> CGFloat { inset >= 60 ? inset : 0 }
 
   /// Return the part of `bounds` under the sensor bar, empty where there is
-  /// none. `verticalBarEdge` is for a navigation stack on the left in Split
-  /// View, which has its bar outside its own safe area.
-  static func sensorBarFrame(in bounds: CGRect, safeArea: UIEdgeInsets, verticalBarEdge: HorizontalEdge?) -> CGRect {
-    let left = verticalBarEdge == .leading ? ScreenHardware.Duo.sensorBarWidth : sensorBarInset(safeArea.left)
+  /// none. On the left in Split View only a navigation stack has a bar, and its
+  /// own safe area leaves it out.
+  static func sensorBarFrame(
+    in bounds: CGRect, safeArea: UIEdgeInsets, verticalBarEdge: HorizontalEdge?, inNavigationStack: Bool
+  ) -> CGRect {
+    let left = inNavigationStack && verticalBarEdge == .leading
+      ? ScreenHardware.Duo.sensorBarWidth : sensorBarInset(safeArea.left)
     guard left == 0 else { return CGRect(x: 0, y: 0, width: left, height: bounds.height) }
     let right = sensorBarInset(safeArea.right)
     return CGRect(x: bounds.width - right, y: 0, width: right, height: bounds.height)
@@ -199,7 +202,7 @@ struct LayoutSpec: Equatable {
     if spec.controlsInSensorBar { spec.gridTopPadding = 62 }
     switch context.layoutClass {
     case .compact, .phone:
-      // The shipped phone layout, except that a Duo screen this narrow is too
+      // The shipped phone layout, except that a Duo scene this narrow is too
       // short for the zoom ruler to clear the canvas from the usual height.
       if spec.controlsInSensorBar { spec.edgeControlBottomInset = 8 }
     case .regular:

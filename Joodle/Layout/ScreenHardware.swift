@@ -147,10 +147,11 @@ enum ScreenHardware {
     static let sensorBarWidth: CGFloat = 84
     static let coverCameraHole = CGRect(x: 396.3, y: 29.3, width: 43, height: 43)
 
-    /// Anything with a short side under 600pt is the cover; the inner display
-    /// is 951×669pt.
+    /// Shortest side of the inner display, rounded down: it is 951×669pt.
+    static let innerDisplayMinSide: CGFloat = 600
+
     static func isCoverDisplay(_ screenSize: CGSize) -> Bool {
-      min(screenSize.width, screenSize.height) < 600
+      min(screenSize.width, screenSize.height) < innerDisplayMinSide
     }
   }
 
@@ -158,7 +159,7 @@ enum ScreenHardware {
   /// in landscape, across the middle in portrait. Nil on any other screen, and
   /// for an app in Split View, which ends at the fold.
   static func hinge(sceneSize: CGSize, snapshot: Snapshot, posture: DisplayHinge.Posture) -> DisplayHinge? {
-    guard snapshot.modelName == Duo.modelName, min(sceneSize.width, sceneSize.height) >= 600 else { return nil }
+    guard snapshot.modelName == Duo.modelName, min(sceneSize.width, sceneSize.height) >= Duo.innerDisplayMinSide else { return nil }
     return sceneSize.width > sceneSize.height
       ? DisplayHinge(axis: .vertical, position: sceneSize.width / 2, posture: posture)
       : DisplayHinge(axis: .horizontal, position: sceneSize.height / 2, posture: posture)

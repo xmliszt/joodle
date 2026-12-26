@@ -29,10 +29,27 @@ struct SensorBarBackdropTests {
   @Test func theBlackLeavesWithTheSensorBar() async throws {
     let host = try HostedScreen(Color.white.ignoresSafeArea().blackSensorBar(), right: Self.bar)
     defer { host.close() }
-    try await host.settle()
+    let before = try await host.image()
+    #expect(try before.pixel(atX: before.width - 2, y: 300) == [0, 0, 0, 255])
     host.setInsets(right: 0)
     let image = try await host.image()
     #expect(try image.pixel(atX: image.width - 2, y: 300) == [255, 255, 255, 255])
+  }
+
+  @Test func theBarsButtonsAreDarkOnlyWhileItIsThere() async throws {
+    let host = try HostedScreen(Color.white.blackSensorBar(), inNavigationStack: true)
+    defer { host.close() }
+    try await host.settle()
+    let buttons = host.addViewAboveNavigationBar(style: .light)
+    host.setInsets(right: 40)
+    try await host.settle()
+    #expect(buttons.overrideUserInterfaceStyle == .light)
+    host.setInsets(right: Self.bar)
+    try await host.settle()
+    #expect(buttons.overrideUserInterfaceStyle == .dark)
+    host.setInsets(right: 0)
+    try await host.settle()
+    #expect(buttons.overrideUserInterfaceStyle == .unspecified)
   }
 
   @Test(arguments: [false, true])
@@ -102,6 +119,7 @@ struct SensorBarBackdropTests {
     try await host.settle()
     #expect(recorder.style == .light)
     #expect(recorder.content == .light)
+    #expect(recorder.contentBesideBar == nil)
   }
 
   @Test(arguments: [
@@ -153,7 +171,7 @@ private final class SheetRecorder {
   }
 }
 
-/// Calls `action` when a touch reaches it.
+/// A view that `HostedScreen.touch` finds by hit testing, then calls `action`.
 private struct Touchable: UIViewRepresentable {
   let action: () -> Void
 
@@ -201,6 +219,13 @@ private final class HostedScreen {
       window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
     }
     return try #require(image.cgImage)
+  }
+
+  func addViewAboveNavigationBar(style: UIUserInterfaceStyle) -> UIView {
+    let view = UIView()
+    view.overrideUserInterfaceStyle = style
+    window.rootViewController?.view.addSubview(view)
+    return view
   }
 
   func touch(at point: CGPoint) {

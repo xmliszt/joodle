@@ -190,7 +190,7 @@ struct LayoutSpecTests {
     #expect(LayoutSpec.resolve(context).sensorBarEdge == .leading)
   }
 
-  @Test func appsInSplitViewHaveNoneOfTheCoversHardware() {
+  @Test func appsInSplitViewHaveNoCameraHoleCoverCornersOrFold() {
     for fixture in [LayoutFixture.duoSplitViewLeft, .duoSplitViewRight] {
       #expect(fixture.context.cutout == .none, "\(fixture.name)")
       #expect(fixture.context.cornerRadii == RectangleCornerRadii(uniform: 55), "\(fixture.name)")
@@ -198,13 +198,17 @@ struct LayoutSpecTests {
     }
   }
 
-  @Test func theBarOfALeftNavigationStackCountsWithoutASafeAreaAndOverAnOldOne() {
-    for right in [0, 84] as [CGFloat] {
-      let frame = LayoutSpec.sensorBarFrame(
+  @Test func theLeftAppInSplitViewHasABarOnlyInANavigationStack() {
+    func bar(right: CGFloat = 0, inNavigationStack: Bool) -> CGRect {
+      LayoutSpec.sensorBarFrame(
         in: CGRect(x: 0, y: 0, width: 469, height: 669),
-        safeArea: UIEdgeInsets(top: 0, left: 0, bottom: 34, right: right), verticalBarEdge: .leading)
-      #expect(frame == CGRect(x: 0, y: 0, width: 84, height: 669), "right inset \(right)")
+        safeArea: UIEdgeInsets(top: 0, left: 0, bottom: 34, right: right), verticalBarEdge: .leading,
+        inNavigationStack: inNavigationStack)
     }
+    #expect(bar(inNavigationStack: true) == CGRect(x: 0, y: 0, width: 84, height: 669))
+    #expect(bar(inNavigationStack: false).width == 0)
+    // The safe area still has the bar of the side Joodle came from.
+    #expect(bar(right: 84, inNavigationStack: true).minX == 0)
   }
 
   @Test func regularStaysStackedButCapsTheGridAndContainer() {
