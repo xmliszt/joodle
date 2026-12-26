@@ -1375,6 +1375,7 @@ struct ContentView: View {
     if showsSensorBarControls {
       ToolbarItem(placement: .topBarTrailing) {
         MoodViewButton(inSensorBar: true)
+          .tint(.primary)
       }
       if #available(iOS 26.0, *) {
         ToolbarSpacer(.fixed, placement: .topBarTrailing)

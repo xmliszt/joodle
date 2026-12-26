@@ -10,7 +10,7 @@ import SwiftUI
 @Observable
 final class OrbMotion {
   private(set) var turn: OrbTurn
-  /// Runs when the other side comes to the front, halfway through a turn.
+  /// Runs when the calendar should show the other view, see `OrbTurn.showsMoods`.
   @ObservationIgnored var onChange: ((Bool) -> Void)?
   /// Runs when a turn comes to rest.
   @ObservationIgnored var onSettle: (() -> Void)?
