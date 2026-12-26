@@ -24,9 +24,16 @@ struct ShareCardMoodTests {
     #expect(try 5..<400 ~= awfulPixelCount(in: card(style)))
   }
 
-  @Test func aPreviewDoodleTakesItsDaysMoodColor() throws {
-    let cell = cell(.coloredDoodles, moodsByDate: [day.dateString: .awful], entry: try entry)
-    #expect(try awfulPixelCount(in: image(of: cell)) > 400)
+  @Test func aPreviewDoodleTakesItsDaysMoodColor() async throws {
+    let renderer = ImageRenderer(content: cell(.coloredDoodles, moodsByDate: [day.dateString: .awful], entry: try entry))
+    var count = 0
+    // A preview doodle starts blurred and sharpens as it appears.
+    for _ in 0..<50 {
+      count = try awfulPixelCount(in: #require(renderer.cgImage))
+      if count > 400 { break }
+      try await Task.sleep(for: .milliseconds(50))
+    }
+    #expect(count > 400)
   }
 
   @Test(arguments: [.weekMoodDoodles, .monthMoodDoodles, .yearMoodDoodles] as [ShareCardStyle])
