@@ -91,7 +91,7 @@ final class FilmReel {
   }
 }
 
-/// A display link keeps its target alive, so it holds this instead of the reel.
+/// A display link keeps its target alive, so it holds this instead of the object that moves.
 final class FilmTick: NSObject {
   private let action: (CADisplayLink) -> Void
 
