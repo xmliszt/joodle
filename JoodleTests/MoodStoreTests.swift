@@ -78,4 +78,16 @@ struct MoodStoreTests {
     #expect(try BackupManager.shared.restoreBackup(from: url, into: journal) == 1)
     #expect(try DayMood.current(on: day, in: moods)?.moodRawValue == Mood.low.rawValue)
   }
+
+  @Test("gives the share cards the moods from the mood store")
+  func shareCardsReadTheMoodStore() throws {
+    let journal = try journal()
+    let moods = ModelContext(journal.moodContainer)
+    defer {
+      try? moods.delete(model: DayMood.self, where: #Predicate { $0.dateString == "2001-02-03" })
+      try? moods.save()
+    }
+    try DayMood.save(.low, on: day, in: moods)
+    #expect(ShareCardRenderer.shared.loadMoods(from: journal.mainContext)[day.dateString] == .low)
+  }
 }

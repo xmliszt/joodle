@@ -490,9 +490,10 @@ class ShareCardRenderer {
   }
 
   /// Return the mood of each date that has one.
+  @MainActor
   func loadMoods(from modelContext: ModelContext) -> [String: Mood] {
     do {
-      return DayMood.moodsByDate(try modelContext.fetch(FetchDescriptor<DayMood>()))
+      return DayMood.moodsByDate(try modelContext.moodContext.fetch(FetchDescriptor<DayMood>()))
     } catch {
       print("ShareCardRenderer: Failed to load moods: \(error)")
       return [:]
