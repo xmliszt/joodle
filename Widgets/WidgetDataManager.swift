@@ -340,6 +340,17 @@ struct WidgetDataManager {
     }
   }
 
+  /// Return the "yyyy-MM-dd" date that entries and moods are stored under.
+  static func dateString(from date: Date) -> String {
+    let components = Calendar.current.dateComponents([.year, .month, .day], from: date)
+    return String(format: "%04d-%02d-%02d", components.year ?? 0, components.month ?? 1, components.day ?? 1)
+  }
+
+  /// Return each day's mood by its "yyyy-MM-dd" date.
+  func loadMoods() -> [String: Mood] {
+    UserDefaults(suiteName: appGroupIdentifier).map(WidgetMoodStore.load) ?? [:]
+  }
+
   /// Load all entries including future dates (for anniversary widget)
   func loadAllEntries() -> [WidgetEntryData] {
     guard let sharedDefaults = UserDefaults(suiteName: appGroupIdentifier) else {

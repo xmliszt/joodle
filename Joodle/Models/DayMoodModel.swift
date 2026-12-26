@@ -47,6 +47,11 @@ extension DayMood {
     Dictionary(records.map { ($0.dateString, $0) }) { $1.replaces($0) ? $1 : $0 }
   }
 
+  /// Return the mood of each date that has one.
+  static func moodsByDate(_ records: [DayMood]) -> [String: Mood] {
+    newestByDate(records).compactMapValues(\.mood)
+  }
+
   static func current(on date: CalendarDate, in context: ModelContext) throws -> DayMood? {
     let key = date.dateString
     let records = try context.fetch(FetchDescriptor<DayMood>(predicate: #Predicate { $0.dateString == key }))
