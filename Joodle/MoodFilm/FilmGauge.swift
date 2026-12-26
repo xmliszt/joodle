@@ -1,0 +1,41 @@
+import CoreGraphics
+
+/// Dimensions of 35 mm film at 6 units per millimetre. An exposure spans six
+/// perforations, which leaves room for a square doodle.
+enum FilmGauge {
+  static let height: CGFloat = 210
+  static let margin: CGFloat = 12
+  static let framePitch: CGFloat = 171
+  static let doodleSide: CGFloat = 122
+  /// Height of the gate, feet included, with room for its shadow.
+  static let stage: CGFloat = 278
+}
+
+/// The strip's path across the sheet: flat under the gate, then bent down over
+/// each side. `scale` is points per film unit.
+struct FilmPath: Equatable {
+  let scale: CGFloat
+  let flatReach: CGFloat
+  let bend: CGFloat
+
+  init(sheetWidth: CGFloat) {
+    let scale = min(1.14, max(0.94, sheetWidth / 352))
+    let reach = (sheetWidth / 2 + 3) / scale
+    self.scale = scale
+    bend = min(84, reach - 98)
+    flatReach = reach - bend
+  }
+
+  /// Distance along the film, from the middle of the gate, that shows at `x` points.
+  func distance(at x: CGFloat) -> CGFloat {
+    let offset = abs(x) / scale
+    let past = min(1, max(0, offset - flatReach) / bend)
+    let along = min(offset, flatReach) + bend * asin(past)
+    return x < 0 ? -along : along
+  }
+
+  /// The frame under a tap at `x` points from the middle of the gate.
+  func frame(at x: CGFloat, position: Double) -> Int {
+    Int((position + Double(distance(at: x) / FilmGauge.framePitch)).rounded())
+  }
+}
