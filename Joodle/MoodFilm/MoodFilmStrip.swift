@@ -5,6 +5,7 @@ struct MoodFilmStrip: View {
   let doodle: Doodle?
   let reel: FilmReel
   let path: FilmPath
+  let showsDoodle: Bool
   let tilt: CGPoint
 
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -14,7 +15,7 @@ struct MoodFilmStrip: View {
 
   var body: some View {
     ZStack {
-      FilmExposure(doodle: doodle, reel: reel, path: path, tilt: tilt, edgePrint: edgePrint)
+      FilmExposure(doodle: doodle, reel: reel, path: path, showsDoodle: showsDoodle, tilt: tilt, edgePrint: edgePrint)
       FilmGate(scale: path.scale, tilt: tilt)
     }
     .contentShape(Rectangle())
@@ -66,6 +67,7 @@ private struct FilmExposure: View {
   let doodle: Doodle?
   let reel: FilmReel
   let path: FilmPath
+  let showsDoodle: Bool
   let tilt: CGPoint
   let edgePrint: UIImage?
 
@@ -84,6 +86,8 @@ private struct FilmExposure: View {
       if let doodle {
         DrawingDisplayView(entry: nil, doodle: doodle, displaySize: FilmGauge.doodleSide * path.scale,
                            skipAppearAnimation: true)
+          .opacity(showsDoodle ? 1 : 0)
+          .animation(.easeOut(duration: 0.15), value: showsDoodle)
       } else {
         faces
       }

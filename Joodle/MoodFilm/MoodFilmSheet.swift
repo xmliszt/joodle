@@ -8,6 +8,8 @@ struct MoodFilmSheet: View {
 
   let day: CalendarDate
   let doodle: Doodle?
+  /// If `true`, the sheet is up. Its film stays without the doodle until then.
+  let risen: Bool
   /// Saves a mood, and returns `false` if the day keeps the one it had.
   let onSave: (Mood?) -> Bool
   let onClose: () -> Void
@@ -16,10 +18,11 @@ struct MoodFilmSheet: View {
   @GestureState private var pulled: CGFloat = 0
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-  init(day: CalendarDate, doodle: Doodle?, mood: Mood?, onClose: @escaping () -> Void,
+  init(day: CalendarDate, doodle: Doodle?, mood: Mood?, risen: Bool, onClose: @escaping () -> Void,
        onSave: @escaping (Mood?) -> Bool) {
     self.day = day
     self.doodle = doodle
+    self.risen = risen
     self.onSave = onSave
     self.onClose = onClose
     _reel = State(initialValue: FilmReel(mood: mood))
@@ -30,7 +33,7 @@ struct MoodFilmSheet: View {
       let path = FilmPath(sheetWidth: proxy.size.width)
       VStack(spacing: 0) {
         header
-        MoodFilmStage(doodle: doodle, reel: reel, path: path)
+        MoodFilmStage(doodle: doodle, reel: reel, path: path, showsDoodle: risen)
           .frame(width: proxy.size.width, height: FilmGauge.stage * path.scale)
         FilmCaption(mood: reel.mood)
           .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -114,6 +117,9 @@ private struct DayMoodSheet: ViewModifier {
   let panel: CGRect?
 
   @State private var opened: MoodSheetDay?
+  @State private var risen = false
+  /// Counts the times the sheet opened or closed.
+  @State private var turn = 0
   @State private var saveFailed = false
   @Environment(\.modelContext) private var modelContext
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -132,7 +138,9 @@ private struct DayMoodSheet: ViewModifier {
               .onTapGesture(perform: close)
               .accessibilityHidden(true)
               .transition(.identity)
-            MoodFilmSheet(day: opened.day, doodle: doodle, mood: opened.mood, onClose: close) { mood in
+            MoodFilmSheet(
+              day: opened.day, doodle: doodle, mood: opened.mood, risen: risen, onClose: close
+            ) { mood in
               let kept = DayMood.savePicked(mood, on: opened.day, in: modelContext.moodContext)
               saveFailed = !kept
               return kept
@@ -141,12 +149,13 @@ private struct DayMoodSheet: ViewModifier {
               .frame(width: width, height: MoodFilmSheet.height(width: width, captionHeight: captionHeight + foot))
               .padding(.bottom, 8)
               .offset(x: area.midX - proxy.size.width / 2)
+              // Without it, a view replaced or redrawn inside the sheet ignores the running transition.
+              .geometryGroup()
               .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .offset(y: 60)))
           }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         .ignoresSafeArea(edges: .bottom)
-        .animation(reduceMotion ? .easeOut(duration: 0.15) : .smooth(duration: 0.34), value: opened?.day)
       }
     }
     .onChange(of: day, initial: true, open)
@@ -154,8 +163,17 @@ private struct DayMoodSheet: ViewModifier {
   }
 
   private func open() {
-    opened = day.flatMap { MoodSheetDay($0, in: modelContext.moodContext) }
-    if opened == nil { close() }
+    let next = day.flatMap { MoodSheetDay($0, in: modelContext.moodContext) }
+    turn += 1
+    let current = turn
+    if next == nil { close() } else { risen = false }
+    withAnimation(
+      reduceMotion ? .easeOut(duration: 0.15) : .smooth(duration: 0.34), completionCriteria: .removed
+    ) {
+      opened = next
+    } completion: {
+      if turn == current { risen = true }
+    }
   }
 
   private func close() { day = nil }
