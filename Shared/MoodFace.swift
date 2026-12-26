@@ -12,7 +12,7 @@ enum MoodFace {
   /// five keeps their relative size and place.
   static let crop = CGRect(x: 52, y: 68, width: 228, height: 228)
 
-  private static let drawings: [String: Data] = {
+  private static let strokes: [String: [DoodlePathData]] = {
     guard let url = Bundle.main.url(forResource: "mood-faces", withExtension: "json"),
           let data = try? Data(contentsOf: url),
           let faces = try? JSONDecoder().decode([String: [DoodlePathData]].self, from: data)
@@ -20,10 +20,15 @@ enum MoodFace {
       assertionFailure("mood-faces.json is missing or unreadable")
       return [:]
     }
-    return faces.compactMapValues { try? JSONEncoder().encode($0.map(enlarged)) }
+    return faces.mapValues { $0.map(enlarged) }
   }()
 
-  /// Return the face's drawing data, with the crop enlarged to the whole canvas.
+  private static let drawings = strokes.compactMapValues { try? JSONEncoder().encode($0) }
+
+  /// Return the face's strokes, with the crop enlarged to the whole canvas.
+  static func strokes(for mood: Mood) -> [DoodlePathData] { strokes[mood.rawValue] ?? [] }
+
+  /// Return the same strokes as doodle drawing data.
   static func drawingData(for mood: Mood) -> Data? { drawings[mood.rawValue] }
 
   private static func enlarged(_ stroke: DoodlePathData) -> DoodlePathData {

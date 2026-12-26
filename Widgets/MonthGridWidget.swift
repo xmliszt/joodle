@@ -91,13 +91,14 @@ struct MonthGridWidgetProvider: TimelineProvider {
 
 // MARK: - Timeline Entry
 
-struct MonthGridTimelineEntry: TimelineEntry, PremiumWidgetEntry {
+struct MonthGridTimelineEntry: MoodDisplayEntry, PremiumWidgetEntry {
   var date: Date
   let year: Int
   let month: Int
   let startOfWeek: String
   let dayEntries: [WidgetDayEntry]
   var hasPremiumAccess: Bool
+  var moods: WidgetMoods?
 }
 
 // MARK: - Widget View
@@ -117,7 +118,8 @@ struct MonthGridWidgetView: View {
         year: entry.year,
         month: entry.month,
         startOfWeek: entry.startOfWeek,
-        entries: entry.dayEntries
+        entries: entry.dayEntries,
+        moods: entry.moods
       )
       .widgetURL(URL(string: "joodle://today"))
       .containerBackground(for: .widget) {
@@ -168,6 +170,7 @@ struct MonthGridWidgetContentView: View {
   let month: Int
   let startOfWeek: String
   let entries: [WidgetDayEntry]
+  let moods: WidgetMoods?
 
   @Environment(\.widgetRenderingMode) var widgetRenderingMode
 
@@ -214,6 +217,10 @@ struct MonthGridWidgetContentView: View {
     } else {
       return (weekday - 2 + 7) % 7
     }
+  }
+
+  private func date(ofDay day: Int) -> Date {
+    Calendar.current.date(from: DateComponents(year: year, month: month, day: day)) ?? Date()
   }
 
   private var numberOfRows: Int {
@@ -283,7 +290,13 @@ struct MonthGridWidgetContentView: View {
                             : Color.white.opacity(0.1)
                         )
 
-                      if let dayEntry = dayEntry, dayEntry.hasDrawing,
+                      if let mark = moods?.mark(
+                        on: dateString, hasDrawing: dayEntry?.drawingData != nil,
+                        fullColor: widgetRenderingMode == .fullColor
+                      ) {
+                        MoodDayView(
+                          mark: mark, date: date(ofDay: dayNumber), cellSize: cellSize, drawingData: dayEntry?.drawingData)
+                      } else if let dayEntry = dayEntry, dayEntry.hasDrawing,
                          let drawingData = dayEntry.drawingData {
                         WidgetGridDoodleCanvas(
                           drawingData: drawingData,
@@ -318,7 +331,9 @@ struct MonthGridWidget: Widget {
   let kind: String = "MonthGridWidget"
 
   var body: some WidgetConfiguration {
-    StaticConfiguration(kind: kind, provider: MonthGridWidgetProvider()) { entry in
+    AppIntentConfiguration(
+      kind: kind, intent: MoodDisplayIntent.self, provider: MoodDisplayProvider(base: MonthGridWidgetProvider())
+    ) { entry in
       MonthGridWidgetView(entry: entry)
         .environment(\.locale, WidgetDataManager.shared.loadAppLocale() ?? .current)
     }

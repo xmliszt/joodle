@@ -99,12 +99,13 @@ struct YearGridProvider: TimelineProvider {
   }
 }
 
-struct YearGridEntry: TimelineEntry, PremiumWidgetEntry {
+struct YearGridEntry: MoodDisplayEntry, PremiumWidgetEntry {
   var date: Date
   let year: Int
   let percentage: Double
   let entries: [WidgetDayEntry]
   var hasPremiumAccess: Bool
+  var moods: WidgetMoods?
 }
 
 struct WidgetDayEntry {
@@ -142,6 +143,7 @@ struct YearGridWidgetView: View {
   var showEmptyDots: Bool
 
   @Environment(\.widgetFamily) var widgetFamily
+  @Environment(\.widgetRenderingMode) var widgetRenderingMode
 
   private var dotSize: CGFloat {
     widgetFamily == .systemMedium ? 4.5 : 6.5
@@ -278,17 +280,32 @@ struct YearGridWidgetView: View {
           // (applied by the renderer's `dotStyle.opacity`) as a faint month tint.
           let emptyDotColor = WidgetDataManager.shared.emptyDotColor(forMonth: month)
 
-          DoodleRendererView(
-            size: dotSize,
-            hasEntry: hasEntry,
-            dotStyle: dotStyle,
-            thumbnail: showJoodles ? dayEntry?.thumbnail : nil,
-            strokeColor: WidgetDataManager.shared.doodleStrokeColor(forMonth: month),
-            strokeMultiplier: 1.0,
-            renderScale: showJoodles ? 2.0 : 3.0,
-            showEmptyDot: showEmptyDots,
-            emptyDotColor: emptyDotColor
-          )
+          Group {
+            if let mark = entry.moods?.mark(
+              on: WidgetDataManager.dateString(from: item.date), hasDrawing: dayEntry?.thumbnail != nil,
+              fullColor: widgetRenderingMode == .fullColor
+            ) {
+              MoodDayView(
+                mark: mark, date: item.date, faceSide: dotSize * 2,
+                dotSide: dotSize / 2, showEmptyDots: showEmptyDots || dayEntry?.thumbnail != nil
+              ) { color in
+                DoodleRendererView(
+                  size: dotSize, hasEntry: true, dotStyle: dotStyle, thumbnail: dayEntry?.thumbnail, strokeColor: color)
+              }
+            } else {
+              DoodleRendererView(
+                size: dotSize,
+                hasEntry: hasEntry,
+                dotStyle: dotStyle,
+                thumbnail: showJoodles ? dayEntry?.thumbnail : nil,
+                strokeColor: WidgetDataManager.shared.doodleStrokeColor(forMonth: month),
+                strokeMultiplier: 1.0,
+                renderScale: showJoodles ? 2.0 : 3.0,
+                showEmptyDot: showEmptyDots,
+                emptyDotColor: emptyDotColor
+              )
+            }
+          }
           .frame(width: dotSize, height: dotSize)
         }
 
@@ -310,9 +327,7 @@ struct YearGridWidgetView: View {
   }
 
   private func getEntryForDate(_ date: Date, using lookup: [String: WidgetDayEntry]) -> WidgetDayEntry? {
-    let components = Calendar.current.dateComponents([.year, .month, .day], from: date)
-    let key = String(format: "%04d-%02d-%02d", components.year ?? 0, components.month ?? 1, components.day ?? 1)
-    return lookup[key]
+    lookup[WidgetDataManager.dateString(from: date)]
   }
 }
 
@@ -380,7 +395,9 @@ struct YearGridJoodleWidget: Widget {
   let kind: String = "YearGridJoodleWidget"
 
   var body: some WidgetConfiguration {
-    StaticConfiguration(kind: kind, provider: YearGridProvider()) { entry in
+    AppIntentConfiguration(
+      kind: kind, intent: MoodDisplayIntent.self, provider: MoodDisplayProvider(base: YearGridProvider())
+    ) { entry in
       YearGridWidgetView(entry: entry, showJoodles: true, showEmptyDots: true)
         .environment(\.locale, WidgetDataManager.shared.loadAppLocale() ?? .current)
         .containerBackground(for: .widget) {
@@ -397,7 +414,9 @@ struct YearGridJoodleNoEmptyDotsWidget: Widget {
   let kind: String = "YearGridJoodleNoEmptyDotsWidget"
 
   var body: some WidgetConfiguration {
-    StaticConfiguration(kind: kind, provider: YearGridProvider()) { entry in
+    AppIntentConfiguration(
+      kind: kind, intent: MoodDisplayIntent.self, provider: MoodDisplayProvider(base: YearGridProvider())
+    ) { entry in
       YearGridWidgetView(entry: entry, showJoodles: true, showEmptyDots: false)
         .environment(\.locale, WidgetDataManager.shared.loadAppLocale() ?? .current)
         .containerBackground(for: .widget) {
