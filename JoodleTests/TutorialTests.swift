@@ -43,9 +43,9 @@ struct TutorialTests {
     let bounds = CGRect(origin: .zero, size: context.size).inset(by: UIEdgeInsets(
       top: context.safeArea.top, left: context.safeArea.leading,
       bottom: context.safeArea.bottom, right: context.safeArea.trailing))
-    let twoLines = CGSize(width: 332, height: 68)
-    let hint = TutorialTooltipView.placement(in: bounds, target: canvas, position: .below, size: twoLines)
-    #expect(hint.height == twoLines.height)
+    let threeLines = CGSize(width: 332, height: 96)
+    let hint = TutorialTooltipView.placement(in: bounds, target: canvas, position: .below, size: threeLines)
+    #expect(hint.height == threeLines.height)
     #expect(bounds.contains(hint))
   }
 
