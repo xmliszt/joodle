@@ -87,7 +87,7 @@ class WidgetHelper {
 
   // MARK: - Widget Kind Constants
 
-  /// All 8 widget kind strings — used for full reloads
+  /// All widget kind strings — used for full reloads
   private static let allWidgetKinds = [
     "TodayDoodleWidget",
     "WeekGridWidget",
@@ -97,12 +97,18 @@ class WidgetHelper {
     "YearGridWidget",
     "YearGridJoodleWidget",
     "YearGridJoodleNoEmptyDotsWidget",
+    "TodayMoodWidget",
+    "WeekMoodWidget",
+    "MonthMoodWidget",
+    "YearMoodWidget",
   ]
 
   /// Only widgets that depend on start-of-week preference
   private static let startOfWeekWidgetKinds = [
     "WeekGridWidget",
     "MonthGridWidget",
+    "WeekMoodWidget",
+    "MonthMoodWidget",
   ]
 
   // MARK: - Debounce State
@@ -123,7 +129,7 @@ class WidgetHelper {
     }
   }
 
-  /// Convenience: reload all 8 widgets.
+  /// Convenience: reload all widgets.
   @MainActor func reloadAllWidgets() {
     reloadWidgets(ofKinds: Self.allWidgetKinds)
   }
@@ -225,7 +231,7 @@ class WidgetHelper {
   // MARK: - Start of Week
 
   /// Update start-of-week preference for widget extension
-  /// - Parameter reload: When `true` (default), reloads only the WeekGrid and MonthGrid widgets.
+  /// - Parameter reload: When `true` (default), reloads only the week and month widgets.
   ///   Pass `false` when batching multiple data writes before a single manual reload.
   @MainActor func updateStartOfWeek(reload: Bool = true) {
     guard let sharedDefaults = UserDefaults(suiteName: appGroupIdentifier) else {
@@ -238,7 +244,7 @@ class WidgetHelper {
     sharedDefaults.synchronize()
 
     if reload {
-      // Only WeekGrid and MonthGrid depend on start-of-week
+      // Only the week and month widgets depend on start-of-week
       reloadWidgets(ofKinds: Self.startOfWeekWidgetKinds)
     }
   }
