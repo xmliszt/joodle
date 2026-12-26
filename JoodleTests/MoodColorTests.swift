@@ -27,7 +27,7 @@ struct MoodColorTests {
       entry: entry, displaySize: 342, dotStyle: .future, accent: false, highlighted: highlighted,
       immediateAppear: true, tint: Color(.sRGB, red: 0, green: 0, blue: 1))
     let image = try #require(ImageRenderer(content: view).cgImage)
-    #expect(try pixel(atX: 171, y: 171, in: image) == [0, 0, 255, 255])
+    #expect(try image.pixel(atX: 171, y: 171) == [0, 0, 255, 255])
   }
 
   private func rgb(of color: Color, in style: UIUserInterfaceStyle) -> Int {
@@ -35,16 +35,5 @@ struct MoodColorTests {
     var (red, green, blue) = (CGFloat(0), CGFloat(0), CGFloat(0))
     resolved.getRed(&red, green: &green, blue: &blue, alpha: nil)
     return Int((red * 255).rounded()) << 16 | Int((green * 255).rounded()) << 8 | Int((blue * 255).rounded())
-  }
-
-  private func pixel(atX x: Int, y: Int, in image: CGImage) throws -> [UInt8] {
-    let colorSpace = try #require(CGColorSpace(name: CGColorSpace.sRGB))
-    let context = try #require(CGContext(
-      data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
-      space: colorSpace,
-      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-    context.draw(image, in: CGRect(x: -x, y: -y, width: image.width, height: image.height))
-    let bytes = try #require(context.data).assumingMemoryBound(to: UInt8.self)
-    return (0..<4).map { bytes[$0] }
   }
 }
