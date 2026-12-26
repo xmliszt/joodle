@@ -18,8 +18,8 @@ extension EnvironmentValues {
   @Entry var allowsWiggleAnimation: Bool = true
 
   /// Whether to boil the strokes regardless of the experimental `enableWigglyStrokes`
-  /// preference. Set by the dedicated wiggly share-card styles so their preview boils
-  /// even when the user hasn't turned the experimental feature on.
+  /// preference. Set by the dedicated wiggly share-card styles and the mood faces, so
+  /// they boil even when the user hasn't turned the experimental feature on.
   @Entry var forcesWiggleAnimation: Bool = false
 }
 
@@ -183,8 +183,8 @@ struct DrawingDisplayView: View {
   /// where a wiggling preview would misrepresent the still that gets shared).
   private var wiggleEnabled: Bool {
     // The user-preference wiggle is a Joodle Pro feature; `forcesWiggleAnimation`
-    // (the dedicated wiggly share cards) stays independent so their previews
-    // still boil even for free users browsing the paywalled card.
+    // (the dedicated wiggly share cards and the mood faces) stays independent so
+    // they still boil for free users.
     let userWiggle = userPreferences.enableWigglyStrokes && SubscriptionManager.shared.hasPremiumAccess
     return allowsWiggleAnimation && (forcesWiggleAnimation || userWiggle) && !useThumbnail && !wiggleSources.isEmpty
   }
