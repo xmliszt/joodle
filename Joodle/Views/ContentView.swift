@@ -725,8 +725,7 @@ struct ContentView: View {
       // while the iPhone 16 Camera Control system overlay is up so the two
       // don't compete.
       let zoomCaps = cameraContext.zoomCapabilities
-      let zoomSliderEdge: HorizontalEdge =
-        userPreferences.cameraZoomSliderHandedness == .right ? .trailing : .leading
+      let zoomSliderEdge = layoutSpec.zoomRulerEdge(for: userPreferences.cameraZoomSliderHandedness)
       let showZoomSlider = cameraContext.mode == .live
         && !cameraContext.systemControlsActive
         && zoomCaps.minDisplayZoom < zoomCaps.maxDisplayZoom
@@ -786,9 +785,10 @@ struct ContentView: View {
         && showDrawingCanvas
         && !hideDynamicIslandView
         && cameraContext.mode != .live
-      let tempZoomContext: TempZoomContext = showZoomSlider
-        ? .liveCamera
-        : (showPhotoZoom ? .referencePhoto : .inactive)
+      // Beside a sensor bar the opposite edge lies under the bar's buttons.
+      let tempZoomContext: TempZoomContext = layoutSpec.controlsInSensorBar
+        ? .inactive
+        : showZoomSlider ? .liveCamera : (showPhotoZoom ? .referencePhoto : .inactive)
       temporaryZoomSliderOverlay(
         context: tempZoomContext,
         defaultEdge: zoomSliderEdge,

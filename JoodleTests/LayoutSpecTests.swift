@@ -142,6 +142,23 @@ struct LayoutSpecTests {
     }
   }
 
+  @Test func theZoomRulerFollowsTheHandExceptBesideTheSensorBar() {
+    for fixture in LayoutFixture.all {
+      let spec = LayoutSpec.resolve(fixture.context)
+      let besideBar = [LayoutFixture.duoCover, .duoInnerLandscape, .duoBook].contains(fixture)
+      #expect(spec.zoomRulerEdge(for: .right) == (besideBar ? .leading : .trailing), "\(fixture.name)")
+      #expect(spec.zoomRulerEdge(for: .left) == .leading, "\(fixture.name)")
+    }
+  }
+
+  @Test func theZoomRulerStartsBelowTheCanvasOnTheDuoCover() {
+    let context = LayoutFixture.duoCover.context
+    let spec = LayoutSpec.resolve(context)
+    let container = spec.canvasContainer(in: context)
+    let canvasBottom = container.topOffset + container.topContentInset + spec.canvasDisplaySide(in: container)
+    #expect(context.size.height - spec.edgeControlBottomInset - CameraZoomSlider.tabHeight > canvasBottom)
+  }
+
   @Test func insetRadiiNeverGoNegative() {
     let radii = RectangleCornerRadii(topLeading: 8, bottomLeading: 8, bottomTrailing: 59, topTrailing: 59)
       .inset(by: 14)
@@ -154,10 +171,13 @@ struct LayoutSpecTests {
   @Test func phoneAndCompactKeepTheShippedLayout() {
     for fixture in [LayoutFixture.iPhone17, .iPhone17ProMax, .iPhoneSE, .duoCover, .splitViewThird] {
       let spec = LayoutSpec.resolve(fixture.context)
-      // The Duo cover alone moves its controls into the sensor bar, and the rest above the header.
+      // The Duo cover alone moves its controls into the sensor bar, and its first row and zoom ruler down.
       var expected = LayoutSpec()
-      expected.controlsInSensorBar = fixture == .duoCover
-      expected.gridTopPadding = fixture == .duoCover ? 62 : 36
+      if fixture == .duoCover {
+        expected.controlsInSensorBar = true
+        expected.gridTopPadding = 62
+        expected.edgeControlBottomInset = 8
+      }
       #expect(spec == expected, "\(fixture.name)")
       #expect(spec.splitAxis == .vertical, "\(fixture.name)")
       #expect(spec.splitSnapPositions == [0.15, 0.5, 1.0], "\(fixture.name)")

@@ -145,6 +145,14 @@ struct LayoutSpec: Equatable {
 
   /// Bottom inset of the edge-hugging camera and photo controls.
   var edgeControlBottomInset: CGFloat = 80
+
+  /// Return the screen edge the zoom ruler sits on: the preferred hand's, or
+  /// the leading one where the sensor bar's buttons would cover it.
+  func zoomRulerEdge(for handedness: SliderHandedness) -> HorizontalEdge {
+    if controlsInSensorBar { return .leading }
+    return handedness == .right ? .trailing : .leading
+  }
+
   /// Bottom inset of the camera shutter.
   var shutterBottomInset: CGFloat = 32
   /// Bottom inset of the move-doodle instruction bar.
@@ -175,8 +183,9 @@ struct LayoutSpec: Equatable {
     if spec.controlsInSensorBar { spec.gridTopPadding = 62 }
     switch context.layoutClass {
     case .compact, .phone:
-      // The shipped phone layout.
-      break
+      // The shipped phone layout, except that the Duo cover is too short for
+      // the zoom ruler to clear the canvas from the usual height.
+      if spec.controlsInSensorBar { spec.edgeControlBottomInset = 8 }
     case .regular:
       // Stacked like a phone, but the grid stops spreading and the canvas
       // container floats instead of spanning the scene, with a larger canvas.
