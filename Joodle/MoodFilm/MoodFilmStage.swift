@@ -5,6 +5,7 @@ struct MoodFilmStage: View {
   let doodle: Doodle?
   let reel: FilmReel
   let path: FilmPath
+  var showsDoodle = true
 
   @State private var light = CGPoint.zero
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -13,7 +14,8 @@ struct MoodFilmStage: View {
   private var sensing: Bool { !reduceMotion && scenePhase == .active }
 
   var body: some View {
-    MoodFilmStrip(doodle: doodle, reel: reel, path: path, tilt: sensing ? light : .zero)
+    MoodFilmStrip(
+      doodle: doodle, reel: reel, path: path, showsDoodle: showsDoodle, tilt: sensing ? light : .zero)
       .background { FilmLight(scale: path.scale) }
       .background {
         if sensing {
