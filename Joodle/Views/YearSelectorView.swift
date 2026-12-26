@@ -67,18 +67,26 @@ struct YearSelectorView: View {
 
   // MARK: - Helper Methods
   private func fetchEarliestYear() {
-    var descriptor = FetchDescriptor<DayEntry>(
-      sortBy: [SortDescriptor(\.createdAt, order: .forward)]
-    )
-    descriptor.fetchLimit = 1
-
     do {
-      if let firstEntry = try modelContext.fetch(descriptor).first {
-        earliestYear = Calendar.current.component(.year, from: firstEntry.createdAt)
+      if let year = try Self.earliestYear(in: modelContext) {
+        earliestYear = year
       }
     } catch {
       print("Failed to fetch earliest year: \(error)")
     }
+  }
+
+  /// Return the first year that has an entry or a mood.
+  static func earliestYear(in context: ModelContext) throws -> Int? {
+    var descriptor = FetchDescriptor<DayEntry>(
+      sortBy: [SortDescriptor(\.createdAt, order: .forward)]
+    )
+    descriptor.fetchLimit = 1
+    let entryYears = try context.fetch(descriptor).map { Calendar.current.component(.year, from: $0.createdAt) }
+    let moodYears = DayMood.newestByDate(try context.fetch(FetchDescriptor<DayMood>())).values
+      .filter { $0.mood != nil }
+      .compactMap { CalendarDate(dateString: $0.dateString)?.year }
+    return (entryYears + moodYears).min()
   }
 
   private func getFormattedDate(_ date: Date) -> String {
@@ -92,7 +100,7 @@ struct YearSelectorView: View {
 
   let container = {
     let config = ModelConfiguration(isStoredInMemoryOnly: true)
-    let container = try! ModelContainer(for: DayEntry.self, configurations: config)
+    let container = try! ModelContainer(for: DayEntry.self, DayMood.self, configurations: config)
 
     // Add sample entries spanning multiple years
     container.mainContext.insert(DayEntry(body: "Started my journal in 2022!", createdAt: Calendar.current.date(from: DateComponents(year: 2022, month: 3, day: 15))!))
@@ -118,7 +126,7 @@ struct YearSelectorView: View {
     highlightedItem: nil,
     selectedYear: $selectedYear
   )
-  .modelContainer(for: DayEntry.self, inMemory: true)
+  .modelContainer(for: [DayEntry.self, DayMood.self], inMemory: true)
   .padding()
 }
 

@@ -1623,7 +1623,7 @@ extension AppDataProvider {
 
 #Preview {
   ContentView(calendarNavigation: .constant(nil))
-    .modelContainer(for: DayEntry.self, inMemory: true)
+    .modelContainer(for: [DayEntry.self, DayMood.self], inMemory: true)
     .environment(\.userPreferences, UserPreferences.shared)
     .preferredColorScheme(.light)
 }

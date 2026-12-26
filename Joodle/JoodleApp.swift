@@ -172,7 +172,7 @@ final class ModelContainerManager {
   }
 
   private static func createContainer(shouldUseCloud: Bool) -> ModelContainer {
-    let schema = Schema([DayEntry.self])
+    let schema = Schema([DayEntry.self, DayMood.self])
 
     let config = ModelConfiguration(
       schema: schema,
@@ -299,6 +299,7 @@ struct JoodleApp: App {
     runDateStringNormalization(container: container)
     runDuplicateEntryCleanup(container: container)
     runEmptyEntryCleanup(container: container)
+    runReplacedMoodCleanup(container: container)
     runLegacyThumbnailCleanup(container: container)
     await CanvasSizeMigration.runIfNeeded(container: container)
     await runDualThumbnailRegeneration(container: container)
@@ -341,6 +342,19 @@ struct JoodleApp: App {
       }
     } catch {
       print("EmptyEntryCleanup: Failed - \(error)")
+    }
+  }
+
+  /// Deletes mood records that a newer record for the same date replaces
+  /// This runs on EVERY app launch because iCloud sync conflicts can add them at any time
+  private static func runReplacedMoodCleanup(container: ModelContainer) {
+    do {
+      let deletedCount = try DayMood.deleteReplacedRecords(in: ModelContext(container))
+      if deletedCount > 0 {
+        print("ReplacedMoodCleanup: Deleted \(deletedCount) mood records")
+      }
+    } catch {
+      print("ReplacedMoodCleanup: Failed - \(error)")
     }
   }
 

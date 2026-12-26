@@ -149,7 +149,7 @@ extension View {
     )
   }
   .frame(height: 200)
-  .modelContainer(for: DayEntry.self, inMemory: true)
+  .modelContainer(for: [DayEntry.self, DayMood.self], inMemory: true)
 }
 
 #Preview("Tutorial Mode") {
@@ -167,5 +167,5 @@ extension View {
     )
   }
   .frame(height: 200)
-  .modelContainer(for: DayEntry.self, inMemory: true)
+  .modelContainer(for: [DayEntry.self, DayMood.self], inMemory: true)
 }
