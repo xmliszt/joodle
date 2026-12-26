@@ -468,6 +468,9 @@ struct ContentView: View {
               )
               .padding(.top, splitPanelTopInset)
               .background(Color.backgroundColor)
+#if DEBUG
+              .moodFilmLab(doodle: selectedEntry?.doodles.first, sideBySide: true)
+#endif
             }, hasBottomView: dataProvider.selectedDateItem != nil,
             onBottomDismissed: {
               // Delay clearing selection so the scroll-to-center animation can play out
@@ -1088,6 +1091,7 @@ struct ContentView: View {
       dateForNotePrompt = Date()
       showNotePromptPopup = true
     }
+    .moodFilmLab(doodle: selectedEntry?.doodles.first, sideBySide: false)
 #endif
     .onReceive(NotificationCenter.default.publisher(for: .openShareSheetFromDebug)) { _ in
       openShareSheet()

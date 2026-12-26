@@ -566,6 +566,9 @@ struct JoodleApp: App {
                 if let debugURL = ProcessInfo.processInfo.environment["JOODLE_DEBUG_URL"].flatMap(URL.init(string:)) {
                   DispatchQueue.main.asyncAfter(deadline: .now() + 2) { handleWidgetURL(debugURL) }
                 }
+                if let filmURL = ProcessInfo.processInfo.environment["JOODLE_DEBUG_FILM"].flatMap(URL.init(string:)) {
+                  DispatchQueue.main.asyncAfter(deadline: .now() + 3) { handleWidgetURL(filmURL) }
+                }
 #endif
               }
               .onOpenURL { url in
@@ -819,6 +822,10 @@ struct JoodleApp: App {
     }
     if url.host == "debug", url.path == "/open-settings" {
       NotificationCenter.default.post(name: .openSettingsFromDebug, object: nil)
+      return
+    }
+    if url.host == "debug", url.path == "/mood-film" {
+      NotificationCenter.default.post(name: .openMoodFilmFromDebug, object: url)
       return
     }
     if url.host == "debug", url.path == "/open-share" {
