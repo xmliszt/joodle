@@ -154,9 +154,10 @@ struct LayoutSpecTests {
   @Test func phoneAndCompactKeepTheShippedLayout() {
     for fixture in [LayoutFixture.iPhone17, .iPhone17ProMax, .iPhoneSE, .duoCover, .splitViewThird] {
       let spec = LayoutSpec.resolve(fixture.context)
-      // The Duo cover alone moves its controls into the sensor bar.
+      // The Duo cover alone moves its controls into the sensor bar, and the rest above the header.
       var expected = LayoutSpec()
       expected.controlsInSensorBar = fixture == .duoCover
+      expected.gridTopPadding = fixture == .duoCover ? 66 : 40
       #expect(spec == expected, "\(fixture.name)")
       #expect(spec.splitAxis == .vertical, "\(fixture.name)")
       #expect(spec.splitSnapPositions == [0.15, 0.5, 1.0], "\(fixture.name)")
