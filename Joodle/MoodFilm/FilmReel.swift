@@ -29,6 +29,7 @@ final class FilmReel {
   }
 
   func release(velocity: Double, reduceMotion: Bool) {
+    guard travel.held else { return }
     if travel.release(velocity: velocity, reduceMotion: reduceMotion) { click() }
     run()
   }
@@ -82,7 +83,7 @@ final class FilmReel {
 }
 
 /// A display link keeps its target alive, so it holds this instead of the reel.
-private final class FilmTick: NSObject {
+final class FilmTick: NSObject {
   private let action: (CADisplayLink) -> Void
 
   init(action: @escaping (CADisplayLink) -> Void) { self.action = action }
