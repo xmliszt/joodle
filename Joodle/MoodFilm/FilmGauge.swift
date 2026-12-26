@@ -18,8 +18,9 @@ struct FilmPath: Equatable {
   let flatReach: CGFloat
   let bend: CGFloat
 
-  init(sheetWidth: CGFloat) {
-    let scale = min(1.14, max(0.94, sheetWidth / 352))
+  /// The largest path for a sheet this wide whose stage still fits in `height`.
+  init(sheetWidth: CGFloat, height: CGFloat = .infinity) {
+    let scale = min(1.14, max(0.94, sheetWidth / 352), height / FilmGauge.stage)
     let reach = (sheetWidth / 2 + 3) / scale
     self.scale = scale
     bend = min(84, reach - 98)
