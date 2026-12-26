@@ -22,6 +22,9 @@ struct HeaderButtonsView: View {
       GlassEffectContainer(spacing: spacing) {
         HStack(spacing: spacing) {
           if !isInMoveMode {
+            MoodViewButton()
+              .glassEffectID("moodView", in: namespace)
+
             Button(action: onSettingsAction) {
               Image(systemName: "gearshape")
             }
@@ -40,6 +43,9 @@ struct HeaderButtonsView: View {
     } else {
       HStack(spacing: spacing) {
         if !isInMoveMode {
+          MoodViewButton()
+            .transition(.opacity.combined(with: .scale).animation(.springFkingSatifying))
+
           Button(action: onSettingsAction) {
             Image(systemName: "gearshape")
           }
