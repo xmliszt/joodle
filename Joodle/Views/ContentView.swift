@@ -151,6 +151,7 @@ struct ContentView: View {
 
   private var showsSensorBarControls: Bool {
     layoutSpec.controlsInSensorBar && !showDrawingCanvas && !isMovingDrawing && !isNoteEditing && moodSheetDay == nil
+      && afterDoodlePrompt == nil
   }
 
   // MARK: Computed
