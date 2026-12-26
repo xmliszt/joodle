@@ -44,6 +44,9 @@ enum Pref {
   // Notes prompt after doodling
   static let promptForNotesAfterDoodling = Key(key: "prompt_for_notes_after_doodling", default: true)
 
+  // Mood prompt after doodling. Starts off if the notes prompt is off (see `init`).
+  static let promptForMoodAfterDoodling = Key(key: "prompt_for_mood_after_doodling", default: true)
+
   // Share card watermark preference
   static let shareCardWatermarkEnabled = Key(key: "share_card_watermark_enabled", default: true)
 
@@ -97,6 +100,7 @@ enum Pref {
     announcementTipsEnabled.key,
     showsMoodView.key,
     promptForNotesAfterDoodling.key,
+    promptForMoodAfterDoodling.key,
     shareCardWatermarkEnabled.key,
     saveCapturedPhotoToAlbum.key,
     didForceSaveToAlbumOn.key,
@@ -110,7 +114,7 @@ final class UserPreferences {
 
   // MARK: - Singleton
   static let shared = UserPreferences()
-  private let defaults = UserDefaults.standard
+  private let defaults: UserDefaults
 
   // MARK: - Helper Methods
   private func get<T>(_ key: Pref.Key<T>) -> T {
@@ -227,6 +231,13 @@ final class UserPreferences {
     }
   }
 
+  // Mood prompt after doodling
+  var promptForMoodAfterDoodling: Bool = Pref.promptForMoodAfterDoodling.defaultValue {
+    didSet {
+      _promptForMoodAfterDoodlingWatcher = promptForMoodAfterDoodling
+    }
+  }
+
   // Share card watermark preference
   var shareCardWatermarkEnabled: Bool = Pref.shareCardWatermarkEnabled.defaultValue {
     didSet {
@@ -249,9 +260,9 @@ final class UserPreferences {
       // not during init (which would overwrite a change made via iOS Settings).
       guard !_isInitializing else { return }
       if appLanguage.isEmpty {
-        UserDefaults.standard.removeObject(forKey: "AppleLanguages")
+        defaults.removeObject(forKey: "AppleLanguages")
       } else {
-        UserDefaults.standard.set([appLanguage], forKey: "AppleLanguages")
+        defaults.set([appLanguage], forKey: "AppleLanguages")
       }
       NotificationCenter.default.post(name: .didChangeAppLanguage, object: nil)
     }
@@ -395,6 +406,11 @@ final class UserPreferences {
     set { set(Pref.promptForNotesAfterDoodling, newValue) }
   }
 
+  private var _promptForMoodAfterDoodlingWatcher: Bool {
+    get { get(Pref.promptForMoodAfterDoodling) }
+    set { set(Pref.promptForMoodAfterDoodling, newValue) }
+  }
+
   private var _shareCardWatermarkEnabledWatcher: Bool {
     get { get(Pref.shareCardWatermarkEnabled) }
     set { set(Pref.shareCardWatermarkEnabled, newValue) }
@@ -415,11 +431,13 @@ final class UserPreferences {
   }
 
   // MARK: - Step 5: Add your property to load during initialization
-  init() {
+  init(defaults: UserDefaults = .standard) {
+    self.defaults = defaults
+
     // Detect if the user changed the app language via iOS Settings.
     // Must run BEFORE appLanguage is loaded, because the didSet on
     // appLanguage writes AppleLanguages and would overwrite the system change.
-    Self.syncSystemLanguageOverrideIfNeeded()
+    Self.syncSystemLanguageOverrideIfNeeded(in: defaults)
 
     // Load initial values from UserDefaults
     preferredColorScheme = _preferredColorSchemeWatcher
@@ -440,6 +458,12 @@ final class UserPreferences {
     announcementTipsEnabled = _announcementTipsEnabledWatcher
     showsMoodView = _showsMoodViewWatcher
     promptForNotesAfterDoodling = _promptForNotesAfterDoodlingWatcher
+    // Stored on the first launch that has this setting, so that turning the notes
+    // prompt off later leaves it alone.
+    if defaults.object(forKey: Pref.promptForMoodAfterDoodling.key) == nil {
+      set(Pref.promptForMoodAfterDoodling, promptForNotesAfterDoodling)
+    }
+    promptForMoodAfterDoodling = _promptForMoodAfterDoodlingWatcher
     shareCardWatermarkEnabled = _shareCardWatermarkEnabledWatcher
     saveCapturedPhotoToAlbum = _saveCapturedPhotoToAlbumWatcher
     appLanguage = _appLanguageWatcher
@@ -452,8 +476,7 @@ final class UserPreferences {
   /// via iOS Settings. If so, clears our in-app override so the system
   /// preference takes effect. This must be called before appLanguage is
   /// loaded, because loading it triggers didSet which writes AppleLanguages.
-  private static func syncSystemLanguageOverrideIfNeeded() {
-    let defaults = UserDefaults.standard
+  private static func syncSystemLanguageOverrideIfNeeded(in defaults: UserDefaults) {
     let storedOverride = defaults.string(forKey: Pref.appLanguage.key) ?? ""
     guard !storedOverride.isEmpty else { return }
 
@@ -508,11 +531,12 @@ final class UserPreferences {
     announcementTipsEnabled = Pref.announcementTipsEnabled.defaultValue
     showsMoodView = Pref.showsMoodView.defaultValue
     promptForNotesAfterDoodling = Pref.promptForNotesAfterDoodling.defaultValue
+    promptForMoodAfterDoodling = Pref.promptForMoodAfterDoodling.defaultValue
     shareCardWatermarkEnabled = Pref.shareCardWatermarkEnabled.defaultValue
     saveCapturedPhotoToAlbum = Pref.saveCapturedPhotoToAlbum.defaultValue
     appLanguage = Pref.appLanguage.defaultValue
     // Clear AppleLanguages override on reset
-    UserDefaults.standard.removeObject(forKey: "AppleLanguages")
+    defaults.removeObject(forKey: "AppleLanguages")
   }
 
 }
