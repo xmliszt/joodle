@@ -23,15 +23,11 @@ struct MoodOrb: View {
   let position: Double
   let look: Look
 
-  /// The filled smiley. iOS swaps the filled and outlined symbols in dark mode.
-  private var smiley: String { look.dark ? "face.smiling" : "face.smiling.inverse" }
-
   var body: some View {
     HStack(spacing: 0) {
-      MushroomIcon(side: 24)
+      OrbIcon(icon: OrbIcon.mushroom, side: 24)
         .frame(width: Self.side, height: Self.side)
-      Image(systemName: smiley)
-        .font(.appFont(size: 23))
+      OrbIcon(icon: OrbIcon.smiley, side: 24)
         .frame(width: Self.side, height: Self.side)
     }
     .foregroundStyle(look.dark ? .white : .black)

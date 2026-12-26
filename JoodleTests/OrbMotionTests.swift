@@ -113,12 +113,14 @@ struct OrbMotionTests {
   }
 
   @Test func thePictureForTheSensorBarShowsTheSideInFront() throws {
-    func center(at position: Double) throws -> [UInt8] {
+    /// Return whether the smile's lowest point is drawn. The mushroom's stem is empty there.
+    func smiles(at position: Double) throws -> Bool {
       let orb = MoodOrb(position: position, look: .init(dark: false, moreContrast: false, opaque: false))
       let image = try #require(orb.picture(scale: 1)?.cgImage)
-      return try image.pixel(atX: image.width / 2, y: image.height / 2 - 2)
+      return try (4...5).contains { try image.pixel(atX: image.width / 2, y: image.height / 2 + $0)[3] > 150 }
     }
-    #expect(try center(at: 0) != center(at: 1))
+    #expect(try !smiles(at: 0))
+    #expect(try smiles(at: 1))
   }
 
   @Test func aLongPauseBetweenFramesDoesNotThrowTheBallPastItsSide() {
