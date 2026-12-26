@@ -145,6 +145,10 @@ struct LayoutSpec: Equatable {
 
   /// Bottom inset of the edge-hugging camera and photo controls.
   var edgeControlBottomInset: CGFloat = 80
+  /// Bottom inset of the camera shutter.
+  var shutterBottomInset: CGFloat = 32
+  /// Bottom inset of the move-doodle instruction bar.
+  var moveBarBottomInset: CGFloat = 40
 
   /// Return the screen edge the zoom ruler sits on: the preferred hand's, or
   /// the leading one where the sensor bar's buttons would cover it.
@@ -152,11 +156,6 @@ struct LayoutSpec: Equatable {
     if controlsInSensorBar { return .leading }
     return handedness == .right ? .trailing : .leading
   }
-
-  /// Bottom inset of the camera shutter.
-  var shutterBottomInset: CGFloat = 32
-  /// Bottom inset of the move-doodle instruction bar.
-  var moveBarBottomInset: CGFloat = 40
   /// Floor for the corner-docked button's inset from both edges. Well above
   /// any display radius, because touches that start near the home indicator
   /// are held back by the system and feel laggy.

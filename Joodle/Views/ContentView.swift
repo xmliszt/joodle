@@ -722,7 +722,7 @@ struct ContentView: View {
       .allowsHitTesting(false)
       .frame(width: 0, height: 0)
 
-      // Camera zoom slider — hugs the screen edge (side per handedness),
+      // Camera zoom slider — hugs the edge `zoomRulerEdge` gives,
       // anchored 100pt above the bottom so it sits below the floating canvas and
       // above the shutter. It slides in/out from the edge, and stays hidden
       // while the iPhone 16 Camera Control system overlay is up so the two
@@ -824,7 +824,7 @@ struct ContentView: View {
         && !hideDynamicIslandView
         && cameraContext.mode != .live
 
-      // Photo-zoom slider — reuses the camera zoom ruler at the handedness edge,
+      // Photo-zoom slider — reuses the camera zoom ruler at the same edge,
       // driving the reference-photo scale instead of the live optical zoom.
       HStack(spacing: 0) {
         if zoomSliderEdge == .leading {
