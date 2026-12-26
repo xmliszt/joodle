@@ -48,7 +48,7 @@ enum FilmFace {
 
   private static func arc(center: CGPoint, radius: CGSize, from start: Double, to end: Double,
                           wobble: CGFloat) -> PathData {
-    let steps = max(8, Int(abs(end - start) / 9))
+    let steps = max(8, Int(abs(end - start) / 6))
     return PathData(points: (0...steps).map { step in
       let angle = (start + (end - start) * Double(step) / Double(steps)) * .pi / 180
       let drift = wobble * CGFloat(sin(Double(step) * 1.7) + 0.6 * sin(Double(step) * 0.61))

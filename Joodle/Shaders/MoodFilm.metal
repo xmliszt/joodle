@@ -53,8 +53,8 @@ static inline float drift(float2 p) {
 /// Light arriving through the lamp panel under the gate, from 0 to 1.
 static inline float backlight(float2 p) {
     float edge = latch::bevel(p, lampPanel, 18);
-    float panel = 1.0 - smoothstep(-9.0, 5.0, edge);
-    float spill = 0.42 * exp(-max(edge, 0.0) / 30);
+    float panel = 1.0 - smoothstep(-20.0, 11.0, edge);
+    float spill = 0.40 * exp(-max(edge, 0.0) / 34);
     float2 hot = (p - float2(-22, -30)) / float2(165, 175);
     return max(panel * (1.0 - 0.5 * dot(hot, hot)), spill) + 0.03 * drift(p / 29);
 }
@@ -154,9 +154,10 @@ half4 moodFilm(float2 position, SwiftUI::Layer content, float2 size, float scale
             gel *= 1 - 0.14 * density;
         } else {
             float3 pigment = max(dye, 0.075);
-            float thickness = mix(1.02, 0.055, smoothstep(0.08, 0.90, exposure)) + 0.05 * density;
+            float thickness = mix(1.02, 0.038, smoothstep(0.08, 0.88, exposure)) + 0.05 * density;
             float3 bright = pow(pigment, thickness) * mix(0.86, 1.0, smoothstep(0.0, 0.5, light));
-            float3 dim = pow(pigment, 1.45) * mix(0.33, 0.50, smoothstep(0.0, 0.85, exposure));
+            float inGate = mix(0.20, 0.40, smoothstep(0.42, 0.98, exposure));
+            float3 dim = pow(pigment, 1.45) * mix(0.35, inGate, smoothstep(0.30, 0.66, light));
             gel = mix(bright, dim, dark);
         }
         float3 image = mix(gel, dye, ink);
