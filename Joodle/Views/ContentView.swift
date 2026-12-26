@@ -471,6 +471,8 @@ struct ContentView: View {
 #if DEBUG
               .moodFilmLab(date: dataProvider.selectedDateItem?.date, doodle: selectedEntry?.doodles.first, sideBySide: true)
 #endif
+              .moodFilmTrial(date: dataProvider.selectedDateItem?.date, doodle: selectedEntry?.doodles.first,
+                             sideBySide: true, navigation: $calendarNavigation)
             }, hasBottomView: dataProvider.selectedDateItem != nil,
             onBottomDismissed: {
               // Delay clearing selection so the scroll-to-center animation can play out
@@ -1093,6 +1095,8 @@ struct ContentView: View {
     }
     .moodFilmLab(date: dataProvider.selectedDateItem?.date, doodle: selectedEntry?.doodles.first, sideBySide: false)
 #endif
+    .moodFilmTrial(date: dataProvider.selectedDateItem?.date, doodle: selectedEntry?.doodles.first,
+                   sideBySide: false, navigation: $calendarNavigation)
     .onReceive(NotificationCenter.default.publisher(for: .openShareSheetFromDebug)) { _ in
       openShareSheet()
     }

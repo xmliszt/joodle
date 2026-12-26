@@ -6,6 +6,7 @@ import UIKit
 @Observable
 final class FilmReel {
   private(set) var travel: FilmTravel
+  static var meter: FilmMeter?
   @ObservationIgnored var onSettle: ((Int) -> Void)?
   @ObservationIgnored private var link: CADisplayLink?
   @ObservationIgnored private var previous: CFTimeInterval = 0
@@ -22,9 +23,11 @@ final class FilmReel {
     impact = impact ?? UIImpactFeedbackGenerator(style: .rigid)
     impact?.prepare()
     travel.hold()
+    Self.meter?.start()
   }
 
   func pull(by frames: Double) {
+    Self.meter?.record(.drag)
     if travel.pull(by: frames) { click() }
   }
 
@@ -55,6 +58,7 @@ final class FilmReel {
     }
     guard link == nil else { return }
     previous = CACurrentMediaTime()
+    Self.meter?.start()
     let link = CADisplayLink(target: FilmTick { [weak self] in self?.tick($0) }, selector: #selector(FilmTick.fire))
     link.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
     link.add(to: .main, forMode: .common)
@@ -62,6 +66,7 @@ final class FilmReel {
   }
 
   private func tick(_ link: CADisplayLink) {
+    Self.meter?.record(.coast)
     let clicks = travel.advance(by: link.targetTimestamp - previous)
     previous = link.targetTimestamp
     if clicks > 0 { click() }
@@ -69,6 +74,7 @@ final class FilmReel {
   }
 
   private func stop() {
+    Self.meter?.show()
     link?.invalidate()
     link = nil
   }

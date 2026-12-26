@@ -345,6 +345,7 @@ struct SettingsView: View {
   var body: some View {
     Form {
       if isNonProductionEnvironment {
+        moodFilmSection
         betaTesterSection
       }
       membershipBannerSection
@@ -454,6 +455,26 @@ struct SettingsView: View {
     }
   }
   
+  // MARK: - Mood Film Section
+
+  private var moodFilmSection: some View {
+    Section {
+      NavigationLink {
+        MoodFilmTrialView()
+      } label: {
+        HStack {
+          SettingsIconView(systemName: "film", backgroundColor: .orange)
+          Text(verbatim: "Mood Film")
+            .foregroundColor(.primary)
+          Spacer()
+          Text(verbatim: "Internal")
+            .font(.appSubheadline())
+            .foregroundColor(.secondary)
+        }
+      }
+    }
+  }
+
   // MARK: - Beta Tester Section
   @ViewBuilder
   private var betaTesterSection: some View {
