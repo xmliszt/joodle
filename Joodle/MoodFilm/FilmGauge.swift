@@ -38,4 +38,9 @@ struct FilmPath: Equatable {
   func frame(at x: CGFloat, position: Double) -> Int {
     Int((position + Double(distance(at: x) / FilmGauge.framePitch)).rounded())
   }
+
+  /// If `true`, the film lies under a tap at `y` points from the middle of the gate.
+  func covers(y: CGFloat) -> Bool {
+    abs(y) <= FilmGauge.height / 2 * scale
+  }
 }

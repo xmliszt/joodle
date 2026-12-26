@@ -27,4 +27,11 @@ struct FilmPathTests {
     #expect(path.frame(at: -140, position: 3) == 2)
     #expect(path.frame(at: 40, position: 2.4) == 3)
   }
+
+  @Test func aTapOnTheTableAboveOrBelowMissesTheFilm() {
+    let path = FilmPath(sheetWidth: 352)
+    #expect(path.covers(y: 104))
+    #expect(!path.covers(y: 106))
+    #expect(!path.covers(y: -106))
+  }
 }

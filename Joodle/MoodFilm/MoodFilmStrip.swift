@@ -46,7 +46,8 @@ struct MoodFilmStrip: View {
         reel.pull(by: -value.translation.width / pitch)
       }
       .onEnded { value in
-        if hypot(value.translation.width, value.translation.height) < 6 {
+        if path.covers(y: value.location.y - FilmGauge.stage * path.scale / 2),
+           hypot(value.translation.width, value.translation.height) < 6 {
           let middle = (path.flatReach + path.bend) * path.scale
           let frame = path.frame(at: value.location.x - middle - FilmExposure.overhang, position: reel.travel.position)
           reel.wind(to: frame, reduceMotion: reduceMotion)
