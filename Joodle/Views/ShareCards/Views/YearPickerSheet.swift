@@ -33,6 +33,7 @@ struct YearPickerSheet: View {
         .pickerStyle(.wheel)
         .labelsHidden()
       }
+      .blackSensorBar()
       .navigationTitle("Jump to Year")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {

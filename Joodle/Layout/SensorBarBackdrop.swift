@@ -12,6 +12,76 @@ extension View {
   func blackSensorBar() -> some View {
     background(SensorBarBackdropInstaller())
   }
+
+  /// Color the clock and this sheet's edge for the black sensor bar when the
+  /// sheet reaches it. The system colors both by the sheet's style, so the
+  /// sheet is dark there and its content keeps the scheme it asks for, or else
+  /// `colorScheme`, the presenting view's.
+  func sheetBesideSensorBar(colorScheme: ColorScheme) -> some View {
+    modifier(SheetBesideSensorBarModifier(colorScheme: colorScheme))
+  }
+
+  /// Draw the toolbar buttons of a sheet in the dark style where they sit in
+  /// the black sensor bar. Text items that stay horizontal turn dark too.
+  func darkSheetSensorBarButtons() -> some View {
+    modifier(DarkSheetSensorBarButtonsModifier())
+  }
+
+  /// Show this sheet in the style of the content under it, when that is in a
+  /// sheet that is dark beside the sensor bar.
+  func sheetKeepingContentColorScheme() -> some View {
+    modifier(SheetKeepingContentColorSchemeModifier())
+  }
+}
+
+private struct SheetBesideSensorBarModifier: ViewModifier {
+  let colorScheme: ColorScheme
+  @Environment(\.colorScheme) private var sheetColorScheme
+  @State private var requestedColorScheme: ColorScheme?
+  @State private var reachesBar = false
+  /// Stays `true` when an unfold takes the sheet off the bar. A sheet that was
+  /// dark keeps that style until another one is set.
+  @State private var setsColorScheme = false
+
+  private var contentColorScheme: ColorScheme {
+    setsColorScheme ? requestedColorScheme ?? colorScheme : sheetColorScheme
+  }
+
+  func body(content: Content) -> some View {
+    content
+      .onPreferenceChange(PreferredColorSchemeKey.self) { requestedColorScheme = $0 }
+      .background {
+        // Hides the sheet's own dark background.
+        if reachesBar { Rectangle().fill(.background).ignoresSafeArea() }
+      }
+      .environment(\.colorScheme, contentColorScheme)
+      .environment(\.sheetContentColorScheme, reachesBar ? contentColorScheme : nil)
+      .transformPreference(PreferredColorSchemeKey.self) {
+        if setsColorScheme { $0 = reachesBar ? .dark : contentColorScheme }
+      }
+      .onGeometryChange(for: Bool.self) { proxy in
+        LayoutSpec.sensorBarWidth(inset: max(proxy.safeAreaInsets.leading, proxy.safeAreaInsets.trailing)) > 0
+      } action: {
+        reachesBar = $0
+        if $0 { setsColorScheme = true }
+      }
+  }
+}
+
+private struct DarkSheetSensorBarButtonsModifier: ViewModifier {
+  @Environment(\.sheetContentColorScheme) private var sheetContentColorScheme
+
+  func body(content: Content) -> some View {
+    content.toolbarColorScheme(sheetContentColorScheme == nil ? nil : .dark, for: .navigationBar)
+  }
+}
+
+private struct SheetKeepingContentColorSchemeModifier: ViewModifier {
+  @Environment(\.sheetContentColorScheme) private var sheetContentColorScheme
+
+  func body(content: Content) -> some View {
+    content.preferredColorScheme(sheetContentColorScheme)
+  }
 }
 
 private struct SensorBarBackdropInstaller: UIViewControllerRepresentable {
@@ -82,4 +152,9 @@ private final class SensorBarBackdrop: UIView {
       buttons.overrideUserInterfaceStyle = besideBar ? .dark : .unspecified
     }
   }
+}
+
+extension EnvironmentValues {
+  /// Color scheme of the content of a sheet that reaches the sensor bar; nil elsewhere.
+  @Entry var sheetContentColorScheme: ColorScheme?
 }

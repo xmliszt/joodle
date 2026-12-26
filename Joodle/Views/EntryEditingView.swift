@@ -732,6 +732,7 @@ struct EntryEditingView: View {
             mockStore: mockStore
           )
           .presentationDetents([.height(280)])
+          .sheetBesideSensorBar(colorScheme: colorScheme)
           .presentationDragIndicator(.visible)
         }
       }

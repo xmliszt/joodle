@@ -571,11 +571,14 @@ struct ContentView: View {
       .removingNavigationBarTitle()
       .toolbar { sensorBarToolbarItems }
       .sheet(isPresented: $showingShareSheet) {
-        if let date = dataProvider.selectedDateItem?.date, shareableSelectedEntry != nil || DayMood.showsMood(on: .from(date), in: modelContext) {
-          ShareCardSelectorView(entry: shareableSelectedEntry?.entryForSharingDoodle(at: displayedDoodleIndex), date: date)
-        } else {
-          ShareCardSelectorView(year: dataProvider.selectedYear)
+        Group {
+          if let date = dataProvider.selectedDateItem?.date, shareableSelectedEntry != nil || DayMood.showsMood(on: .from(date), in: modelContext) {
+            ShareCardSelectorView(entry: shareableSelectedEntry?.entryForSharingDoodle(at: displayedDoodleIndex), date: date)
+          } else {
+            ShareCardSelectorView(year: dataProvider.selectedYear)
+          }
         }
+        .sheetBesideSensorBar(colorScheme: colorScheme)
       }
       .onChange(of: navigateToSettings) { _, newValue in
         // If setting presented, hide dynamic island view

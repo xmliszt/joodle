@@ -33,6 +33,63 @@ struct SensorBarBackdropTests {
     let image = try await host.image()
     #expect(try image.pixel(atX: image.width - 2, y: 300) == [255, 255, 255, 255])
   }
+
+  struct SheetCase: CustomTestStringConvertible {
+    let testDescription: String
+    var bar: CGFloat = SensorBarBackdropTests.bar
+    var asksFor: ColorScheme?
+    let sheet: ColorScheme?
+    let content: ColorScheme
+  }
+
+  @Test(arguments: [
+    SheetCase(testDescription: "beside the bar", sheet: .dark, content: .light),
+    SheetCase(testDescription: "beside the bar, content asks for dark", asksFor: .dark, sheet: .dark, content: .dark),
+    SheetCase(testDescription: "away from the bar", bar: 0, sheet: nil, content: .light),
+    SheetCase(testDescription: "away from the bar, content asks for dark", bar: 0, asksFor: .dark, sheet: .dark, content: .dark),
+  ])
+  func aSheetIsDarkOnlyBesideTheBarAndItsContentKeepsItsScheme(sheet: SheetCase) async throws {
+    let styles = SheetStyles()
+    let host = try HostedSheet(styles.sheet(asksFor: sheet.asksFor), right: sheet.bar)
+    defer { host.close() }
+    try await host.settle()
+    #expect(styles.sheet == sheet.sheet)
+    #expect(styles.content == sheet.content)
+  }
+
+  @Test func aSheetThatLeavesTheBarReturnsToTheStyleOfItsContent() async throws {
+    let styles = SheetStyles()
+    let host = try HostedSheet(styles.sheet(asksFor: nil), right: Self.bar)
+    defer { host.close() }
+    try await host.settle()
+    host.setInsets(right: 0)
+    try await host.settle()
+    #expect(styles.sheet == .light)
+    #expect(styles.content == .light)
+  }
+}
+
+/// Records the style a sheet asks for and the scheme its content sees.
+@MainActor
+private final class SheetStyles {
+  var sheet: ColorScheme?
+  var content: ColorScheme?
+
+  func sheet(asksFor scheme: ColorScheme?) -> some View {
+    ContentScheme { self.content = $0 }
+      .preferredColorScheme(scheme)
+      .sheetBesideSensorBar(colorScheme: .light)
+      .onPreferenceChange(PreferredColorSchemeKey.self) { self.sheet = $0 }
+  }
+
+  private struct ContentScheme: View {
+    @Environment(\.colorScheme) private var colorScheme
+    let record: (ColorScheme) -> Void
+
+    var body: some View {
+      Color.clear.onChange(of: colorScheme, initial: true) { record(colorScheme) }
+    }
+  }
 }
 
 /// A view that fills a light window with extra safe area at its sides.

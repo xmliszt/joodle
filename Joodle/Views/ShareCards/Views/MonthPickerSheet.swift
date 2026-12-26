@@ -37,6 +37,7 @@ struct MonthPickerSheet: View {
         .pickerStyle(.wheel)
         .labelsHidden()
       }
+      .blackSensorBar()
       .navigationTitle("Jump to Month")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
