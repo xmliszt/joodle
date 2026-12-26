@@ -64,14 +64,14 @@ struct MoodDayStyleTests {
 
   private func cell(
     mood: Mood? = nil, moodView: Bool = false, dotStyle: DotStyle = .past, isSelected: Bool = false,
-    isInMoveMode: Bool = false, daySide: CGFloat = 55, scale: CGFloat = 1, entry: DayEntry? = nil
+    isInMoveMode: Bool = false, daySide: CGFloat = 55, showsTodayLine: Bool = false, scale: CGFloat = 1, entry: DayEntry? = nil
   ) -> YearGridDotCell {
     let date = dotStyle == .present ? today : yesterday
     return YearGridDotCell(
       dotStyle: dotStyle, hasEntry: false, hasDrawing: entry != nil, entry: entry, entryID: nil,
       isHighlighted: false, isSelected: isSelected, scale: scale, hasAnimated: true, animationDelay: 0,
       isInMoveMode: isInMoveMode, isAvailableForMove: false, isSourceDate: false, month: 3,
-      daySide: daySide,
+      daySide: daySide, showsTodayLine: showsTodayLine,
       moodStyle: moodView ? style(on: date, moodsByDate: mood.map { [date.dateString: $0] } ?? [:]) : nil)
   }
 
@@ -89,16 +89,6 @@ struct MoodDayStyleTests {
   @MainActor @Test func aDotUnderAMovedDoodleTakesTheAccent() async throws {
     let target = try await image(of: cell(isSelected: true, isInMoveMode: true)).pixel(atX: 50, y: 50)
     #expect(try await target != image(of: cell(isInMoveMode: true)).pixel(atX: 50, y: 50))
-  }
-
-  @MainActor @Test(arguments: [false, true])
-  func onlyTodayHasALineAndNotWhileItIsSelected(moodView: Bool) async throws {
-    func hasLine(_ cell: YearGridDotCell) async throws -> Bool {
-      try await image(of: cell).pixel(atX: 50, y: 50 + Int(cell.daySide / 2) - 1)[0] < 128
-    }
-    #expect(try await hasLine(cell(moodView: moodView, dotStyle: .present)))
-    #expect(try await !hasLine(cell(moodView: moodView)))
-    #expect(try await !hasLine(cell(moodView: moodView, dotStyle: .present, isSelected: true)))
   }
 
   /// Return the color of a day's doodle, a band across its middle.
@@ -133,27 +123,56 @@ struct MoodDayStyleTests {
     #expect(side / 2 < CalendarGridHelper.dotSize + spacing - CalendarGridHelper.drawingSize / 2)
     #expect(side <= CalendarGridHelper.drawingSize + CalendarGridHelper.dayPadding)
 
-    let today = cell(moodView: true, dotStyle: .present, daySide: side).doodleSide
+    let today = cell(dotStyle: .present, daySide: side, showsTodayLine: true).doodleSide
     #expect(today / 2 < side / 2 - TodayLine.height)
     #expect(today <= CalendarGridHelper.drawingSize)
   }
 
-  @MainActor @Test func aDayHalfwayThroughItsFadeHasItsFullSizeWithReducedMotion() async throws {
-    let day = Color.clear.modifier(DayRise(rise: 0.5, reduceMotion: true, offset: .zero))
-    let image = try await snapshot(of: day.frame(width: 200, height: 200), size: CGSize(width: 200, height: 200))
-    #expect(try image.pixel(atX: 100 - Int(DayRise.side / 2), y: 100)[0] < 200)
+  @MainActor @Test func aDayRisesByGrowingAndFadesInFullSizeWithReducedMotion() async throws {
+    func outline(at side: CGFloat, reduceMotion: Bool) async throws -> Int {
+      let day = Color.clear.modifier(DayRise(rise: 0.5, reduceMotion: reduceMotion, offset: .zero))
+      let image = try await snapshot(of: day.frame(width: 200, height: 200), size: CGSize(width: 200, height: 200))
+      return try Int(image.pixel(atX: 100 - Int(side / 2), y: 100)[0])
+    }
+    let halfwaySide = DayRise.side * (1 + DayRise.magnification) / 2 / DayRise.magnification
+    #expect(try await outline(at: DayRise.side, reduceMotion: false) > 200)
+    #expect(try await (64..<200).contains(outline(at: halfwaySide, reduceMotion: false)))
+    #expect(try await (64..<200).contains(outline(at: DayRise.side, reduceMotion: true)))
+  }
+
+  /// The screen shows the calendar from 1000 to 1500.
+  @MainActor @Test(arguments: [
+    (old: 1050, new: 1450, reduceMotion: false, moves: true),
+    (old: 900, new: 1050, reduceMotion: false, moves: true),
+    (old: 300, new: 1050, reduceMotion: false, moves: false),
+    (old: 1050, new: 2300, reduceMotion: false, moves: false),
+    (old: nil, new: 1050, reduceMotion: false, moves: false),
+    (old: 1050, new: nil, reduceMotion: false, moves: false),
+    (old: 1050, new: 1450, reduceMotion: true, moves: false),
+  ] as [(old: CGFloat?, new: CGFloat?, reduceMotion: Bool, moves: Bool)])
+  func theSquareMovesOnlyBetweenTwoDaysNearTheScreen(old: CGFloat?, new: CGFloat?, reduceMotion: Bool, moves: Bool) {
+    #expect(
+      RaisedDayLayer<EmptyView>.squareMoves(
+        from: old, to: new, viewport: CGRect(x: 0, y: 1000, width: 400, height: 500), pitch: 50,
+        reduceMotion: reduceMotion) == moves)
+  }
+
+  @MainActor @Test func theSquareMovesInACalendarThatDoesNotScroll() {
+    #expect(
+      RaisedDayLayer<EmptyView>.squareMoves(from: 50, to: 5000, viewport: nil, pitch: 50, reduceMotion: false))
   }
 
   @MainActor @Test func todaysDoodleStaysReadableInANarrowGrid() {
     let side = CalendarGridHelper.daySide(spacing: 20)
-    #expect(cell(moodView: true, dotStyle: .present, daySide: side).doodleSide > 24)
+    #expect(cell(dotStyle: .present, daySide: side, showsTodayLine: true).doodleSide > 24)
   }
 
-  @MainActor @Test func aCalendarCellRedrawsWhenOnlyTheMoodOrTheDaySizeChanges() {
+  @MainActor @Test func aCalendarCellRedrawsWhenOnlyItsMoodSizeOrTodaysLineChanges() {
     let good = cell(mood: .good, moodView: true)
     #expect(good == cell(mood: .good, moodView: true))
     #expect(good != cell(mood: .low, moodView: true))
     #expect(good != cell(moodView: true))
     #expect(good != cell(mood: .good, moodView: true, daySide: 40))
+    #expect(good != cell(mood: .good, moodView: true, showsTodayLine: true))
   }
 }

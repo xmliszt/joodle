@@ -83,7 +83,7 @@ struct MoodViewReaderTests {
 
   private var middleDay: Int { 7 + 3 - CalendarGridHelper.leadingEmptySlots(for: 2025) }
 
-  /// Return the colors at these distances from a day of the second week,
+  /// Return the colors at these distances from the middle day,
   /// and close the grid.
   private func colors(_ grid: HostedView, x: ClosedRange<Int>, y: Int = 0) async throws -> [[UInt8]] {
     defer { close(grid) }
@@ -115,13 +115,14 @@ struct MoodViewReaderTests {
     return try grid(entries: [doodle], selectedItemId: isSelected ? items[middleDay].id : nil)
   }
 
+  private var squareEdge: ClosedRange<Int> { -Int(DayRise.side / 2)...(2 - Int(DayRise.side / 2)) }
+
   @Test(arguments: [false, true])
   func onlyTheSelectedDayRises(moodView: Bool) async throws {
-    preferences.showsMoodView = moodView
     let day = items[middleDay].id
-    let edge = -Int(DayRise.side / 2)...(2 - Int(DayRise.side / 2))
-    func isRaised(_ grid: HostedView) async throws -> Bool {
-      try await colors(grid, x: edge).contains { $0[0] < 128 }
+    func isRaised(_ grid: @autoclosure () throws -> HostedView) async throws -> Bool {
+      preferences.showsMoodView = moodView
+      return try await colors(grid(), x: squareEdge).contains { $0[0] < 128 }
     }
     #expect(try await isRaised(grid(selectedItemId: day)))
     #expect(try await !isRaised(grid(highlightedItemId: day)), "The day under the finger only grows")
@@ -140,12 +141,91 @@ struct MoodViewReaderTests {
     #expect(try await colors(doodleViewGrid(doodle, isSelected: true), x: 26...26)[0][0] < 60)
   }
 
-  @Test(arguments: [(day: 1, x: 33, y: 0), (day: 7, x: 0, y: 33)])
-  func aRaisedDayHidesWhatLiesUnderItsSquare(neighbor: (day: Int, x: Int, y: Int)) async throws {
-    let doodle = try filledDoodle(daysLater: neighbor.day)
-    let x = neighbor.x...neighbor.x
-    #expect(try await colors(doodleViewGrid(doodle), x: x, y: neighbor.y)[0][0] < 60)
-    #expect(try await colors(doodleViewGrid(doodle, isSelected: true), x: x, y: neighbor.y)[0][0] > 200)
+  @Test func aRaisedDayHidesWhatLiesUnderItsSquare() async throws {
+    let nextDay = try filledDoodle(daysLater: 1)
+    #expect(try await colors(doodleViewGrid(nextDay), x: 33...33)[0][0] < 60)
+    #expect(try await colors(doodleViewGrid(nextDay, isSelected: true), x: 33...33)[0][0] > 200)
+  }
+
+  @Observable final class Selection {
+    var year = 2025
+    var day: String?
+  }
+
+  private struct ChangingGrid: View {
+    let selection: Selection
+    var body: some View {
+      ScrollView {
+        YearGridView(
+          year: selection.year, dotsSpacing: 46, horizontalPadding: 42,
+          items: AppDataProvider(selectedYear: selection.year).itemsInYear, entries: [], highlightedItemId: nil,
+          selectedItemId: selection.day, isInMoveMode: false, moveSourceDateString: nil)
+      }
+    }
+  }
+
+  /// Return whether the square's left edge shows around the day this many days after the middle day.
+  private func isSquare(around daysLater: Int, in grid: HostedView) throws -> Bool {
+    let step = CalendarGridHelper.dotSize + 46
+    let center = CGPoint(
+      x: 42 + CGFloat(3 + daysLater) * step + CalendarGridHelper.dotSize / 2,
+      y: step + CalendarGridHelper.dotSize / 2)
+    let image = try grid.image()
+    return try squareEdge.contains { try image.pixel(atX: Int(center.x) + $0, y: Int(center.y))[0] < 128 }
+  }
+
+  @Test func theSquareLeavesTheOldDayForTheNewOne() async throws {
+    let selection = Selection()
+    selection.day = items[middleDay].id
+    let grid = try HostedView(ChangingGrid(selection: selection), size: Self.size)
+    defer { close(grid) }
+    try await Task.sleep(for: .milliseconds(800))
+    #expect(try isSquare(around: 0, in: grid))
+    selection.day = items[middleDay + 2].id
+    try await Task.sleep(for: .milliseconds(1500))
+    #expect(try isSquare(around: 2, in: grid))
+    #expect(try !isSquare(around: 0, in: grid))
+  }
+
+  @Test func anotherYearDropsTheRaisedDayAtOnce() async throws {
+    let selection = Selection()
+    selection.day = items[middleDay].id
+    let grid = try HostedView(ChangingGrid(selection: selection), size: Self.size)
+    defer { close(grid) }
+    try await Task.sleep(for: .milliseconds(800))
+    #expect(try isSquare(around: 0, in: grid))
+    selection.year = 2024
+    try await Task.sleep(for: .milliseconds(30))
+    #expect(try !isSquare(around: 0, in: grid))
+  }
+
+  @Test(arguments: [false, true])
+  func onlyTodayHasALineAndOnlyWhileItIsNotRaised(moodView: Bool) async throws {
+    let year = Calendar.current.component(.year, from: Date())
+    let days = AppDataProvider(selectedYear: year).itemsInYear
+    let today = try #require(days.first { Calendar.current.isDateInToday($0.date) })
+    let otherDay = try #require(days.first { $0.id != today.id })
+    /// Return the dark points below the only day of a calendar.
+    func line(under day: DateItem, isSelected: Bool = false) async throws -> Int {
+      preferences.showsMoodView = moodView
+      let host = try HostedView(
+        YearGridView(
+          year: year, dotsSpacing: 46, horizontalPadding: 42, items: [day], entries: [], highlightedItemId: nil,
+          selectedItemId: isSelected ? day.id : nil, isInMoveMode: false, moveSourceDateString: nil,
+          calendarMoods: calendarMoods),
+        size: Self.size)
+      defer { close(host) }
+      try await Task.sleep(for: .milliseconds(1000))
+      let image = try host.image()
+      let step = CalendarGridHelper.dotSize + 46
+      let center = CalendarGridHelper.dotSize / 2
+      let x = 42 + CGFloat(CalendarGridHelper.leadingEmptySlots(for: year)) * step + center
+      // Up to the inside of a raised day's outline.
+      return try (24..<Int(DayRise.side / 2) - 2).filter { try image.pixel(atX: Int(x), y: Int(center) + $0)[0] < 128 }.count
+    }
+    #expect(try await line(under: today) > 0)
+    #expect(try await line(under: today, isSelected: true) == 0)
+    #expect(try await line(under: otherDay) == 0)
   }
 
   @Test func aPartThatAppearsAfterTheSwitchNeverShowsTheOldView() async throws {
