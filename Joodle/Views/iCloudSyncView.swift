@@ -285,6 +285,7 @@ struct iCloudSyncView: View {
         }
       }
     }
+    .sensorBarListMargin()
     .navigationTitle("Sync to iCloud")
     .navigationBarTitleDisplayMode(.inline)
     .alert("Enable iCloud Sync", isPresented: $showEnableAlert) {
@@ -424,6 +425,7 @@ struct TroubleshootingView: View {
         Text("Manual Actions")
       }
     }
+    .sensorBarListMargin()
     .navigationTitle("Troubleshooting Guide")
     .navigationBarTitleDisplayMode(.inline)
   }

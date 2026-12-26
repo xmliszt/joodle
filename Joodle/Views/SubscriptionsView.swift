@@ -11,6 +11,7 @@ import StoreKit
 struct SubscriptionsView: View {
   @Environment(\.dismiss) private var dismiss
   @Environment(\.scenePhase) private var scenePhase
+  @Environment(\.colorScheme) private var colorScheme
   @StateObject private var storeManager = StoreKitManager.shared
   @StateObject private var subscriptionManager = SubscriptionManager.shared
   @State private var subscriptionGroupID: String?
@@ -69,6 +70,7 @@ struct SubscriptionsView: View {
     .refreshable {
       await subscriptionManager.updateSubscriptionStatus()
     }
+    .scrollsBelowTitleBesideSensorBar()
     .navigationTitle("Joodle Pro")
     .navigationBarTitleDisplayMode(.inline)
     .onAppear {
@@ -308,6 +310,7 @@ struct SubscriptionsView: View {
       .padding(.horizontal, 20)
       .sheet(isPresented: $showManagePlanSheet) {
         ManagePlanSheet()
+          .sheetBesideSensorBar(colorScheme: colorScheme)
       }
 
       if subscriptionManager.isLifetimeUser || subscriptionManager.subscriptionPeriod.inBillingGrace {

@@ -129,6 +129,7 @@ struct FaqView: View {
                 Text("For Everything Else")
             }
         }
+        .sensorBarListMargin()
         .navigationTitle("Frequently Asked Questions")
         .navigationBarTitleDisplayMode(.inline)
         .postHogScreenView("FAQ")
@@ -191,6 +192,7 @@ struct FaqDetailView: View {
                 .padding(.top, 8)
             }
         }
+        .scrollsBelowTitleBesideSensorBar()
         .background(Color(.systemBackground))
         .navigationTitle(sectionTitle)
         .navigationBarTitleDisplayMode(.inline)

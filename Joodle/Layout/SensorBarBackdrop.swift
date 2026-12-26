@@ -32,6 +32,19 @@ extension View {
   func sheetKeepingContentColorScheme() -> some View {
     modifier(SheetKeepingContentColorSchemeModifier())
   }
+
+  /// Keep this page's content from scrolling under the title beside the Duo's
+  /// sensor bar. The system blurs the content there and colors the clock for
+  /// that light blur, which makes it black on the black bar.
+  func scrollsBelowTitleBesideSensorBar() -> some View {
+    modifier(ScrollsBelowTitleModifier())
+  }
+
+  /// Keep this list's rows off the Duo's sensor bar. The system leaves no
+  /// margin there, because it expects the page's background behind the bar.
+  func sensorBarListMargin() -> some View {
+    modifier(SensorBarListMarginModifier())
+  }
 }
 
 private struct SheetBesideSensorBarModifier: ViewModifier {
@@ -81,6 +94,28 @@ private struct SheetKeepingContentColorSchemeModifier: ViewModifier {
 
   func body(content: Content) -> some View {
     content.preferredColorScheme(sheetContentColorScheme)
+  }
+}
+
+private struct ScrollsBelowTitleModifier: ViewModifier {
+  @Environment(\.layoutSpec) private var layoutSpec
+
+  func body(content: Content) -> some View {
+    // A scroll view runs under the title only from the edge of the safe area.
+    content.padding(.top, layoutSpec.controlsInSensorBar ? 1 : 0)
+  }
+}
+
+private struct SensorBarListMarginModifier: ViewModifier {
+  @Environment(\.layoutSpec) private var layoutSpec
+
+  func body(content: Content) -> some View {
+    content
+      .scrollsBelowTitleBesideSensorBar()
+      .padding(layoutSpec.sensorBarEdge == .leading ? .leading : .trailing, layoutSpec.controlsInSensorBar ? 20 : 0)
+      .background {
+        if layoutSpec.controlsInSensorBar { Color(.systemGroupedBackground).ignoresSafeArea() }
+      }
   }
 }
 

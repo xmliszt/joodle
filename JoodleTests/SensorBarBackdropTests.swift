@@ -67,6 +67,27 @@ struct SensorBarBackdropTests {
     #expect(styles.sheet == .light)
     #expect(styles.content == .light)
   }
+
+  @Test(arguments: [
+    (edge: nil, frame: CGRect(x: 0, y: 0, width: 300, height: 400)),
+    (edge: .leading, frame: CGRect(x: 20, y: 1, width: 280, height: 399)),
+    (edge: .trailing, frame: CGRect(x: 0, y: 1, width: 280, height: 399)),
+  ] as [(edge: HorizontalEdge?, frame: CGRect)])
+  func aListLeavesItsMarginOnTheSideOfTheBar(edge: HorizontalEdge?, frame: CGRect) async throws {
+    var spec = LayoutSpec()
+    spec.sensorBarEdge = edge
+    var list = CGRect.zero
+    let host = try HostedSheet(
+      Color.clear
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("page")) } action: { list = $0 }
+        .sensorBarListMargin()
+        .environment(\.layoutSpec, spec)
+        .frame(width: 300, height: 400)
+        .coordinateSpace(name: "page"))
+    defer { host.close() }
+    try await host.settle()
+    #expect(list == frame)
+  }
 }
 
 /// Records the style a sheet asks for and the scheme its content sees.

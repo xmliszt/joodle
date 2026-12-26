@@ -54,6 +54,7 @@ struct AnnouncementsSettingsView: View {
             .disabled(!userPreferences.announcementsEnabled)
             .opacity(userPreferences.announcementsEnabled ? 1 : 0.5)
         }
+        .sensorBarListMargin()
         .navigationTitle("Announcements")
         .navigationBarTitleDisplayMode(.inline)
         .postHogScreenView("Announcements")

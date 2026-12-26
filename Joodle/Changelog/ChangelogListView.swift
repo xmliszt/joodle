@@ -59,6 +59,7 @@ struct ChangelogListView: View {
                                     indexEntry: indexEntry,
                                     viewModel: viewModel
                                 )
+                                .scrollsBelowTitleBesideSensorBar()
                                 .navigationTitle("Version \(indexEntry.displayVersion)")
                                 .navigationBarTitleDisplayMode(.inline)
                             } label: {
@@ -76,6 +77,7 @@ struct ChangelogListView: View {
                 .refreshable {
                     await viewModel.fetchChangelogIndex(forceRefresh: true)
                 }
+                .sensorBarListMargin()
             }
         }
         .navigationTitle("What's New")

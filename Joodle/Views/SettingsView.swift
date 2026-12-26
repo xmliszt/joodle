@@ -363,6 +363,7 @@ struct SettingsView: View {
       developerOptionsSection
     }
     .background(NavigationGestureEnabler(isEnabled: true))
+    .sensorBarListMargin()
     // Scope for the Wiggly Strokes feature tip — shows on landing (before the
     // Labs row scrolls into view) and reliably hides when any child is pushed.
     .featureTipScope(FeatureTipDefinitions.ScopeID.settings)
@@ -1328,6 +1329,7 @@ struct DailyReminderSettingsView: View {
         Text("Get a daily notification to remind you to capture your moment in Joodle.")
       }
     }
+    .sensorBarListMargin()
     .navigationTitle("Daily Reminder")
     .navigationBarTitleDisplayMode(.inline)
     .postHogScreenView("Daily Reminder Settings")
@@ -1686,6 +1688,7 @@ struct CustomizationSettingsView: View {
         }
       }
     }
+    .sensorBarListMargin()
     .navigationTitle("Customization")
     .navigationBarTitleDisplayMode(.inline)
     .postHogScreenView("Customization Settings")
@@ -1810,6 +1813,7 @@ struct AnniversaryAlarmsSettingsView: View {
         }
       }
     }
+    .sensorBarListMargin()
     .navigationTitle("Anniversary Alarms")
     .navigationBarTitleDisplayMode(.inline)
     .postHogScreenView("Anniversary Alarms Settings")
@@ -2003,6 +2007,7 @@ struct InteractionsSettingsView: View {
         }
       }
     }
+    .sensorBarListMargin()
     .navigationTitle("Interactions")
     .navigationBarTitleDisplayMode(.inline)
     .postHogScreenView("Interactions Settings")
@@ -2089,6 +2094,7 @@ struct BackupRestoreSettingsView: View {
         .disabled(!iCloudAvailable)
       }
     }
+    .sensorBarListMargin()
     .navigationTitle("Backup & Restore")
     .navigationBarTitleDisplayMode(.inline)
     .postHogScreenView("Backup & Restore Settings")
@@ -2728,6 +2734,7 @@ struct LearnCoreFeaturesView: View {
         Text("This will restart the full onboarding experience. Today's entry may be overwritten, and you will go through preference setup again.")
       }
     }
+    .sensorBarListMargin()
     .navigationTitle("Learn Core Features")
     .navigationBarTitleDisplayMode(.inline)
     .postHogScreenView("Learn Core Features")
@@ -2735,6 +2742,7 @@ struct LearnCoreFeaturesView: View {
       InteractiveTutorialView(stepType: stepType) {
         selectedTutorialStep = nil
       }
+      .blackSensorBar()
     }
     
   }
