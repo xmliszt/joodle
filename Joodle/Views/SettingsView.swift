@@ -1352,7 +1352,7 @@ struct CustomizationSettingsView: View {
   @Binding var showPaywall: Bool
   @Binding var paywallSource: String
   
-  /// When true, scrolls to the "Prompt for notes after doodling" toggle on appear
+  /// When true, scrolls to the "Ask for notes after doodling" toggle on appear
   var scrollToNotePromptSetting: Bool = false
 
   // Shown when the user enables "Save photos to album" but Photos add-only
@@ -1587,7 +1587,7 @@ struct CustomizationSettingsView: View {
           Text("Makes your doodles come alive with a shaky wiggle that never sits still.")
         }
 
-        // Prompt for notes after doodling - no header
+        // Doodling, sharing and photos - no header
         Section {
           Toggle(isOn: Binding(
             get: { userPreferences.promptForNotesAfterDoodling },
@@ -1604,7 +1604,7 @@ struct CustomizationSettingsView: View {
             }
           )) {
             VStack(alignment: .leading, spacing: 4) {
-              Text("Prompt for notes after doodling")
+              Text("Ask for notes after doodling")
               Text("Show a popup to add notes after doodling")
                 .font(.appCaption())
                 .foregroundStyle(.secondary)
