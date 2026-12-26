@@ -23,7 +23,17 @@ extension Path {
       return [center]
     }
 
-    // For regular paths, extract all points
+    return vertices
+  }
+
+  /// Return the points that draw this stroke: the center of a dot, else every
+  /// vertex. Unlike `extractPoints`, a stroke smaller than the line width keeps
+  /// all of its vertices; a non-dot path cannot draw a single point.
+  func strokePoints(isDot: Bool) -> [CGPoint] {
+    isDot ? [CGPoint(x: boundingRect.midX, y: boundingRect.midY)] : vertices
+  }
+
+  private var vertices: [CGPoint] {
     var points: [CGPoint] = []
 
     self.forEach { element in

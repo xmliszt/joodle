@@ -18,8 +18,8 @@ extension EnvironmentValues {
   @Entry var allowsWiggleAnimation: Bool = true
 
   /// Whether to boil the strokes regardless of the experimental `enableWigglyStrokes`
-  /// preference. Set by the dedicated wiggly share-card styles so their preview boils
-  /// even when the user hasn't turned the experimental feature on.
+  /// preference. Set by the dedicated wiggly share-card styles and the mood faces, so
+  /// they boil even when the user hasn't turned the experimental feature on.
   @Entry var forcesWiggleAnimation: Bool = false
 }
 
@@ -57,6 +57,7 @@ struct DrawingDisplayView: View {
   let looping: Bool  // Loop animation infinitely
   let strokeMultiplier: CGFloat  // Multiplier for stroke width (useful for small cells)
   let immediateAppear: Bool  // Skip appear animation (for off-screen rendering)
+  let tint: Color?  // Replaces every theme, highlight and rainbow color when set
 
   // Animation timing constants
   private static let maxAnimationDuration: Double = 3.0  // Maximum total animation duration
@@ -143,7 +144,8 @@ struct DrawingDisplayView: View {
     looping: Bool = false,
     strokeMultiplier: CGFloat = 1.0,
     immediateAppear: Bool = false,
-    skipAppearAnimation: Bool = false
+    skipAppearAnimation: Bool = false,
+    tint: Color? = nil
   ) {
     self.entry = entry
     self.doodle = doodle
@@ -157,6 +159,7 @@ struct DrawingDisplayView: View {
     self.looping = looping
     self.strokeMultiplier = strokeMultiplier
     self.immediateAppear = immediateAppear
+    self.tint = tint
     _isVisible = State(initialValue: immediateAppear || skipAppearAnimation)
 
     // Pre-load drawing paths eagerly for off-screen rendering so the Canvas
@@ -180,13 +183,14 @@ struct DrawingDisplayView: View {
   /// where a wiggling preview would misrepresent the still that gets shared).
   private var wiggleEnabled: Bool {
     // The user-preference wiggle is a Joodle Pro feature; `forcesWiggleAnimation`
-    // (the dedicated wiggly share cards) stays independent so their previews
-    // still boil even for free users browsing the paywalled card.
+    // (the dedicated wiggly share cards and the mood faces) stays independent so
+    // they still boil for free users.
     let userWiggle = userPreferences.enableWigglyStrokes && SubscriptionManager.shared.hasPremiumAccess
     return allowsWiggleAnimation && (forcesWiggleAnimation || userWiggle) && !useThumbnail && !wiggleSources.isEmpty
   }
 
   private var foregroundColor: Color {
+    if let tint { return tint }
     if highlighted { return .appSecondary }
 
     // Under the rainbow theme this resolves to the entry's month color; for
@@ -604,7 +608,9 @@ struct DrawingDisplayView: View {
   /// Precompute the per-stroke points the wiggle effect jitters, so the boil
   /// loop doesn't re-extract them every frame.
   private func rebuildWiggleSources() {
-    wiggleSources = pathsWithMetadata.map { ($0.path.extractPoints(), $0.metadata.isDot) }
+    wiggleSources = pathsWithMetadata.map {
+      ($0.path.strokePoints(isDot: $0.metadata.isDot), $0.metadata.isDot)
+    }
   }
 }
 

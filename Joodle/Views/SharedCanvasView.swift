@@ -1019,14 +1019,15 @@ struct SharedCanvasView<TrailingHeader: View>: View {
 
   /// Recompute the wiggle point cache from the committed `paths`. Only runs when
   /// the wiggle is actually enabled — otherwise walking every stroke's points
-  /// (`extractPoints`) on the main thread is pure waste, and it used to fire on
-  /// every doodle load even with the experimental feature off.
+  /// (`strokePoints`) on the main thread is pure waste.
   private func rebuildWiggleSources() {
     guard userPreferences.enableWigglyStrokes else {
       if !wiggleSources.isEmpty { wiggleSources = [] }
       return
     }
-    wiggleSources = paths.map { $0.extractPoints() }
+    wiggleSources = paths.enumerated().map { index, path in
+      path.strokePoints(isDot: index < pathMetadata.count && pathMetadata[index].isDot)
+    }
   }
 
   private func decodePlaceholder() {
