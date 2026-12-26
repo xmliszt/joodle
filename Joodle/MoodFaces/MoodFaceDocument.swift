@@ -96,6 +96,16 @@ struct MoodFaceDocument: Codable, Equatable {
     }
   }
 
+  /// Add a copy of the take with `id` under `copyID`. The copy takes over the
+  /// choice, so edits to it show in the preview and the original is kept.
+  mutating func copyTake(id: UUID, as copyID: UUID) {
+    guard let index = takes.firstIndex(where: { $0.id == id }) else { return }
+    var copy = takes[index]
+    copy.id = copyID
+    takes[index].isChosen = false
+    takes.append(copy)
+  }
+
   mutating func choose(_ take: MoodFaceTake) {
     for index in takes.indices where takes[index].mood == take.mood {
       takes[index].isChosen = takes[index].id == take.id
@@ -115,16 +125,19 @@ struct MoodFaceDocument: Codable, Equatable {
   /// Add the takes of `other` whose strokes are not already here. Takes already
   /// here are never changed, nor is a choice already made.
   mutating func merge(_ other: MoodFaceDocument) -> (added: Int, identical: Int) {
-    var added = 0
+    var counts = (added: 0, identical: 0)
     for var take in other.takes where !take.strokes.isEmpty {
-      if takes(for: take.mood).contains(where: { $0.strokes == take.strokes }) { continue }
+      if takes(for: take.mood).contains(where: { $0.strokes == take.strokes }) {
+        counts.identical += 1
+        continue
+      }
       if takes.contains(where: { $0.id == take.id }) { take.id = UUID() }
       take.isChosen = take.isChosen && chosenTake(for: take.mood) == nil
       takes.append(take)
-      added += 1
+      counts.added += 1
     }
     chooseMissing()
-    return (added, other.takes.count - added)
+    return counts
   }
 
   /// Choose the latest take of every mood that has takes but no choice.
@@ -142,7 +155,7 @@ enum MoodFaceError: LocalizedError {
   var errorDescription: String? {
     switch self {
     case .formatVersion(let version): "This file uses format version \(version), which this build cannot read."
-    case .canvasSize(let size): "This file was drawn on a \(size) pt canvas. This build uses \(CANVAS_SIZE) pt."
+    case .canvasSize(let size): "This file was drawn on a \(Int(size)) pt canvas. This build uses \(Int(CANVAS_SIZE)) pt."
     }
   }
 }

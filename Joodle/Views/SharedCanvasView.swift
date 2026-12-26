@@ -1026,7 +1026,9 @@ struct SharedCanvasView<TrailingHeader: View>: View {
       if !wiggleSources.isEmpty { wiggleSources = [] }
       return
     }
-    wiggleSources = paths.map { $0.extractPoints() }
+    wiggleSources = paths.enumerated().map { index, path in
+      path.strokePoints(isDot: index < pathMetadata.count && pathMetadata[index].isDot)
+    }
   }
 
   private func decodePlaceholder() {

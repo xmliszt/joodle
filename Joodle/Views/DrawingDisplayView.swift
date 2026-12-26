@@ -609,9 +609,7 @@ struct DrawingDisplayView: View {
   /// loop doesn't re-extract them every frame.
   private func rebuildWiggleSources() {
     wiggleSources = pathsWithMetadata.map {
-      // `extractPoints` reduces a stroke smaller than the line width to one
-      // point, which a non-dot path cannot draw.
-      ($0.metadata.isDot ? $0.path.extractPoints() : $0.path.vertices, $0.metadata.isDot)
+      ($0.path.strokePoints(isDot: $0.metadata.isDot), $0.metadata.isDot)
     }
   }
 }

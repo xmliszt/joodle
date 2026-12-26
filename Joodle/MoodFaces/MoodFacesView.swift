@@ -32,6 +32,7 @@ struct MoodFacesView: View {
       previewSection
       fileSection
     }
+    .onAppear { store.load() }
     .navigationTitle(Text(verbatim: "Mood Faces"))
     .navigationBarTitleDisplayMode(.inline)
     .fullScreenCover(item: $editedMood) { MoodFaceEditorView(mood: $0, store: store) }

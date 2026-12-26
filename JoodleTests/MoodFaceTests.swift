@@ -27,6 +27,7 @@ struct MoodFaceTests {
       store.update { document in
         document.choose(document.takes.first { $0.id == redraw }!)
       }
+      #expect(store.document.takes(for: .good).map(\.isChosen) == [false, true])
       let file = try store.exportFile()
 
       let other = MoodFaceStore(directory: directory.appending(path: "b"))
@@ -60,7 +61,9 @@ struct MoodFaceTests {
     withDirectory { directory in
       let store = MoodFaceStore(directory: directory)
       store.update { $0.setStrokes([outline], id: UUID(), mood: .great) }
-      #expect(MoodFaceStore(directory: directory).document.takes == store.document.takes)
+      let reopened = MoodFaceStore(directory: directory)
+      reopened.load()
+      #expect(reopened.document.takes == store.document.takes)
     }
   }
 
@@ -70,6 +73,7 @@ struct MoodFaceTests {
       let broken = Data("broken".utf8)
       try broken.write(to: directory.appending(path: "mood-faces.json"))
       let store = MoodFaceStore(directory: directory)
+      store.load()
       store.update { $0.setStrokes([outline], id: UUID(), mood: .great) }
       let files = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
       #expect(try files.contains { try Data(contentsOf: $0) == broken })
@@ -84,7 +88,8 @@ struct MoodFaceTests {
     imported.setStrokes([dot], id: id, mood: .okay)
     #expect(local.merge(imported).added == 1)
     #expect(local.takes.map(\.strokes) == [[outline], [dot]])
-    #expect(local.chosenTake(for: .okay)?.id == id)
+    #expect(local.takes.map(\.isChosen) == [true, false])
+    #expect(local.takes.first?.id == id)
     #expect(Set(local.takes.map(\.id)).count == 2)
   }
 
@@ -104,7 +109,58 @@ struct MoodFaceTests {
     #expect(throws: MoodFaceError.self) { try MoodFaceDocument(data: data) }
   }
 
-  @Test func verticesKeepAStrokeSmallerThanTheLineWidth() {
-    #expect(shortTick.makePath().vertices == shortTick.points)
+  @Test func aBlankCanvasAddsNoTakeAndAnErasedTakeIsDroppedOnReopening() {
+    withDirectory { directory in
+      let store = MoodFaceStore(directory: directory)
+      let (kept, erased) = (UUID(), UUID())
+      store.update {
+        $0.setStrokes([], id: UUID(), mood: .low)
+        $0.setStrokes([outline], id: erased, mood: .low)
+        $0.setStrokes([dot], id: kept, mood: .low)
+        $0.setStrokes([], id: erased, mood: .low)
+      }
+      #expect(store.document.takes.map(\.id) == [erased, kept])
+      let reopened = MoodFaceStore(directory: directory)
+      reopened.load()
+      #expect(reopened.document.takes.map(\.id) == [kept])
+      #expect(reopened.document.chosenTake(for: .low)?.id == kept)
+    }
+  }
+
+  @Test func importSkipsAnEmptyTakeAndChoosesATakeForAMoodWithoutAChoice() {
+    var imported = MoodFaceDocument()
+    imported.takes = [
+      MoodFaceTake(mood: .low, strokes: []),
+      MoodFaceTake(mood: .low, strokes: [outline]),
+    ]
+    var local = MoodFaceDocument()
+    let counts = local.merge(imported)
+    #expect(counts.added == 1)
+    #expect(counts.identical == 0)
+    #expect(local.takes.map(\.strokes) == [[outline]])
+    #expect(local.chosenTake(for: .low) != nil)
+  }
+
+  @Test func editingACopyKeepsTheOriginalAndMovesTheChoice() {
+    let (original, copy) = (UUID(), UUID())
+    var document = MoodFaceDocument()
+    document.setStrokes([outline], id: original, mood: .good)
+    document.copyTake(id: original, as: copy)
+    document.setStrokes([dot], id: copy, mood: .good)
+    #expect(document.takes.map(\.strokes) == [[outline], [dot]])
+    #expect(document.takes.map(\.isChosen) == [false, true])
+  }
+
+  // The second dot's ellipse measures wider than the line width after rounding.
+  @Test(arguments: [CGPoint(x: 217, y: 120), CGPoint(x: 380.0 / 3, y: 10)])
+  func strokePointsReturnTheCenterOfADot(center: CGPoint) throws {
+    let points = PathData(points: [center], isDot: true).makePath().strokePoints(isDot: true)
+    #expect(points.count == 1)
+    let point = try #require(points.first)
+    #expect(hypot(point.x - center.x, point.y - center.y) < 0.001)
+  }
+
+  @Test func strokePointsKeepAStrokeSmallerThanTheLineWidth() {
+    #expect(shortTick.makePath().strokePoints(isDot: false) == shortTick.points)
   }
 }

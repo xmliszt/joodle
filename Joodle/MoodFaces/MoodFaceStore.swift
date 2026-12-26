@@ -19,13 +19,18 @@ final class MoodFaceStore {
 
   init(directory: URL = .applicationSupportDirectory.appending(path: "MoodFaces")) {
     fileURL = directory.appending(path: "mood-faces.json")
+  }
+
+  /// Read the saved takes. Call it whenever the tool appears: SwiftUI can build
+  /// a store long before it is shown.
+  func load() {
     guard FileManager.default.fileExists(atPath: fileURL.path) else { return }
     do {
       document = try MoodFaceDocument(data: Data(contentsOf: fileURL))
       document.removeEmptyTakes()
     } catch {
       // Move the unreadable file aside so the next save cannot overwrite it.
-      let kept = directory.appending(path: "unreadable-\(UUID().uuidString).json")
+      let kept = fileURL.deletingLastPathComponent().appending(path: "unreadable-\(UUID().uuidString).json")
       try? FileManager.default.moveItem(at: fileURL, to: kept)
       errorMessage = "The saved faces could not be read. They were kept as \(kept.lastPathComponent)."
     }
@@ -37,6 +42,7 @@ final class MoodFaceStore {
       try FileManager.default.createDirectory(
         at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
       try document.encoded().write(to: fileURL, options: .atomic)
+      errorMessage = nil
     } catch {
       errorMessage = "Not saved: \(error.localizedDescription)"
     }

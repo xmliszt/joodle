@@ -17,7 +17,7 @@ struct MoodFaceEditorView: View {
 
     var strokes: [PathData] {
       zip(paths, metadata).map { path, metadata in
-        PathData(points: metadata.isDot ? path.extractPoints() : path.vertices, isDot: metadata.isDot)
+        PathData(points: path.strokePoints(isDot: metadata.isDot), isDot: metadata.isDot)
       }
     }
   }
@@ -28,6 +28,11 @@ struct MoodFaceEditorView: View {
   @AppStorage("moodFaces.showsGuide") private var showsGuide = true
 
   @State private var takeID = UUID()
+  /// `true` until the first edit of a take that was opened. That edit goes to a
+  /// copy, so the opened take is kept.
+  @State private var editsCopy = false
+  /// Changes with every opened or new take, to give each a fresh canvas.
+  @State private var canvasID = UUID()
   @State private var drawing = Drawing()
   /// Paths as last loaded or saved, so opening a take does not rewrite it.
   @State private var savedPaths: [Path] = []
@@ -73,6 +78,12 @@ struct MoodFaceEditorView: View {
     .onChange(of: drawing.paths) { _, paths in
       guard paths != savedPaths else { return }
       savedPaths = paths
+      if editsCopy {
+        let copyID = UUID()
+        store.update { $0.copyTake(id: takeID, as: copyID) }
+        takeID = copyID
+        editsCopy = false
+      }
       store.update { $0.setStrokes(drawing.strokes, id: takeID, mood: mood) }
       if paths.isEmpty { isEraserActive = false }
     }
@@ -114,10 +125,11 @@ struct MoodFaceEditorView: View {
         .disabled(drawing.paths.isEmpty)
         .accessibilityLabel(Text(verbatim: "New take"))
     }
+    .id(canvasID)
     .overlay(alignment: .bottom) {
       if showsGuide {
         Circle()
-          .stroke(.secondary.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [5, 5]))
+          .stroke(.secondary.opacity(0.7), style: StrokeStyle(lineWidth: 1, dash: [5, 5]))
           .frame(width: Self.guideDiameter, height: Self.guideDiameter)
           .frame(width: CANVAS_SIZE, height: CANVAS_SIZE)
           .allowsHitTesting(false)
@@ -170,6 +182,7 @@ struct MoodFaceEditorView: View {
   private func open(_ take: MoodFaceTake) {
     resetSession()
     takeID = take.id
+    editsCopy = true
     drawing = Drawing(
       paths: take.strokes.map { $0.makePath() },
       metadata: take.strokes.map { PathMetadata(isDot: $0.isDot || $0.points.count == 1) })
@@ -179,6 +192,7 @@ struct MoodFaceEditorView: View {
   private func startNewTake() {
     resetSession()
     takeID = UUID()
+    editsCopy = false
     drawing = Drawing()
     savedPaths = []
   }
@@ -192,6 +206,7 @@ struct MoodFaceEditorView: View {
 
   private func resetSession() {
     store.update { $0.removeEmptyTakes() }
+    canvasID = UUID()
     undoStack = []
     redoStack = []
     currentPath = Path()

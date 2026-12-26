@@ -87,7 +87,7 @@ class AnimatedDrawingRenderer {
         // filling it matches the previous bounding-rect ellipse exactly).
         let isDot = pathWithMetadata.metadata.isDot
         let basePath: Path = wiggleFrame.map {
-          WigglyStroke.path(points: pathWithMetadata.path.extractPoints(), isDot: isDot, frame: $0)
+          WigglyStroke.path(points: pathWithMetadata.path.strokePoints(isDot: isDot), isDot: isDot, frame: $0)
         } ?? pathWithMetadata.path
 
         // Render based on metadata

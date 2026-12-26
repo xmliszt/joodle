@@ -26,8 +26,14 @@ extension Path {
     return vertices
   }
 
-  /// Every vertex of the path in drawing order, however small the path is.
-  var vertices: [CGPoint] {
+  /// Return the points that draw this stroke: the center of a dot, else every
+  /// vertex. Unlike `extractPoints`, a stroke smaller than the line width keeps
+  /// all of its vertices; a non-dot path cannot draw a single point.
+  func strokePoints(isDot: Bool) -> [CGPoint] {
+    isDot ? [CGPoint(x: boundingRect.midX, y: boundingRect.midY)] : vertices
+  }
+
+  private var vertices: [CGPoint] {
     var points: [CGPoint] = []
 
     self.forEach { element in
