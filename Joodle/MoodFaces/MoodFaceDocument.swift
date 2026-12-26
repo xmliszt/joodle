@@ -67,6 +67,9 @@ struct MoodFaceDocument: Codable, Equatable {
     self = try JSONDecoder().decode(Self.self, from: data)
     guard formatVersion == Self.currentFormatVersion else { throw MoodFaceError.formatVersion(formatVersion) }
     guard canvasSize == CANVAS_SIZE else { throw MoodFaceError.canvasSize(canvasSize) }
+    guard takes.allSatisfy({ $0.strokes.allSatisfy { !$0.points.isEmpty } }) else {
+      throw MoodFaceError.strokeWithoutPoints
+    }
   }
 
   func encoded() throws -> Data {
@@ -96,14 +99,22 @@ struct MoodFaceDocument: Codable, Equatable {
     }
   }
 
-  /// Add a copy of the take with `id` under `copyID`. The copy takes over the
-  /// choice, so edits to it show in the preview and the original is kept.
+  /// Add a copy of the take with `id` under `copyID`. If the original
+  /// was chosen, the copy is chosen in its place, so the preview shows its edits.
   mutating func copyTake(id: UUID, as copyID: UUID) {
     guard let index = takes.firstIndex(where: { $0.id == id }) else { return }
     var copy = takes[index]
     copy.id = copyID
     takes[index].isChosen = false
     takes.append(copy)
+  }
+
+  /// Remove a copy made by `copyTake`, giving its choice back to the original.
+  mutating func removeCopy(id: UUID, of originalID: UUID) {
+    let wasChosen = takes.contains { $0.id == id && $0.isChosen }
+    takes.removeAll { $0.id == id }
+    if wasChosen, let original = takes.first(where: { $0.id == originalID }) { choose(original) }
+    chooseMissing()
   }
 
   mutating func choose(_ take: MoodFaceTake) {
@@ -151,11 +162,13 @@ struct MoodFaceDocument: Codable, Equatable {
 enum MoodFaceError: LocalizedError {
   case formatVersion(Int)
   case canvasSize(CGFloat)
+  case strokeWithoutPoints
 
   var errorDescription: String? {
     switch self {
     case .formatVersion(let version): "This file uses format version \(version), which this build cannot read."
-    case .canvasSize(let size): "This file was drawn on a \(Int(size)) pt canvas. This build uses \(Int(CANVAS_SIZE)) pt."
+    case .canvasSize(let size): "This file was drawn on a \(size.formatted()) pt canvas. This build uses \(CANVAS_SIZE.formatted()) pt."
+    case .strokeWithoutPoints: "This file has a stroke without points."
     }
   }
 }

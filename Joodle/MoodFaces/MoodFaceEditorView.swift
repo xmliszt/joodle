@@ -28,9 +28,9 @@ struct MoodFaceEditorView: View {
   @AppStorage("moodFaces.showsGuide") private var showsGuide = true
 
   @State private var takeID = UUID()
-  /// `true` until the first edit of a take that was opened. That edit goes to a
-  /// copy, so the opened take is kept.
-  @State private var editsCopy = false
+  /// The take that was opened, if any. Its first edit goes to a copy, so the
+  /// opened take is kept.
+  @State private var opened: (id: UUID, paths: [Path])?
   /// Changes with every opened or new take, to give each a fresh canvas.
   @State private var canvasID = UUID()
   @State private var drawing = Drawing()
@@ -74,17 +74,17 @@ struct MoodFaceEditorView: View {
     .onAppear {
       if let take = store.document.chosenTake(for: mood) { open(take) }
     }
-    .onDisappear { store.update { $0.removeEmptyTakes() } }
+    .onDisappear(perform: tidyTakes)
     .onChange(of: drawing.paths) { _, paths in
       guard paths != savedPaths else { return }
       savedPaths = paths
-      if editsCopy {
-        let copyID = UUID()
-        store.update { $0.copyTake(id: takeID, as: copyID) }
-        takeID = copyID
-        editsCopy = false
+      let openedID = opened?.id
+      let editedID = takeID == openedID ? UUID() : takeID
+      store.update {
+        if let openedID, takeID == openedID { $0.copyTake(id: openedID, as: editedID) }
+        $0.setStrokes(drawing.strokes, id: editedID, mood: mood)
       }
-      store.update { $0.setStrokes(drawing.strokes, id: takeID, mood: mood) }
+      takeID = editedID
       if paths.isEmpty { isEraserActive = false }
     }
     .confirmationDialog(
@@ -182,30 +182,46 @@ struct MoodFaceEditorView: View {
   private func open(_ take: MoodFaceTake) {
     resetSession()
     takeID = take.id
-    editsCopy = true
     drawing = Drawing(
       paths: take.strokes.map { $0.makePath() },
       metadata: take.strokes.map { PathMetadata(isDot: $0.isDot || $0.points.count == 1) })
     savedPaths = drawing.paths
+    opened = (take.id, drawing.paths)
   }
 
   private func startNewTake() {
     resetSession()
     takeID = UUID()
-    editsCopy = false
+    opened = nil
     drawing = Drawing()
     savedPaths = []
   }
 
   private func deleteTake() {
-    let id = takeID
+    store.update {
+      if let opened, opened.id != takeID {
+        $0.removeCopy(id: takeID, of: opened.id)
+      } else {
+        $0.remove(id: takeID)
+      }
+    }
     startNewTake()
-    store.update { $0.remove(id: id) }
     if let take = store.document.chosenTake(for: mood) { open(take) }
   }
 
+  /// Drop a copy that ended up empty or back at the opened strokes, and any
+  /// other empty take.
+  private func tidyTakes() {
+    store.update {
+      if let opened, opened.id != takeID, drawing.paths.isEmpty || drawing.paths == opened.paths {
+        $0.removeCopy(id: takeID, of: opened.id)
+      }
+      $0.removeEmptyTakes()
+    }
+  }
+
   private func resetSession() {
-    store.update { $0.removeEmptyTakes() }
+    tidyTakes()
     canvasID = UUID()
     undoStack = []
     redoStack = []

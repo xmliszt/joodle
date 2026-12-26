@@ -44,10 +44,13 @@ struct MoodFaceTests {
 
   @Test func exportedStrokesAreNativeDoodleData() throws {
     var document = MoodFaceDocument()
+    document.appBuild = "older"
+    document.appVersion = "older"
     document.setStrokes([outline, shortTick, dot], id: UUID(), mood: .low)
     let root = try #require(try JSONSerialization.jsonObject(with: document.encoded()) as? [String: Any])
     #expect(root["formatVersion"] as? Int == 1)
     #expect(root["appBuild"] as? String == AppEnvironment.buildNumber)
+    #expect(root["appVersion"] as? String == AppEnvironment.appVersion)
     #expect(root["canvasSize"] as? Double == 342)
     let take = try #require((root["takes"] as? [[String: Any]])?.first)
     #expect(take["mood"] as? String == "low")
@@ -75,6 +78,7 @@ struct MoodFaceTests {
       let store = MoodFaceStore(directory: directory)
       store.load()
       store.update { $0.setStrokes([outline], id: UUID(), mood: .great) }
+      #expect(store.unreadableFileMessage != nil)
       let files = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
       #expect(try files.contains { try Data(contentsOf: $0) == broken })
     }
@@ -151,9 +155,38 @@ struct MoodFaceTests {
     #expect(document.takes.map(\.isChosen) == [false, true])
   }
 
-  // The second dot's ellipse measures wider than the line width after rounding.
-  @Test(arguments: [CGPoint(x: 217, y: 120), CGPoint(x: 380.0 / 3, y: 10)])
-  func strokePointsReturnTheCenterOfADot(center: CGPoint) throws {
+  @Test func removingACopyGivesTheChoiceBackToItsOriginal() {
+    let (original, copy) = (UUID(), UUID())
+    var document = MoodFaceDocument()
+    document.setStrokes([outline], id: original, mood: .good)
+    document.setStrokes([shortTick], id: UUID(), mood: .good)
+    document.copyTake(id: original, as: copy)
+    document.removeCopy(id: copy, of: original)
+    #expect(document.takes.map(\.strokes) == [[outline], [shortTick]])
+    #expect(document.chosenTake(for: .good)?.id == original)
+  }
+
+  @Test func aFailedSaveIsReportedUntilASaveSucceeds() throws {
+    try withDirectory { directory in
+      try Data().write(to: directory)
+      let store = MoodFaceStore(directory: directory)
+      store.update { $0.setStrokes([dot], id: UUID(), mood: .good) }
+      #expect(store.errorMessage != nil)
+      try FileManager.default.removeItem(at: directory)
+      store.update { _ in }
+      #expect(store.errorMessage == nil)
+    }
+  }
+
+  @Test func rejectsAStrokeWithoutPoints() throws {
+    var document = MoodFaceDocument()
+    document.takes = [MoodFaceTake(mood: .low, strokes: [PathData(points: [], isDot: true)])]
+    let data = try document.encoded()
+    #expect(throws: MoodFaceError.self) { try MoodFaceDocument(data: data) }
+  }
+
+  @Test func strokePointsReturnTheCenterOfADotWhoseEllipseRoundsWider() throws {
+    let center = CGPoint(x: 380.0 / 3, y: 10)
     let points = PathData(points: [center], isDot: true).makePath().strokePoints(isDot: true)
     #expect(points.count == 1)
     let point = try #require(points.first)

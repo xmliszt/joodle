@@ -66,7 +66,7 @@ struct MoodFacesView: View {
     } header: {
       Text(verbatim: "Draw")
     } footer: {
-      if let errorMessage = store.errorMessage {
+      if let errorMessage = store.errorMessage ?? store.unreadableFileMessage {
         Text(verbatim: errorMessage).foregroundStyle(.red)
       } else {
         Text(verbatim: "Saved after every stroke, only on this iPhone.")
