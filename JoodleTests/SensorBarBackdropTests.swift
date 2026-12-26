@@ -9,13 +9,12 @@ import Testing
 
 @MainActor
 struct SensorBarBackdropTests {
-  /// Width of the Duo's sensor bar.
-  private static let bar: CGFloat = 84
+  nonisolated private static let bar = ScreenHardware.Duo.sensorBarWidth
 
-  @Test(arguments: [HorizontalEdge.leading, .trailing])
-  func blackCoversTheSensorBarAndNothingElse(edge: HorizontalEdge) async throws {
-    let host = try HostedSheet(
-      Color.white.ignoresSafeArea().blackSensorBar(),
+  @Test(arguments: [HorizontalEdge.leading, .trailing], [false, true])
+  func blackCoversTheSensorBarAndNothingElse(edge: HorizontalEdge, inNavigationStack: Bool) async throws {
+    let host = try HostedScreen(
+      Color.white.ignoresSafeArea().blackSensorBar(), inNavigationStack: inNavigationStack,
       left: edge == .leading ? Self.bar : 0, right: edge == .trailing ? Self.bar : 0)
     defer { host.close() }
     let image = try await host.image()
@@ -27,17 +26,29 @@ struct SensorBarBackdropTests {
     for x in columns.white { #expect(try image.pixel(atX: x, y: 300) == [255, 255, 255, 255], "column \(x)") }
   }
 
-  @Test func blackCoversTheBarWhenOnlyThePageOfANavigationStackHasTheInset() async throws {
-    let host = try HostedSheet(
-      Color.white.ignoresSafeArea().blackSensorBar(), inNavigationStack: true, left: Self.bar)
+  @Test func theBlackLeavesWithTheSensorBar() async throws {
+    let host = try HostedScreen(Color.white.ignoresSafeArea().blackSensorBar(), right: Self.bar)
     defer { host.close() }
+    try await host.settle()
+    host.setInsets(right: 0)
     let image = try await host.image()
-    #expect(try image.pixel(atX: Int(Self.bar) - 2, y: 300) == [0, 0, 0, 255])
-    #expect(try image.pixel(atX: Int(Self.bar) + 1, y: 300) == [255, 255, 255, 255])
+    #expect(try image.pixel(atX: image.width - 2, y: 300) == [255, 255, 255, 255])
+  }
+
+  @Test(arguments: [false, true])
+  func touchesPassThroughToTheContent(inNavigationStack: Bool) async throws {
+    var tapped = false
+    let host = try HostedScreen(
+      Touchable { tapped = true }.ignoresSafeArea().blackSensorBar(),
+      inNavigationStack: inNavigationStack, right: Self.bar)
+    defer { host.close() }
+    try await host.settle()
+    host.touch(at: CGPoint(x: 100, y: 300))
+    #expect(tapped)
   }
 
   @Test func aSideInsetNarrowerThanTheSensorBarStaysTheColorOfTheContent() async throws {
-    let host = try HostedSheet(Color.white.ignoresSafeArea().blackSensorBar(), right: 40)
+    let host = try HostedScreen(Color.white.ignoresSafeArea().blackSensorBar(), right: 40)
     defer { host.close() }
     let image = try await host.image()
     #expect(try image.pixel(atX: image.width - 2, y: 300) == [255, 255, 255, 255])
@@ -45,36 +56,52 @@ struct SensorBarBackdropTests {
 
   struct SheetCase: CustomTestStringConvertible {
     let testDescription: String
-    var bar: CGFloat = SensorBarBackdropTests.bar
+    var bar: HorizontalEdge?
+    var presenter: ColorScheme = .light
     var asksFor: ColorScheme?
-    let sheet: ColorScheme?
+    let style: ColorScheme?
     let content: ColorScheme
+    let contentBesideBar: ColorScheme?
   }
 
   @Test(arguments: [
-    SheetCase(testDescription: "beside the bar", sheet: .dark, content: .light),
-    SheetCase(testDescription: "beside the bar, content asks for dark", asksFor: .dark, sheet: .dark, content: .dark),
-    SheetCase(testDescription: "away from the bar", bar: 0, sheet: nil, content: .light),
-    SheetCase(testDescription: "away from the bar, content asks for dark", bar: 0, asksFor: .dark, sheet: .dark, content: .dark),
+    SheetCase(
+      testDescription: "beside the bar", bar: .trailing, style: .dark, content: .light, contentBesideBar: .light),
+    SheetCase(
+      testDescription: "beside a bar on the left", bar: .leading, style: .dark, content: .light,
+      contentBesideBar: .light),
+    SheetCase(
+      testDescription: "beside the bar, over a dark screen", bar: .trailing, presenter: .dark, style: .dark,
+      content: .dark, contentBesideBar: .dark),
+    SheetCase(
+      testDescription: "beside the bar, content asks for dark", bar: .trailing, asksFor: .dark, style: .dark,
+      content: .dark, contentBesideBar: .dark),
+    SheetCase(testDescription: "away from the bar", style: nil, content: .light, contentBesideBar: nil),
+    SheetCase(
+      testDescription: "away from the bar, content asks for dark", asksFor: .dark, style: .dark, content: .dark,
+      contentBesideBar: nil),
   ])
-  func aSheetIsDarkOnlyBesideTheBarAndItsContentKeepsItsScheme(sheet: SheetCase) async throws {
-    let styles = SheetStyles()
-    let host = try HostedSheet(styles.sheet(asksFor: sheet.asksFor), right: sheet.bar)
+  func aSheetTurnsDarkBesideTheBarWhileItsContentKeepsItsScheme(sheet: SheetCase) async throws {
+    let recorder = SheetRecorder()
+    let host = try HostedScreen(
+      recorder.sheet(presenter: sheet.presenter, asksFor: sheet.asksFor),
+      left: sheet.bar == .leading ? Self.bar : 0, right: sheet.bar == .trailing ? Self.bar : 0)
     defer { host.close() }
     try await host.settle()
-    #expect(styles.sheet == sheet.sheet)
-    #expect(styles.content == sheet.content)
+    #expect(recorder.style == sheet.style)
+    #expect(recorder.content == sheet.content)
+    #expect(recorder.contentBesideBar == sheet.contentBesideBar)
   }
 
   @Test func aSheetThatLeavesTheBarReturnsToTheStyleOfItsContent() async throws {
-    let styles = SheetStyles()
-    let host = try HostedSheet(styles.sheet(asksFor: nil), right: Self.bar)
+    let recorder = SheetRecorder()
+    let host = try HostedScreen(recorder.sheet(presenter: .light, asksFor: nil), right: Self.bar)
     defer { host.close() }
     try await host.settle()
     host.setInsets(right: 0)
     try await host.settle()
-    #expect(styles.sheet == .light)
-    #expect(styles.content == .light)
+    #expect(recorder.style == .light)
+    #expect(recorder.content == .light)
   }
 
   @Test(arguments: [
@@ -86,7 +113,7 @@ struct SensorBarBackdropTests {
     var spec = LayoutSpec()
     spec.sensorBarEdge = edge
     var list = CGRect.zero
-    let host = try HostedSheet(
+    let host = try HostedScreen(
       Color.clear
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("page")) } action: { list = $0 }
         .sensorBarListMargin()
@@ -99,46 +126,69 @@ struct SensorBarBackdropTests {
   }
 }
 
-/// Records the style a sheet asks for and the scheme its content sees.
+/// Records the style a sheet asks for and what its content sees.
 @MainActor
-private final class SheetStyles {
-  var sheet: ColorScheme?
+private final class SheetRecorder {
+  var style: ColorScheme?
   var content: ColorScheme?
+  var contentBesideBar: ColorScheme?
 
-  func sheet(asksFor scheme: ColorScheme?) -> some View {
-    ContentScheme { self.content = $0 }
+  func sheet(presenter: ColorScheme, asksFor scheme: ColorScheme?) -> some View {
+    Reader(recorder: self)
       .preferredColorScheme(scheme)
-      .sheetBesideSensorBar(colorScheme: .light)
-      .onPreferenceChange(PreferredColorSchemeKey.self) { self.sheet = $0 }
+      .sheetBesideSensorBar(colorScheme: presenter)
+      .onPreferenceChange(PreferredColorSchemeKey.self) { self.style = $0 }
   }
 
-  private struct ContentScheme: View {
+  private struct Reader: View {
     @Environment(\.colorScheme) private var colorScheme
-    let record: (ColorScheme) -> Void
+    @Environment(\.sheetContentColorScheme) private var sheetContentColorScheme
+    let recorder: SheetRecorder
 
     var body: some View {
-      Color.clear.onChange(of: colorScheme, initial: true) { record(colorScheme) }
+      Color.clear
+        .onChange(of: colorScheme, initial: true) { recorder.content = colorScheme }
+        .onChange(of: sheetContentColorScheme, initial: true) { recorder.contentBesideBar = sheetContentColorScheme }
     }
+  }
+}
+
+/// Calls `action` when a touch reaches it.
+private struct Touchable: UIViewRepresentable {
+  let action: () -> Void
+
+  func makeUIView(context: Context) -> Target { Target(action: action) }
+  func updateUIView(_ target: Target, context: Context) {}
+
+  final class Target: UIView {
+    let action: () -> Void
+
+    init(action: @escaping () -> Void) {
+      self.action = action
+      super.init(frame: .zero)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
   }
 }
 
 /// A view that fills a light window with extra safe area at its sides.
 @MainActor
-private final class HostedSheet {
+private final class HostedScreen {
   private let window: UIWindow
-  private let page: UIViewController
 
   init(_ content: some View, inNavigationStack: Bool = false, left: CGFloat = 0, right: CGFloat = 0) throws {
     let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
     window = UIWindow(windowScene: scene)
-    page = UIHostingController(rootView: content)
+    window.overrideUserInterfaceStyle = .light
+    let page = UIHostingController(rootView: content)
     window.rootViewController = inNavigationStack ? UINavigationController(rootViewController: page) : page
     setInsets(left: left, right: right)
     window.isHidden = false
   }
 
   func setInsets(left: CGFloat = 0, right: CGFloat = 0) {
-    page.additionalSafeAreaInsets = UIEdgeInsets(top: 0, left: left, bottom: 0, right: right)
+    window.rootViewController?.additionalSafeAreaInsets = UIEdgeInsets(top: 0, left: left, bottom: 0, right: right)
   }
 
   func settle() async throws { try await Task.sleep(for: .milliseconds(300)) }
@@ -151,6 +201,11 @@ private final class HostedSheet {
       window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
     }
     return try #require(image.cgImage)
+  }
+
+  func touch(at point: CGPoint) {
+    let hit = window.hitTest(point, with: nil)
+    sequence(first: hit, next: { $0?.superview }).lazy.compactMap { $0 as? Touchable.Target }.first?.action()
   }
 
   func close() { window.isHidden = true }

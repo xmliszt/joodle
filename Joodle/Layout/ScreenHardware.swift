@@ -92,6 +92,8 @@ enum ScreenHardware {
     /// non-nil it wins over the metrics table and makes the device count as
     /// having an island.
     var dynamicIslandOverride: CGRect?
+    /// Size of the whole screen; the scene is smaller in Split View.
+    var screenSize: CGSize
     /// Side the system puts vertical bars on, nil where it has none.
     var verticalBarEdge: HorizontalEdge?
 
@@ -109,14 +111,16 @@ enum ScreenHardware {
         idiom: UIDevice.current.userInterfaceIdiom,
         reportedCornerRadius: ScreenHardware.reportedCornerRadius(of: scene?.screen),
         dynamicIslandOverride: islandOverride,
-        verticalBarEdge: ScreenHardware.verticalBarEdge(of: scene?.windows.first)
+        screenSize: scene?.screen.bounds.size ?? .zero,
+        verticalBarEdge: scene?.windows.first.flatMap { ScreenHardware.verticalBarEdge(in: $0.traitCollection) }
       )
     }
   }
 
-  private static func verticalBarEdge(of window: UIWindow?) -> HorizontalEdge? {
+  /// Return the side the system puts vertical bars on, nil where it has none.
+  static func verticalBarEdge(in traits: UITraitCollection) -> HorizontalEdge? {
     guard #available(iOS 27.1, *) else { return nil }
-    switch window?.traitCollection.verticalBarEdge {
+    switch traits.verticalBarEdge {
     case .leading: return .leading
     case .trailing: return .trailing
     default: return nil
@@ -145,15 +149,16 @@ enum ScreenHardware {
 
     /// Anything with a short side under 600pt is the cover; the inner display
     /// is 951×669pt.
-    static func isCoverDisplay(sceneSize: CGSize) -> Bool {
-      min(sceneSize.width, sceneSize.height) < 600
+    static func isCoverDisplay(_ screenSize: CGSize) -> Bool {
+      min(screenSize.width, screenSize.height) < 600
     }
   }
 
   /// Return the iPhone Duo inner display's fold in `posture`: down the middle
-  /// in landscape, across the middle in portrait. Nil on any other screen.
+  /// in landscape, across the middle in portrait. Nil on any other screen, and
+  /// for an app in Split View, which ends at the fold.
   static func hinge(sceneSize: CGSize, snapshot: Snapshot, posture: DisplayHinge.Posture) -> DisplayHinge? {
-    guard snapshot.modelName == Duo.modelName, !Duo.isCoverDisplay(sceneSize: sceneSize) else { return nil }
+    guard snapshot.modelName == Duo.modelName, min(sceneSize.width, sceneSize.height) >= 600 else { return nil }
     return sceneSize.width > sceneSize.height
       ? DisplayHinge(axis: .vertical, position: sceneSize.width / 2, posture: posture)
       : DisplayHinge(axis: .horizontal, position: sceneSize.height / 2, posture: posture)
@@ -165,7 +170,7 @@ enum ScreenHardware {
   static func safeAreaWithSensorBar(_ safeArea: EdgeInsets, snapshot: Snapshot) -> EdgeInsets {
     guard snapshot.verticalBarEdge == .leading else { return safeArea }
     var safeArea = safeArea
-    safeArea.leading = max(safeArea.leading, Duo.sensorBarWidth)
+    safeArea.leading = Duo.sensorBarWidth
     return safeArea
   }
 
@@ -183,11 +188,7 @@ enum ScreenHardware {
       return .dynamicIsland(override)
     }
     if snapshot.modelName == Duo.modelName {
-      // Only the cover has a cutout; `sceneWidth` alone can't tell the inner
-      // display's portrait (669 wide) from a phone, so use the size class of
-      // the width: the cover is 466pt across, the inner display never under 669.
-      // An app on the left in Split View has its bar on the other side.
-      return sceneWidth < 600 && snapshot.verticalBarEdge != .leading ? .cameraHole(Duo.coverCameraHole) : .none
+      return Duo.isCoverDisplay(snapshot.screenSize) ? .cameraHole(Duo.coverCameraHole) : .none
     }
     if topSafeAreaInset >= 51 {
       let metrics = dynamicIslandMetrics(modelName: snapshot.modelName)
@@ -222,7 +223,7 @@ enum ScreenHardware {
     snapshot: Snapshot
   ) -> RectangleCornerRadii {
     if snapshot.modelName == Duo.modelName {
-      return duoCornerRadii(sceneSize: sceneSize)
+      return duoCornerRadii(screenSize: snapshot.screenSize)
     }
     return RectangleCornerRadii(
       uniform: symmetricCornerRadius(
@@ -233,8 +234,8 @@ enum ScreenHardware {
   /// corners on the hinge side (left, in the display's native orientation) and
   /// 59pt on the outer side; inner display 55pt all round. The cover is told
   /// apart by its size — anything larger is the inner display.
-  private static func duoCornerRadii(sceneSize: CGSize) -> RectangleCornerRadii {
-    guard Duo.isCoverDisplay(sceneSize: sceneSize) else { return RectangleCornerRadii(uniform: 55) }
+  private static func duoCornerRadii(screenSize: CGSize) -> RectangleCornerRadii {
+    guard Duo.isCoverDisplay(screenSize) else { return RectangleCornerRadii(uniform: 55) }
     return RectangleCornerRadii(topLeading: 8, bottomLeading: 8, bottomTrailing: 59, topTrailing: 59)
   }
 

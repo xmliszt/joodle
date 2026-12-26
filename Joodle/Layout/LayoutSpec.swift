@@ -173,24 +173,34 @@ struct LayoutSpec: Equatable {
     .spring(response: transitionResponse, dampingFraction: transitionDampingFraction)
   }
 
-  /// Return the width of the sensor bar on a side with this safe-area `inset`,
-  /// or 0 when the side has none. Only the Duo's sensor bar gives an inset this wide.
-  static func sensorBarWidth(inset: CGFloat) -> CGFloat { inset >= 60 ? inset : 0 }
+  /// Return the part of a side's safe-area `inset` that is the sensor bar: all
+  /// of it or 0. Only the Duo's sensor bar gives an inset this wide.
+  static func sensorBarInset(_ inset: CGFloat) -> CGFloat { inset >= 60 ? inset : 0 }
+
+  /// Return the part of `bounds` under the sensor bar, empty where there is
+  /// none. `verticalBarEdge` is for a navigation stack on the left in Split
+  /// View, which has its bar outside its own safe area.
+  static func sensorBarFrame(in bounds: CGRect, safeArea: UIEdgeInsets, verticalBarEdge: HorizontalEdge?) -> CGRect {
+    let left = verticalBarEdge == .leading ? ScreenHardware.Duo.sensorBarWidth : sensorBarInset(safeArea.left)
+    guard left == 0 else { return CGRect(x: 0, y: 0, width: left, height: bounds.height) }
+    let right = sensorBarInset(safeArea.right)
+    return CGRect(x: bounds.width - right, y: 0, width: right, height: bounds.height)
+  }
 
   static func resolve(_ context: LayoutContext) -> LayoutSpec {
     var spec = LayoutSpec()
     // The system lays a navigation bar's items out down the sensor bar.
-    if sensorBarWidth(inset: context.safeArea.trailing) > 0 {
+    if sensorBarInset(context.safeArea.trailing) > 0 {
       spec.sensorBarEdge = .trailing
-    } else if sensorBarWidth(inset: context.safeArea.leading) > 0 {
+    } else if sensorBarInset(context.safeArea.leading) > 0 {
       spec.sensorBarEdge = .leading
     }
     // Controls that do not fit in the sensor bar move to a row above the header, which pushes it down.
     if spec.controlsInSensorBar { spec.gridTopPadding = 62 }
     switch context.layoutClass {
     case .compact, .phone:
-      // The shipped phone layout, except that the Duo cover is too short for
-      // the zoom ruler to clear the canvas from the usual height.
+      // The shipped phone layout, except that a Duo screen this narrow is too
+      // short for the zoom ruler to clear the canvas from the usual height.
       if spec.controlsInSensorBar { spec.edgeControlBottomInset = 8 }
     case .regular:
       // Stacked like a phone, but the grid stops spreading and the canvas

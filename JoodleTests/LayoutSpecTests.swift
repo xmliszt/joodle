@@ -64,7 +64,8 @@ struct LayoutSpecTests {
 
   @Test func unknownIslandModelsFallBackToBaselineMetrics() {
     let snapshot = ScreenHardware.Snapshot(
-      modelName: "iPhone 99", idiom: .phone, reportedCornerRadius: 55, dynamicIslandOverride: nil)
+      modelName: "iPhone 99", idiom: .phone, reportedCornerRadius: 55, dynamicIslandOverride: nil,
+      screenSize: CGSize(width: 400, height: 870))
     let cutout = ScreenHardware.cutout(topSafeAreaInset: 59, sceneWidth: 400, snapshot: snapshot)
     #expect(cutout.dynamicIslandFrame?.origin.y == 11)
   }
@@ -134,9 +135,9 @@ struct LayoutSpecTests {
   }
 
   @Test func onlyTheDuoSensorBarTakesTheControls() {
-    // Both Duo displays carry the trailing sensor bar; nothing else does.
-    #expect(LayoutSpec.resolve(LayoutFixture.duoCover.context).controlsInSensorBar)
-    #expect(LayoutSpec.resolve(LayoutFixture.duoInnerLandscape.context).controlsInSensorBar)
+    for fixture in [LayoutFixture.duoCover, .duoInnerLandscape, .duoSplitViewRight] {
+      #expect(LayoutSpec.resolve(fixture.context).sensorBarEdge == .trailing, "\(fixture.name)")
+    }
     for fixture in [LayoutFixture.iPhone17, .iPhoneSE, .iPadPro11, .iPadMini, .duoInnerPortrait] {
       #expect(!LayoutSpec.resolve(fixture.context).controlsInSensorBar, "\(fixture.name)")
     }
@@ -186,8 +187,24 @@ struct LayoutSpecTests {
   @Test func theLeftAppInSplitViewKeepsItsControlsOnTheLeft() {
     let context = LayoutFixture.duoSplitViewLeft.context
     #expect(context.safeArea.leading == 84)
-    #expect(context.cutout == .none)
     #expect(LayoutSpec.resolve(context).sensorBarEdge == .leading)
+  }
+
+  @Test func appsInSplitViewHaveNoneOfTheCoversHardware() {
+    for fixture in [LayoutFixture.duoSplitViewLeft, .duoSplitViewRight] {
+      #expect(fixture.context.cutout == .none, "\(fixture.name)")
+      #expect(fixture.context.cornerRadii == RectangleCornerRadii(uniform: 55), "\(fixture.name)")
+      #expect(fixture.context.hinge == nil, "\(fixture.name)")
+    }
+  }
+
+  @Test func theBarOfALeftNavigationStackCountsWithoutASafeAreaAndOverAnOldOne() {
+    for right in [0, 84] as [CGFloat] {
+      let frame = LayoutSpec.sensorBarFrame(
+        in: CGRect(x: 0, y: 0, width: 469, height: 669),
+        safeArea: UIEdgeInsets(top: 0, left: 0, bottom: 34, right: right), verticalBarEdge: .leading)
+      #expect(frame == CGRect(x: 0, y: 0, width: 84, height: 669), "right inset \(right)")
+    }
   }
 
   @Test func regularStaysStackedButCapsTheGridAndContainer() {

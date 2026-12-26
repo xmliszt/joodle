@@ -10,7 +10,12 @@ extension View {
   /// screen's content ends where the bar begins. Applied to the root of a
   /// navigation stack, it covers every page of the stack.
   func blackSensorBar() -> some View {
-    background(SensorBarBackdropInstaller())
+    overlay {
+      SensorBarBackdropInstaller()
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
   }
 
   /// Color the clock and this sheet's edge for the black sensor bar when the
@@ -52,8 +57,8 @@ private struct SheetBesideSensorBarModifier: ViewModifier {
   @Environment(\.colorScheme) private var sheetColorScheme
   @State private var requestedColorScheme: ColorScheme?
   @State private var reachesBar = false
-  /// Stays `true` when an unfold takes the sheet off the bar. A sheet that was
-  /// dark keeps that style until another one is set.
+  /// If `true`, the sheet has reached the bar once and its style is set from
+  /// then on. A sheet that was dark keeps that style until another one is set.
   @State private var setsColorScheme = false
 
   private var contentColorScheme: ColorScheme {
@@ -73,7 +78,7 @@ private struct SheetBesideSensorBarModifier: ViewModifier {
         if setsColorScheme { $0 = reachesBar ? .dark : contentColorScheme }
       }
       .onGeometryChange(for: Bool.self) { proxy in
-        LayoutSpec.sensorBarWidth(inset: max(proxy.safeAreaInsets.leading, proxy.safeAreaInsets.trailing)) > 0
+        LayoutSpec.sensorBarInset(max(proxy.safeAreaInsets.leading, proxy.safeAreaInsets.trailing)) > 0
       } action: {
         reachesBar = $0
         if $0 { setsColorScheme = true }
@@ -126,44 +131,28 @@ private struct SensorBarBackdropInstaller: UIViewControllerRepresentable {
   final class Controller: UIViewController {
     private let backdrop = SensorBarBackdrop()
 
-    private var screen: UIViewController {
-      sequence(first: self, next: \.parent).reduce(self) { $1 }
-    }
-
     override func viewIsAppearing(_ animated: Bool) {
       super.viewIsAppearing(animated)
       view.isUserInteractionEnabled = false
       guard backdrop.superview == nil else { return }
       if let navigationController {
-        backdrop.navigationController = navigationController
         backdrop.frame = navigationController.view.bounds
         navigationController.view.insertSubview(backdrop, belowSubview: navigationController.navigationBar)
       } else {
-        backdrop.frame = screen.view.bounds
-        screen.view.addSubview(backdrop)
+        backdrop.frame = view.bounds
+        view.addSubview(backdrop)
       }
-    }
-
-    override func viewSafeAreaInsetsDidChange() {
-      super.viewSafeAreaInsetsDidChange()
-      backdrop.setNeedsLayout()
     }
   }
 }
 
-/// Fills its superview and draws only the part under the sensor bar, on the
-/// side and at the width the safe area gives.
+/// Fills its superview and draws only the part under the sensor bar.
 private final class SensorBarBackdrop: UIView {
-  weak var navigationController: UINavigationController?
   private let bar = UIView()
+  private var stylesButtons = false
 
-  /// On the left in Split View only the pages of the navigation stack have the
-  /// bar in their safe area.
-  private var barInsets: (left: CGFloat, right: CGFloat) {
-    let page = navigationController?.topViewController?.view.safeAreaInsets ?? .zero
-    return (
-      LayoutSpec.sensorBarWidth(inset: max(safeAreaInsets.left, page.left)),
-      LayoutSpec.sensorBarWidth(inset: max(safeAreaInsets.right, page.right)))
+  private var navigationBarIndex: Int? {
+    superview?.subviews.firstIndex { $0 is UINavigationBar }
   }
 
   init() {
@@ -183,18 +172,18 @@ private final class SensorBarBackdrop: UIView {
 
   override func layoutSubviews() {
     super.layoutSubviews()
-    let insets = barInsets
-    bar.frame = insets.left > 0
-      ? CGRect(x: 0, y: 0, width: insets.left, height: bounds.height)
-      : CGRect(x: bounds.width - insets.right, y: 0, width: insets.right, height: bounds.height)
+    // Reading the trait here also makes UIKit lay this view out when it changes.
+    let verticalBarEdge = ScreenHardware.verticalBarEdge(in: traitCollection)
+    bar.frame = LayoutSpec.sensorBarFrame(
+      in: bounds, safeArea: safeAreaInsets, verticalBarEdge: navigationBarIndex == nil ? nil : verticalBarEdge)
     styleButtons(besideBar: bar.frame.width > 0)
   }
 
   /// Draw the bar's buttons, which the system keeps in the views above the
   /// navigation bar, in the dark style.
   private func styleButtons(besideBar: Bool) {
-    guard let siblings = superview?.subviews,
-          let index = siblings.firstIndex(where: { $0 is UINavigationBar }) else { return }
+    guard besideBar || stylesButtons, let siblings = superview?.subviews, let index = navigationBarIndex else { return }
+    stylesButtons = besideBar
     for buttons in siblings[(index + 1)...] {
       buttons.overrideUserInterfaceStyle = besideBar ? .dark : .unspecified
     }

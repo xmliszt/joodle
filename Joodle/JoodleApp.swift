@@ -553,6 +553,9 @@ struct JoodleApp: App {
           // above the stack and pin ContentView to that size — a fixed frame both
           // overrides the bad proposal and makes ContentView's ideal size full, so
           // the stack proposes the full size back with no clipping.
+          //
+          // On the left in the Duo's Split View the stack insets its pages by the
+          // bar while its own frame has no inset, so the pages are that much narrower.
           GeometryReader { navProxy in
           let safeArea = navProxy.safeAreaInsets
           let stackSafeArea = ScreenHardware.safeAreaWithSensorBar(safeArea, snapshot: .current())

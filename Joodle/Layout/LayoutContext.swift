@@ -123,7 +123,8 @@ struct LayoutContext: Equatable {
       size: CGSize(width: 402, height: 874),
       safeArea: EdgeInsets(top: 59, leading: 0, bottom: 34, trailing: 0)),
     hardware: ScreenHardware.Snapshot(
-      modelName: "iPhone 17", idiom: .phone, reportedCornerRadius: 62, dynamicIslandOverride: nil),
+      modelName: "iPhone 17", idiom: .phone, reportedCornerRadius: 62, dynamicIslandOverride: nil,
+      screenSize: CGSize(width: 402, height: 874)),
     horizontalSizeClass: .compact,
     verticalSizeClass: .regular
   )

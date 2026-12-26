@@ -9,12 +9,14 @@ struct LayoutFixture: Equatable {
   let idiom: UIUserInterfaceIdiom
   let reportedCornerRadius: CGFloat?
   var hingePosture: DisplayHinge.Posture = .flat
+  /// Size of the whole screen, nil when the scene fills it.
+  var screenSize: CGSize?
   var verticalBarEdge: HorizontalEdge?
 
   var hardware: ScreenHardware.Snapshot {
     ScreenHardware.Snapshot(
       modelName: modelName, idiom: idiom, reportedCornerRadius: reportedCornerRadius,
-      dynamicIslandOverride: nil, verticalBarEdge: verticalBarEdge)
+      dynamicIslandOverride: nil, screenSize: screenSize ?? size, verticalBarEdge: verticalBarEdge)
   }
 
   var context: LayoutContext {
@@ -30,7 +32,8 @@ struct LayoutFixture: Equatable {
   var landscape: LayoutFixture {
     LayoutFixture(
       name: name + " landscape", size: CGSize(width: size.height, height: size.width),
-      safeArea: safeArea, modelName: modelName, idiom: idiom, reportedCornerRadius: reportedCornerRadius)
+      safeArea: safeArea, modelName: modelName, idiom: idiom, reportedCornerRadius: reportedCornerRadius,
+      hingePosture: hingePosture, screenSize: screenSize, verticalBarEdge: verticalBarEdge)
   }
 
   private static let sensorBarInsets = EdgeInsets(top: 0, leading: 0, bottom: 34, trailing: 84)
@@ -57,13 +60,13 @@ struct LayoutFixture: Equatable {
     name: "iPhone Duo · cover",
     size: CGSize(width: 466, height: 678),
     safeArea: sensorBarInsets,
-    modelName: ScreenHardware.Duo.modelName, idiom: .phone, reportedCornerRadius: 59)
+    modelName: ScreenHardware.Duo.modelName, idiom: .phone, reportedCornerRadius: 59, verticalBarEdge: .trailing)
 
   static let duoInnerLandscape = LayoutFixture(
     name: "iPhone Duo · inner, landscape",
     size: CGSize(width: 951, height: 669),
     safeArea: sensorBarInsets,
-    modelName: ScreenHardware.Duo.modelName, idiom: .phone, reportedCornerRadius: 55)
+    modelName: ScreenHardware.Duo.modelName, idiom: .phone, reportedCornerRadius: 55, verticalBarEdge: .trailing)
 
   static let duoInnerPortrait = LayoutFixture(
     name: "iPhone Duo · inner, portrait",
@@ -74,7 +77,8 @@ struct LayoutFixture: Equatable {
   static let duoBook = LayoutFixture(
     name: "iPhone Duo · inner, book",
     size: duoInnerLandscape.size, safeArea: duoInnerLandscape.safeArea,
-    modelName: ScreenHardware.Duo.modelName, idiom: .phone, reportedCornerRadius: 55, hingePosture: .folded)
+    modelName: ScreenHardware.Duo.modelName, idiom: .phone, reportedCornerRadius: 55, hingePosture: .folded,
+    verticalBarEdge: .trailing)
 
   static let duoTabletop = LayoutFixture(
     name: "iPhone Duo · inner, tabletop",
@@ -86,7 +90,15 @@ struct LayoutFixture: Equatable {
     name: "iPhone Duo · left in Split View",
     size: CGSize(width: 469, height: 669),
     safeArea: EdgeInsets(top: 0, leading: 0, bottom: 34, trailing: 0),
-    modelName: ScreenHardware.Duo.modelName, idiom: .phone, reportedCornerRadius: 55, verticalBarEdge: .leading)
+    modelName: ScreenHardware.Duo.modelName, idiom: .phone, reportedCornerRadius: 55,
+    screenSize: duoInnerLandscape.size, verticalBarEdge: .leading)
+
+  static let duoSplitViewRight = LayoutFixture(
+    name: "iPhone Duo · right in Split View",
+    size: duoSplitViewLeft.size,
+    safeArea: sensorBarInsets,
+    modelName: ScreenHardware.Duo.modelName, idiom: .phone, reportedCornerRadius: 55,
+    screenSize: duoInnerLandscape.size, verticalBarEdge: .trailing)
 
   static let iPadMini = LayoutFixture(
     name: "iPad mini",
@@ -114,7 +126,7 @@ struct LayoutFixture: Equatable {
 
   static let all: [LayoutFixture] = [
     iPhoneSE, iPhone17, iPhone17ProMax,
-    duoCover, duoInnerLandscape, duoBook, duoInnerPortrait, duoTabletop, duoSplitViewLeft,
+    duoCover, duoInnerLandscape, duoBook, duoInnerPortrait, duoTabletop, duoSplitViewLeft, duoSplitViewRight,
     iPadMini, iPadMini.landscape,
     iPadPro11, iPadPro11.landscape,
     iPadPro13, iPadPro13.landscape,
