@@ -1,7 +1,7 @@
 import Foundation
 import SwiftData
 
-/// Serializes DayEntry objects to JSON and writes them to the iCloud Drive
+/// Serializes DayEntry and DayMood objects to JSON and writes them to the iCloud Drive
 /// ubiquity container. Shared by the manual "Save to iCloud Drive" action and
 /// the BGProcessingTask scheduler.
 final class BackupManager {
@@ -25,19 +25,35 @@ final class BackupManager {
   static let backupFilePrefix = "Joodle_Data_Backup_"
   static let maxRetainedBackups = 7
 
-  func serializeEntries(_ entries: [DayEntry]) throws -> Data {
-    let dtos = entries.map { entry in
-      DayEntryDTO(
+  /// Return the backup file's rows, each with the mood of its date. A day with
+  /// only a mood becomes a row without content, because versions without moods
+  /// can read only this array.
+  func serializeEntries(_ entries: [DayEntry], moods: [DayMood]) throws -> Data {
+    let moodsByDate = DayMood.newestByDate(moods)
+    let entryDates = Set(entries.map { calendarDate(of: $0).dateString })
+    let moodOnlyDays = moodsByDate.keys.sorted()
+      .filter { !entryDates.contains($0) }
+      .compactMap { CalendarDate(dateString: $0) }
+      .map { DayEntry(body: "", calendarDate: $0) }
+    let dtos = (entries + moodOnlyDays).map { entry in
+      let mood = moodsByDate[calendarDate(of: entry).dateString]
+      return DayEntryDTO(
         body: entry.body,
         createdAt: entry.createdAt,
         dateString: entry.dateString.isEmpty ? nil : entry.dateString,
         drawingData: entry.drawingData,
         drawingThumbnail20: entry.drawingThumbnail20,
         drawingThumbnail200: entry.drawingThumbnail200,
-        extraDoodlesData: entry.extraDoodlesData
+        extraDoodlesData: entry.extraDoodlesData,
+        mood: mood?.moodRawValue,
+        moodUpdatedAt: mood?.updatedAt
       )
     }
     return try JSONEncoder().encode(dtos)
+  }
+
+  private func calendarDate(of entry: DayEntry) -> CalendarDate {
+    entry.calendarDate ?? CalendarDate.from(entry.createdAt)
   }
 
   /// Returns the iCloud Drive backups directory, creating it if needed.
@@ -89,7 +105,8 @@ final class BackupManager {
     try FileManager.default.removeItem(at: url)
   }
 
-  /// Restores from a backup, replacing all existing DayEntry records.
+  /// Restores from a backup, replacing all existing DayEntry records. Moods are
+  /// not replaced: each date keeps the newer of its current and backed-up mood.
   /// Returns the number of entries restored.
   @discardableResult
   func restoreBackup(from url: URL, into container: ModelContainer) throws -> Int {
@@ -106,6 +123,8 @@ final class BackupManager {
       context.delete(entry)
     }
 
+    var moodsByDate = DayMood.newestByDate(try context.fetch(FetchDescriptor<DayMood>()))
+    var restoredCount = 0
     for dto in dtos {
       let calendarDate = (dto.dateString.flatMap { CalendarDate(dateString: $0) })
         ?? CalendarDate.from(dto.createdAt)
@@ -113,11 +132,25 @@ final class BackupManager {
       entry.drawingThumbnail20 = dto.drawingThumbnail20
       entry.drawingThumbnail200 = dto.drawingThumbnail200
       entry.extraDoodlesData = dto.extraDoodlesData
-      context.insert(entry)
+      if !entry.isEmpty {
+        context.insert(entry)
+        restoredCount += 1
+      }
+
+      guard let moodRawValue = dto.mood, let updatedAt = dto.moodUpdatedAt else { continue }
+      let backedUp = DayMood(calendarDate: calendarDate, moodRawValue: moodRawValue, updatedAt: updatedAt)
+      if let current = moodsByDate[calendarDate.dateString] {
+        guard backedUp.replaces(current) else { continue }
+        current.moodRawValue = moodRawValue
+        current.updatedAt = updatedAt
+      } else {
+        context.insert(backedUp)
+        moodsByDate[calendarDate.dateString] = backedUp
+      }
     }
 
     try context.save()
-    return dtos.count
+    return restoredCount
   }
 
   private func pruneOldBackups(in directory: URL) {

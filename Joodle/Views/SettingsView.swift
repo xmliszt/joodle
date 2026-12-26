@@ -2138,7 +2138,8 @@ struct BackupRestoreSettingsView: View {
         let context = ModelContext(container)
         let descriptor = FetchDescriptor<DayEntry>()
         let entries = try context.fetch(descriptor)
-        let data = try BackupManager.shared.serializeEntries(entries)
+        let moods = try context.fetch(FetchDescriptor<DayMood>())
+        let data = try BackupManager.shared.serializeEntries(entries, moods: moods)
         _ = try BackupManager.shared.writeBackupToICloudDrive(data: data)
         UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: BackupScheduler.lastAutoBackupAtKey)
         let entryCount = entries.count
@@ -2176,6 +2177,11 @@ struct DayEntryDTO: Codable {
   /// `DayEntry.extraDoodlesData`. Absent/nil for single-doodle days and for
   /// backups written before the multi-doodle feature (they decode as nil).
   let extraDoodlesData: Data?
+  /// `DayMood.moodRawValue` for this date. Nil when the day never had a mood and
+  /// in backups written before moods existed.
+  let mood: String?
+  /// `DayMood.updatedAt`, set whenever `mood` is.
+  let moodUpdatedAt: Date?
 
   enum CodingKeys: String, CodingKey {
     case body
@@ -2185,9 +2191,11 @@ struct DayEntryDTO: Codable {
     case drawingThumbnail20
     case drawingThumbnail200
     case extraDoodlesData
+    case mood
+    case moodUpdatedAt
   }
 
-  init(body: String, createdAt: Date, dateString: String?, drawingData: Data?, drawingThumbnail20: Data?, drawingThumbnail200: Data?, extraDoodlesData: Data?) {
+  init(body: String, createdAt: Date, dateString: String?, drawingData: Data?, drawingThumbnail20: Data?, drawingThumbnail200: Data?, extraDoodlesData: Data?, mood: String?, moodUpdatedAt: Date?) {
     self.body = body
     self.createdAt = createdAt
     self.dateString = dateString
@@ -2195,6 +2203,8 @@ struct DayEntryDTO: Codable {
     self.drawingThumbnail20 = drawingThumbnail20
     self.drawingThumbnail200 = drawingThumbnail200
     self.extraDoodlesData = extraDoodlesData
+    self.mood = mood
+    self.moodUpdatedAt = moodUpdatedAt
   }
 
   init(from decoder: Decoder) throws {
@@ -2206,6 +2216,8 @@ struct DayEntryDTO: Codable {
     drawingThumbnail20 = try container.decodeIfPresent(Data.self, forKey: .drawingThumbnail20)
     drawingThumbnail200 = try container.decodeIfPresent(Data.self, forKey: .drawingThumbnail200)
     extraDoodlesData = try container.decodeIfPresent(Data.self, forKey: .extraDoodlesData)
+    mood = try container.decodeIfPresent(String.self, forKey: .mood)
+    moodUpdatedAt = try container.decodeIfPresent(Date.self, forKey: .moodUpdatedAt)
   }
 
   func encode(to encoder: Encoder) throws {
@@ -2217,6 +2229,8 @@ struct DayEntryDTO: Codable {
     try container.encodeIfPresent(drawingThumbnail20, forKey: .drawingThumbnail20)
     try container.encodeIfPresent(drawingThumbnail200, forKey: .drawingThumbnail200)
     try container.encodeIfPresent(extraDoodlesData, forKey: .extraDoodlesData)
+    try container.encodeIfPresent(mood, forKey: .mood)
+    try container.encodeIfPresent(moodUpdatedAt, forKey: .moodUpdatedAt)
   }
 }
 
