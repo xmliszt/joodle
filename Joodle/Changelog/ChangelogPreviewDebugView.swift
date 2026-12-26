@@ -65,9 +65,7 @@ struct ChangelogPreviewDebugView: View {
         } message: {
             Text("Could not load changelog content.")
         }
-        .sheet(item: $previewEntry) { entry in
-            WhatsNewSheet(entry: entry)
-        }
+        .whatsNewSheet(entry: $previewEntry)
     }
 
     private func versionRow(for entry: ChangelogIndexEntry) -> some View {

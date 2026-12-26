@@ -10,6 +10,7 @@ struct OnboardingFlowView: View {
         NavigationStack(path: $viewModel.navigationPath) {
             // STARTING POINT
             stepView(rootStep)
+                .blackSensorBar()
                 .navigationDestination(for: OnboardingStep.self) { step in
                     stepView(step)
                 }

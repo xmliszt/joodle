@@ -75,6 +75,7 @@ struct StandalonePaywallView: View {
                     .onAppear { onDisplay?() }
                 }
             }
+            .blackSensorBar()
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {

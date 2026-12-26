@@ -705,11 +705,7 @@ struct JoodleApp: App {
         UserPreferences.shared.forceSaveToAlbumOnIfNeeded()
       }
       .remoteAlertOverlay(service: remoteAlertService)
-      .sheet(item: $changelogEntry, onDismiss: {
-        changelogEntry = nil
-      }) { entry in
-        WhatsNewSheet(entry: entry)
-      }
+      .whatsNewSheet(entry: $changelogEntry)
       .onChange(of: changelogEntry) { oldValue, newValue in
         // Mark as seen when changelog is dismissed (newValue is nil, oldValue was shown)
         if newValue == nil && oldValue != nil {

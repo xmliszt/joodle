@@ -119,6 +119,7 @@ struct TrialClaimPaywallView: View {
       }
     }
     .animation(.springFkingSatifying, value: claimed)
+    .blackSensorBar()
     .presentationDragIndicator(.visible)
     // Same committed dark, premium look as every other paywall surface.
     .preferredColorScheme(.dark)

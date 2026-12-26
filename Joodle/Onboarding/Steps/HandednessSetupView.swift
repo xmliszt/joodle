@@ -14,6 +14,7 @@ import SwiftUI
 struct HandednessSetupView: View {
   @ObservedObject var viewModel: OnboardingViewModel
   @Environment(\.userPreferences) private var userPreferences
+  @Environment(\.layoutSpec) private var layoutSpec
 
   private var sliderEdge: HorizontalEdge {
     userPreferences.cameraZoomSliderHandedness == .right ? .trailing : .leading
@@ -67,7 +68,7 @@ struct HandednessSetupView: View {
       // thumb will actually meet it rather than floating mid-screen. Layered last
       // so the slider draws on top of the illustration container it overlaps.
       HandednessSliderPreview(edge: sliderEdge, verticalAlignment: .bottom, bottomInset: 80)
-        .ignoresSafeArea()
+        .ignoresSafeArea(edges: layoutSpec.edgeControlUnsafeEdges)
     }
     // No back button: returning would re-enter the interactive tutorial.
     .navigationBarBackButtonHidden(true)
