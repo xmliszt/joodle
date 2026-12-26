@@ -13,6 +13,18 @@ if /usr/bin/plutil -extract "$key" raw "$plist" >/dev/null 2>&1; then
   /usr/bin/plutil -remove "$key" "$plist"
 fi
 
+# The internal-only workflow is the one that sets JOODLE_INTERNAL_CHANGELOG_214.
+# Any other workflow would make an App Store-eligible archive of this branch.
+mood_film_branch=feat/2.14-whats-new-internal-mood-film
+if [[ "${CI_BRANCH:-}" == "$mood_film_branch" ]]; then
+  if [[ "${JOODLE_INTERNAL_CHANGELOG_214:-}" != 1 ]]; then
+    echo "error: Mood Film builds are internal only; use the internal TestFlight workflow" >&2
+    exit 1
+  fi
+  echo "Joodle internal Mood Film build"
+  exit 0
+fi
+
 internal_branch=feat/2.14-whats-new-internal
 if [[ "${CI_XCODEBUILD_ACTION:-}" == archive && "${JOODLE_INTERNAL_CHANGELOG_214:-}" == 1 && "${CI_BRANCH:-}" != "$internal_branch" ]]; then
   echo "error: JOODLE_INTERNAL_CHANGELOG_214=1 requires branch $internal_branch" >&2
