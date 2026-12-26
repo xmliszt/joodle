@@ -72,7 +72,8 @@ struct StickerSettingsView: View {
       let safeArea = fullScreen ? proxy.safeAreaInsets : EdgeInsets()
       let wide = StickerBookLayout.spread(size: proxy.size, context: layoutContext)
       let topInset = needsRetry ? 0 : safeArea.top
-      let insets = EdgeInsets(top: wide && !fullScreen ? 24 : topInset, leading: safeArea.leading,
+      let pageTop = StickerBookLayout.pageTop(topInset: topInset, spread: wide, context: layoutContext)
+      let insets = EdgeInsets(top: pageTop, leading: safeArea.leading,
         bottom: safeArea.bottom, trailing: safeArea.trailing)
       let pages = pages(spread: wide)
       let playing = !reduceMotion && !turning && scenePhase == .active && sharing.item == nil

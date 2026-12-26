@@ -55,6 +55,14 @@ struct StickerBookLayout: Equatable {
     (context.idiom == .pad || context.layoutClass == .wide)
       && size.width >= 700 && size.width > size.height
   }
+
+  /// Return where the stickers start, clear of the back button.
+  static func pageTop(topInset: CGFloat, spread: Bool, context: LayoutContext) -> CGFloat {
+    let clearance: CGFloat = 24
+    guard context.idiom == .phone else { return spread ? clearance : topInset }
+    // The status bar runs down the Duo's side, so nothing above keeps the page off the button.
+    return LayoutSpec.resolve(context).controlsInSensorBar ? max(topInset, clearance) : topInset
+  }
 }
 
 struct StickerPageLayout {
