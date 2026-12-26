@@ -41,7 +41,8 @@ enum RainbowPalette {
         return colors[index]
     }
 
-    private static func dynamicColor(light: Int, dark: Int) -> Color {
+    /// Return a color that follows light and dark mode, from two 0xRRGGBB values.
+    static func dynamicColor(light: Int, dark: Int) -> Color {
         Color(uiColor: UIColor { traits in
             UIColor(rgb: traits.userInterfaceStyle == .dark ? dark : light)
         })

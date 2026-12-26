@@ -57,6 +57,7 @@ struct DrawingDisplayView: View {
   let looping: Bool  // Loop animation infinitely
   let strokeMultiplier: CGFloat  // Multiplier for stroke width (useful for small cells)
   let immediateAppear: Bool  // Skip appear animation (for off-screen rendering)
+  let tint: Color?  // Replaces every theme, highlight and rainbow color when set
 
   // Animation timing constants
   private static let maxAnimationDuration: Double = 3.0  // Maximum total animation duration
@@ -143,7 +144,8 @@ struct DrawingDisplayView: View {
     looping: Bool = false,
     strokeMultiplier: CGFloat = 1.0,
     immediateAppear: Bool = false,
-    skipAppearAnimation: Bool = false
+    skipAppearAnimation: Bool = false,
+    tint: Color? = nil
   ) {
     self.entry = entry
     self.doodle = doodle
@@ -157,6 +159,7 @@ struct DrawingDisplayView: View {
     self.looping = looping
     self.strokeMultiplier = strokeMultiplier
     self.immediateAppear = immediateAppear
+    self.tint = tint
     _isVisible = State(initialValue: immediateAppear || skipAppearAnimation)
 
     // Pre-load drawing paths eagerly for off-screen rendering so the Canvas
@@ -187,6 +190,7 @@ struct DrawingDisplayView: View {
   }
 
   private var foregroundColor: Color {
+    if let tint { return tint }
     if highlighted { return .appSecondary }
 
     // Under the rainbow theme this resolves to the entry's month color; for
