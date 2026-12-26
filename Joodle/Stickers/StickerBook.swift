@@ -61,7 +61,7 @@ struct StickerBookLayout: Equatable {
     let clearance: CGFloat = 24
     guard context.idiom == .phone else { return spread ? clearance : topInset }
     // The status bar runs down the Duo's side, so nothing above keeps the page off the button.
-    return LayoutSpec.resolve(context).controlsInSensorBar ? max(topInset, clearance) : topInset
+    return LayoutSpec.resolve(context).controlsInSensorBar ? clearance : topInset
   }
 }
 

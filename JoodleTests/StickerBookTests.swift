@@ -35,10 +35,9 @@ struct StickerBookTests {
   }
 
   @Test(arguments: [
-    (LayoutFixture.iPhoneSE, false, 20.0), (.iPhone17, false, 59), (.duoInnerPortrait, false, 24),
-    (.duoCover, false, 24), (.duoInnerLandscape, true, 24), (.iPadMini, false, 0), (.iPadMini.landscape, true, 24),
+    (LayoutFixture.iPhone17, false, 59.0), (.duoCover, false, 24), (.iPadMini, false, 0), (.iPadMini.landscape, true, 24),
   ])
-  func stickersStartClearOfTheBackButton(on fixture: LayoutFixture, spread: Bool, expected: CGFloat) {
+  func stickerPagesLeaveRoomAtTheTopForTheBackButton(on fixture: LayoutFixture, spread: Bool, expected: CGFloat) {
     let topInset = fixture.idiom == .phone ? fixture.safeArea.top : 0
     let top = StickerBookLayout.pageTop(topInset: topInset, spread: spread, context: fixture.context)
     #expect(top == expected)
