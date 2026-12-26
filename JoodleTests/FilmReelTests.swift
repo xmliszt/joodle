@@ -3,37 +3,45 @@ import Testing
 
 @MainActor
 struct FilmReelTests {
-  private func reel(mood: Mood?) -> (reel: FilmReel, settled: () -> [Int]) {
+  private func reel(mood: Mood?, saves: Bool = true) -> (reel: FilmReel, saved: () -> [Mood?]) {
     let reel = FilmReel(mood: mood)
-    var settled: [Int] = []
-    reel.onSettle = { settled.append($0) }
-    return (reel, { settled })
+    var saved: [Mood?] = []
+    reel.onSave = {
+      saved.append($0)
+      return saves
+    }
+    return (reel, { saved })
   }
 
-  @Test func passingFramesReportsOnlyTheOneItStopsOn() {
-    let (reel, settled) = reel(mood: nil)
+  @Test func passingFramesSavesOnlyTheOneItStopsOn() {
+    let (reel, saved) = reel(mood: nil)
     reel.hold()
     reel.pull(by: 3.2)
-    #expect(settled().isEmpty)
+    #expect(saved().isEmpty)
     reel.release(velocity: 0, reduceMotion: true)
-    #expect(settled() == [3])
-    #expect(reel.mood == .okay)
+    #expect(saved() == [.okay])
   }
 
-  @Test func finishingMidTravelReportsTheFrameItWasHeadingForOnce() {
-    let (reel, settled) = reel(mood: .awful)
+  @Test func finishingMidTravelSavesTheFrameItWasHeadingFor() {
+    let (reel, saved) = reel(mood: .awful)
     reel.wind(to: 5, reduceMotion: false)
-    #expect(settled().isEmpty)
+    #expect(saved().isEmpty)
     reel.finish()
-    reel.finish()
-    #expect(settled() == [5])
+    #expect(saved() == [.great])
   }
 
-  @Test func theEndOfADragAfterATapDoesNotReportAgain() {
-    let (reel, settled) = reel(mood: .awful)
-    reel.hold()
+  @Test func stoppingOnTheMoodTheDayHasSavesNothing() {
+    let (reel, saved) = reel(mood: .awful)
     reel.wind(to: 2, reduceMotion: true)
-    reel.release(velocity: 0, reduceMotion: true)
-    #expect(settled() == [2])
+    reel.wind(to: 2, reduceMotion: true)
+    reel.wind(to: 1, reduceMotion: true)
+    #expect(saved() == [.low, .awful])
+  }
+
+  @Test func aFailedSaveWindsBackToTheMoodTheDayHas() {
+    let (reel, saved) = reel(mood: .low, saves: false)
+    reel.wind(to: 5, reduceMotion: true)
+    #expect(saved() == [.great])
+    #expect(reel.mood == .low)
   }
 }

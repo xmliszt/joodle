@@ -10,12 +10,15 @@ final class FilmReel {
   }
   /// The frame nearest the gate. Changes once per frame, not on every refresh.
   private(set) var frame: Int
-  @ObservationIgnored var onSettle: ((Int) -> Void)?
+  /// Saves the mood of a stop, and returns `false` if the day keeps the one it had.
+  @ObservationIgnored var onSave: ((Mood?) -> Bool)?
+  @ObservationIgnored private var saved: Mood?
   @ObservationIgnored private var link: CADisplayLink?
   @ObservationIgnored private var previous: CFTimeInterval = 0
   @ObservationIgnored private var impact: UIImpactFeedbackGenerator?
 
   init(mood: Mood?) {
+    saved = mood
     let frame = Mood.frame(of: mood)
     self.frame = frame
     travel = FilmTravel(frame: frame, last: Mood.frames.count - 1)
@@ -35,7 +38,6 @@ final class FilmReel {
   }
 
   func release(velocity: Double, reduceMotion: Bool) {
-    guard travel.held else { return }
     if travel.release(velocity: velocity, reduceMotion: reduceMotion) { click() }
     run()
   }
@@ -50,13 +52,23 @@ final class FilmReel {
     guard !travel.seated else { return }
     stop()
     if travel.finish() { click() }
-    onSettle?(travel.frame)
+    save()
+  }
+
+  /// Save a new mood once, or wind back to the one the day keeps.
+  private func save() {
+    guard let onSave, mood != saved else { return }
+    if onSave(mood) {
+      saved = mood
+    } else {
+      wind(to: Mood.frame(of: saved), reduceMotion: true)
+    }
   }
 
   private func run() {
     guard travel.moving else {
       stop()
-      if travel.seated { onSettle?(travel.frame) }
+      if travel.seated { save() }
       return
     }
     guard link == nil else { return }

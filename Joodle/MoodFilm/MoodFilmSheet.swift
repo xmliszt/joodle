@@ -1,3 +1,4 @@
+import SwiftData
 import SwiftUI
 
 /// A floating sheet that sets one day's mood by winding colored film over its doodle.
@@ -5,60 +6,44 @@ struct MoodFilmSheet: View {
   static let widest: CGFloat = 400
   private static let headerHeight: CGFloat = 62
 
-  let date: Date
+  let day: CalendarDate
   let doodle: Doodle?
-  let onChange: (Mood?) -> Void
+  /// Saves a mood, and returns `false` if the day keeps the one it had.
+  let onSave: (Mood?) -> Bool
   let onClose: () -> Void
 
   @State private var reel: FilmReel
-  @State private var saved: Mood?
-  @State private var light = CGPoint.zero
   @GestureState private var pulled: CGFloat = 0
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  @Environment(\.scenePhase) private var scenePhase
 
-  init(date: Date, doodle: Doodle?, mood: Mood?, onChange: @escaping (Mood?) -> Void,
-       onClose: @escaping () -> Void) {
-    self.date = date
+  init(day: CalendarDate, doodle: Doodle?, mood: Mood?, onClose: @escaping () -> Void,
+       onSave: @escaping (Mood?) -> Bool) {
+    self.day = day
     self.doodle = doodle
-    self.onChange = onChange
+    self.onSave = onSave
     self.onClose = onClose
     _reel = State(initialValue: FilmReel(mood: mood))
-    _saved = State(initialValue: mood)
   }
-
-  private var sensing: Bool { !reduceMotion && scenePhase == .active }
-
-  private var tilt: CGPoint { sensing ? light : .zero }
 
   var body: some View {
     GeometryReader { proxy in
       let path = FilmPath(sheetWidth: proxy.size.width)
       VStack(spacing: 0) {
         header
-        MoodFilmStrip(doodle: doodle, reel: reel, path: path, tilt: tilt)
-          .background { FilmLight(scale: path.scale) }
+        MoodFilmStage(doodle: doodle, reel: reel, path: path)
           .frame(width: proxy.size.width, height: FilmGauge.stage * path.scale)
         FilmCaption(mood: reel.mood)
           .frame(maxWidth: .infinity, maxHeight: .infinity)
       }
     }
     .background { FilmTable() }
-    .background {
-      if sensing {
-        PouchLight(light: $light)
-          .onAppear { MotionManager.shared.startUpdates() }
-          .onDisappear { MotionManager.shared.stopUpdates() }
-      }
-    }
     .offset(y: max(0, pulled))
-    .onAppear { reel.onSettle = save }
+    .onAppear { reel.onSave = onSave }
     .onDisappear {
       reel.finish()
       // The callback holds this view's state, and so the reel.
-      reel.onSettle = nil
+      reel.onSave = nil
     }
-    .onChange(of: scenePhase) { if scenePhase != .active { reel.finish() } }
     .accessibilityElement(children: .contain)
     .accessibilityAddTraits(.isModal)
     .accessibilityAction(.escape, onClose)
@@ -66,11 +51,6 @@ struct MoodFilmSheet: View {
 
   static func height(width: CGFloat, captionHeight: CGFloat) -> CGFloat {
     headerHeight + FilmGauge.stage * FilmPath(sheetWidth: width).scale + captionHeight
-  }
-
-  private var title: Text {
-    let day = CalendarDate.from(date)
-    return day.isToday ? Text("How’s today?") : Text(verbatim: day.displayStringWithoutYear)
   }
 
   private var header: some View {
@@ -84,10 +64,8 @@ struct MoodFilmSheet: View {
           .opacity(reel.mood == nil ? 0 : 1)
           .disabled(reel.mood == nil)
           .frame(maxWidth: .infinity, alignment: .leading)
-        title
-          .font(.appHeadline())
+        MoodDayTitle(day: day)
           .fixedSize()
-          .accessibilityAddTraits(.isHeader)
         Button("Done", action: onClose)
           .fontWeight(.semibold)
           .frame(maxWidth: .infinity, alignment: .trailing)
@@ -108,57 +86,6 @@ struct MoodFilmSheet: View {
       .onEnded { value in
         if value.predictedEndTranslation.height > 140 { onClose() }
       })
-  }
-
-  private func save(_ frame: Int) {
-    let mood = Mood.frames[frame]
-    guard mood != saved else { return }
-    saved = mood
-    onChange(mood)
-  }
-}
-
-/// The settled mood's face and name, clear of the film so both stay readable.
-private struct FilmCaption: View {
-  let mood: Mood?
-  @ScaledMetric(relativeTo: .headline) private var side: CGFloat = 26
-
-  var body: some View {
-    HStack(spacing: 8) {
-      if let mood {
-        MoodFaceView(mood: mood, side: side)
-          .id(mood)
-      }
-      Text(Mood.title(of: mood))
-        .font(.appHeadline())
-        .foregroundStyle(mood == nil ? .secondary : .primary)
-    }
-    .accessibilityHidden(true)
-  }
-}
-
-/// The light under the film in the gate. It stops beneath the film's edges and
-/// fades out along its length, so it has no edge of its own.
-private struct FilmLight: View {
-  let scale: CGFloat
-  @Environment(\.colorScheme) private var scheme
-
-  var body: some View {
-    let dark = scheme == .dark
-    Rectangle()
-      .fill(RadialGradient(
-        colors: dark ? [Color(red: 0.36, green: 0.41, blue: 0.47), Color(red: 0.22, green: 0.26, blue: 0.31)]
-          : [.white, Color(red: 0.90, green: 0.94, blue: 0.97)],
-        center: UnitPoint(x: 0.46, y: 0.4), startRadius: 10, endRadius: 170 * scale))
-      .mask {
-        LinearGradient(stops: [
-          .init(color: .clear, location: 0), .init(color: .black.opacity(0.35), location: 0.09),
-          .init(color: .black, location: 0.2), .init(color: .black, location: 0.8),
-          .init(color: .black.opacity(0.35), location: 0.91), .init(color: .clear, location: 1)
-        ], startPoint: .leading, endPoint: .trailing)
-      }
-      .frame(width: 330 * scale, height: (FilmGauge.height - 8) * scale)
-      .accessibilityHidden(true)
   }
 }
 
@@ -181,13 +108,13 @@ private struct FilmTable: View {
   }
 }
 
-private struct MoodFilmPresentation: ViewModifier {
-  @Binding var presented: Bool
-  let date: Date
+private struct DayMoodSheet: ViewModifier {
+  @Binding var day: CalendarDate?
   let doodle: Doodle?
-  let mood: Mood?
-  let onChange: (Mood?) -> Void
 
+  @State private var opened: MoodSheetDay?
+  @State private var saveFailed = false
+  @Environment(\.modelContext) private var modelContext
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @ScaledMetric(relativeTo: .headline) private var captionHeight: CGFloat = 34
 
@@ -197,13 +124,18 @@ private struct MoodFilmPresentation: ViewModifier {
         let width = min(MoodFilmSheet.widest, proxy.size.width - 16)
         let foot = max(12, proxy.safeAreaInsets.bottom - 8)
         ZStack(alignment: .bottom) {
-          if presented {
+          if let opened {
             Color.clear
               .contentShape(Rectangle())
               .onTapGesture(perform: close)
               .accessibilityHidden(true)
               .transition(.identity)
-            MoodFilmSheet(date: date, doodle: doodle, mood: mood, onChange: onChange, onClose: close)
+            MoodFilmSheet(day: opened.day, doodle: doodle, mood: opened.mood, onClose: close) { mood in
+              let kept = DayMood.savePicked(mood, on: opened.day, in: modelContext)
+              saveFailed = !kept
+              return kept
+            }
+              .id(opened.day)
               .frame(width: width, height: MoodFilmSheet.height(width: width, captionHeight: captionHeight + foot))
               .padding(.bottom, 8)
               .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .offset(y: 60)))
@@ -211,28 +143,35 @@ private struct MoodFilmPresentation: ViewModifier {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         .ignoresSafeArea(edges: .bottom)
-        .animation(reduceMotion ? .easeOut(duration: 0.15) : .smooth(duration: 0.34), value: presented)
+        .animation(reduceMotion ? .easeOut(duration: 0.15) : .smooth(duration: 0.34), value: opened?.day)
       }
     }
+    .onChange(of: day, initial: true, open)
+    .moodSaveAlert(isPresented: $saveFailed)
   }
 
-  private func close() { presented = false }
+  private func open() {
+    opened = day.flatMap { MoodSheetDay($0, in: modelContext) }
+    if opened == nil { close() }
+  }
+
+  private func close() { day = nil }
 }
 
 extension View {
-  /// Float the mood film over the bottom of this view. `onChange` runs when the strip settles on a new mood.
-  func moodFilmSheet(isPresented: Binding<Bool>, date: Date, doodle: Doodle?, mood: Mood?,
-                     onChange: @escaping (Mood?) -> Void) -> some View {
-    modifier(MoodFilmPresentation(presented: isPresented, date: date, doodle: doodle, mood: mood, onChange: onChange))
+  /// Float the mood film over the bottom of this view while `day` is set. Every
+  /// stop of the film saves that day's mood. A future day is set back to `nil`.
+  func moodSheet(day: Binding<CalendarDate?>, doodle: Doodle?) -> some View {
+    modifier(DayMoodSheet(day: day, doodle: doodle))
   }
 }
 
 #Preview {
-  @Previewable @State var isPresented = true
-  @Previewable @State var mood: Mood? = .good
+  @Previewable @State var day: CalendarDate? = .today()
 
   Color.backgroundColor
     .ignoresSafeArea()
-    .onTapGesture { isPresented = true }
-    .moodFilmSheet(isPresented: $isPresented, date: .now, doodle: nil, mood: mood) { mood = $0 }
+    .onTapGesture { day = .today() }
+    .moodSheet(day: $day, doodle: nil)
+    .modelContainer(for: [DayEntry.self, DayMood.self], inMemory: true)
 }
