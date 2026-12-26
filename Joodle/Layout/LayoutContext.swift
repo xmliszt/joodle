@@ -104,7 +104,7 @@ struct LayoutContext: Equatable {
   ) -> LayoutContext {
     LayoutContext(
       size: probe.size,
-      safeArea: probe.safeArea,
+      safeArea: ScreenHardware.safeAreaWithSensorBar(probe.safeArea, snapshot: hardware),
       cornerRadii: ScreenHardware.cornerRadii(
         sceneSize: probe.size, topSafeAreaInset: probe.safeArea.top, snapshot: hardware),
       cutout: ScreenHardware.cutout(

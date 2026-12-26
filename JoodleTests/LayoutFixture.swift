@@ -9,11 +9,12 @@ struct LayoutFixture: Equatable {
   let idiom: UIUserInterfaceIdiom
   let reportedCornerRadius: CGFloat?
   var hingePosture: DisplayHinge.Posture = .flat
+  var verticalBarEdge: HorizontalEdge?
 
   var hardware: ScreenHardware.Snapshot {
     ScreenHardware.Snapshot(
       modelName: modelName, idiom: idiom, reportedCornerRadius: reportedCornerRadius,
-      dynamicIslandOverride: nil)
+      dynamicIslandOverride: nil, verticalBarEdge: verticalBarEdge)
   }
 
   var context: LayoutContext {
@@ -80,6 +81,13 @@ struct LayoutFixture: Equatable {
     size: duoInnerPortrait.size, safeArea: duoInnerPortrait.safeArea,
     modelName: ScreenHardware.Duo.modelName, idiom: .phone, reportedCornerRadius: 55, hingePosture: .folded)
 
+  /// The left one of two apps in Split View: the window has no side inset.
+  static let duoSplitViewLeft = LayoutFixture(
+    name: "iPhone Duo · left in Split View",
+    size: CGSize(width: 469, height: 669),
+    safeArea: EdgeInsets(top: 0, leading: 0, bottom: 34, trailing: 0),
+    modelName: ScreenHardware.Duo.modelName, idiom: .phone, reportedCornerRadius: 55, verticalBarEdge: .leading)
+
   static let iPadMini = LayoutFixture(
     name: "iPad mini",
     size: CGSize(width: 744, height: 1133),
@@ -106,7 +114,7 @@ struct LayoutFixture: Equatable {
 
   static let all: [LayoutFixture] = [
     iPhoneSE, iPhone17, iPhone17ProMax,
-    duoCover, duoInnerLandscape, duoBook, duoInnerPortrait, duoTabletop,
+    duoCover, duoInnerLandscape, duoBook, duoInnerPortrait, duoTabletop, duoSplitViewLeft,
     iPadMini, iPadMini.landscape,
     iPadPro11, iPadPro11.landscape,
     iPadPro13, iPadPro13.landscape,

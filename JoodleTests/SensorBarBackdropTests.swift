@@ -27,6 +27,15 @@ struct SensorBarBackdropTests {
     for x in columns.white { #expect(try image.pixel(atX: x, y: 300) == [255, 255, 255, 255], "column \(x)") }
   }
 
+  @Test func blackCoversTheBarWhenOnlyThePageOfANavigationStackHasTheInset() async throws {
+    let host = try HostedSheet(
+      Color.white.ignoresSafeArea().blackSensorBar(), inNavigationStack: true, left: Self.bar)
+    defer { host.close() }
+    let image = try await host.image()
+    #expect(try image.pixel(atX: Int(Self.bar) - 2, y: 300) == [0, 0, 0, 255])
+    #expect(try image.pixel(atX: Int(Self.bar) + 1, y: 300) == [255, 255, 255, 255])
+  }
+
   @Test func aSideInsetNarrowerThanTheSensorBarStaysTheColorOfTheContent() async throws {
     let host = try HostedSheet(Color.white.ignoresSafeArea().blackSensorBar(), right: 40)
     defer { host.close() }
@@ -119,11 +128,11 @@ private final class HostedSheet {
   private let window: UIWindow
   private let page: UIViewController
 
-  init(_ content: some View, left: CGFloat = 0, right: CGFloat = 0) throws {
+  init(_ content: some View, inNavigationStack: Bool = false, left: CGFloat = 0, right: CGFloat = 0) throws {
     let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
     window = UIWindow(windowScene: scene)
     page = UIHostingController(rootView: content)
-    window.rootViewController = page
+    window.rootViewController = inNavigationStack ? UINavigationController(rootViewController: page) : page
     setInsets(left: left, right: right)
     window.isHidden = false
   }

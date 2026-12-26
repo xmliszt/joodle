@@ -554,10 +554,12 @@ struct JoodleApp: App {
           // overrides the bad proposal and makes ContentView's ideal size full, so
           // the stack proposes the full size back with no clipping.
           GeometryReader { navProxy in
+          let safeArea = navProxy.safeAreaInsets
+          let stackSafeArea = ScreenHardware.safeAreaWithSensorBar(safeArea, snapshot: .current())
           NavigationStack {
             ContentView(calendarNavigation: $calendarNavigation,
                         setupPresented: showPendingRestartAlert || remoteAlertService.currentAlert != nil)
-              .frame(width: navProxy.size.width, height: navProxy.size.height)
+              .frame(width: navProxy.size.width + safeArea.leading - stackSafeArea.leading, height: navProxy.size.height)
               .environment(\.userPreferences, UserPreferences.shared)
               .environment(\.cloudSyncManager, CloudSyncManager.shared)
               .environment(\.networkMonitor, NetworkMonitor.shared)

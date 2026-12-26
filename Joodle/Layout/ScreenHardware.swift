@@ -92,6 +92,8 @@ enum ScreenHardware {
     /// non-nil it wins over the metrics table and makes the device count as
     /// having an island.
     var dynamicIslandOverride: CGRect?
+    /// Side the system puts vertical bars on, nil where it has none.
+    var verticalBarEdge: HorizontalEdge?
 
     static func current() -> Snapshot {
       let scene = UIApplication.shared.connectedScenes
@@ -106,8 +108,18 @@ enum ScreenHardware {
         modelName: UIDevice.normalizedModelName,
         idiom: UIDevice.current.userInterfaceIdiom,
         reportedCornerRadius: ScreenHardware.reportedCornerRadius(of: scene?.screen),
-        dynamicIslandOverride: islandOverride
+        dynamicIslandOverride: islandOverride,
+        verticalBarEdge: ScreenHardware.verticalBarEdge(of: scene?.windows.first)
       )
+    }
+  }
+
+  private static func verticalBarEdge(of window: UIWindow?) -> HorizontalEdge? {
+    guard #available(iOS 27.1, *) else { return nil }
+    switch window?.traitCollection.verticalBarEdge {
+    case .leading: return .leading
+    case .trailing: return .trailing
+    default: return nil
     }
   }
 
@@ -128,6 +140,7 @@ enum ScreenHardware {
   /// 0); the camera hole sits in that bar. The inner display has no cutout.
   enum Duo {
     static let modelName = "iPhone Duo"
+    static let sensorBarWidth: CGFloat = 84
     static let coverCameraHole = CGRect(x: 396.3, y: 29.3, width: 43, height: 43)
 
     /// Anything with a short side under 600pt is the cover; the inner display
@@ -144,6 +157,16 @@ enum ScreenHardware {
     return sceneSize.width > sceneSize.height
       ? DisplayHinge(axis: .vertical, position: sceneSize.width / 2, posture: posture)
       : DisplayHinge(axis: .horizontal, position: sceneSize.height / 2, posture: posture)
+  }
+
+  /// Return `safeArea` with the sensor bar of an app on the left in Split View.
+  /// The system gives that inset only to the pages of a navigation stack, not
+  /// to the window.
+  static func safeAreaWithSensorBar(_ safeArea: EdgeInsets, snapshot: Snapshot) -> EdgeInsets {
+    guard snapshot.verticalBarEdge == .leading else { return safeArea }
+    var safeArea = safeArea
+    safeArea.leading = max(safeArea.leading, Duo.sensorBarWidth)
+    return safeArea
   }
 
   // MARK: - Cutout
@@ -163,7 +186,8 @@ enum ScreenHardware {
       // Only the cover has a cutout; `sceneWidth` alone can't tell the inner
       // display's portrait (669 wide) from a phone, so use the size class of
       // the width: the cover is 466pt across, the inner display never under 669.
-      return sceneWidth < 600 ? .cameraHole(Duo.coverCameraHole) : .none
+      // An app on the left in Split View has its bar on the other side.
+      return sceneWidth < 600 && snapshot.verticalBarEdge != .leading ? .cameraHole(Duo.coverCameraHole) : .none
     }
     if topSafeAreaInset >= 51 {
       let metrics = dynamicIslandMetrics(modelName: snapshot.modelName)

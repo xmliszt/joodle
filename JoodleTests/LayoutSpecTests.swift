@@ -183,6 +183,13 @@ struct LayoutSpecTests {
     }
   }
 
+  @Test func theLeftAppInSplitViewKeepsItsControlsOnTheLeft() {
+    let context = LayoutFixture.duoSplitViewLeft.context
+    #expect(context.safeArea.leading == 84)
+    #expect(context.cutout == .none)
+    #expect(LayoutSpec.resolve(context).sensorBarEdge == .leading)
+  }
+
   @Test func regularStaysStackedButCapsTheGridAndContainer() {
     let spec = LayoutSpec.resolve(LayoutFixture.duoInnerPortrait.context)
     #expect(spec.splitAxis == .vertical)

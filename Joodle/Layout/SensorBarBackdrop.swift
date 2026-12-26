@@ -135,6 +135,7 @@ private struct SensorBarBackdropInstaller: UIViewControllerRepresentable {
       view.isUserInteractionEnabled = false
       guard backdrop.superview == nil else { return }
       if let navigationController {
+        backdrop.navigationController = navigationController
         backdrop.frame = navigationController.view.bounds
         navigationController.view.insertSubview(backdrop, belowSubview: navigationController.navigationBar)
       } else {
@@ -142,16 +143,27 @@ private struct SensorBarBackdropInstaller: UIViewControllerRepresentable {
         screen.view.addSubview(backdrop)
       }
     }
+
+    override func viewSafeAreaInsetsDidChange() {
+      super.viewSafeAreaInsetsDidChange()
+      backdrop.setNeedsLayout()
+    }
   }
 }
 
 /// Fills its superview and draws only the part under the sensor bar, on the
 /// side and at the width the safe area gives.
 private final class SensorBarBackdrop: UIView {
+  weak var navigationController: UINavigationController?
   private let bar = UIView()
 
+  /// On the left in Split View only the pages of the navigation stack have the
+  /// bar in their safe area.
   private var barInsets: (left: CGFloat, right: CGFloat) {
-    (LayoutSpec.sensorBarWidth(inset: safeAreaInsets.left), LayoutSpec.sensorBarWidth(inset: safeAreaInsets.right))
+    let page = navigationController?.topViewController?.view.safeAreaInsets ?? .zero
+    return (
+      LayoutSpec.sensorBarWidth(inset: max(safeAreaInsets.left, page.left)),
+      LayoutSpec.sensorBarWidth(inset: max(safeAreaInsets.right, page.right)))
   }
 
   init() {
