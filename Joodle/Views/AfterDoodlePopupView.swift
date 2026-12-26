@@ -24,7 +24,8 @@ struct AfterDoodlePopupView: View {
   @Environment(\.layoutContext) private var layoutContext
 
   /// If `true`, the screen is wide: the doodle sits beside the note instead of above it.
-  /// Read from the scene, because the wide card can hold this view wider than a screen that just folded.
+  /// Read from the scene: the wide card can hold this view wider than a screen that just folded, and
+  /// the keyboard does not shrink the scene, so typing never swaps the layout.
   private var isWide: Bool {
     Self.isWide(sceneSize: layoutContext.size, asksMood: prompt.asksMood)
   }

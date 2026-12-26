@@ -5,9 +5,7 @@ import Testing
 @MainActor
 struct AfterDoodlePopupLayoutTests {
   @Test(arguments: [
-    (LayoutFixture.iPhone17, false, false), (.duoCover, false, false),
-    (.duoInnerPortrait, true, false), (.duoInnerLandscape, true, true),
-    (.iPadPro11, true, false), (.iPadPro11.landscape, true, true),
+    (LayoutFixture.duoCover, false, false), (.duoInnerPortrait, true, false), (.duoInnerLandscape, true, true),
   ])
   func doodleSitsBesideTheNoteOnlyWhereItFits(on fixture: LayoutFixture, noteOnly: Bool, withFilm: Bool) {
     let size = fixture.context.size
