@@ -133,6 +133,8 @@ struct MoveDrawingGradientBorder: View {
 // MARK: - Floating Bottom Instruction Bar
 
 struct MoveDrawingBottomBar: View {
+  @Environment(\.layoutSpec) private var layoutSpec
+
   let onCancel: () -> Void
 
   var body: some View {
@@ -140,7 +142,7 @@ struct MoveDrawingBottomBar: View {
       Text(String(localized: "Tap any date to move your doodle there"))
         .font(.appSubheadline())
         .foregroundColor(.textColor)
-        .lineLimit(1)
+        .lineLimit(layoutSpec.controlsInSensorBar ? 2 : 1)
         .minimumScaleFactor(0.8)
 
       Button {
