@@ -22,12 +22,14 @@ struct MoodOrb: View {
   /// 0 shows the doodle side, 1 the mood side.
   let position: Double
   let look: Look
+  /// Looks as wide through the glass as the lines of the icons beside the ball.
+  var lineWidth: CGFloat = 1.42
 
   var body: some View {
     HStack(spacing: 0) {
-      OrbIcon(icon: OrbIcon.mushroom, side: 24)
+      OrbIcon(icon: OrbIcon.mushroom, lineWidth: lineWidth)
         .frame(width: Self.side, height: Self.side)
-      OrbIcon(icon: OrbIcon.smiley, side: 24)
+      OrbIcon(icon: OrbIcon.smiley, lineWidth: lineWidth)
         .frame(width: Self.side, height: Self.side)
     }
     .foregroundStyle(look.dark ? .white : .black)
@@ -46,7 +48,10 @@ struct MoodOrb: View {
   /// Return the ball as a picture, for the Duo's sensor bar, which shows no custom views.
   @MainActor
   func picture(scale: CGFloat) -> UIImage? {
-    let renderer = ImageRenderer(content: self)
+    // The bar draws the picture at 85% of its size, beside icons with thicker lines than elsewhere.
+    var orb = self
+    orb.lineWidth = 1.9
+    let renderer = ImageRenderer(content: orb)
     renderer.scale = scale
     return renderer.uiImage?.withRenderingMode(.alwaysOriginal)
   }
