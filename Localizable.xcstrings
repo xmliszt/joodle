@@ -28107,6 +28107,47 @@
         }
       }
     },
+    "Track your mood here" : {
+      "comment" : "Feature tip on the calendar header's switch between doodle view and mood view.",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suivez votre humeur ici"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ここで気分を記録しよう"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "여기에서 기분을 기록해 보세요"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ruh halini buradan takip et"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在这里记录心情"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在這裡記錄心情"
+          }
+        }
+      }
+    },
     "Trial ends %@" : {
       "localizations" : {
         "fr" : {

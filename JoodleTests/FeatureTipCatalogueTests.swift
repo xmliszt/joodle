@@ -171,6 +171,18 @@ struct FeatureTipCatalogueTests {
     #expect(lowestGesture.map { erase.priority < $0 } == true)
   }
 
+  /// The doodle carousel can be on the calendar at the same time. The onboarding
+  /// tutorial never shows moods, so new users still need the tip after it.
+  @Test func moodTipOutranksTheCarouselTipAndSurvivesOnboarding() {
+    let mood = tip("featureTip.moodView")
+    let carousel = tip("featureTip.multiDoodle.carousel")
+    #expect(mood != nil)
+    #expect(carousel != nil)
+    guard let mood, let carousel else { return }
+    #expect(mood.priority > carousel.priority)
+    #expect(mood.showsAfterOnboarding == true)
+  }
+
   /// A nudge re-shows a tip the user already retired, so the flag belongs only on
   /// a hint they can genuinely get stuck without. Every other tip is a
   /// suggestion, and bringing one back would read as nagging.

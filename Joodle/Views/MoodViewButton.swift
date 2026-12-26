@@ -61,6 +61,7 @@ struct MoodViewButton: View {
   }
 
   private func turnOver() {
+    FeatureTipManager.shared.markSeen(FeatureTipDefinitions.TipID.moodView)
     motion.turnOver(reduceMotion: reduceMotion)
   }
 }

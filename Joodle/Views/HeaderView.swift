@@ -20,6 +20,8 @@ struct HeaderView: View {
   var tutorialMode: Bool = false
   /// False when the buttons live in a trailing rail instead of the header.
   var showsButtons: Bool = true
+  /// If `true`, the tip that introduces moods may point at the mood switch.
+  var showsMoodTip: Bool = false
   /// How mood view draws the highlighted day, `nil` in doodle view.
   var moodStyle: MoodDayStyle?
 
@@ -97,7 +99,8 @@ struct HeaderView: View {
           HeaderButtonsView(
             onSettingsAction: onSettingsAction,
             onShareAction: onShareAction,
-            isInMoveMode: isInMoveMode
+            isInMoveMode: isInMoveMode,
+            showsMoodTip: showsMoodTip
           )
         }
       }

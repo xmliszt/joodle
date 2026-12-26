@@ -12,17 +12,24 @@ struct HeaderButtonsView: View {
   let onShareAction: () -> Void
 
   var isInMoveMode: Bool = false
+  /// If `true`, the tip that introduces moods may point at the mood switch.
+  var showsMoodTip: Bool = false
 
   @Namespace private var namespace
 
   private let spacing: CGFloat = 8
+
+  private var moodViewButton: some View {
+    MoodViewButton()
+      .featureTip(FeatureTipDefinitions.AnchorID.moodView, isEnabled: showsMoodTip, resolution: .none)
+  }
 
   var body: some View {
     if #available(iOS 26.0, *) {
       GlassEffectContainer(spacing: spacing) {
         HStack(spacing: spacing) {
           if !isInMoveMode {
-            MoodViewButton()
+            moodViewButton
               .glassEffectID("moodView", in: namespace)
 
             Button(action: onSettingsAction) {
@@ -43,7 +50,7 @@ struct HeaderButtonsView: View {
     } else {
       HStack(spacing: spacing) {
         if !isInMoveMode {
-          MoodViewButton()
+          moodViewButton
             .transition(.opacity.combined(with: .scale).animation(.springFkingSatifying))
 
           Button(action: onSettingsAction) {

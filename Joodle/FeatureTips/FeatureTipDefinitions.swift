@@ -53,6 +53,8 @@ enum FeatureTipDefinitions {
         /// The "Auto Trace" row in root Settings, guiding Pro users to configure
         /// the new feature.
         static let autoTraceSettingsRow = "featureTip.autoTrace.settingsRow"
+        /// The calendar header's switch between doodle view and mood view.
+        static let moodView = "featureTip.moodView"
     }
 
     /// Tip identifiers callers need to name. Most tips are only ever reached
@@ -63,6 +65,9 @@ enum FeatureTipDefinitions {
         /// The root-Settings "Auto Trace" row tip, resolved when the user
         /// navigates into the settings screen rather than by a tap gesture.
         static let autoTraceSettingsRow = "featureTip.autoTrace.settingsRow"
+        /// Resolved by the switch itself, so that using it from the Duo's sensor
+        /// bar, which has no anchor, retires the tip too.
+        static let moodView = "featureTip.moodView"
     }
 
     /// Stable scope identifiers for `.scoped` tips. A scope is a whole screen
@@ -347,6 +352,17 @@ enum FeatureTipDefinitions {
             behavior: .scoped(scopeID: ScopeID.settings, defaultEdge: .bottom),
             priority: 7,
             requiresPremium: true,
+            showsAfterOnboarding: true
+        ),
+        // Introduces moods from the calendar, the first screen after an update.
+        // Priority 8 puts it before the doodle carousel's tip (2), which can be on
+        // the same screen, and under the canvas's finish tip (10).
+        FeatureTip(
+            id: TipID.moodView,
+            anchorID: AnchorID.moodView,
+            featureKey: "moodView",
+            message: "Track your mood here",
+            priority: 8,
             showsAfterOnboarding: true
         )
     ]
