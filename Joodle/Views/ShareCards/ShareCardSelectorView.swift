@@ -352,6 +352,8 @@ struct ShareCardSelectorView: View {
       }
     }
     .tabViewStyle(.page(indexDisplayMode: .never))
+    // A new pager per scope. A kept one stays on its old page number and selects that card in the new list.
+    .id(scope)
     // Square, so the dots below sit against the card rather than the column's bottom.
     .frame(height: previewWidth)
     .disabled(isSharing || isExportingAnimated)
