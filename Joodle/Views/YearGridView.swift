@@ -42,6 +42,8 @@ struct YearGridView: View {
   let isInMoveMode: Bool
   /// The source date string for the drawing being moved
   let moveSourceDateString: String?
+  /// The moods behind mood view, `nil` where only doodle view exists.
+  var calendarMoods: CalendarMoods?
 
   // MARK: Animation State
   /// Tracks whether the entry animation has completed
@@ -70,6 +72,7 @@ struct YearGridView: View {
   var body: some View {
     let entriesByDateKey = DayEntry.entriesByDate(entries)
     let today = Calendar.current.startOfDay(for: Date())
+    let todayDate = CalendarDate.from(today)
 
     // Find the index of the highlighted item for distance calculation
     let highlightedIndex = items.firstIndex { $0.id == highlightedItemId }
@@ -88,7 +91,8 @@ struct YearGridView: View {
 
     VStack(spacing: dotsSpacing) {
       ForEach(Array(rows.enumerated()), id: \.offset) { rowIndex, rowInfo in
-        YearGridRow(spacing: dotsSpacing) {
+        // Coloring every row at once takes longer than a frame.
+        YearGridRow(spacing: dotsSpacing, calendarMoods: calendarMoods, delayFrames: rowIndex % 3) { moodsByDate in
           ForEach(0..<rowInfo.count, id: \.self) { colIndex in
             let virtualIndex = rowInfo.virtualStart + colIndex
             let isEmptySlot = virtualIndex < leadingOffset
@@ -116,6 +120,10 @@ struct YearGridView: View {
               let isSourceDate = isInMoveMode && moveSourceDateString == dateString
               let isAvailableForMove = isInMoveMode && !isSourceDate && (entry?.canAddDoodle ?? true)
               let month = calendarDate.month
+              let moodStyle = moodsByDate.map {
+                MoodDayStyle(
+                  date: calendarDate, today: todayDate, isSelected: isHighlighted || isSelected, moodsByDate: $0)
+              }
 
               YearGridDotCell(
                 dotStyle: dotStyle,
@@ -131,7 +139,8 @@ struct YearGridView: View {
                 isInMoveMode: isInMoveMode,
                 isAvailableForMove: isAvailableForMove,
                 isSourceDate: isSourceDate,
-                month: month
+                month: month,
+                moodStyle: moodStyle
               )
               .equatable()
               .id(item.id)
@@ -238,7 +247,10 @@ struct YearGridView: View {
 
 private struct YearGridRow<Cells: View>: View {
   let spacing: CGFloat
-  @ViewBuilder let cells: () -> Cells
+  let calendarMoods: CalendarMoods?
+  let delayFrames: Int
+  /// The days, given each day's mood in mood view and `nil` in doodle view.
+  @ViewBuilder let cells: ([String: Mood]?) -> Cells
   @State private var isNearViewport = false
 
   var body: some View {
@@ -246,7 +258,9 @@ private struct YearGridRow<Cells: View>: View {
       .frame(height: CalendarGridHelper.dotSize)
       .overlay(alignment: .leading) {
         if isNearViewport {
-          HStack(alignment: .top, spacing: spacing, content: cells)
+          MoodViewReader(calendarMoods: calendarMoods, delayFrames: delayFrames) { moodsByDate in
+            HStack(alignment: .top, spacing: spacing) { cells(moodsByDate) }
+          }
         }
       }
       .onGeometryChange(for: Bool.self) { geometry in
@@ -258,7 +272,7 @@ private struct YearGridRow<Cells: View>: View {
 
 // MARK: - Equatable Cell View
 
-private struct YearGridDotCell: View, Equatable {
+struct YearGridDotCell: View, Equatable {
   let dotStyle: DotStyle
   let hasEntry: Bool
   let hasDrawing: Bool
@@ -273,6 +287,8 @@ private struct YearGridDotCell: View, Equatable {
   let isAvailableForMove: Bool
   let isSourceDate: Bool
   let month: Int
+  /// How mood view draws the day, `nil` in doodle view.
+  let moodStyle: MoodDayStyle?
 
   nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
     lhs.entryID == rhs.entryID &&
@@ -286,10 +302,18 @@ private struct YearGridDotCell: View, Equatable {
     lhs.isInMoveMode == rhs.isInMoveMode &&
     lhs.isAvailableForMove == rhs.isAvailableForMove &&
     lhs.isSourceDate == rhs.isSourceDate &&
-    lhs.month == rhs.month
+    lhs.month == rhs.month &&
+    lhs.moodStyle == rhs.moodStyle
   }
 
   var body: some View {
+    day.overlay {
+      if let moodStyle { MoodDayMarks(style: moodStyle, scale: hasDrawing ? scale : 1) }
+    }
+  }
+
+  @ViewBuilder
+  private var day: some View {
     if hasDrawing {
       // Show drawing instead of dot with specific frame sizes
       // Use thumbnail for performance optimization. Multi-doodle days cross-fade
@@ -302,7 +326,8 @@ private struct YearGridDotCell: View, Equatable {
         accent: false,
         highlighted: isHighlighted || isSelected,
         scale: scale,
-        skipAppearAnimation: hasAnimated
+        skipAppearAnimation: hasAnimated,
+        tint: moodStyle?.color
       )
       .frame(width: CalendarGridHelper.dotSize, height: CalendarGridHelper.dotSize)
       // Jelly bounce animation from bottom for drawings
@@ -332,7 +357,8 @@ private struct YearGridDotCell: View, Equatable {
         dotStyle: dotStyle,
         scale: scale,
         isAvailableForMove: isAvailableForMove,
-        month: month
+        month: month,
+        tint: moodStyle?.color
       )
       .frame(width: CalendarGridHelper.dotSize, height: CalendarGridHelper.dotSize)
     }
