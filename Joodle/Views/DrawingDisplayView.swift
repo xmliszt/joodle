@@ -604,7 +604,9 @@ struct DrawingDisplayView: View {
   /// Precompute the per-stroke points the wiggle effect jitters, so the boil
   /// loop doesn't re-extract them every frame.
   private func rebuildWiggleSources() {
-    wiggleSources = pathsWithMetadata.map { ($0.path.extractPoints(), $0.metadata.isDot) }
+    wiggleSources = pathsWithMetadata.map {
+      ($0.path.strokePoints(isDot: $0.metadata.isDot), $0.metadata.isDot)
+    }
   }
 }
 
