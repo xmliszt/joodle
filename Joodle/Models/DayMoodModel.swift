@@ -58,6 +58,11 @@ extension DayMood {
     return newestByDate(records)[key]
   }
 
+  /// Return whether `date` shows a mood. A future day never does.
+  static func hasMood(on date: CalendarDate, today: CalendarDate = .today(), in context: ModelContext) -> Bool {
+    date <= today && (try? current(on: date, in: context))?.mood != nil
+  }
+
   /// Set the mood of a day, or clear it with nil. A future day is refused.
   /// - Returns: Whether the stored mood changed.
   @discardableResult

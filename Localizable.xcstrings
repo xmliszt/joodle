@@ -42,6 +42,47 @@
         }
       }
     },
+    "A face for the day’s mood" : {
+      "comment" : "Description of the share card that shows one day’s mood face.",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un visage pour l’humeur du jour"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "その日の気分を表す顔"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "그날의 기분을 나타내는 얼굴"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Günün ruh hali için bir yüz"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用表情展示当天的心情"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用表情展示當天的心情"
+          }
+        }
+      }
+    },
     "Continue Free" : {
       "localizations" : {
         "fr" : {
@@ -158,6 +199,47 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "捨棄繪圖"
+          }
+        }
+      }
+    },
+    "Doodle colored by mood" : {
+      "comment" : "Share card name: one day’s doodle in the color of its mood.",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gribouillis coloré selon l’humeur"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "気分の色の落書き"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기분 색으로 칠한 낙서"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ruh haline göre renkli karalama"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按心情着色的涂鸦"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "依心情上色的塗鴉"
           }
         }
       }
@@ -284,6 +366,47 @@
         }
       }
     },
+    "Mood face" : {
+      "comment" : "Share card name: a drawn face for one day’s mood.",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Visage d’humeur"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "気分の顔"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기분 얼굴"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ruh hali yüzü"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "心情表情"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "心情表情"
+          }
+        }
+      }
+    },
     "Mood faces" : {
       "comment" : "Share card name: a drawn face for each day’s mood.",
       "localizations" : {
@@ -361,6 +484,47 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "更新日誌是空的或無法讀取。"
+          }
+        }
+      }
+    },
+    "Your doodle in the color of the day’s mood" : {
+      "comment" : "Description of the share card that colors one day’s doodle by its mood.",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre gribouillis à la couleur de l’humeur du jour"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "その日の気分の色で描いた落書き"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "그날의 기분 색으로 칠한 낙서"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Karalaman, gününün ruh hali renginde"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的涂鸦用上当天心情的颜色"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的塗鴉用上當天心情的顏色"
           }
         }
       }

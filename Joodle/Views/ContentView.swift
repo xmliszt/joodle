@@ -542,8 +542,8 @@ struct ContentView: View {
       .removingNavigationBarTitle()
       .toolbar { sensorBarToolbarItems }
       .sheet(isPresented: $showingShareSheet) {
-        if let date = dataProvider.selectedDateItem?.date, let entry = shareableSelectedEntry {
-          ShareCardSelectorView(entry: entry.entryForSharingDoodle(at: displayedDoodleIndex), date: date)
+        if let date = dataProvider.selectedDateItem?.date, shareableSelectedEntry != nil || DayMood.hasMood(on: .from(date), in: modelContext) {
+          ShareCardSelectorView(entry: shareableSelectedEntry?.entryForSharingDoodle(at: displayedDoodleIndex), date: date)
         } else {
           ShareCardSelectorView(year: dataProvider.selectedYear)
         }

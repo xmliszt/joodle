@@ -6,6 +6,8 @@ struct MinimalView: View {
   let date: Date
   let highResDrawing: UIImage?
   var showWatermark: Bool = true
+  /// The moods to show, or `nil` for a plain doodle.
+  var moods: WidgetMoods?
 
   @Environment(\.colorScheme) private var colorScheme
 
@@ -21,18 +23,9 @@ struct MinimalView: View {
 
         VStack {
           // Main content - Drawing or Text
-          DrawingPreviewView(
-            entry: entry,
-            highResDrawing: highResDrawing,
-            size: 800,
-            scale: scale
+          ShareCardDaySquare(
+            entry: entry, date: date, highResDrawing: highResDrawing, size: 800, scale: scale, moods: moods
           )
-          .background(
-            RoundedRectangle(cornerRadius: 80 * scale, style: .continuous)
-              .foregroundStyle(.appSurface)
-          )
-          .clipShape(RoundedRectangle(cornerRadius: 80 * scale, style: .continuous))
-          .shadow(color: .black.opacity(0.1), radius: 2, x: 0, y: 2)
         }
 
         // Watermark - bottom right corner
