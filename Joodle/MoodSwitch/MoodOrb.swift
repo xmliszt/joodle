@@ -5,54 +5,47 @@
 
 import SwiftUI
 
-/// A glass ball with the mushroom on its front and the smiley on its back.
+/// The mushroom and the smiley on the two sides of a ball. At rest it draws only
+/// the icon in front, for the glass of the button around it.
 struct MoodOrb: View {
+  @Environment(\.colorScheme) private var colorScheme
+
   /// The size of the glass buttons beside it, which are smaller before iOS 26.
   static var side: CGFloat {
     if #available(iOS 26, *) { 44 } else { 40 }
   }
 
-  struct Look {
-    let dark: Bool
-    let moreContrast: Bool
-    /// If `true`, the icon on the far side does not show through the ball.
-    let opaque: Bool
-  }
-
-  /// 0 shows the doodle side, 1 the mood side.
+  /// An even number shows the doodle side, an odd one the mood side.
   let position: Double
-  let look: Look
-  /// Looks as wide through the glass as the lines of the icons beside the ball.
-  var lineWidth: CGFloat = 1.42
+  var iconSide: CGFloat = 24
+  /// As wide as the lines of the icons beside the ball.
+  var lineWidth: CGFloat = 1.37
+  /// How dark the ball's edge gets in the middle of a turn, from 0 to 1.
+  var shading = 0.16
 
   var body: some View {
     HStack(spacing: 0) {
-      OrbIcon(icon: OrbIcon.mushroom, lineWidth: lineWidth)
+      OrbIcon(icon: OrbIcon.mushroom, side: iconSide, lineWidth: lineWidth)
         .frame(width: Self.side, height: Self.side)
-      OrbIcon(icon: OrbIcon.smiley, lineWidth: lineWidth)
+      OrbIcon(icon: OrbIcon.smiley, side: iconSide, lineWidth: lineWidth)
         .frame(width: Self.side, height: Self.side)
     }
-    .foregroundStyle(look.dark ? .white : .black)
+    // The system glass draws no shader over `.primary`.
+    .foregroundStyle(colorScheme == .dark ? .white : .black)
     .layerEffect(
-      ShaderLibrary.moodOrb(
-        .float(Self.side), .float(position * .pi), .float(look.dark ? 1 : 0),
-        .float(look.moreContrast ? 1 : 0), .float(look.opaque ? 0 : 1)),
+      ShaderLibrary.moodOrb(.float(Self.side), .float(position * .pi), .float(shading)),
       maxSampleOffset: CGSize(width: Self.side * 2, height: Self.side))
     .frame(width: Self.side, height: Self.side, alignment: .leading)
-    .clipShape(Circle())
-    .overlay { if look.moreContrast { Circle().strokeBorder(look.dark ? .white : .black) } }
-    .environment(\.colorScheme, look.dark ? .dark : .light)
+    .clipped()
     .accessibilityHidden(true)
   }
 
-  /// Return the ball as a picture, for the Duo's sensor bar, which shows no custom views.
+  /// Return the icon as a picture, for the Duo's sensor bar, which shows no custom
+  /// views. The bar adds the glass and the color, and its icons are larger than elsewhere.
   @MainActor
-  func picture(scale: CGFloat) -> UIImage? {
-    // The bar draws the picture at 85% of its size, beside icons with thicker lines than elsewhere.
-    var orb = self
-    orb.lineWidth = 1.9
-    let renderer = ImageRenderer(content: orb)
+  static func picture(at position: Double, scale: CGFloat) -> UIImage? {
+    let renderer = ImageRenderer(content: MoodOrb(position: position, iconSide: 28, lineWidth: 1.95, shading: 0))
     renderer.scale = scale
-    return renderer.uiImage?.withRenderingMode(.alwaysOriginal)
+    return renderer.uiImage?.withRenderingMode(.alwaysTemplate)
   }
 }

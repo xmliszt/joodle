@@ -1,3 +1,4 @@
+import SwiftUI
 import Testing
 
 @testable import Joodle
@@ -35,13 +36,13 @@ struct OrbMotionTests {
     #expect(log().settles == 1)
   }
 
-  @Test func theViewChangesAsTheBallPassesHalfway() {
+  @Test func theViewChangesThreeQuartersIntoTheTurn() {
     let (motion, log) = motion()
     motion.turnOver(reduceMotion: false)
-    run(motion) { #expect(log().changes.isEmpty == ($0.position <= 0.5)) }
+    run(motion) { #expect(log().changes.isEmpty == ($0.position <= 0.75)) }
   }
 
-  @Test func aSecondTapTurnsBackFromWhereTheBallIs() {
+  @Test func aSecondTapAddsAnotherHalfTurnInTheSameDirection() {
     let (motion, log) = motion()
     motion.turnOver(reduceMotion: false)
     run(motion, frames: 30)
@@ -49,19 +50,19 @@ struct OrbMotionTests {
     #expect(motion.turn.showsMoods)
     motion.turnOver(reduceMotion: false)
     #expect(motion.turn.position == before)
-    motion.advance(by: 1.0 / 120)
-    #expect(motion.turn.position > before, "The ball keeps its speed for a moment")
-    run(motion)
-    #expect(motion.turn.position == 0)
+    var furthest = before
+    run(motion) { furthest = max(furthest, $0.position) }
+    #expect(furthest > 1.99)
+    #expect(motion.turn.position == 0, "Two half turns end where they began")
     #expect(log().changes == [true, false])
     #expect(log().settles == 1)
   }
 
-  @Test(arguments: [3, 15]) func aSecondTapBeforeHalfwayNeverChangesTheView(frames: Int) {
+  @Test(arguments: [3, 25]) func theSecondTapOfADoubleTapNeverChangesTheView(frames: Int) {
     let (motion, log) = motion()
     motion.turnOver(reduceMotion: false)
     run(motion, frames: frames)
-    #expect(motion.turn.position < 0.5)
+    #expect((0.01..<0.75).contains(motion.turn.position))
     motion.turnOver(reduceMotion: false)
     run(motion)
     #expect(motion.turn.position == 0)
@@ -101,26 +102,63 @@ struct OrbMotionTests {
     #expect(log().settles == 0)
   }
 
-  @Test func theBallDoesNotStopWhileItSwingsPastItsSide() {
+  @Test func theBallNeverTurnsBack() {
     let (motion, _) = motion()
     motion.turnOver(reduceMotion: false)
-    var furthest = 0.0
-    while motion.turn.isMoving {
-      motion.advance(by: 1.0 / 2000)
-      furthest = max(furthest, motion.turn.position)
+    var previous = 0.0
+    func check(_ turn: OrbTurn) {
+      guard turn.isMoving else { return }
+      #expect(turn.position > previous)
+      previous = turn.position
     }
-    #expect(furthest > 1.01)
+    run(motion, frames: 20, each: check)
+    motion.turnOver(reduceMotion: false)
+    run(motion, each: check)
+    #expect(previous < 2)
+  }
+
+  /// Return how much is drawn in the given rows of the ball's picture, by default in all of them.
+  private func ink(at position: Double, shading: Double = 0, rows: Range<Int>? = nil) throws -> Int {
+    let image = try #require(ImageRenderer(content: MoodOrb(position: position, shading: shading)).cgImage)
+    return try (rows ?? 0..<image.height).reduce(0) { sum, y in
+      try sum + (0..<image.width).reduce(0) { try $0 + Int(image.pixel(atX: $1, y: y)[3]) }
+    }
+  }
+
+  @Test func noIconShowsWhileTheBallIsEdgeOn() throws {
+    #expect(try ink(at: 0) > 0)
+    #expect(try ink(at: 0.45) == 0)
+    #expect(try ink(at: 0.55) == 0)
+    #expect(try ink(at: 1) > 0)
+  }
+
+  @Test func anIconOnItsWayBehindLeavesTheTopOfTheBallEmpty() throws {
+    let middle = Int(MoodOrb.side / 2)
+    #expect(try ink(at: 0.38, rows: 0..<middle) == 0)
+    #expect(try ink(at: 0.38, rows: middle..<2 * middle) > 0)
+  }
+
+  @Test func theShadingStaysInsideTheBall() throws {
+    let image = try #require(ImageRenderer(content: MoodOrb(position: 0.5, shading: 1)).cgImage)
+    #expect(try image.pixel(atX: 2, y: 2)[3] == 0)
+  }
+
+  @Test func theBallIsShadedOnlyWhileItTurns() throws {
+    #expect(try ink(at: 0, shading: 1) == ink(at: 0))
+    #expect(try ink(at: 0.5, shading: 1) > 0)
+    #expect(try ink(at: 1, shading: 1) == ink(at: 1))
   }
 
   @Test func thePictureForTheSensorBarShowsTheSideInFront() throws {
     /// Return whether the smile's lowest point is drawn. The mushroom's stem is empty there.
     func smiles(at position: Double) throws -> Bool {
-      let orb = MoodOrb(position: position, look: .init(dark: false, moreContrast: false, opaque: false))
-      let image = try #require(orb.picture(scale: 1)?.cgImage)
-      return try (4...5).contains { try image.pixel(atX: image.width / 2, y: image.height / 2 + $0)[3] > 150 }
+      let image = try #require(MoodOrb.picture(at: position, scale: 1)?.cgImage)
+      return try (5...6).contains { try image.pixel(atX: image.width / 2, y: image.height / 2 + $0)[3] > 150 }
     }
     #expect(try !smiles(at: 0))
     #expect(try smiles(at: 1))
+    #expect(try !smiles(at: 2))
+    #expect(MoodOrb.picture(at: 0, scale: 1)?.renderingMode == .alwaysTemplate)
   }
 
   @Test func aLongPauseBetweenFramesDoesNotThrowTheBallPastItsSide() {
