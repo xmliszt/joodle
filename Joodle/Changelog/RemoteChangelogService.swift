@@ -122,10 +122,10 @@ enum ChangelogServiceError: LocalizedError {
 /// Service for fetching changelogs from the remote API
 actor RemoteChangelogService {
     static let shared = RemoteChangelogService(
-        internalDetailURL: AppEnvironment.appVersion == "2.14"
-            ? Bundle.main.object(forInfoDictionaryKey: "JoodleInternalChangelog214") as? String : nil
+        internalDetailURL: Bundle.main.object(forInfoDictionaryKey: "JoodleInternalChangelog214") as? String
     )
 
+    /// The unpublished notes of the running version, only in internal builds that carry their URL.
     nonisolated let internalEntry: ChangelogIndexEntry?
     private let internalDetailURL: URL?
 
@@ -168,12 +168,14 @@ actor RemoteChangelogService {
 
     init(session: URLSession = RemoteChangelogService.makeSession(),
          internalDetailURL: String? = nil,
+         appVersion: String = AppEnvironment.appVersion,
          cacheDirectory: URL? = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
             .appendingPathComponent("Changelogs", isDirectory: true)) {
         if let internalDetailURL,
-           let url = URL(string: internalDetailURL), url.scheme == "https", url.path == "/api/changelogs/joodle/2.14" {
+           let url = URL(string: internalDetailURL), url.scheme == "https", url.path == "/api/changelogs/joodle/\(appVersion)" {
             self.internalDetailURL = url
-            internalEntry = ChangelogIndexEntry(version: "2.14", date: "2026-12-19", headerImageURLs: nil)
+            internalEntry = ChangelogIndexEntry(
+                version: appVersion, date: CalendarDate.today().dateString, headerImageURLs: nil)
         } else {
             self.internalDetailURL = nil
             internalEntry = nil
