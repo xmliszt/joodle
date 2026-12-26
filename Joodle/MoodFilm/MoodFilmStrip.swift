@@ -94,12 +94,14 @@ private struct FilmExposure: View {
     .opacity(print == nil ? 0 : 1)
   }
 
+  private var faceSide: CGFloat { FilmGauge.doodleSide * path.scale }
+
   private var faces: some View {
     ZStack {
       ForEach(Array(FilmMood.frames.enumerated()), id: \.offset) { index, mood in
         if let mood, let face = FilmFace.doodle(for: mood) {
-          DrawingDisplayView(entry: nil, doodle: face, displaySize: 104 * path.scale, strokeMultiplier: 1.7,
-                             skipAppearAnimation: true)
+          DrawingDisplayView(entry: nil, doodle: face, displaySize: faceSide,
+                             strokeMultiplier: FilmFace.strokeMultiplier(side: faceSide), skipAppearAnimation: true)
             .offset(x: (CGFloat(index) - reel.travel.position) * FilmGauge.framePitch * path.scale)
         }
       }

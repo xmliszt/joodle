@@ -94,10 +94,9 @@ enum FilmPrint {
     guard let context = UIGraphicsGetCurrentContext() else { return }
     context.saveGState()
     context.translateBy(x: rect.minX, y: rect.minY)
-    context.scaleBy(x: rect.width / 260, y: rect.height / 260)
-    context.translateBy(x: -41, y: -43)
+    context.scaleBy(x: rect.width / CANVAS_SIZE, y: rect.height / CANVAS_SIZE)
     context.setStrokeColor(UIColor.red.cgColor)
-    context.setLineWidth(23)
+    context.setLineWidth(FilmFace.lineWidth(side: rect.width) * CANVAS_SIZE / rect.width)
     context.setLineCap(.round)
     context.setLineJoin(.round)
     for stroke in FilmFace.strokes(for: face) { context.addPath(stroke.makePath().cgPath) }

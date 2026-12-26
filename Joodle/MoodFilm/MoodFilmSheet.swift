@@ -134,7 +134,7 @@ private struct FilmCaption: View {
         mood.ink(in: scheme)
           .frame(width: side, height: side)
           .mask {
-            DrawingDisplayView(entry: nil, doodle: face, displaySize: side, strokeMultiplier: 4.6,
+            DrawingDisplayView(entry: nil, doodle: face, displaySize: side, strokeMultiplier: FilmFace.strokeMultiplier(side: side),
                                skipAppearAnimation: true)
               .environment(\.allowsWiggleAnimation, !reduceMotion)
               .environment(\.forcesWiggleAnimation, true)
