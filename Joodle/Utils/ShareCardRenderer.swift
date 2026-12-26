@@ -21,8 +21,9 @@ class ShareCardRenderer {
   ///   - colorScheme: The color scheme to use for rendering (affects dynamic colors like .appAccent)
   ///   - logicalDisplaySize: The logical display size for stroke calculations (should match the view's logicalDisplaySize)
   ///   - strokeMultiplier: Multiplier for stroke width (default 1.0, use higher values for small cells)
+  ///   - tint: Replaces the theme color when set
   /// - Returns: A high-resolution UIImage at 1x scale that will be downsized by SwiftUI
-  private func renderDrawingAtHighResolution(entry: DayEntry, targetPixelSize: CGSize, colorScheme: ColorScheme, logicalDisplaySize: CGFloat, strokeMultiplier: CGFloat = 1.0) -> UIImage? {
+  private func renderDrawingAtHighResolution(entry: DayEntry, targetPixelSize: CGSize, colorScheme: ColorScheme, logicalDisplaySize: CGFloat, strokeMultiplier: CGFloat = 1.0, tint: Color? = nil) -> UIImage? {
     guard let drawingData = entry.drawingData, !drawingData.isEmpty else {
       return nil
     }
@@ -43,7 +44,8 @@ class ShareCardRenderer {
       scale: renderSize.width / logicalDisplaySize,  // Scale to achieve target pixel size
       useThumbnail: false,
       strokeMultiplier: strokeMultiplier,
-      immediateAppear: true  // Skip appear animation for off-screen rendering
+      immediateAppear: true,  // Skip appear animation for off-screen rendering
+      tint: tint
     )
     .frame(width: renderSize.width, height: renderSize.height)
     .ignoresSafeArea()
@@ -175,6 +177,7 @@ class ShareCardRenderer {
   ///   - year: The year to display
   ///   - percentage: The year progress percentage
   ///   - entries: The entries for the year
+  ///   - moods: The moods to show, for the mood styles
   ///   - colorScheme: The color scheme to use for rendering
   ///   - showWatermark: Whether to show the watermark (default: true)
   /// - Returns: A UIImage representation of the card
@@ -184,6 +187,7 @@ class ShareCardRenderer {
     year: Int,
     percentage: Double?,
     entries: [ShareCardDayEntry],
+    moods: WidgetMoods? = nil,
     colorScheme: ColorScheme,
     showWatermark: Bool = true
   ) -> UIImage? {
@@ -205,6 +209,7 @@ class ShareCardRenderer {
         year: year,
         percentage: percentage,
         entries: entries,
+        moods: moods,
         showWatermark: showWatermark
       )
       .frame(width: style.cardSize.width, height: style.cardSize.height)
@@ -237,10 +242,10 @@ class ShareCardRenderer {
       DetailedView(entry: entry, date: date, highResDrawing: highResDrawing, showWatermark: showWatermark)
     case .anniversary:
       AnniversaryView(entry: entry, date: date, highResDrawing: highResDrawing, showWatermark: showWatermark)
-    case .yearGridDots, .yearGridJoodles, .yearGridJoodlesOnly:
+    case .yearGridDots, .yearGridJoodles, .yearGridJoodlesOnly, .yearMoodDoodles, .yearMoodFaces:
       // Year grid styles should use renderYearGridCard instead
       EmptyView()
-    case .weekGrid, .monthGrid:
+    case .weekGrid, .monthGrid, .weekMoodDoodles, .weekMoodFaces, .monthMoodDoodles, .monthMoodFaces:
       // Week/month grid styles should use renderWeekGridCard/renderMonthGridCard instead
       EmptyView()
     case .animatedMinimalVideo, .animatedExcerptVideo, .animatedWigglyMinimalVideo, .animatedWigglyExcerptVideo:
@@ -420,6 +425,7 @@ class ShareCardRenderer {
     year: Int,
     percentage: Double?,
     entries: [ShareCardDayEntry],
+    moods: WidgetMoods?,
     showWatermark: Bool
   ) -> some View {
     switch style {
@@ -429,6 +435,8 @@ class ShareCardRenderer {
       YearGridJoodlesView(year: year, percentage: percentage, entries: entries, showWatermark: showWatermark, showEmptyDots: true)
     case .yearGridJoodlesOnly:
       YearGridJoodlesView(year: year, percentage: percentage, entries: entries, showWatermark: showWatermark, showEmptyDots: false)
+    case .yearMoodDoodles, .yearMoodFaces:
+      YearGridJoodlesView(year: year, percentage: percentage, entries: entries, showWatermark: showWatermark, moods: moods)
     default:
       EmptyView()
     }
@@ -481,6 +489,16 @@ class ShareCardRenderer {
     }
   }
 
+  /// Return the mood of each date that has one.
+  func loadMoods(from modelContext: ModelContext) -> [String: Mood] {
+    do {
+      return DayMood.moodsByDate(try modelContext.fetch(FetchDescriptor<DayMood>()))
+    } catch {
+      print("ShareCardRenderer: Failed to load moods: \(error)")
+      return [:]
+    }
+  }
+
   /// Pre-renders high-resolution drawings for a batch of entries
   /// - Parameters:
   ///   - entries: The entries containing drawing data
@@ -488,13 +506,15 @@ class ShareCardRenderer {
   ///   - colorScheme: The color scheme to use for rendering
   ///   - logicalDisplaySize: The logical display size for stroke calculations
   ///   - strokeMultiplier: Multiplier for stroke width (higher = thicker strokes)
+  ///   - moods: Colors each drawing by its day's mood when set
   /// - Returns: A dictionary mapping dateString to high-res UIImage
   private func renderHighResDrawings(
     for entries: [DayEntry],
     targetPixelSize: CGSize,
     colorScheme: ColorScheme,
     logicalDisplaySize: CGFloat,
-    strokeMultiplier: CGFloat = 1.0
+    strokeMultiplier: CGFloat = 1.0,
+    moods: WidgetMoods? = nil
   ) -> [String: UIImage] {
     var result: [String: UIImage] = [:]
     for entry in entries {
@@ -504,7 +524,8 @@ class ShareCardRenderer {
         targetPixelSize: targetPixelSize,
         colorScheme: colorScheme,
         logicalDisplaySize: logicalDisplaySize,
-        strokeMultiplier: strokeMultiplier
+        strokeMultiplier: strokeMultiplier,
+        tint: moods.map { Mood.color(of: $0.mood(on: entry.dateString)) }
       ) {
         result[entry.dateString] = image
       }
@@ -522,6 +543,7 @@ class ShareCardRenderer {
     weekStartDate: Date,
     startOfWeek: String,
     entries: [DayEntry],
+    moods: WidgetMoods? = nil,
     colorScheme: ColorScheme,
     showWatermark: Bool = true
   ) -> UIImage? {
@@ -534,11 +556,12 @@ class ShareCardRenderer {
     let renderScale: CGFloat = 3.0
     let highResPixelSize = CGSize(width: baseCellSize * renderScale, height: baseCellSize * renderScale)
     let highResDrawings = renderHighResDrawings(
-      for: entries,
+      for: style.moodDisplay == .faces ? [] : entries,
       targetPixelSize: highResPixelSize,
       colorScheme: colorScheme,
       logicalDisplaySize: baseCellSize,
-      strokeMultiplier: 1.0
+      strokeMultiplier: 1.0,
+      moods: moods
     )
 
     let padding: CGFloat = 60
@@ -555,7 +578,8 @@ class ShareCardRenderer {
         startOfWeek: startOfWeek,
         entries: entries,
         highResDrawings: highResDrawings,
-        showWatermark: showWatermark
+        showWatermark: showWatermark,
+        moods: moods
       )
       .frame(width: style.cardSize.width, height: style.cardSize.height)
       .background(cardBackground)
@@ -608,6 +632,7 @@ class ShareCardRenderer {
     month: Int,
     startOfWeek: String,
     entries: [DayEntry],
+    moods: WidgetMoods? = nil,
     colorScheme: ColorScheme,
     showWatermark: Bool = true
   ) -> UIImage? {
@@ -620,11 +645,12 @@ class ShareCardRenderer {
     let renderScale: CGFloat = 3.0
     let highResPixelSize = CGSize(width: baseCellSize * renderScale, height: baseCellSize * renderScale)
     let highResDrawings = renderHighResDrawings(
-      for: entries,
+      for: style.moodDisplay == .faces ? [] : entries,
       targetPixelSize: highResPixelSize,
       colorScheme: colorScheme,
       logicalDisplaySize: baseCellSize,
-      strokeMultiplier: 1.0
+      strokeMultiplier: 1.0,
+      moods: moods
     )
 
     let padding: CGFloat = 60
@@ -641,7 +667,8 @@ class ShareCardRenderer {
         startOfWeek: startOfWeek,
         entries: entries,
         highResDrawings: highResDrawings,
-        showWatermark: showWatermark
+        showWatermark: showWatermark,
+        moods: moods
       )
       .frame(width: style.cardSize.width, height: style.cardSize.height)
       .background(cardBackground)

@@ -22,7 +22,15 @@ struct ShareCardScopeTests {
     #expect(ShareCardScope.day.gridStyles == [])
     #expect(ShareCardScope.week.gridStyles == ShareCardStyle.weekGridStyles)
     #expect(ShareCardScope.month.gridStyles == ShareCardStyle.monthGridStyles)
-    #expect(ShareCardScope.year.gridStyles == [.yearGridDots, .yearGridJoodles, .yearGridJoodlesOnly])
+    #expect(ShareCardScope.year.gridStyles == [
+      .yearGridDots, .yearGridJoodles, .yearGridJoodlesOnly, .yearMoodDoodles, .yearMoodFaces,
+    ])
+  }
+
+  @Test(arguments: [(.week, .weekGrid), (.month, .monthGrid)] as [(ShareCardScope, ShareCardStyle)])
+  func aGridScopeOpensOnItsPlainCard(scope: ShareCardScope, style: ShareCardStyle) {
+    #expect(scope.gridStyles.first == style)
+    #expect(style.moods(from: [:]) == nil)
   }
 }
 

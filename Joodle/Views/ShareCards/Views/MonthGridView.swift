@@ -16,6 +16,8 @@ struct MonthGridView: View {
   var highResDrawings: [String: UIImage] = [:]
   var showWatermark: Bool = true
   var strokeMultiplier: CGFloat = 1.0
+  /// The moods to show, or `nil` for plain doodles.
+  var moods: WidgetMoods?
 
   // Base dimensions for 1080×1080 card
   private let baseHorizontalPadding: CGFloat = 60
@@ -165,7 +167,12 @@ struct MonthGridView: View {
                             ? Color.white.opacity(0.08)
                             : Color.appSurface)
 
-                        if let dayEntry = dayEntry {
+                        if let moods {
+                          ShareCardMoodCell(
+                            moods: moods, date: date, entry: dayEntry,
+                            highResDrawing: dayEntry.flatMap { highResDrawings[$0.dateString] }, size: baseCellSize, scale: scale
+                          )
+                        } else if let dayEntry = dayEntry {
                           DrawingPreviewView(
                             entry: dayEntry,
                             highResDrawing: highResDrawings[dayEntry.dateString],

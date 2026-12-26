@@ -8,6 +8,8 @@ struct DrawingPreviewView: View {
   var animateDrawing: Bool = false
   var looping: Bool = false
   var strokeMultiplier: CGFloat = 1.0
+  /// Replaces the theme color when set.
+  var tint: Color?
   
   var actualSize: CGFloat {
     size * scale
@@ -32,7 +34,8 @@ struct DrawingPreviewView: View {
         useThumbnail: false,
         animateDrawing: animateDrawing,
         looping: looping,
-        strokeMultiplier: strokeMultiplier
+        strokeMultiplier: strokeMultiplier,
+        tint: tint
       )
       .frame(width: size, height: size)
     } else {

@@ -80,6 +80,9 @@ struct ShareCardSelectorView: View {
   @State private var selectedMonth: Int = Calendar.current.component(.month, from: Date())
   @State private var monthEntries: [DayEntry] = []
 
+  // Every day's mood, for the mood cards
+  @State private var moodsByDate: [String: Mood] = [:]
+
   // Quick-jump picker sheets
   @State private var showWeekPicker: Bool = false
   @State private var showMonthPicker: Bool = false
@@ -555,6 +558,7 @@ struct ShareCardSelectorView: View {
     selectedYear = year
     fetchEarliestYear()
     loadYearData(for: year)
+    moodsByDate = ShareCardRenderer.shared.loadMoods(from: modelContext)
     let currentYear = Calendar.current.component(.year, from: Date())
     if let day {
       selectedWeekStart = computeWeekStart(for: day.date)
@@ -886,24 +890,29 @@ struct ShareCardSelectorView: View {
         case .yearGridJoodlesOnly:
           YearGridJoodlesView(year: selectedYear, percentage: displayPercentage, entries: yearEntries, showWatermark: false, showEmptyDots: false)
             .preferredColorScheme(previewColorScheme)
-        case .weekGrid:
+        case .yearMoodDoodles, .yearMoodFaces:
+          YearGridJoodlesView(year: selectedYear, percentage: displayPercentage, entries: yearEntries, showWatermark: false, moods: style.moods(from: moodsByDate))
+            .preferredColorScheme(previewColorScheme)
+        case .weekGrid, .weekMoodDoodles, .weekMoodFaces:
           WeekGridView(
             year: selectedYear,
             weekStartDate: selectedWeekStart,
             startOfWeek: UserPreferences.shared.startOfWeek,
             entries: weekEntries,
             showWatermark: false,
-            strokeMultiplier: 1.0
+            strokeMultiplier: 1.0,
+            moods: style.moods(from: moodsByDate)
           )
           .preferredColorScheme(previewColorScheme)
-        case .monthGrid:
+        case .monthGrid, .monthMoodDoodles, .monthMoodFaces:
           MonthGridView(
             year: selectedYear,
             month: selectedMonth,
             startOfWeek: UserPreferences.shared.startOfWeek,
             entries: monthEntries,
             showWatermark: false,
-            strokeMultiplier: 1.0
+            strokeMultiplier: 1.0,
+            moods: style.moods(from: moodsByDate)
           )
           .preferredColorScheme(previewColorScheme)
         default:
@@ -1024,6 +1033,7 @@ struct ShareCardSelectorView: View {
           weekStartDate: selectedWeekStart,
           startOfWeek: UserPreferences.shared.startOfWeek,
           entries: weekEntries,
+          moods: style.moods(from: moodsByDate),
           colorScheme: previewColorScheme,
           showWatermark: watermarkSetting
         )
@@ -1034,6 +1044,7 @@ struct ShareCardSelectorView: View {
           month: selectedMonth,
           startOfWeek: UserPreferences.shared.startOfWeek,
           entries: monthEntries,
+          moods: style.moods(from: moodsByDate),
           colorScheme: previewColorScheme,
           showWatermark: watermarkSetting
         )
@@ -1043,6 +1054,7 @@ struct ShareCardSelectorView: View {
         year: selectedYear,
         percentage: displayPercentage,
         entries: yearEntries,
+        moods: style.moods(from: moodsByDate),
         colorScheme: previewColorScheme,
         showWatermark: watermarkSetting
       )
@@ -1136,6 +1148,7 @@ struct ShareCardSelectorView: View {
     let capturedMonth = selectedMonth
     let capturedMonthEntries = monthEntries
     let capturedStartOfWeek = UserPreferences.shared.startOfWeek
+    let capturedMoods = selectedStyle.moods(from: moodsByDate)
 
     Task.detached { [mode, yearEntries, displayPercentage] in
       // Render on background thread
@@ -1151,7 +1164,8 @@ struct ShareCardSelectorView: View {
         weekEntries: capturedWeekEntries,
         selectedMonth: capturedMonth,
         monthEntries: capturedMonthEntries,
-        startOfWeek: capturedStartOfWeek
+        startOfWeek: capturedStartOfWeek,
+        moods: capturedMoods
       )
 
       await MainActor.run {
@@ -1177,7 +1191,8 @@ struct ShareCardSelectorView: View {
     weekEntries: [DayEntry] = [],
     selectedMonth: Int = 1,
     monthEntries: [DayEntry] = [],
-    startOfWeek: String = "sunday"
+    startOfWeek: String = "sunday",
+    moods: WidgetMoods? = nil
   ) -> UIImage? {
     switch mode {
     case .entry(let entry, let date):
@@ -1196,6 +1211,7 @@ struct ShareCardSelectorView: View {
           weekStartDate: weekStartDate,
           startOfWeek: startOfWeek,
           entries: weekEntries,
+          moods: moods,
           colorScheme: colorScheme,
           showWatermark: watermarkSetting
         )
@@ -1206,6 +1222,7 @@ struct ShareCardSelectorView: View {
           month: selectedMonth,
           startOfWeek: startOfWeek,
           entries: monthEntries,
+          moods: moods,
           colorScheme: colorScheme,
           showWatermark: watermarkSetting
         )
@@ -1215,6 +1232,7 @@ struct ShareCardSelectorView: View {
         year: selectedYear,
         percentage: displayPercentage,
         entries: yearEntries,
+        moods: moods,
         colorScheme: colorScheme,
         showWatermark: watermarkSetting
       )
@@ -1246,6 +1264,7 @@ struct ShareCardSelectorView: View {
     let capturedMonth = selectedMonth
     let capturedMonthEntries = monthEntries
     let capturedStartOfWeek = UserPreferences.shared.startOfWeek
+    let capturedMoods = selectedStyle.moods(from: moodsByDate)
 
     Task.detached { [mode, yearEntries, displayPercentage] in
       let image = await Self.renderCardToImageBackground(
@@ -1260,7 +1279,8 @@ struct ShareCardSelectorView: View {
         weekEntries: capturedWeekEntries,
         selectedMonth: capturedMonth,
         monthEntries: capturedMonthEntries,
-        startOfWeek: capturedStartOfWeek
+        startOfWeek: capturedStartOfWeek,
+        moods: capturedMoods
       )
 
       await MainActor.run {
