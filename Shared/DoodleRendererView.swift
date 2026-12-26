@@ -184,8 +184,8 @@ struct DoodleRendererView: View {
 
 // MARK: - Canvas View for Path Rendering
 
-/// Internal canvas view that renders the actual drawing paths
-private struct DoodleCanvasView: View {
+/// Canvas view that renders the actual drawing paths
+struct DoodleCanvasView: View {
   let paths: [DoodlePathData]
   let size: CGFloat
   let strokeColor: Color

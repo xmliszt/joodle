@@ -58,7 +58,7 @@ struct WeekGridWidgetProvider: TimelineProvider {
 
     let weekDayStrings = (0..<7).compactMap { offset -> String? in
       guard let date = calendar.date(byAdding: .day, value: offset, to: weekStart) else { return nil }
-      return dateString(from: date)
+      return WidgetDataManager.dateString(from: date)
     }
 
     let dayEntries = hasPremiumAccess ? loadEntriesForWeek(dayDateStrings: weekDayStrings) : []
@@ -106,22 +106,18 @@ struct WeekGridWidgetProvider: TimelineProvider {
     }
     return calendar.date(byAdding: .day, value: -offset, to: calendar.startOfDay(for: date))!
   }
-
-  private func dateString(from date: Date) -> String {
-    let c = Calendar.current.dateComponents([.year, .month, .day], from: date)
-    return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 1, c.day ?? 1)
-  }
 }
 
 // MARK: - Timeline Entry
 
-struct WeekGridTimelineEntry: TimelineEntry, PremiumWidgetEntry {
+struct WeekGridTimelineEntry: MoodDisplayEntry, PremiumWidgetEntry {
   var date: Date
   let year: Int
   let weekDayDateStrings: [String]
   let startOfWeek: String
   let dayEntries: [WidgetDayEntry]
   var hasPremiumAccess: Bool
+  var moods: WidgetMoods?
 }
 
 // MARK: - Widget View
@@ -141,7 +137,8 @@ struct WeekGridWidgetView: View {
         year: entry.year,
         weekDayDateStrings: entry.weekDayDateStrings,
         startOfWeek: entry.startOfWeek,
-        entries: entry.dayEntries
+        entries: entry.dayEntries,
+        moods: entry.moods
       )
       .widgetURL(URL(string: "joodle://today"))
       .containerBackground(for: .widget) {
@@ -192,6 +189,7 @@ struct WeekGridWidgetContentView: View {
   let weekDayDateStrings: [String]
   let startOfWeek: String
   let entries: [WidgetDayEntry]
+  let moods: WidgetMoods?
 
   @Environment(\.widgetRenderingMode) var widgetRenderingMode
 
@@ -295,7 +293,12 @@ struct WeekGridWidgetContentView: View {
                       : Color.white.opacity(0.1)
                   )
 
-                if let dayEntry = dayEntry, dayEntry.hasDrawing,
+                if let mark = moods?.mark(
+                  on: dateString, hasDrawing: dayEntry?.drawingData != nil, fullColor: widgetRenderingMode == .fullColor
+                ) {
+                  MoodDayView(
+                    mark: mark, date: dateFromString(dateString), cellSize: cellSize, drawingData: dayEntry?.drawingData)
+                } else if let dayEntry = dayEntry, dayEntry.hasDrawing,
                    let drawingData = dayEntry.drawingData {
                   WidgetGridDoodleCanvas(
                     drawingData: drawingData,
@@ -335,7 +338,9 @@ struct WeekGridWidget: Widget {
   let kind: String = "WeekGridWidget"
 
   var body: some WidgetConfiguration {
-    StaticConfiguration(kind: kind, provider: WeekGridWidgetProvider()) { entry in
+    AppIntentConfiguration(
+      kind: kind, intent: MoodDisplayIntent.self, provider: MoodDisplayProvider(base: WeekGridWidgetProvider())
+    ) { entry in
       WeekGridWidgetView(entry: entry)
         .environment(\.locale, WidgetDataManager.shared.loadAppLocale() ?? .current)
     }

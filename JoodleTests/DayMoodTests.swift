@@ -99,8 +99,9 @@ struct DayMoodTests {
     let moods = [records.loser, records.winner].map { moodRawValue, seconds in
       DayMood(calendarDate: day, moodRawValue: moodRawValue, updatedAt: Date(timeIntervalSince1970: seconds))
     }
-    let newest = DayMood.newestByDate(reversed ? moods.reversed() : moods)
-    #expect(newest["2026-03-14"]?.moodRawValue == records.winner.mood)
+    let stored = reversed ? moods.reversed() : moods
+    #expect(DayMood.newestByDate(stored)["2026-03-14"]?.moodRawValue == records.winner.mood)
+    #expect(DayMood.moodsByDate(stored)["2026-03-14"] == Mood(rawValue: records.winner.mood))
   }
 
   @Test func cleanupDeletesOnlyReplacedRecords() throws {

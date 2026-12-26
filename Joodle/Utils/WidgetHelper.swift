@@ -19,9 +19,9 @@ import SwiftData
 /// Helper class for updating widget data from the main app
 ///
 /// This class is responsible for syncing data between the main app and the widget.
-/// It stores simplified entry data in shared UserDefaults and triggers targeted widget reloads.
+/// It stores simplified entry data and each day's mood in shared UserDefaults and triggers targeted widget reloads.
 ///
-/// Usage: Call `updateWidgetData(with:)` whenever entries change in the main app.
+/// Usage: Call `updateWidgetData(in:)` whenever entries or moods change in the main app.
 /// Use `scheduleWidgetDataUpdate(in:)` for debounced updates during rapid edits (e.g., drawing strokes).
 /// Pass `reload: false` when batching multiple data writes before a single reload.
 class WidgetHelper {
@@ -264,9 +264,10 @@ class WidgetHelper {
     }
   }
 
-  // MARK: - Widget Data (Entries)
+  // MARK: - Widget Data (Entries and Moods)
 
-  @MainActor func updateWidgetData(with entries: [DayEntry], reload: Bool = true) {
+  @MainActor func updateWidgetData(with entries: [DayEntry], moods: [DayMood], reload: Bool = true) {
+    let moodsByDate = DayMood.moodsByDate(moods)
     let entriesByDate = DayEntry.entriesByDate(entries)
     let snapshots = entriesByDate.values.map(EntrySnapshot.init)
     let write: @Sendable () -> Void = { [appGroupIdentifier, entriesKey] in
@@ -278,6 +279,7 @@ class WidgetHelper {
         let data = try JSONEncoder().encode(snapshots.sorted { $0.dateString < $1.dateString })
         try Self.syncDrawingFiles(snapshots, in: container.appendingPathComponent("drawings", isDirectory: true))
         sharedDefaults.set(data, forKey: entriesKey)
+        WidgetMoodStore.save(moodsByDate, to: sharedDefaults)
         sharedDefaults.synchronize()
         if reload {
           for kind in Self.allWidgetKinds {
@@ -296,10 +298,10 @@ class WidgetHelper {
     }
   }
 
-  /// Update widget data by fetching entries from the provided ModelContext
-  /// This avoids the need to pass all entries from the view
+  /// Update widget data by fetching entries and moods from the provided ModelContext
+  /// This avoids the need to pass them from the view
   /// - Parameters:
-  ///   - modelContext: The SwiftData model context to fetch entries from
+  ///   - modelContext: The SwiftData model context to fetch entries and moods from
   ///   - reload: When `true` (default), immediately reloads all widget timelines.
   @MainActor func updateWidgetData(in modelContext: ModelContext, reload: Bool = true) {
     let descriptor = FetchDescriptor<DayEntry>(
@@ -308,7 +310,8 @@ class WidgetHelper {
 
     do {
       let entries = try modelContext.fetch(descriptor)
-      updateWidgetData(with: entries, reload: reload)
+      let moods = try modelContext.fetch(FetchDescriptor<DayMood>())
+      updateWidgetData(with: entries, moods: moods, reload: reload)
     } catch {
       print("Failed to fetch entries for widget update: \(error)")
     }
@@ -323,7 +326,7 @@ class WidgetHelper {
   /// of inactivity, preventing excessive `WidgetCenter.reloadTimelines` calls.
   ///
   /// - Parameters:
-  ///   - modelContext: The SwiftData model context to fetch entries from
+  ///   - modelContext: The SwiftData model context to fetch entries and moods from
   ///   - debounceInterval: Seconds to wait after the last call before firing (default 2s)
   @MainActor func scheduleWidgetDataUpdate(in modelContext: ModelContext, debounceInterval: TimeInterval = 2.0) {
     // Cancel any pending update
