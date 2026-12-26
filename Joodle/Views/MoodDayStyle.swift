@@ -5,17 +5,14 @@
 
 import SwiftUI
 
-/// How mood view draws one day. The color only ever means mood, so today is marked by shape.
+/// How mood view draws one day.
 struct MoodDayStyle: Equatable {
   let mood: Mood?
   let isFuture: Bool
-  /// If `true`, a line marks the day unless it is selected.
-  let isToday: Bool
 
   init(date: CalendarDate, today: CalendarDate, moodsByDate: [String: Mood]) {
     self.isFuture = date > today
     self.mood = date > today ? nil : moodsByDate[date.dateString]
-    self.isToday = date == today
   }
 
   /// Make the style of a day shown on its own, `nil` in doodle view or without a day.

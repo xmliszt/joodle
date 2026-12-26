@@ -12,7 +12,7 @@ final class HostedView {
   private let window: UIWindow
   private let size: CGSize
 
-  init(_ content: some View, size: CGSize, contrast: UIAccessibilityContrast = .normal) throws {
+  init(_ content: some View, size: CGSize) throws {
     let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
     self.size = size
     window = UIWindow(windowScene: scene)
@@ -22,7 +22,6 @@ final class HostedView {
         .background(.white)
         .environment(\.colorScheme, .light)
         .ignoresSafeArea())
-    window.traitOverrides.accessibilityContrast = contrast
     window.isHidden = false
     window.layoutIfNeeded()
   }
