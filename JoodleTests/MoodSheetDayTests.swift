@@ -10,6 +10,7 @@ import Testing
 @testable import Joodle
 
 struct MoodSheetDayTests {
+  private let yesterday = CalendarDate(year: 2026, month: 3, day: 13)
   private let today = CalendarDate(year: 2026, month: 3, day: 14)
   private let tomorrow = CalendarDate(year: 2026, month: 3, day: 15)
 
@@ -46,6 +47,14 @@ struct MoodSheetDayTests {
 
   @Test func theSheetNeverOpensForAFutureDay() throws {
     #expect(MoodSheetDay(tomorrow, today: today, in: try makeContext()) == nil)
+  }
+
+  @Test func onlyAPastDayWithoutAMoodOpensOnTap() throws {
+    let context = try makeContext()
+    #expect(MoodSheetDay.opensOnTap(yesterday, today: today, in: context))
+    #expect(!MoodSheetDay.opensOnTap(today, today: today, in: context))
+    try DayMood.save(.good, on: yesterday, in: context, now: noon)
+    #expect(!MoodSheetDay.opensOnTap(yesterday, today: today, in: context))
   }
 
   // MARK: - Save

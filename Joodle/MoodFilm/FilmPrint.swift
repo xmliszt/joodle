@@ -88,23 +88,11 @@ enum FilmPrint {
     let gap: CGFloat = face == nil ? 0 : 3
     let left = center.x - (bounds.width + side + gap) / 2
     label.draw(at: CGPoint(x: left + side + gap, y: center.y - font.ascender + font.capHeight / 2))
-    if let face { draw(face, in: CGRect(x: left, y: center.y - side / 2, width: side, height: side)) }
+    if let face, let context = UIGraphicsGetCurrentContext() {
+      MoodFace.draw(
+        face, in: CGRect(x: left, y: center.y - side / 2, width: side, height: side), color: .red, context: context)
+    }
     return left + side + gap + bounds.width
-  }
-
-  private static func draw(_ face: Mood, in rect: CGRect) {
-    guard let context = UIGraphicsGetCurrentContext(), let data = MoodFace.drawingData(for: face),
-          let strokes = try? JSONDecoder().decode([PathData].self, from: data) else { return }
-    context.saveGState()
-    context.translateBy(x: rect.minX, y: rect.minY)
-    context.scaleBy(x: rect.width / CANVAS_SIZE, y: rect.height / CANVAS_SIZE)
-    context.setStrokeColor(UIColor.red.cgColor)
-    context.setLineWidth(MoodFace.lineWidth(side: rect.width) * CANVAS_SIZE / rect.width)
-    context.setLineCap(.round)
-    context.setLineJoin(.round)
-    for stroke in strokes { context.addPath(stroke.makePath().cgPath) }
-    context.strokePath()
-    context.restoreGState()
   }
 
   /// Two rows of bars: an even clock above, the letters of JOODLE and the frame number below.

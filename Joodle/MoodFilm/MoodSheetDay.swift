@@ -13,6 +13,12 @@ struct MoodSheetDay: Equatable {
     do { mood = try DayMood.current(on: day, in: context)?.mood } catch { return nil }
     self.day = day
   }
+
+  /// Return whether tapping the day in mood view opens the sheet: only a past
+  /// day without a mood does.
+  static func opensOnTap(_ day: CalendarDate, today: CalendarDate = .today(), in context: ModelContext) -> Bool {
+    day < today && (try? DayMood.hasMood(on: day, in: context)) == false
+  }
 }
 
 extension DayMood {
