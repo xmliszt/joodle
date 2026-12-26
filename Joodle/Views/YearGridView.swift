@@ -90,7 +90,7 @@ struct YearGridView: View {
     let daySide = CalendarGridHelper.daySide(spacing: dotsSpacing)
 
     /// Draw the day at a place in the grid, or nothing where the year has none.
-    @ViewBuilder func cell(at virtualIndex: Int, _ moodsByDate: [String: Mood]?) -> some View {
+    @ViewBuilder func cell(at virtualIndex: Int, _ moodsByDate: [String: Mood]?, isRaised: Bool = false) -> some View {
       if items.indices.contains(virtualIndex - leadingOffset) {
         let item = items[virtualIndex - leadingOffset]
         // Pre-compute all cell state to pass to equatable cell view
@@ -133,6 +133,7 @@ struct YearGridView: View {
           isSourceDate: isSourceDate,
           month: month,
           daySide: daySide,
+          showsTodayLine: dotStyle == .present && !isRaised,
           moodStyle: moodStyle
         )
         .equatable()
@@ -178,18 +179,11 @@ struct YearGridView: View {
     // Above the whole grid, so that a day that settles back stays above the days around it too.
     .overlay(alignment: .topLeading) {
       MoodViewReader(calendarMoods: calendarMoods, delayFrames: 0) { moodsByDate in
-        ZStack {
-          if let raisedIndex {
-            let pitch = CalendarGridHelper.dotSize + dotsSpacing
-            let (row, column) = raisedIndex.quotientAndRemainder(dividingBy: columns)
-            RaisedDay(offset: CGSize(width: CGFloat(column) * pitch, height: CGFloat(row) * pitch)) {
-              cell(at: raisedIndex, moodsByDate)
-            }
-            // Not the bare number, which is the id of a week to scroll to.
-            .id("raised \(raisedIndex)")
-          }
+        RaisedDayLayer(index: raisedIndex, columns: columns, pitch: CalendarGridHelper.dotSize + dotsSpacing) {
+          cell(at: $0, moodsByDate, isRaised: true)
         }
-        .animation(.springFkingSatifying, value: raisedIndex)
+        // The old place holds another day in the new year.
+        .id(year)
       }
     }
     .padding(
@@ -310,6 +304,7 @@ struct YearGridDotCell: View, Equatable {
   let month: Int
   /// The side of the square around the day that is its own, see `CalendarGridHelper.daySide(spacing:)`.
   let daySide: CGFloat
+  let showsTodayLine: Bool
   /// How mood view draws the day, `nil` in doodle view.
   let moodStyle: MoodDayStyle?
 
@@ -327,12 +322,11 @@ struct YearGridDotCell: View, Equatable {
     lhs.isSourceDate == rhs.isSourceDate &&
     lhs.month == rhs.month &&
     lhs.daySide == rhs.daySide &&
+    lhs.showsTodayLine == rhs.showsTodayLine &&
     lhs.moodStyle == rhs.moodStyle
   }
 
   private var isMarked: Bool { isHighlighted || isSelected }
-  /// If `true`, today's line is drawn. The raised copy of a selected day has none.
-  private var showsTodayLine: Bool { dotStyle == .present && !isSelected }
 
   /// The doodle's size, smaller where it would touch today's line.
   var doodleSide: CGFloat {
