@@ -13,7 +13,7 @@ struct MoodDayView<Doodle: View>: View {
   let faceSide: CGFloat
   let dotSide: CGFloat
   /// If `true`, days with neither a mood nor a doodle to show get a dot.
-  var showEmptyDots = true
+  var showEmptyDots = false
   /// The day's doodle in the given color.
   @ViewBuilder let doodle: (Color) -> Doodle
 
