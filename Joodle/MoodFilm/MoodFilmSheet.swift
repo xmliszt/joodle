@@ -111,6 +111,7 @@ private struct FilmTable: View {
 private struct DayMoodSheet: ViewModifier {
   @Binding var day: CalendarDate?
   let doodle: Doodle?
+  let panel: CGRect?
 
   @State private var opened: MoodSheetDay?
   @State private var saveFailed = false
@@ -121,7 +122,8 @@ private struct DayMoodSheet: ViewModifier {
   func body(content: Content) -> some View {
     content.overlay {
       GeometryReader { proxy in
-        let width = min(MoodFilmSheet.widest, proxy.size.width - 16)
+        let area = panel ?? CGRect(origin: .zero, size: proxy.size)
+        let width = min(MoodFilmSheet.widest, area.width - 16)
         let foot = max(12, proxy.safeAreaInsets.bottom - 8)
         ZStack(alignment: .bottom) {
           if let opened {
@@ -138,6 +140,7 @@ private struct DayMoodSheet: ViewModifier {
               .id(opened.day)
               .frame(width: width, height: MoodFilmSheet.height(width: width, captionHeight: captionHeight + foot))
               .padding(.bottom, 8)
+              .offset(x: area.midX - proxy.size.width / 2)
               .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .offset(y: 60)))
           }
         }
@@ -161,8 +164,9 @@ private struct DayMoodSheet: ViewModifier {
 extension View {
   /// Float the mood film over the bottom of this view while `day` is set. Every
   /// stop of the film saves that day's mood. A future day is set back to `nil`.
-  func moodSheet(day: Binding<CalendarDate?>, doodle: Doodle?) -> some View {
-    modifier(DayMoodSheet(day: day, doodle: doodle))
+  /// - Parameter panel: The part of this view to center the sheet on, `nil` for all of it.
+  func moodSheet(day: Binding<CalendarDate?>, doodle: Doodle?, over panel: CGRect? = nil) -> some View {
+    modifier(DayMoodSheet(day: day, doodle: doodle, panel: panel))
   }
 }
 

@@ -81,6 +81,8 @@ struct ContentView: View {
   @State private var showingShareSheet = false
   /// Index of the carousel page shown in the entry panel.
   @State private var displayedDoodleIndex = 0
+  /// The day the mood sheet is open for.
+  @State private var moodSheetDay: CalendarDate?
   @State private var navigateToNotePromptSetting = false
   @State private var hideDynamicIslandView = false
 
@@ -148,7 +150,7 @@ struct ContentView: View {
   }
 
   private var showsSensorBarControls: Bool {
-    layoutSpec.controlsInSensorBar && !showDrawingCanvas && !isMovingDrawing && !isNoteEditing
+    layoutSpec.controlsInSensorBar && !showDrawingCanvas && !isMovingDrawing && !isNoteEditing && moodSheetDay == nil
   }
 
   // MARK: Computed
@@ -169,6 +171,12 @@ struct ContentView: View {
 
   private var selectedEntry: DayEntry? {
     selectedDayEntries.min(by: DayEntry.prefers)
+  }
+
+  /// The doodle the day panel shows, the first one while it shows the "+" page.
+  private var displayedDoodle: Doodle? {
+    let doodles = selectedEntry?.doodles ?? []
+    return doodles.indices.contains(displayedDoodleIndex) ? doodles[displayedDoodleIndex] : doodles.first
   }
 
   private var isBottomViewVisible: Bool {
@@ -468,6 +476,7 @@ struct ContentView: View {
                     enterMoveDrawingMode(doodleIndex: index)
                   },
                   onDisplayedDoodleChange: { displayedDoodleIndex = $0 },
+                  onMoodRequested: { moodSheetDay = dataProvider.selectedDateItem.map { .from($0.date) } },
                   moodStyle: MoodDayStyle(day: dataProvider.selectedDateItem?.date, moodsByDate: moodsByDate),
                   showsSensorBarControls: showsSensorBarControls
                 )
@@ -985,6 +994,10 @@ struct ContentView: View {
 
   private var calendarWithOffers: some View {
     calendarContent
+    .moodSheet(
+      day: $moodSheetDay, doodle: displayedDoodle,
+      // Beside the calendar, so that the tapped day stays visible.
+      over: layoutSpec.splitAxis == .horizontal ? entryPanelFrame : nil)
     .sheet(isPresented: $showPostTrialSheet, onDismiss: {
       launchModals.release(.postTrial(presenter))
       displayedPostTrial = false
@@ -1131,6 +1144,7 @@ struct ContentView: View {
     try? await Task.sleep(for: .milliseconds(yearChanged ? 300 : 100))
     guard !Task.isCancelled, pendingNavigation == request else { return }
     calendarNavigation = nil
+    moodSheetDay = nil
     dataProvider.selectDateItem(item)
     scrollToRelevantDate(itemId: item.id, scrollProxy: scrollProxy, anchor: .center)
 
@@ -1196,7 +1210,7 @@ struct ContentView: View {
   private var calendarAvailable: Bool {
     scenePhase == .active && subscriptionChecked && !setupPresented && !entryModalPresented
       && !navigateToSettings && !hideDynamicIslandView && !showingShareSheet
-      && !isNoteEditing && !isMovingDrawing && !isScrubbing && !subscriptionManager.subscriptionJustExpired
+      && !isNoteEditing && moodSheetDay == nil && !isMovingDrawing && !isScrubbing && !subscriptionManager.subscriptionJustExpired
       && calendarNavigation == nil && scrollProxy != nil
   }
 
@@ -1308,6 +1322,8 @@ struct ContentView: View {
         else { return }
         selectDateItem(item: item, scrollProxy: scrollProxy)
         Haptic.play()
+        let day = CalendarDate.from(item.date)
+        if userPreferences.showsMoodView && MoodSheetDay.opensOnTap(day, in: modelContext) { moodSheetDay = day }
       }
     )
   }
