@@ -66,12 +66,17 @@ enum FilmPrint {
     }
     text("\(frame)A", size: 7.8, at: CGPoint(x: pitch * 0.75, y: top))
     text("\(frame)", size: 9.6, at: CGPoint(x: 14, y: bottom))
-    text(title, size: 9.4, at: CGPoint(x: pitch / 2, y: bottom), face: FilmMood.frames[frame])
-    text("JOODLE 215", size: 5.6, weight: .semibold, at: CGPoint(x: pitch - 30, y: bottom))
+    let end = text(title, size: 9.4, at: CGPoint(x: pitch / 2, y: bottom), face: FilmMood.frames[frame])
+    // Long translations need the film name's space.
+    if end < pitch - 55 {
+      text("JOODLE 215", size: 5.6, weight: .semibold, at: CGPoint(x: pitch - 30, y: bottom))
+    }
   }
 
+  /// Print centered text. Returns its right edge.
+  @discardableResult
   private static func text(_ string: String, size: CGFloat, weight: UIFont.Weight = .bold, at center: CGPoint,
-                           face: FilmMood? = nil) {
+                           face: FilmMood? = nil) -> CGFloat {
     let font = UIFont.systemFont(ofSize: size, weight: weight, width: .init(0.12))
     let label = NSAttributedString(string: string, attributes: [
       .font: font, .foregroundColor: UIColor.red, .kern: size * 0.06
@@ -82,6 +87,7 @@ enum FilmPrint {
     let left = center.x - (bounds.width + side + gap) / 2
     label.draw(at: CGPoint(x: left + side + gap, y: center.y - font.ascender + font.capHeight / 2))
     if let face { draw(face, in: CGRect(x: left, y: center.y - side / 2, width: side, height: side)) }
+    return left + side + gap + bounds.width
   }
 
   private static func draw(_ face: FilmMood, in rect: CGRect) {
