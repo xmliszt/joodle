@@ -78,7 +78,8 @@ private struct SheetBesideSensorBarModifier: ViewModifier {
         if setsColorScheme { $0 = reachesBar ? .dark : contentColorScheme }
       }
       .onGeometryChange(for: Bool.self) { proxy in
-        LayoutSpec.sensorBarInset(max(proxy.safeAreaInsets.leading, proxy.safeAreaInsets.trailing)) > 0
+        // A bar on the left, in Split View, has no clock to color.
+        LayoutSpec.sensorBarInset(proxy.safeAreaInsets.trailing) > 0
       } action: {
         reachesBar = $0
         if $0 { setsColorScheme = true }
@@ -134,27 +135,24 @@ private struct SensorBarBackdropInstaller: UIViewControllerRepresentable {
     override func viewIsAppearing(_ animated: Bool) {
       super.viewIsAppearing(animated)
       guard backdrop.superview == nil else { return }
-      if let navigationController {
-        backdrop.frame = navigationController.view.bounds
-        navigationController.view.insertSubview(backdrop, belowSubview: navigationController.navigationBar)
-      } else {
-        backdrop.frame = view.bounds
-        view.addSubview(backdrop)
-      }
+      backdrop.install(for: self)
     }
   }
 }
 
 /// Fills its superview and draws only the part under the sensor bar.
-private final class SensorBarBackdrop: UIView {
+final class SensorBarBackdrop: UIView {
   private let bar = UIView()
+  private let verticalBarEdge: (UITraitCollection) -> HorizontalEdge?
+  private var inNavigationStack = false
   private var stylesButtons = false
 
   private var navigationBarIndex: Int? {
     superview?.subviews.firstIndex { $0 is UINavigationBar }
   }
 
-  init() {
+  init(verticalBarEdge: @escaping (UITraitCollection) -> HorizontalEdge? = ScreenHardware.verticalBarEdge(in:)) {
+    self.verticalBarEdge = verticalBarEdge
     super.init(frame: .zero)
     isUserInteractionEnabled = false
     autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -164,6 +162,19 @@ private final class SensorBarBackdrop: UIView {
 
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
+  /// Add this view below the navigation bar of the controller's stack, or to the
+  /// controller's own view when it is in none.
+  func install(for controller: UIViewController) {
+    inNavigationStack = controller.navigationController != nil
+    let host: UIView = controller.navigationController?.view ?? controller.view
+    frame = host.bounds
+    if let navigationBar = controller.navigationController?.navigationBar {
+      host.insertSubview(self, belowSubview: navigationBar)
+    } else {
+      host.addSubview(self)
+    }
+  }
+
   override func safeAreaInsetsDidChange() {
     super.safeAreaInsetsDidChange()
     setNeedsLayout()
@@ -172,10 +183,9 @@ private final class SensorBarBackdrop: UIView {
   override func layoutSubviews() {
     super.layoutSubviews()
     // Reading the trait here also makes UIKit lay this view out when it changes.
-    let verticalBarEdge = ScreenHardware.verticalBarEdge(in: traitCollection)
     bar.frame = LayoutSpec.sensorBarFrame(
-      in: bounds, safeArea: safeAreaInsets, verticalBarEdge: verticalBarEdge,
-      inNavigationStack: navigationBarIndex != nil)
+      in: bounds, safeArea: safeAreaInsets, verticalBarEdge: verticalBarEdge(traitCollection),
+      inNavigationStack: inNavigationStack)
     styleButtons(besideBar: bar.frame.width > 0)
   }
 

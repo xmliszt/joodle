@@ -135,7 +135,7 @@ struct LayoutSpecTests {
   }
 
   @Test func onlyTheDuoSensorBarTakesTheControls() {
-    for fixture in [LayoutFixture.duoCover, .duoInnerLandscape, .duoSplitViewRight] {
+    for fixture in [LayoutFixture.duoCover, .duoInnerLandscape] {
       #expect(LayoutSpec.resolve(fixture.context).sensorBarEdge == .trailing, "\(fixture.name)")
     }
     for fixture in [LayoutFixture.iPhone17, .iPhoneSE, .iPadPro11, .iPadMini, .duoInnerPortrait] {
@@ -185,30 +185,34 @@ struct LayoutSpecTests {
   }
 
   @Test func theLeftAppInSplitViewKeepsItsControlsOnTheLeft() {
-    let context = LayoutFixture.duoSplitViewLeft.context
-    #expect(context.safeArea.leading == 84)
-    #expect(LayoutSpec.resolve(context).sensorBarEdge == .leading)
-  }
-
-  @Test func appsInSplitViewHaveNoCameraHoleCoverCornersOrFold() {
-    for fixture in [LayoutFixture.duoSplitViewLeft, .duoSplitViewRight] {
-      #expect(fixture.context.cutout == .none, "\(fixture.name)")
-      #expect(fixture.context.cornerRadii == RectangleCornerRadii(uniform: 55), "\(fixture.name)")
-      #expect(fixture.context.hinge == nil, "\(fixture.name)")
+    // Coming from the right, the window can still have the bar's inset there.
+    for trailing in [0, ScreenHardware.Duo.sensorBarWidth] {
+      var fixture = LayoutFixture.duoSplitViewLeft
+      fixture.safeArea.trailing = trailing
+      #expect(fixture.context.safeArea.leading == ScreenHardware.Duo.sensorBarWidth, "trailing \(trailing)")
+      #expect(fixture.context.safeArea.trailing == 0, "trailing \(trailing)")
+      #expect(LayoutSpec.resolve(fixture.context).sensorBarEdge == .leading, "trailing \(trailing)")
     }
   }
 
-  @Test func theLeftAppInSplitViewHasABarOnlyInANavigationStack() {
+  @Test func appsInSplitViewHaveNoCameraHoleCoverCornersOrFold() {
+    let context = LayoutFixture.duoSplitViewRight.context
+    #expect(context.cutout == .none)
+    #expect(context.cornerRadii == RectangleCornerRadii(uniform: 55))
+    #expect(context.hinge == nil)
+  }
+
+  @Test func theLeftAppInSplitViewHasItsBarOnTheLeftAndOnlyInANavigationStack() {
     func bar(right: CGFloat = 0, inNavigationStack: Bool) -> CGRect {
       LayoutSpec.sensorBarFrame(
         in: CGRect(x: 0, y: 0, width: 469, height: 669),
         safeArea: UIEdgeInsets(top: 0, left: 0, bottom: 34, right: right), verticalBarEdge: .leading,
         inNavigationStack: inNavigationStack)
     }
-    #expect(bar(inNavigationStack: true) == CGRect(x: 0, y: 0, width: 84, height: 669))
+    #expect(bar(inNavigationStack: true) == CGRect(x: 0, y: 0, width: ScreenHardware.Duo.sensorBarWidth, height: 669))
     #expect(bar(inNavigationStack: false).width == 0)
     // The safe area still has the bar of the side Joodle came from.
-    #expect(bar(right: 84, inNavigationStack: true).minX == 0)
+    #expect(bar(right: ScreenHardware.Duo.sensorBarWidth, inNavigationStack: true).minX == 0)
   }
 
   @Test func regularStaysStackedButCapsTheGridAndContainer() {

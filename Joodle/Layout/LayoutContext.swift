@@ -8,7 +8,8 @@ import SwiftUI
 /// Coarse shape class the layout tokens are keyed by. Derived from the
 /// container, never from the device model.
 enum LayoutClass: String {
-  /// Short or narrow: iPhone SE, iPhone Duo cover display, an iPad Split View third.
+  /// Short or narrow: iPhone SE, iPhone Duo cover display, an app in the Duo's
+  /// Split View, an iPad Split View third.
   case compact
   /// Every current iPhone slab. The layout the app shipped with.
   case phone

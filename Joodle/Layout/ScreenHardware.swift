@@ -147,7 +147,8 @@ enum ScreenHardware {
     static let sensorBarWidth: CGFloat = 84
     static let coverCameraHole = CGRect(x: 396.3, y: 29.3, width: 43, height: 43)
 
-    /// Shortest side of the inner display, rounded down: it is 951×669pt.
+    /// A shorter side than this means the cover display or an app in Split View;
+    /// the inner display is 951×669pt.
     static let innerDisplayMinSide: CGFloat = 600
 
     static func isCoverDisplay(_ screenSize: CGSize) -> Bool {
@@ -165,13 +166,15 @@ enum ScreenHardware {
       : DisplayHinge(axis: .horizontal, position: sceneSize.height / 2, posture: posture)
   }
 
-  /// Return `safeArea` with the sensor bar of an app on the left in Split View.
-  /// The system gives that inset only to the pages of a navigation stack, not
-  /// to the window.
+  /// Return `safeArea` with the sensor bar on the left and none on the right for
+  /// an app on the left in Split View, unchanged for any other. The system gives
+  /// the left inset only to the pages of a navigation stack, not to the window,
+  /// which can still have the bar of the side the app came from.
   static func safeAreaWithSensorBar(_ safeArea: EdgeInsets, snapshot: Snapshot) -> EdgeInsets {
     guard snapshot.verticalBarEdge == .leading else { return safeArea }
     var safeArea = safeArea
     safeArea.leading = Duo.sensorBarWidth
+    safeArea.trailing -= LayoutSpec.sensorBarInset(safeArea.trailing)
     return safeArea
   }
 

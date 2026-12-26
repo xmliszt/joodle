@@ -50,14 +50,37 @@ struct SensorBarBackdropTests {
     host.setInsets(right: 0)
     try await host.settle()
     #expect(buttons.overrideUserInterfaceStyle == .unspecified)
+    buttons.overrideUserInterfaceStyle = .light
+    host.setInsets(right: 40)
+    try await host.settle()
+    #expect(buttons.overrideUserInterfaceStyle == .light)
   }
 
-  @Test(arguments: [false, true])
-  func touchesPassThroughToTheContent(inNavigationStack: Bool) async throws {
+  @Test func theLeftAppInSplitViewHasItsBarOnAPageThatHidesTheNavigationBar() {
+    let page = UIViewController()
+    let navigationController = UINavigationController(rootViewController: page)
+    navigationController.setNavigationBarHidden(true, animated: false)
+    navigationController.view.frame = CGRect(x: 0, y: 0, width: 469, height: 669)
+    let backdrop = SensorBarBackdrop(verticalBarEdge: { _ in .leading })
+    backdrop.install(for: page)
+    navigationController.view.layoutIfNeeded()
+    #expect(backdrop.subviews.first?.frame == CGRect(x: 0, y: 0, width: Self.bar, height: 669))
+  }
+
+  @Test func theLeftAppInSplitViewHasNoBarOnAScreenWithoutANavigationStack() {
+    let screen = UIViewController()
+    screen.view.frame = CGRect(x: 0, y: 0, width: 469, height: 669)
+    let backdrop = SensorBarBackdrop(verticalBarEdge: { _ in .leading })
+    backdrop.install(for: screen)
+    screen.view.layoutIfNeeded()
+    #expect(backdrop.subviews.first?.frame.width == 0)
+  }
+
+  @Test func touchesPassThroughToTheContent() async throws {
     var tapped = false
     let host = try HostedScreen(
       Touchable { tapped = true }.ignoresSafeArea().blackSensorBar(),
-      inNavigationStack: inNavigationStack, right: Self.bar)
+      inNavigationStack: true, right: Self.bar)
     defer { host.close() }
     try await host.settle()
     host.touch(at: CGPoint(x: 100, y: 300))
@@ -73,7 +96,7 @@ struct SensorBarBackdropTests {
 
   struct SheetCase: CustomTestStringConvertible {
     let testDescription: String
-    var bar: HorizontalEdge?
+    var besideBar = false
     var presenter: ColorScheme = .light
     var asksFor: ColorScheme?
     let style: ColorScheme?
@@ -83,15 +106,12 @@ struct SensorBarBackdropTests {
 
   @Test(arguments: [
     SheetCase(
-      testDescription: "beside the bar", bar: .trailing, style: .dark, content: .light, contentBesideBar: .light),
+      testDescription: "beside the bar", besideBar: true, style: .dark, content: .light, contentBesideBar: .light),
     SheetCase(
-      testDescription: "beside a bar on the left", bar: .leading, style: .dark, content: .light,
-      contentBesideBar: .light),
-    SheetCase(
-      testDescription: "beside the bar, over a dark screen", bar: .trailing, presenter: .dark, style: .dark,
+      testDescription: "beside the bar, over a dark screen", besideBar: true, presenter: .dark, style: .dark,
       content: .dark, contentBesideBar: .dark),
     SheetCase(
-      testDescription: "beside the bar, content asks for dark", bar: .trailing, asksFor: .dark, style: .dark,
+      testDescription: "beside the bar, content asks for dark", besideBar: true, asksFor: .dark, style: .dark,
       content: .dark, contentBesideBar: .dark),
     SheetCase(testDescription: "away from the bar", style: nil, content: .light, contentBesideBar: nil),
     SheetCase(
@@ -102,7 +122,7 @@ struct SensorBarBackdropTests {
     let recorder = SheetRecorder()
     let host = try HostedScreen(
       recorder.sheet(presenter: sheet.presenter, asksFor: sheet.asksFor),
-      left: sheet.bar == .leading ? Self.bar : 0, right: sheet.bar == .trailing ? Self.bar : 0)
+      right: sheet.besideBar ? Self.bar : 0)
     defer { host.close() }
     try await host.settle()
     #expect(recorder.style == sheet.style)

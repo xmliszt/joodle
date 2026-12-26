@@ -4,7 +4,7 @@ import SwiftUI
 struct LayoutFixture: Equatable {
   let name: String
   let size: CGSize
-  let safeArea: EdgeInsets
+  var safeArea: EdgeInsets
   let modelName: String
   let idiom: UIUserInterfaceIdiom
   let reportedCornerRadius: CGFloat?
@@ -36,7 +36,7 @@ struct LayoutFixture: Equatable {
       hingePosture: hingePosture, screenSize: screenSize, verticalBarEdge: verticalBarEdge)
   }
 
-  private static let sensorBarInsets = EdgeInsets(top: 0, leading: 0, bottom: 34, trailing: 84)
+  private static let sensorBarInsets = EdgeInsets(top: 0, leading: 0, bottom: 34, trailing: ScreenHardware.Duo.sensorBarWidth)
 
   static let iPhoneSE = LayoutFixture(
     name: "iPhone SE (3rd gen)",
