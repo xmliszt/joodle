@@ -41,13 +41,13 @@ struct WidgetMoods {
 
   /// Return how to draw a day, or `nil` when the widget shows plain doodles.
   /// - Parameter fullColor: `false` in the tinted and clear styles, which lose
-  ///   the mood colors and so show faces instead.
+  ///   the mood colors and so show faces instead. A doodle without a mood stays.
   func mark(on dateString: String, hasDrawing: Bool, fullColor: Bool) -> Mark? {
     let mood = dateString > today ? nil : moodsByDate[dateString]
     switch (display, fullColor) {
     case (.doodles, _):
       return nil
-    case (.coloredDoodles, true) where hasDrawing:
+    case (.coloredDoodles, _) where hasDrawing && (fullColor || mood == nil):
       return .doodle(mood)
     case (.coloredDoodles, true):
       return dateString > today ? .futureDot : .dot(mood)

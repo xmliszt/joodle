@@ -12,7 +12,7 @@ struct MoodDayView<Doodle: View>: View {
   let date: Date
   let faceSide: CGFloat
   let dotSide: CGFloat
-  /// If `true`, days without a mood and without a doodle show a dot.
+  /// If `true`, days with neither a mood nor a doodle to show get a dot.
   var showEmptyDots = true
   /// The day's doodle in the given color.
   @ViewBuilder let doodle: (Color) -> Doodle
@@ -33,6 +33,7 @@ struct MoodDayView<Doodle: View>: View {
     switch mark {
     case .doodle(let mood):
       doodle(Mood.color(of: mood))
+        .widgetAccentable()
     case .face(let mood):
       DoodleCanvasView(
         paths: MoodFace.strokes(for: mood), size: faceSide, strokeColor: mood.color,

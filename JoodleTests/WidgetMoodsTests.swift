@@ -48,6 +48,10 @@ struct WidgetMoodsTests {
     #expect(mark(.coloredDoodles, on: past, mood: .great, hasDrawing: true, fullColor: false) == .face(.great))
   }
 
+  @Test func aDoodleWithoutAMoodStaysWithoutFullColor() {
+    #expect(mark(.coloredDoodles, on: past, hasDrawing: true, fullColor: false) == .doodle(nil))
+  }
+
   @Test(arguments: [WidgetMoodDisplay.coloredDoodles, .faces])
   func aFutureDayNeverShowsAMood(display: WidgetMoodDisplay) {
     #expect(mark(display, on: future, mood: .good, hasDrawing: false) == .futureDot)

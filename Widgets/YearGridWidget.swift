@@ -287,7 +287,7 @@ struct YearGridWidgetView: View {
             ) {
               MoodDayView(
                 mark: mark, date: item.date, faceSide: dotSize * 2,
-                dotSide: dotSize / 2, showEmptyDots: showEmptyDots || dayEntry?.thumbnail != nil
+                dotSide: dotSize / 2, showEmptyDots: showEmptyDots
               ) { color in
                 DoodleRendererView(
                   size: dotSize, hasEntry: true, dotStyle: dotStyle, thumbnail: dayEntry?.thumbnail, strokeColor: color)
