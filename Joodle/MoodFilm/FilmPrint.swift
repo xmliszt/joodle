@@ -20,26 +20,36 @@ enum FilmPrint {
     return image
   }
 
+  /// Two frames of edge print to a row, each frame's top edge above its bottom
+  /// one, over a tile of wear. `film::print` and `film::wear` read this layout.
   private static func draw(titles: [String]) -> UIImage {
-    let count = titles.count + 2 * leaderFrames
-    let size = CGSize(width: CGFloat(count) * FilmGauge.framePitch, height: FilmGauge.height)
+    let row = CGSize(width: FilmGauge.framePitch * pixelsPerUnit, height: 108)
+    let size = CGSize(width: 2 * row.width, height: 4 * row.height)
     let format = UIGraphicsImageRendererFormat()
-    format.scale = pixelsPerUnit
-    format.opaque = true
+    format.scale = 1
     format.preferredRange = .standard
     return UIGraphicsImageRenderer(size: size, format: format).image { renderer in
       let context = renderer.cgContext
       UIColor.black.setFill()
       context.fill(CGRect(origin: .zero, size: size))
       context.setBlendMode(.plusLighter)
-      wear(in: context, size: size)
+      context.saveGState()
+      let wearScale = size.height / FilmGauge.height
+      context.scaleBy(x: wearScale, y: wearScale)
+      wear(in: context, size: CGSize(width: size.width / wearScale, height: FilmGauge.height))
+      context.restoreGState()
       context.setShadow(offset: .zero, blur: 1.6, color: UIColor.red.withAlphaComponent(0.4).cgColor)
-      for index in 0..<count {
-        context.saveGState()
-        context.translateBy(x: CGFloat(index) * FilmGauge.framePitch, y: 0)
+      for index in 0..<titles.count + 2 * leaderFrames {
         let frame = index - leaderFrames
-        edgePrint(in: context, frame: frame, title: titles.indices.contains(frame) ? titles[frame] : nil)
-        context.restoreGState()
+        let corner = CGPoint(x: CGFloat(index % 2) * row.width, y: CGFloat(index / 2) * row.height)
+        for (y, filmTop) in [(corner.y, 0), (corner.y + row.height / 2, FilmGauge.height - 13)] {
+          context.saveGState()
+          context.clip(to: CGRect(x: corner.x, y: y, width: row.width, height: row.height / 2))
+          context.translateBy(x: corner.x, y: y + 6 - filmTop * pixelsPerUnit)
+          context.scaleBy(x: pixelsPerUnit, y: pixelsPerUnit)
+          edgePrint(in: context, frame: frame, title: titles.indices.contains(frame) ? titles[frame] : nil)
+          context.restoreGState()
+        }
       }
     }
   }
@@ -111,11 +121,12 @@ enum FilmPrint {
     context.fill(CGRect(x: point.x, y: point.y - 0.8, width: 8, height: 1.6))
   }
 
+  /// Marks that leave one side of the tile come back in on the other.
   private static func wear(in context: CGContext, size: CGSize) {
     var random = SeededRandom(state: 0x215)
     func unit() -> CGFloat { CGFloat.random(in: 0...1, using: &random) }
     context.setLineCap(.round)
-    for _ in 0..<150 {
+    for _ in 0..<55 {
       let long = unit() < 0.6
       let start = CGPoint(x: unit() * size.width, y: unit() * size.height)
       let length = long ? 40 + unit() * 260 : 5 + unit() * 24
@@ -124,11 +135,13 @@ enum FilmPrint {
       let middle = CGPoint(x: (start.x + end.x) / 2 + (unit() - 0.5) * 3, y: (start.y + end.y) / 2 + (unit() - 0.5) * 3)
       context.setStrokeColor(red: 0, green: 0.18 + 0.7 * unit() * unit(), blue: 0, alpha: 1)
       context.setLineWidth(0.22 + 0.34 * unit())
-      context.move(to: start)
-      context.addQuadCurve(to: end, control: middle)
-      context.strokePath()
+      for wrap in [0, -size.width] {
+        context.move(to: CGPoint(x: start.x + wrap, y: start.y))
+        context.addQuadCurve(to: CGPoint(x: end.x + wrap, y: end.y), control: CGPoint(x: middle.x + wrap, y: middle.y))
+        context.strokePath()
+      }
     }
-    for index in 0..<230 {
+    for index in 0..<84 {
       let point = CGPoint(x: unit() * size.width, y: unit() * size.height)
       let shade = 0.3 + 0.6 * unit()
       if index.isMultiple(of: 19) {

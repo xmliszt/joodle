@@ -13,7 +13,8 @@ constant float framePitch = 171;
 constant float2 window = float2(79.5, 72);
 constant float2 lampPanel = float2(116, 131);
 
-constexpr sampler printSampler(coord::normalized, address::clamp_to_zero, filter::linear);
+constexpr sampler printSampler(coord::pixel, address::clamp_to_zero, filter::linear);
+constexpr sampler wearSampler(coord::normalized, address::repeat, filter::linear);
 
 /// The strip where it lies flat, and the cylinder it bends over at each end.
 struct Surface {
@@ -50,6 +51,21 @@ static inline float drift(float2 p) {
     return 0.5 * (a * b + 0.6 * sin(1.83 * p.x - 1.27 * p.y + a) + 0.4 * b);
 }
 
+/// Edge print at `q` on the film, from an atlas of two frames to a row.
+static inline float print(float2 q, texture2d<half> atlas) {
+    float slot = q.x / framePitch + 1.5;
+    float depth = halfHeight - abs(q.y);
+    if (slot < 0 || slot >= 8 || depth > 13) return 0;
+    float2 cell = float2(fmod(floor(slot), 2) * 513, floor(slot / 2) * 108);
+    float down = q.y < 0 ? 6 + 3 * depth : 60 + 3 * (13 - depth);
+    return atlas.sample(printSampler, cell + float2(fract(slot) * 513, down)).r;
+}
+
+/// Scratches and dust at `q` on the film.
+static inline float2 wear(float2 q, texture2d<half> atlas) {
+    return float2(atlas.sample(wearSampler, float2(q.x / 498.75, q.y / (2 * halfHeight) + 0.5)).gb);
+}
+
 /// Light arriving through the lamp panel under the gate, from 0 to 1.
 static inline float backlight(float2 p) {
     float edge = latch::bevel(p, lampPanel, 18);
@@ -79,7 +95,7 @@ static inline float2 reflections(float3 normal, float2 p, float2 tilt) {
 [[ stitchable ]]
 half4 moodFilm(float2 position, SwiftUI::Layer content, float2 size, float scale, float travel,
                float2 bend, float2 tilt, float dark, float faces, float solid, float engaged,
-               texture2d<half> print, device const half4 *inks, int inkCount) {
+               texture2d<half> atlas, device const half4 *inks, int inkCount) {
     using namespace film;
     float2 p = (position - size * 0.5) / scale;
     float pixel = 0.36 / scale;
@@ -129,8 +145,7 @@ half4 moodFilm(float2 position, SwiftUI::Layer content, float2 size, float scale
     float window = latch::bevel(inFrame, film::window, 1.8);
     float opening = exposed ? 1.0 - smoothstep(-pixel - 0.12, pixel + 0.12, window) : 0.0;
 
-    float2 mapped = float2((q.x + 1.5 * framePitch) / (8 * framePitch), q.y / (2 * halfHeight) + 0.5);
-    float3 marks = float3(print.sample(printSampler, mapped).rgb);
+    float2 marks = film::wear(q, atlas);
     float light = backlight(p) * (0.35 + 0.65 * s.facing);
     float mottle = 0.7 * drift(q / 17) + 0.3 * drift(q / 6.3 + 5);
     float emulsion = latch::grain(floor(p * scale * 3));
@@ -138,7 +153,7 @@ half4 moodFilm(float2 position, SwiftUI::Layer content, float2 size, float scale
     float3 acetate = mix(float3(0.070, 0.066, 0.076), float3(0.032, 0.033, 0.040), dark);
     acetate += float3(0.205, 0.172, 0.155) * light * (1 + 0.22 * mottle) * mix(1.0, 0.34, dark);
     float3 amber = float3(1.0, 0.79, 0.43) * mix(0.62 + 0.38 * light, 0.70, dark);
-    acetate = mix(acetate, amber, marks.r);
+    acetate = mix(acetate, amber, film::print(q, atlas));
 
     float3 color = acetate;
     float alpha = mix(0.95, 1.0, solid);
@@ -176,10 +191,10 @@ half4 moodFilm(float2 position, SwiftUI::Layer content, float2 size, float scale
     float still = ink * opening;
     float sheen = gloss.x * mix(0.52, 0.40, opening) * mix(1.0, 0.72, dark);
     float3 reflected = float3(1.0, 0.985, 0.95) * sheen + float3(0.66, 0.79, 0.95) * (0.34 * gloss.y + 0.20 * grazing);
-    reflected += marks.g * (0.055 + 0.62 * gloss.x) * float3(1, 0.99, 0.96) * mix(1.0, 0.6, opening);
+    reflected += marks.x * (0.055 + 0.62 * gloss.x) * float3(1, 0.99, 0.96) * mix(1.0, 0.6, opening);
     color = color * mix(1.0, 0.42 + 0.58 * s.facing, 1 - 0.2 * dark);
     color = mix(color, color + reflected * (1.06 - color), 1 - still);
-    color *= 1 - 0.42 * marks.b * (1 - still);
+    color *= 1 - 0.42 * marks.y * (1 - still);
 
     float2 wall = float2(hole.x, hole.y * sign(q.y));
     float2 toward = -normalize(wall / perforation + 1e-4);
