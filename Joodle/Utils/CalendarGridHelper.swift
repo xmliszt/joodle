@@ -22,6 +22,8 @@ enum CalendarGridHelper {
   static let columns = 7
   static let dotSize: CGFloat = 6
   static let drawingSize: CGFloat = 48
+  /// How much larger a day's own square is than its doodle, room for today's line and gaps around it.
+  static let dayPadding: CGFloat = 11
 
   static func initialScrollAnchor(for year: Int, today: Date = Date()) -> UnitPoint {
     let calendar = Calendar.current
@@ -83,6 +85,15 @@ enum CalendarGridHelper {
     let spacing = availableSpace / CGFloat(max(columns - 1, 1))
 
     return max(4, spacing)
+  }
+
+  /// Return the side of the square around a day that is its own. It leaves a
+  /// point to the doodles of the days around it, and is no larger than a doodle
+  /// and today's line need. In a grid so narrow that doodles overlap, it keeps
+  /// today's doodle readable.
+  static func daySide(spacing: CGFloat) -> CGFloat {
+    let pitch = dotSize + spacing
+    return min(drawingSize + dayPadding, max(40, 2 * (pitch - drawingSize / 2 - 1)))
   }
 
   // MARK: - Grid Position Calculations

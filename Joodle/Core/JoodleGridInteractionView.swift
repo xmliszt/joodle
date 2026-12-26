@@ -76,6 +76,9 @@ struct JoodleGridInteractionView<DataProvider: JoodleDataProvider>: View {
   /// The source date string being moved (to highlight it differently)
   let moveSourceDateString: String?
 
+  /// The moods behind mood view, `nil` where only doodle view exists.
+  let calendarMoods: CalendarMoods?
+
   // MARK: - Initializer
 
   init(
@@ -89,7 +92,8 @@ struct JoodleGridInteractionView<DataProvider: JoodleDataProvider>: View {
     allowsHitTesting: Bool = true,
     overlayContent: AnyView? = nil,
     isInMoveMode: Bool = false,
-    moveSourceDateString: String? = nil
+    moveSourceDateString: String? = nil,
+    calendarMoods: CalendarMoods? = nil
   ) {
     self.dataProvider = dataProvider
     self.entries = entries
@@ -102,6 +106,7 @@ struct JoodleGridInteractionView<DataProvider: JoodleDataProvider>: View {
     self.overlayContent = overlayContent
     self.isInMoveMode = isInMoveMode
     self.moveSourceDateString = moveSourceDateString
+    self.calendarMoods = calendarMoods
   }
 
   // MARK: - Computed Properties
@@ -131,7 +136,8 @@ struct JoodleGridInteractionView<DataProvider: JoodleDataProvider>: View {
       highlightedItemId: isScrubbing ? highlightedId : nil,
       selectedItemId: dataProvider.selectedDateItem?.id,
       isInMoveMode: isInMoveMode,
-      moveSourceDateString: moveSourceDateString
+      moveSourceDateString: moveSourceDateString,
+      calendarMoods: calendarMoods
     )
     .overlay(
       LongPressScrubRecognizer(

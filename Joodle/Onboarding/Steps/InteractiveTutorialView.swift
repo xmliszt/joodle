@@ -487,7 +487,7 @@ struct InteractiveTutorialView: View {
                     ScrollViewReader { proxy in
                         ScrollView(showsIndicators: false) {
                             VStack(spacing: 0) {
-                                Spacer().frame(height: 100)
+                                Spacer().frame(height: 100 + layoutSpec.gridTopPadding)
 
                                 // Use shared JoodleGridInteractionView for gesture handling
                                 JoodleGridInteractionView(

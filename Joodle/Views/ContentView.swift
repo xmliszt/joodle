@@ -21,6 +21,7 @@ struct ContentView: View {
   @State private var review = CalendarReview(manager: .shared)
 
   @Query private var entries: [DayEntry]
+  @Query private var moods: [DayMood]
   @Query(SubscriptionManager.drawnDays) private var drawnDays: [DayEntry]
   @StateObject private var subscriptionManager = SubscriptionManager.shared
 
@@ -177,12 +178,12 @@ struct ContentView: View {
 
   /// The scrollable year grid. Extracted from `body` to keep the main view
   /// expression within the Swift type-checker's complexity budget.
-  private func yearGridScrollView(geometry: GeometryProxy) -> some View {
+  private func yearGridScrollView(geometry: GeometryProxy, calendarMoods: CalendarMoods) -> some View {
     ScrollViewReader { scrollProxy in
       ScrollView(showsIndicators: false) {
         // Add spacer at top to account for header overlay
         Spacer()
-          .frame(height: headerHeight)
+          .frame(height: headerHeight + layoutSpec.gridTopPadding)
           .id("topSpacer")
 
         JoodleGridInteractionView(
@@ -196,7 +197,8 @@ struct ContentView: View {
           allowsHitTesting: true,
           overlayContent: nil,
           isInMoveMode: isMovingDrawing,
-          moveSourceDateString: isMovingDrawing ? moveSourceDateString : nil
+          moveSourceDateString: isMovingDrawing ? moveSourceDateString : nil,
+          calendarMoods: calendarMoods
         )
       }
       .initialGridPosition(for: dataProvider.selectedYear, review: review)
@@ -403,7 +405,9 @@ struct ContentView: View {
   }
 
   private var calendarContent: some View {
-    ZStack {
+    // Built once here, because every scrub step renders this view again.
+    let calendarMoods = CalendarMoods(allMoodsByDate: DayMood.moodsByDate(moods), isMovingDrawing: isMovingDrawing)
+    return ZStack {
       GeometryReader { geometry in
         ZStack(alignment: .top) {
           ResizableSplitView(
@@ -425,50 +429,59 @@ struct ContentView: View {
                   }
 
                   // Full-screen scrollable year grid with time-passing backdrop
-                  yearGridScrollView(geometry: gridGeometry)
+                  yearGridScrollView(geometry: gridGeometry, calendarMoods: calendarMoods)
                     .clipped()
                     .padding(.top, splitPanelTopInset)
                 }
               }
             },
             bottom: {
-              EntryEditingView(
-                date: dataProvider.selectedDateItem?.date,
-                entry: selectedEntry,
-                onOpenDrawingCanvas: { index in
-                  Haptic.play()
-                  editingDoodleIndex = index
-                  // Track if entry already has doodle before opening canvas
-                  entryHadDoodleOnCanvasOpen = selectedEntry?.drawingData != nil
-                  showDrawingCanvas = true
-                },
-                onFocusChange: { isFocused in
-                  guard isFocused, let selectedDateItem = dataProvider.selectedDateItem, let scrollProxy else { return }
+              MoodViewReader(calendarMoods: calendarMoods, delayFrames: 4) { moodsByDate in
+                EntryEditingView(
+                  date: dataProvider.selectedDateItem?.date,
+                  entry: selectedEntry,
+                  onOpenDrawingCanvas: { index in
+                    Haptic.play()
+                    editingDoodleIndex = index
+                    // Track if entry already has doodle before opening canvas
+                    entryHadDoodleOnCanvasOpen = selectedEntry?.drawingData != nil
+                    showDrawingCanvas = true
+                  },
+                  onFocusChange: { isFocused in
+                    guard isFocused, let selectedDateItem = dataProvider.selectedDateItem, let scrollProxy else { return }
 
-                  DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-                    scrollToRelevantDate(
-                      itemId: selectedDateItem.id, scrollProxy: scrollProxy, anchor: .center)
-                  }
-                },
-                onEntryModalChange: { entryModalPresented = $0 },
-                onNoteEditRequested: { initialText, onSave in
-                  noteEditingInitialText = initialText
-                  noteEditingSaveHandler = onSave
-                  isNoteEditing = true
-                },
-                onNoteEditDismissed: {
-                  noteEditingSaveHandler = nil
-                  isNoteEditing = false
-                },
-                onMoveDrawingRequested: { index in
-                  enterMoveDrawingMode(doodleIndex: index)
-                },
-                onDisplayedDoodleChange: { displayedDoodleIndex = $0 },
-                showsSensorBarControls: showsSensorBarControls
-              )
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                      scrollToRelevantDate(
+                        itemId: selectedDateItem.id, scrollProxy: scrollProxy, anchor: .center)
+                    }
+                  },
+                  onEntryModalChange: { entryModalPresented = $0 },
+                  onNoteEditRequested: { initialText, onSave in
+                    noteEditingInitialText = initialText
+                    noteEditingSaveHandler = onSave
+                    isNoteEditing = true
+                  },
+                  onNoteEditDismissed: {
+                    noteEditingSaveHandler = nil
+                    isNoteEditing = false
+                  },
+                  onMoveDrawingRequested: { index in
+                    enterMoveDrawingMode(doodleIndex: index)
+                  },
+                  onDisplayedDoodleChange: { displayedDoodleIndex = $0 },
+                  moodStyle: MoodDayStyle(day: dataProvider.selectedDateItem?.date, moodsByDate: moodsByDate),
+                  showsSensorBarControls: showsSensorBarControls
+                )
+              }
               .padding(.top, splitPanelTopInset)
               .background(Color.backgroundColor)
-            }, hasBottomView: dataProvider.selectedDateItem != nil,
+            },
+            hasBottomView: dataProvider.selectedDateItem != nil,
+            seam: {
+              MoodViewReader(calendarMoods: calendarMoods, delayFrames: 3) {
+                CalendarMoods.seamColor(for: dataProvider.selectedDateItem?.date, moodsByDate: $0)
+              }
+            },
             onBottomDismissed: {
               // Delay clearing selection so the scroll-to-center animation can play out
               // before the re-render caused by selection change interrupts it
@@ -493,22 +506,25 @@ struct ContentView: View {
             edges: layoutSpec.controlsInSensorBar || layoutSpec.splitAxis == .horizontal ? [.top, .bottom] : .bottom)
 
           // Floating header with blur backdrop
-          HeaderView(
-            highlightedEntry: currentHighlightedEntry,
-            geometry: geometry,
-            highlightedItem: currentHighlightedItem,
-            selectedYear: Binding(
-              get: { dataProvider.selectedYear },
-              set: { dataProvider.selectedYear = $0 }
-            ),
-            onSettingsAction: {
-              UIApplication.shared.hideKeyboard()
-              navigateToSettings = true
-            },
-            onShareAction: openShareSheet,
-            isInMoveMode: isMovingDrawing,
-            showsButtons: !layoutSpec.controlsInSensorBar
-          )
+          MoodViewReader(calendarMoods: calendarMoods, delayFrames: 3) { moodsByDate in
+            HeaderView(
+              highlightedEntry: currentHighlightedEntry,
+              geometry: geometry,
+              highlightedItem: currentHighlightedItem,
+              selectedYear: Binding(
+                get: { dataProvider.selectedYear },
+                set: { dataProvider.selectedYear = $0 }
+              ),
+              onSettingsAction: {
+                UIApplication.shared.hideKeyboard()
+                navigateToSettings = true
+              },
+              onShareAction: openShareSheet,
+              isInMoveMode: isMovingDrawing,
+              showsButtons: !layoutSpec.controlsInSensorBar,
+              moodStyle: MoodDayStyle(day: currentHighlightedItem?.date, moodsByDate: moodsByDate)
+            )
+          }
           // On a side-by-side split the header belongs to the grid column, and
           // follows the column's rounded trailing corner so the panel reads
           // the same at the top as at the bottom.
@@ -1339,7 +1355,14 @@ struct ContentView: View {
   @ToolbarContentBuilder
   private var sensorBarToolbarItems: some ToolbarContent {
     if showsSensorBarControls {
-      ToolbarItemGroup(placement: .topBarTrailing) {
+      ToolbarItem(placement: .topBarTrailing) {
+        MoodViewButton(inSensorBar: true)
+          .tint(.primary)
+      }
+      if #available(iOS 26.0, *) {
+        ToolbarSpacer(.fixed, placement: .topBarTrailing)
+      }
+      ToolbarItem(placement: .topBarTrailing) {
         Button {
           UIApplication.shared.hideKeyboard()
           navigateToSettings = true
