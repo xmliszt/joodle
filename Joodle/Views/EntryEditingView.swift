@@ -321,13 +321,15 @@ struct EntryEditingView: View {
           Text("Add to Joodle Stickers")
         } icon: {
           let icon = StickerIcon().frame(width: 20, height: 20)
-          if controlsInBar {
-            // The Duo's sensor bar shows only pictures; any other icon falls back to the title.
-            Image(uiImage: {
-              let renderer = ImageRenderer(content: icon)
-              renderer.scale = 3
-              return (renderer.uiImage ?? UIImage()).withRenderingMode(.alwaysTemplate)
-            }())
+          // The Duo's sensor bar shows only pictures; any other icon falls back to the title.
+          let picture: UIImage? = {
+            guard controlsInBar else { return nil }
+            let renderer = ImageRenderer(content: icon)
+            renderer.scale = UITraitCollection.current.displayScale
+            return renderer.uiImage?.withRenderingMode(.alwaysTemplate)
+          }()
+          if let picture {
+            Image(uiImage: picture)
           } else {
             icon
           }
