@@ -87,7 +87,7 @@ struct MoodViewReaderTests {
       try await Task.sleep(for: .milliseconds(600))
       let step = CalendarGridHelper.dotSize + 46
       let center = CalendarGridHelper.dotSize / 2
-      let edge = 42 + 3 * step + center - CalendarGridHelper.drawingSize / 2 + 0.5
+      let edge = 42 + 3 * step + center - CalendarGridHelper.outlineSide(spacing: 46) / 2 + 0.5
       return try grid.image().pixel(atX: Int(edge), y: Int(step + center))[0] < 128
     }
     defer { preferences.showsMoodView = showedMoodView }
