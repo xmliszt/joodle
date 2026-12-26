@@ -142,13 +142,9 @@ struct LayoutSpecTests {
     }
   }
 
-  @Test func theZoomRulerFollowsTheHandExceptBesideTheSensorBar() {
-    for fixture in LayoutFixture.all {
-      let spec = LayoutSpec.resolve(fixture.context)
-      let besideBar = [LayoutFixture.duoCover, .duoInnerLandscape, .duoBook].contains(fixture)
-      #expect(spec.zoomRulerEdge(for: .right) == (besideBar ? .leading : .trailing), "\(fixture.name)")
-      #expect(spec.zoomRulerEdge(for: .left) == .leading, "\(fixture.name)")
-    }
+  @Test func theZoomRulersEndAtTheSensorBar() {
+    #expect(LayoutSpec.resolve(LayoutFixture.duoCover.context).edgeControlUnsafeEdges == .vertical)
+    #expect(LayoutSpec.resolve(LayoutFixture.iPhone17.context).edgeControlUnsafeEdges == .all)
   }
 
   @Test func theZoomRulerStartsBelowTheCanvasOnTheDuoCover() {
@@ -174,7 +170,7 @@ struct LayoutSpecTests {
       // The Duo cover alone moves its controls into the sensor bar, and its first row and zoom ruler down.
       var expected = LayoutSpec()
       if fixture == .duoCover {
-        expected.controlsInSensorBar = true
+        expected.sensorBarEdge = .trailing
         expected.gridTopPadding = 62
         expected.edgeControlBottomInset = 8
       }

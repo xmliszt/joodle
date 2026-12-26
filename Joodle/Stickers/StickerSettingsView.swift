@@ -199,6 +199,7 @@ struct StickerSettingsView: View {
         .accessibilityHidden(true)
         .ignoresSafeArea()
     }
+    .blackSensorBar()
     .disabled(sharing.request != nil)
     .overlay {
       if sharing.request != nil {

@@ -68,9 +68,15 @@ struct LayoutSpec: Equatable {
     return context.safeRegionCornerRadii.inset(by: splitPanelCornerCompensation)
   }
 
+  /// Side of the Duo's sensor bar, nil on a screen without one.
+  var sensorBarEdge: HorizontalEdge?
+
   /// `true` if icon buttons are toolbar items in the navigation bar; `false`
   /// when they stay in the content.
-  var controlsInSensorBar = false
+  var controlsInSensorBar: Bool { sensorBarEdge != nil }
+
+  /// Edges the zoom rulers run past the safe area on. They end at the sensor bar.
+  var edgeControlUnsafeEdges: Edge.Set { controlsInSensorBar ? .vertical : .all }
 
   /// Where the floating canvas container opens.
   enum CanvasPlacement: Equatable {
@@ -150,12 +156,6 @@ struct LayoutSpec: Equatable {
   /// Bottom inset of the move-doodle instruction bar.
   var moveBarBottomInset: CGFloat = 40
 
-  /// Return the screen edge the zoom ruler sits on: the preferred hand's, or
-  /// the leading one where the sensor bar's buttons would cover it.
-  func zoomRulerEdge(for handedness: SliderHandedness) -> HorizontalEdge {
-    if controlsInSensorBar { return .leading }
-    return handedness == .right ? .trailing : .leading
-  }
   /// Floor for the corner-docked button's inset from both edges. Well above
   /// any display radius, because touches that start near the home indicator
   /// are held back by the system and feel laggy.
@@ -173,11 +173,18 @@ struct LayoutSpec: Equatable {
     .spring(response: transitionResponse, dampingFraction: transitionDampingFraction)
   }
 
+  /// Return the width of the sensor bar on a side with this safe-area `inset`,
+  /// or 0 when the side has none. Only the Duo's sensor bar gives an inset this wide.
+  static func sensorBarWidth(inset: CGFloat) -> CGFloat { inset >= 60 ? inset : 0 }
+
   static func resolve(_ context: LayoutContext) -> LayoutSpec {
     var spec = LayoutSpec()
-    // Only the Duo's sensor bar gives a trailing inset this wide; the system
-    // lays a navigation bar's items out down that bar.
-    spec.controlsInSensorBar = context.safeArea.trailing >= 60
+    // The system lays a navigation bar's items out down the sensor bar.
+    if sensorBarWidth(inset: context.safeArea.trailing) > 0 {
+      spec.sensorBarEdge = .trailing
+    } else if sensorBarWidth(inset: context.safeArea.leading) > 0 {
+      spec.sensorBarEdge = .leading
+    }
     // Controls that do not fit in the sensor bar move to a row above the header, which pushes it down.
     if spec.controlsInSensorBar { spec.gridTopPadding = 62 }
     switch context.layoutClass {

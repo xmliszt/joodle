@@ -317,7 +317,7 @@ struct ContentView: View {
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
       .padding(.bottom, layoutSpec.edgeControlBottomInset)
-      .ignoresSafeArea()
+      .ignoresSafeArea(edges: layoutSpec.edgeControlUnsafeEdges)
       .opacity(isShowing && tempZoomReveal > 0.001 ? 1 : 0)
       // The emerged ruler owns its own zoom drag only once committed; until
       // then the grab strip below is what tracks the pull, so the reveal
@@ -374,7 +374,7 @@ struct ContentView: View {
       .frame(maxWidth: .infinity, maxHeight: .infinity,
              alignment: tempEdge == .leading ? .bottomLeading : .bottomTrailing)
       .padding(.bottom, layoutSpec.edgeControlBottomInset)
-      .ignoresSafeArea()
+      .ignoresSafeArea(edges: layoutSpec.edgeControlUnsafeEdges)
       .allowsHitTesting(isShowing && !tempZoomCommitted)
 
       // Anchor for the pull tip. It mirrors where the ruler emerges — flush
@@ -397,7 +397,7 @@ struct ContentView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity,
                alignment: tempEdge == .leading ? .bottomLeading : .bottomTrailing)
         .padding(.bottom, layoutSpec.edgeControlBottomInset)
-        .ignoresSafeArea()
+        .ignoresSafeArea(edges: layoutSpec.edgeControlUnsafeEdges)
         .allowsHitTesting(false)
     }
     // In-the-moment only: clear the temporary control whenever the active zoom
@@ -722,13 +722,14 @@ struct ContentView: View {
       .allowsHitTesting(false)
       .frame(width: 0, height: 0)
 
-      // Camera zoom slider — hugs the edge `zoomRulerEdge` gives,
+      // Camera zoom slider — hugs the content's edge (side per handedness),
       // anchored 100pt above the bottom so it sits below the floating canvas and
       // above the shutter. It slides in/out from the edge, and stays hidden
       // while the iPhone 16 Camera Control system overlay is up so the two
       // don't compete.
       let zoomCaps = cameraContext.zoomCapabilities
-      let zoomSliderEdge = layoutSpec.zoomRulerEdge(for: userPreferences.cameraZoomSliderHandedness)
+      let zoomSliderEdge: HorizontalEdge =
+        userPreferences.cameraZoomSliderHandedness == .right ? .trailing : .leading
       let showZoomSlider = cameraContext.mode == .live
         && !cameraContext.systemControlsActive
         && zoomCaps.minDisplayZoom < zoomCaps.maxDisplayZoom
@@ -766,7 +767,7 @@ struct ContentView: View {
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
       .padding(.bottom, layoutSpec.edgeControlBottomInset)
-      .ignoresSafeArea()
+      .ignoresSafeArea(edges: layoutSpec.edgeControlUnsafeEdges)
       .opacity(showZoomSlider ? 1 : 0)
       .allowsHitTesting(showZoomSlider)
       // The panel grows out of the edge rather than sliding in from off-screen,
@@ -788,10 +789,9 @@ struct ContentView: View {
         && showDrawingCanvas
         && !hideDynamicIslandView
         && cameraContext.mode != .live
-      // Beside a sensor bar the opposite edge lies under the bar's buttons.
-      let tempZoomContext: TempZoomContext = layoutSpec.controlsInSensorBar
-        ? .inactive
-        : showZoomSlider ? .liveCamera : (showPhotoZoom ? .referencePhoto : .inactive)
+      let tempZoomContext: TempZoomContext = showZoomSlider
+        ? .liveCamera
+        : (showPhotoZoom ? .referencePhoto : .inactive)
       temporaryZoomSliderOverlay(
         context: tempZoomContext,
         defaultEdge: zoomSliderEdge,
@@ -824,7 +824,7 @@ struct ContentView: View {
         && !hideDynamicIslandView
         && cameraContext.mode != .live
 
-      // Photo-zoom slider — reuses the camera zoom ruler at the same edge,
+      // Photo-zoom slider — reuses the camera zoom ruler at the handedness edge,
       // driving the reference-photo scale instead of the live optical zoom.
       HStack(spacing: 0) {
         if zoomSliderEdge == .leading {
@@ -858,7 +858,7 @@ struct ContentView: View {
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
       .padding(.bottom, layoutSpec.edgeControlBottomInset)
-      .ignoresSafeArea()
+      .ignoresSafeArea(edges: layoutSpec.edgeControlUnsafeEdges)
       .opacity(showPhotoAdjust ? 1 : 0)
       .allowsHitTesting(showPhotoAdjust)
       // Same emergence as the live-camera ruler above.
@@ -965,6 +965,7 @@ struct ContentView: View {
       }
     }
     .coordinateSpace(name: LayoutSceneSpace.name)
+    .blackSensorBar()
     // A fresh reference photo returns the auto-trace button to the handedness
     // side — a prior across-the-screen relocation lasts only that session.
     .onChange(of: cameraContext.backdropImage) { _, _ in
