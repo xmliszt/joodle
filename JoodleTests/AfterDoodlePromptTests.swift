@@ -4,6 +4,7 @@
 //
 
 import Foundation
+import SwiftData
 import Testing
 
 @testable import Joodle
@@ -47,6 +48,20 @@ struct AfterDoodlePromptTests {
     let prompt = try #require(makePrompt(day: tomorrow))
     #expect(!prompt.asksMood)
     #expect(prompt.asksNote)
+  }
+
+  // MARK: - Save
+
+  @Test(arguments: [true, false])
+  func theNoteIsSavedOnlyIfTheMoodIs(moodIsRefused: Bool) throws {
+    let config = ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none)
+    let context = ModelContext(try ModelContainer(for: DayEntry.self, DayMood.self, configurations: config))
+    let prompt = try #require(makePrompt())
+    // A clock that is still on the day before makes the prompt's day a future one.
+    let now = today.displayDate.addingTimeInterval(moodIsRefused ? -24 * 3600 : 0)
+    #expect(prompt.save(mood: .good, note: "Sunny", entry: nil, in: context, now: now) == !moodIsRefused)
+    #expect(try DayMood.current(on: today, in: context)?.mood == (moodIsRefused ? nil : .good))
+    #expect(try DayEntry.records(on: today, in: context).map(\.body) == (moodIsRefused ? [] : ["Sunny"]))
   }
 
   // MARK: - Setting

@@ -4,6 +4,7 @@
 //
 
 import Foundation
+import SwiftData
 
 /// What the popup after a day's first doodle asks for.
 struct AfterDoodlePrompt: Equatable {
@@ -28,5 +29,14 @@ struct AfterDoodlePrompt: Equatable {
     asksMood = settings.asksMood && !hasMood && day <= today
     asksNote = settings.asksNote && !hasNote
     guard isFirstDoodle && (asksMood || asksNote) else { return nil }
+  }
+
+  /// Save the popup's answers to the day.
+  /// - Returns: `false` if the mood could not be saved. The note is then not saved
+  ///   either, so that the popup can stay open with both.
+  func save(mood: Mood?, note: String, entry: DayEntry?, in context: ModelContext, now: Date = Date()) -> Bool {
+    if let mood, !DayMood.savePicked(mood, on: day, in: context, now: now) { return false }
+    _ = try? DayEntry.NoteDraft(date: day.displayDate, entry: entry, initialText: "").save(note, in: context)
+    return true
   }
 }
