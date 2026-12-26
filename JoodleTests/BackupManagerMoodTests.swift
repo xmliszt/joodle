@@ -1,0 +1,120 @@
+//
+//  BackupManagerMoodTests.swift
+//  JoodleTests
+//
+
+import Foundation
+import SwiftData
+import Testing
+
+@testable import Joodle
+
+struct BackupManagerMoodTests {
+  /// A backup row as a version without moods reads it. `body` and `createdAt`
+  /// are the fields it cannot do without.
+  private struct RowWithoutMood: Decodable {
+    let body: String
+    let createdAt: Date
+    let dateString: String?
+    let drawingData: Data?
+  }
+
+  private let day = CalendarDate(year: 2026, month: 3, day: 14)
+  private let otherDay = CalendarDate(year: 2026, month: 3, day: 15)
+
+  private func makeContext() throws -> ModelContext {
+    let config = ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none)
+    return ModelContext(try ModelContainer(for: DayEntry.self, DayMood.self, configurations: config))
+  }
+
+  private func makeMood(_ moodRawValue: String, on date: CalendarDate, updatedAtSeconds: TimeInterval) -> DayMood {
+    DayMood(
+      calendarDate: date, moodRawValue: moodRawValue, updatedAt: Date(timeIntervalSince1970: updatedAtSeconds))
+  }
+
+  @discardableResult
+  private func restore(_ data: Data, into context: ModelContext) throws -> Int {
+    let url = FileManager.default.temporaryDirectory
+      .appendingPathComponent("joodle-mood-backup-test-\(UUID().uuidString).json")
+    try data.write(to: url, options: .atomic)
+    defer { try? FileManager.default.removeItem(at: url) }
+    try context.save()
+    return try BackupManager.shared.restoreBackup(from: url, into: context.container)
+  }
+
+  /// Return the moods as "date mood seconds", read through a new context.
+  private func storedMoods(in container: ModelContainer) throws -> [String] {
+    try ModelContext(container).fetch(FetchDescriptor<DayMood>())
+      .map { "\($0.dateString) \($0.moodRawValue) \(Int($0.updatedAt.timeIntervalSince1970))" }
+      .sorted()
+  }
+
+  @Test func moodsSurviveARoundTripAndAddNoEmptyEntries() throws {
+    let data = try BackupManager.shared.serializeEntries(
+      [DayEntry(body: "note", calendarDate: day)],
+      moods: [
+        makeMood("low", on: day, updatedAtSeconds: 50),
+        makeMood("great", on: day, updatedAtSeconds: 100),
+        makeMood("ecstatic", on: otherDay, updatedAtSeconds: 200),
+      ])
+    let context = try makeContext()
+    #expect(try restore(data, into: context) == 1)
+    #expect(try storedMoods(in: context.container) == ["2026-03-14 great 100", "2026-03-15 ecstatic 200"])
+    #expect(try ModelContext(context.container).fetch(FetchDescriptor<DayEntry>()).map(\.dateString) == ["2026-03-14"])
+  }
+
+  @Test func aVersionWithoutMoodsReadsEveryRow() throws {
+    let data = try BackupManager.shared.serializeEntries(
+      [DayEntry(body: "note", calendarDate: day, drawingData: Data("ink".utf8))],
+      moods: [
+        makeMood("good", on: day, updatedAtSeconds: 100), makeMood("low", on: otherDay, updatedAtSeconds: 100),
+      ])
+    let rows = try JSONDecoder().decode([RowWithoutMood].self, from: data)
+    #expect(rows.map(\.dateString) == ["2026-03-14", "2026-03-15"])
+    #expect(rows.map(\.body) == ["note", ""])
+    #expect(rows.map(\.drawingData) == [Data("ink".utf8), nil])
+  }
+
+  @Test func anEntryWithoutADateStringSharesTheRowWithItsMood() throws {
+    let entry = DayEntry(body: "note", calendarDate: day)
+    entry.dateString = ""
+    entry.createdAt = day.displayDate
+    let data = try BackupManager.shared.serializeEntries(
+      [entry], moods: [makeMood("good", on: day, updatedAtSeconds: 100)])
+    #expect(try JSONDecoder().decode([DayEntryDTO].self, from: data).map(\.mood) == ["good"])
+  }
+
+  @Test func aBackupWithoutMoodsKeepsTheCurrentOnes() throws {
+    let context = try makeContext()
+    context.insert(makeMood("good", on: day, updatedAtSeconds: 100))
+    let data = try BackupManager.shared.serializeEntries([DayEntry(body: "note", calendarDate: day)], moods: [])
+    try restore(data, into: context)
+    #expect(try storedMoods(in: context.container) == ["2026-03-14 good 100"])
+  }
+
+  @Test(arguments: [
+    (current: (mood: "good", seconds: 200.0), backedUp: (mood: "low", seconds: 100.0), kept: "2026-03-14 good 200"),
+    (current: (mood: "good", seconds: 100.0), backedUp: (mood: "low", seconds: 200.0), kept: "2026-03-14 low 200"),
+    // At the same time the larger raw value wins.
+    (current: (mood: "good", seconds: 100.0), backedUp: (mood: "low", seconds: 100.0), kept: "2026-03-14 low 100"),
+  ])
+  func restoreKeepsTheNewerMoodInOneRecord(
+    current: (mood: String, seconds: Double), backedUp: (mood: String, seconds: Double), kept: String
+  ) throws {
+    let context = try makeContext()
+    context.insert(makeMood(current.mood, on: day, updatedAtSeconds: current.seconds))
+    let data = try BackupManager.shared.serializeEntries(
+      [], moods: [makeMood(backedUp.mood, on: day, updatedAtSeconds: backedUp.seconds)])
+    try restore(data, into: context)
+    #expect(try storedMoods(in: context.container) == [kept])
+  }
+
+  @Test func twoRowsForOneDateRestoreOneMood() throws {
+    let data = try BackupManager.shared.serializeEntries(
+      [DayEntry(body: "a", calendarDate: day), DayEntry(body: "b", calendarDate: day)],
+      moods: [makeMood("good", on: day, updatedAtSeconds: 100)])
+    let context = try makeContext()
+    try restore(data, into: context)
+    #expect(try storedMoods(in: context.container) == ["2026-03-14 good 100"])
+  }
+}

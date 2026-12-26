@@ -21,7 +21,7 @@ struct BackupManagerDoodleTests {
   private func bytes(_ s: String) -> Data { Data(s.utf8) }
 
   private func makeInMemoryContainer() throws -> ModelContainer {
-    let schema = Schema([DayEntry.self])
+    let schema = Schema([DayEntry.self, DayMood.self])
     let config = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)
     return try ModelContainer(for: schema, configurations: [config])
   }
@@ -30,7 +30,7 @@ struct BackupManagerDoodleTests {
   /// a fresh in-memory container — the full export/restore path a user hits when
   /// saving to and reloading from iCloud Drive.
   private func roundTrip(_ entries: [DayEntry]) throws -> [DayEntry] {
-    let data = try BackupManager.shared.serializeEntries(entries)
+    let data = try BackupManager.shared.serializeEntries(entries, moods: [])
     let url = FileManager.default.temporaryDirectory
       .appendingPathComponent("joodle-backup-test-\(UUID().uuidString).json")
     try data.write(to: url, options: .atomic)
