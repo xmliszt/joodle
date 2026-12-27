@@ -49,6 +49,7 @@ struct DeveloperOptionsView: View {
         dangerZoneSection
       }
     }
+    .sensorBarListMargin()
     .navigationTitle(Text(verbatim: "Developer"))
     .navigationBarTitleDisplayMode(.inline)
     .sheet(isPresented: $showAppStats) {

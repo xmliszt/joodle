@@ -10,6 +10,9 @@ import SwiftUI
 // MARK: - Tutorial Tooltip View
 
 struct TutorialTooltipView: View {
+    /// Room for a hint of three lines, kept even where the bubble then covers part of its target.
+    private static let minimumHeight: CGFloat = 96
+
     let tooltip: TutorialTooltip
     let highlightFrame: CGRect?
     let bounds: CGRect
@@ -73,7 +76,7 @@ struct TutorialTooltipView: View {
 
         let useAbove = (position == .above && above >= height)
             || ((position != .below || below < height) && above > below)
-        let available = max(44, useAbove ? above : below)
+        let available = max(minimumHeight, useAbove ? above : below)
         let fittedHeight = min(height, available)
         let top = useAbove ? gap.minY - fittedHeight : gap.maxY
         return CGRect(x: x, y: min(max(top, area.minY), area.maxY - fittedHeight),

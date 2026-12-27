@@ -68,9 +68,15 @@ struct LayoutSpec: Equatable {
     return context.safeRegionCornerRadii.inset(by: splitPanelCornerCompensation)
   }
 
+  /// Side of the Duo's sensor bar, nil on a screen without one.
+  var sensorBarEdge: HorizontalEdge?
+
   /// `true` if icon buttons are toolbar items in the navigation bar; `false`
   /// when they stay in the content.
-  var controlsInSensorBar = false
+  var controlsInSensorBar: Bool { sensorBarEdge != nil }
+
+  /// Edges the zoom rulers run past the safe area on. They end at the sensor bar.
+  var edgeControlUnsafeEdges: Edge.Set { controlsInSensorBar ? .vertical : .all }
 
   /// Where the floating canvas container opens.
   enum CanvasPlacement: Equatable {
@@ -149,6 +155,7 @@ struct LayoutSpec: Equatable {
   var shutterBottomInset: CGFloat = 32
   /// Bottom inset of the move-doodle instruction bar.
   var moveBarBottomInset: CGFloat = 40
+
   /// Floor for the corner-docked button's inset from both edges. Well above
   /// any display radius, because touches that start near the home indicator
   /// are held back by the system and feel laggy.
@@ -166,17 +173,38 @@ struct LayoutSpec: Equatable {
     .spring(response: transitionResponse, dampingFraction: transitionDampingFraction)
   }
 
+  /// Return the part of a side's safe-area `inset` that is the sensor bar: all
+  /// of it or 0. Only the Duo's sensor bar gives an inset this wide.
+  static func sensorBarInset(_ inset: CGFloat) -> CGFloat { inset >= 60 ? inset : 0 }
+
+  /// Return the part of a navigation stack's `bounds` under the sensor bar,
+  /// empty where there is none. On the left in Split View the stack's own safe
+  /// area leaves the bar out.
+  static func sensorBarFrame(
+    in bounds: CGRect, safeArea: UIEdgeInsets, verticalBarEdge: HorizontalEdge?
+  ) -> CGRect {
+    let left = verticalBarEdge == .leading
+      ? ScreenHardware.Duo.sensorBarWidth : sensorBarInset(safeArea.left)
+    guard left == 0 else { return CGRect(x: 0, y: 0, width: left, height: bounds.height) }
+    let right = sensorBarInset(safeArea.right)
+    return CGRect(x: bounds.width - right, y: 0, width: right, height: bounds.height)
+  }
+
   static func resolve(_ context: LayoutContext) -> LayoutSpec {
     var spec = LayoutSpec()
-    // Only the Duo's sensor bar gives a trailing inset this wide; the system
-    // lays a navigation bar's items out down that bar.
-    spec.controlsInSensorBar = context.safeArea.trailing >= 60
+    // The system lays a navigation bar's items out down the sensor bar.
+    if sensorBarInset(context.safeArea.trailing) > 0 {
+      spec.sensorBarEdge = .trailing
+    } else if sensorBarInset(context.safeArea.leading) > 0 {
+      spec.sensorBarEdge = .leading
+    }
     // Controls that do not fit in the sensor bar move to a row above the header, which pushes it down.
     if spec.controlsInSensorBar { spec.gridTopPadding = 62 }
     switch context.layoutClass {
     case .compact, .phone:
-      // The shipped phone layout.
-      break
+      // The shipped phone layout, except that a Duo scene this narrow is too
+      // short for the zoom ruler to clear the canvas from the usual height.
+      if spec.controlsInSensorBar { spec.edgeControlBottomInset = 8 }
     case .regular:
       // Stacked like a phone, but the grid stops spreading and the canvas
       // container floats instead of spanning the scene, with a larger canvas.

@@ -30,6 +30,25 @@ struct TutorialTests {
     }
   }
 
+  @Test(arguments: LayoutFixture.all)
+  func canvasHintsShowTheirWholeMessage(on fixture: LayoutFixture) {
+    let context = fixture.context
+    let spec = LayoutSpec.resolve(context)
+    let container = spec.canvasContainer(in: context)
+    let height = spec.canvasDisplaySide(in: container) + spec.canvasContainerChromeHeight
+    let canvas = CGRect(
+      x: container.expandedCenterX - container.expandedWidth / 2,
+      y: container.expandedCenterY.map { $0 - height / 2 } ?? container.topOffset,
+      width: container.expandedWidth, height: height)
+    let bounds = CGRect(origin: .zero, size: context.size).inset(by: UIEdgeInsets(
+      top: context.safeArea.top, left: context.safeArea.leading,
+      bottom: context.safeArea.bottom, right: context.safeArea.trailing))
+    let threeLines = CGSize(width: 332, height: 96)
+    let hint = TutorialTooltipView.placement(in: bounds, target: canvas, position: .below, size: threeLines)
+    #expect(hint.height == threeLines.height)
+    #expect(bounds.contains(hint))
+  }
+
   #if targetEnvironment(simulator)
   private let context = CIContext()
 

@@ -232,6 +232,8 @@ struct ShareCardSelectorView: View {
         .animation(.springFkingSatifying, value: metrics.isSideBySide)
       }
       .background(Color.backgroundColor)
+      .blackSensorBar()
+      .darkSheetSensorBarButtons()
       .navigationTitle(navigationTitle)
       .onChange(of: scope) { _, _ in
         if let first = availableStyles.first {
@@ -249,6 +251,7 @@ struct ShareCardSelectorView: View {
           .pickerStyle(.segmented)
           .fixedSize()
           .disabled(isSharing || isExportingAnimated)
+          .environment(\.colorScheme, colorScheme)
         }
         ToolbarItem(placement: .topBarTrailing) {
           Button {
@@ -262,6 +265,7 @@ struct ShareCardSelectorView: View {
       }
       .sheet(item: $shareItem) { item in
         ShareSheet(items: item.items)
+          .sheetKeepingContentColorScheme()
       }
       .sheet(isPresented: $showPaywall) {
         StandalonePaywallView(source: "wiggly_share_card")
@@ -276,6 +280,7 @@ struct ShareCardSelectorView: View {
         }
         .presentationDetents([.height(300)])
         .presentationDragIndicator(.visible)
+        .sheetBesideSensorBar(colorScheme: colorScheme)
       }
       .sheet(isPresented: $showWeekPicker) {
         WeekPickerSheet(
@@ -287,6 +292,7 @@ struct ShareCardSelectorView: View {
         }
         .presentationDetents([.height(300)])
         .presentationDragIndicator(.visible)
+        .sheetBesideSensorBar(colorScheme: colorScheme)
       }
       .sheet(isPresented: $showMonthPicker) {
         MonthPickerSheet(
@@ -297,6 +303,7 @@ struct ShareCardSelectorView: View {
         }
         .presentationDetents([.height(300)])
         .presentationDragIndicator(.visible)
+        .sheetBesideSensorBar(colorScheme: colorScheme)
       }
       .onAppear {
         setupInitialState()

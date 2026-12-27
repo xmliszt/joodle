@@ -21,9 +21,19 @@ struct AfterDoodlePopupView: View {
   @State private var isAnimating: Bool = false
   @State private var isTextFieldFocused: Bool = false
   @State private var moodSaveFailed = false
+  @Environment(\.layoutContext) private var layoutContext
+
   /// If `true`, the screen is wide: the doodle sits beside the note instead of above it.
-  /// The film is wider, so it does that only in landscape.
-  @State private var isWide = false
+  /// Read from the scene: the wide card can hold this view wider than a screen that just folded, and
+  /// the keyboard does not shrink the scene, so typing never swaps the layout.
+  private var isWide: Bool {
+    Self.isWide(sceneSize: layoutContext.size, asksMood: prompt.asksMood)
+  }
+
+  /// Return whether the doodle fits beside the note. The film is wider, so it does that only in landscape.
+  static func isWide(sceneSize: CGSize, asksMood: Bool) -> Bool {
+    sceneSize.width >= 600 && (!asksMood || sceneSize.width > sceneSize.height)
+  }
 
   private var trimmedNote: String {
     noteText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -43,11 +53,6 @@ struct AfterDoodlePopupView: View {
       // Full-screen blurred backdrop — tap to dismiss
       Rectangle()
         .fill(.ultraThinMaterial)
-        // Measured on the full screen, which the keyboard doesn't shrink, so the
-        // layout never swaps (and drops the editor's focus) as it comes up.
-        .onGeometryChange(for: Bool.self) { proxy in
-          proxy.size.width >= 600 && (!prompt.asksMood || proxy.size.width > proxy.size.height)
-        } action: { isWide = $0 }
         .ignoresSafeArea()
         .onTapGesture {
           dismissPopup()

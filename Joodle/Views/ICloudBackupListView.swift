@@ -63,6 +63,7 @@ struct ICloudBackupListView: View {
             Text("Tap a backup to restore. Restoring will replace all current entries with the contents of that backup.")
           }
         }
+        .sensorBarListMargin()
       }
     }
     .navigationTitle("iCloud Backups")

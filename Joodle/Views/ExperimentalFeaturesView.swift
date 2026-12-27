@@ -87,6 +87,7 @@ struct ExperimentalFeaturesView: View {
         .padding(.vertical, 8)
       }
     }
+    .sensorBarListMargin()
     .navigationTitle("Experimental Features")
     .navigationBarTitleDisplayMode(.inline)
     .postHogScreenView("Experimental Features")

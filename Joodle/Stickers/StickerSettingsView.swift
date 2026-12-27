@@ -30,6 +30,7 @@ struct StickerSettingsView: View {
 
   @Environment(\.dismiss) private var dismiss
   @Environment(\.scenePhase) private var scenePhase
+  @Environment(\.colorScheme) private var colorScheme
   @State private var pack: StickerPack?
   @State private var reloadID = 0
   @State private var retryID = 0
@@ -47,6 +48,14 @@ struct StickerSettingsView: View {
   @State private var playback = StickerBookPlayback()
   @State private var shredder = StickerShredder()
   @State private var posters = StickerBookPosters()
+
+  /// If `true`, dark mode was on while the book was open on a Duo. The book asks for the light style from then on.
+  @State private var staysLight = false
+
+  /// If `true`, this is a Duo, where the clock is on the paper.
+  private var clockOnPaper: Bool {
+    LayoutSpec.resolve(layoutContext).controlsInSensorBar || layoutContext.hinge != nil
+  }
 
   private var shareIndex: Int? {
     guard let sharedID = sharing.item?.stickerID else { return nil }
@@ -72,7 +81,8 @@ struct StickerSettingsView: View {
       let safeArea = fullScreen ? proxy.safeAreaInsets : EdgeInsets()
       let wide = StickerBookLayout.spread(size: proxy.size, context: layoutContext)
       let topInset = needsRetry ? 0 : safeArea.top
-      let insets = EdgeInsets(top: wide && !fullScreen ? 24 : topInset, leading: safeArea.leading,
+      let pageTop = StickerBookLayout.pageTop(topInset: topInset, spread: wide, context: layoutContext)
+      let insets = EdgeInsets(top: pageTop, leading: safeArea.leading,
         bottom: safeArea.bottom, trailing: safeArea.trailing)
       let pages = pages(spread: wide)
       let playing = !reduceMotion && !turning && scenePhase == .active && sharing.item == nil
@@ -190,6 +200,12 @@ struct StickerSettingsView: View {
     }
     .coordinateSpace(name: "stickerBook")
     .background(StickerSurface())
+    // The paper is light in dark mode too, and the system colors the clock by the screen's style. In light
+    // mode the book asks for no style. After a light style the clock would stay black over Settings for a second.
+    .preferredColorScheme(staysLight ? .light : nil)
+    .onChange(of: clockOnPaper && colorScheme == .dark, initial: true) { _, isDark in
+      if isDark { staysLight = true }
+    }
     .overlay {
       StickerShredderOverlay(view: shredder,
         enabled: !turning && scenePhase == .active && sharing.item == nil && sharing.request == nil && pending == nil,
@@ -325,7 +341,9 @@ struct StickerSettingsView: View {
     StickerPaper(left: pages.stride == 2 && index.isMultiple(of: 2))
       .overlay {
         GeometryReader { proxy in
-          let layout = StickerPageLayout(page: CGRect(origin: .zero, size: proxy.size), insets: insets)
+          let layout = StickerPageLayout(
+            page: CGRect(origin: .zero, size: proxy.size), column: index % pages.stride, stride: pages.stride,
+            insets: insets)
           let content = layout.content
           let stickers = pack.savedStickers.dropFirst(index * StickerPages.capacity).prefix(StickerPages.capacity)
           Color.clear

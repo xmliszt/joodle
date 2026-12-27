@@ -55,17 +55,29 @@ struct StickerBookLayout: Equatable {
     (context.idiom == .pad || context.layoutClass == .wide)
       && size.width >= 700 && size.width > size.height
   }
+
+  /// Return where the stickers start, clear of the back button.
+  static func pageTop(topInset: CGFloat, spread: Bool, context: LayoutContext) -> CGFloat {
+    let clearance: CGFloat = 24
+    guard context.idiom == .phone else { return spread ? clearance : topInset }
+    // The status bar runs down the Duo's side, so nothing above keeps the page off the button.
+    return LayoutSpec.resolve(context).controlsInSensorBar ? clearance : topInset
+  }
 }
 
 struct StickerPageLayout {
   let content: CGRect
+  /// Side of a sticker, the same on both pages of a spread.
+  let side: CGFloat
 
-  init(page: CGRect, insets: EdgeInsets) {
-    content = page.inset(by: UIEdgeInsets(top: insets.top, left: insets.leading,
-                                          bottom: insets.bottom, right: insets.trailing))
+  /// Lay out `page`, number `column` of the `stride` pages side by side. Only the
+  /// book's outer edges have side `insets`; its pages meet without any.
+  init(page: CGRect, column: Int, stride: Int, insets: EdgeInsets) {
+    content = page.inset(by: UIEdgeInsets(
+      top: insets.top, left: column == 0 ? insets.leading : 0,
+      bottom: insets.bottom, right: column == stride - 1 ? insets.trailing : 0))
+    side = min((page.width - insets.leading - insets.trailing) * 0.435, content.height * 0.30)
   }
-
-  var side: CGFloat { min(content.width * 0.435, content.height * 0.30) }
 
   func center(slot: Int) -> CGPoint {
     let column = slot.isMultiple(of: 2) ? 0.27 : 0.73
@@ -77,7 +89,7 @@ struct StickerPageLayout {
     let column = index / StickerPages.capacity - pages.first
     let width = book.width / CGFloat(pages.stride)
     let page = CGRect(x: book.minX + CGFloat(column) * width, y: book.minY, width: width, height: book.height)
-    let layout = StickerPageLayout(page: page, insets: insets)
+    let layout = StickerPageLayout(page: page, column: column, stride: pages.stride, insets: insets)
     let point = layout.center(slot: index % StickerPages.capacity)
     return CGRect(x: point.x - layout.side / 2, y: point.y - layout.side / 2,
                   width: layout.side, height: layout.side).intersection(layout.content)

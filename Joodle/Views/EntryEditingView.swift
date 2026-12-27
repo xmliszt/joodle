@@ -320,7 +320,19 @@ struct EntryEditingView: View {
         Label {
           Text("Add to Joodle Stickers")
         } icon: {
-          StickerIcon().frame(width: 20, height: 20)
+          let icon = StickerIcon().frame(width: 20, height: 20)
+          // The Duo's sensor bar shows only pictures; any other icon falls back to the title.
+          let picture: UIImage? = {
+            guard controlsInBar else { return nil }
+            let renderer = ImageRenderer(content: icon)
+            renderer.scale = UITraitCollection.current.displayScale
+            return renderer.uiImage?.withRenderingMode(.alwaysTemplate)
+          }()
+          if let picture {
+            Image(uiImage: picture)
+          } else {
+            icon
+          }
         }
         .applyIf(!controlsInBar) {
           $0.labelStyle(.iconOnly)
@@ -720,6 +732,7 @@ struct EntryEditingView: View {
             mockStore: mockStore
           )
           .presentationDetents([.height(280)])
+          .sheetBesideSensorBar(colorScheme: colorScheme)
           .presentationDragIndicator(.visible)
         }
       }

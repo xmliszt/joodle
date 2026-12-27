@@ -69,6 +69,7 @@ struct SubscriptionsView: View {
     .refreshable {
       await subscriptionManager.updateSubscriptionStatus()
     }
+    .scrollsBelowTitleBesideSensorBar()
     .navigationTitle("Joodle Pro")
     .navigationBarTitleDisplayMode(.inline)
     .onAppear {

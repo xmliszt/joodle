@@ -64,7 +64,8 @@ struct LayoutSpecTests {
 
   @Test func unknownIslandModelsFallBackToBaselineMetrics() {
     let snapshot = ScreenHardware.Snapshot(
-      modelName: "iPhone 99", idiom: .phone, reportedCornerRadius: 55, dynamicIslandOverride: nil)
+      modelName: "iPhone 99", idiom: .phone, reportedCornerRadius: 55, dynamicIslandOverride: nil,
+      screenSize: CGSize(width: 400, height: 870))
     let cutout = ScreenHardware.cutout(topSafeAreaInset: 59, sceneWidth: 400, snapshot: snapshot)
     #expect(cutout.dynamicIslandFrame?.origin.y == 11)
   }
@@ -134,12 +135,25 @@ struct LayoutSpecTests {
   }
 
   @Test func onlyTheDuoSensorBarTakesTheControls() {
-    // Both Duo displays carry the trailing sensor bar; nothing else does.
-    #expect(LayoutSpec.resolve(LayoutFixture.duoCover.context).controlsInSensorBar)
-    #expect(LayoutSpec.resolve(LayoutFixture.duoInnerLandscape.context).controlsInSensorBar)
+    for fixture in [LayoutFixture.duoCover, .duoInnerLandscape] {
+      #expect(LayoutSpec.resolve(fixture.context).sensorBarEdge == .trailing, "\(fixture.name)")
+    }
     for fixture in [LayoutFixture.iPhone17, .iPhoneSE, .iPadPro11, .iPadMini, .duoInnerPortrait] {
       #expect(!LayoutSpec.resolve(fixture.context).controlsInSensorBar, "\(fixture.name)")
     }
+  }
+
+  @Test func theZoomRulersEndAtTheSensorBar() {
+    #expect(LayoutSpec.resolve(LayoutFixture.duoCover.context).edgeControlUnsafeEdges == .vertical)
+    #expect(LayoutSpec.resolve(LayoutFixture.iPhone17.context).edgeControlUnsafeEdges == .all)
+  }
+
+  @Test func theZoomRulerStartsBelowTheCanvasOnTheDuoCover() {
+    let context = LayoutFixture.duoCover.context
+    let spec = LayoutSpec.resolve(context)
+    let container = spec.canvasContainer(in: context)
+    let canvasBottom = container.topOffset + container.topContentInset + spec.canvasDisplaySide(in: container)
+    #expect(context.size.height - spec.edgeControlBottomInset - CameraZoomSlider.tabHeight > canvasBottom)
   }
 
   @Test func insetRadiiNeverGoNegative() {
@@ -154,10 +168,13 @@ struct LayoutSpecTests {
   @Test func phoneAndCompactKeepTheShippedLayout() {
     for fixture in [LayoutFixture.iPhone17, .iPhone17ProMax, .iPhoneSE, .duoCover, .splitViewThird] {
       let spec = LayoutSpec.resolve(fixture.context)
-      // The Duo cover alone moves its controls into the sensor bar, and the rest above the header.
+      // The Duo cover alone moves its controls into the sensor bar, and its first row and zoom ruler down.
       var expected = LayoutSpec()
-      expected.controlsInSensorBar = fixture == .duoCover
-      expected.gridTopPadding = fixture == .duoCover ? 62 : 36
+      if fixture == .duoCover {
+        expected.sensorBarEdge = .trailing
+        expected.gridTopPadding = 62
+        expected.edgeControlBottomInset = 8
+      }
       #expect(spec == expected, "\(fixture.name)")
       #expect(spec.splitAxis == .vertical, "\(fixture.name)")
       #expect(spec.splitSnapPositions == [0.15, 0.5, 1.0], "\(fixture.name)")
@@ -165,6 +182,33 @@ struct LayoutSpecTests {
       #expect(spec.gridMaxWidth == 0, "\(fixture.name)")
       #expect(spec.canvasContainerMaxWidth == 0, "\(fixture.name)")
     }
+  }
+
+  @Test func theLeftAppInSplitViewKeepsItsControlsOnTheLeft() {
+    // Coming from the right, the window can still have the bar's inset there.
+    for trailing in [0, ScreenHardware.Duo.sensorBarWidth] {
+      var fixture = LayoutFixture.duoSplitViewLeft
+      fixture.safeArea.trailing = trailing
+      #expect(fixture.context.safeArea.leading == ScreenHardware.Duo.sensorBarWidth, "trailing \(trailing)")
+      #expect(fixture.context.safeArea.trailing == 0, "trailing \(trailing)")
+      #expect(LayoutSpec.resolve(fixture.context).sensorBarEdge == .leading, "trailing \(trailing)")
+    }
+  }
+
+  @Test func appsInSplitViewHaveNoCameraHoleCoverCornersOrFold() {
+    let context = LayoutFixture.duoSplitViewRight.context
+    #expect(context.cutout == .none)
+    #expect(context.cornerRadii == RectangleCornerRadii(uniform: 55))
+    #expect(context.hinge == nil)
+  }
+
+  @Test func theLeftAppInSplitViewHasItsBarOnTheLeft() {
+    // Coming from the right, the safe area can still have the bar of that side.
+    let bar = LayoutSpec.sensorBarFrame(
+      in: CGRect(x: 0, y: 0, width: 469, height: 669),
+      safeArea: UIEdgeInsets(top: 0, left: 0, bottom: 34, right: ScreenHardware.Duo.sensorBarWidth),
+      verticalBarEdge: .leading)
+    #expect(bar == CGRect(x: 0, y: 0, width: ScreenHardware.Duo.sensorBarWidth, height: 669))
   }
 
   @Test func regularStaysStackedButCapsTheGridAndContainer() {

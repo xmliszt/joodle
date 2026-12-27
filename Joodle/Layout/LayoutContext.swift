@@ -8,7 +8,8 @@ import SwiftUI
 /// Coarse shape class the layout tokens are keyed by. Derived from the
 /// container, never from the device model.
 enum LayoutClass: String {
-  /// Short or narrow: iPhone SE, iPhone Duo cover display, an iPad Split View third.
+  /// Short or narrow: iPhone SE, iPhone Duo cover display, an app in the Duo's
+  /// Split View, an iPad Split View third.
   case compact
   /// Every current iPhone slab. The layout the app shipped with.
   case phone
@@ -104,7 +105,7 @@ struct LayoutContext: Equatable {
   ) -> LayoutContext {
     LayoutContext(
       size: probe.size,
-      safeArea: probe.safeArea,
+      safeArea: ScreenHardware.safeAreaWithSensorBar(probe.safeArea, snapshot: hardware),
       cornerRadii: ScreenHardware.cornerRadii(
         sceneSize: probe.size, topSafeAreaInset: probe.safeArea.top, snapshot: hardware),
       cutout: ScreenHardware.cutout(
@@ -123,7 +124,8 @@ struct LayoutContext: Equatable {
       size: CGSize(width: 402, height: 874),
       safeArea: EdgeInsets(top: 59, leading: 0, bottom: 34, trailing: 0)),
     hardware: ScreenHardware.Snapshot(
-      modelName: "iPhone 17", idiom: .phone, reportedCornerRadius: 62, dynamicIslandOverride: nil),
+      modelName: "iPhone 17", idiom: .phone, reportedCornerRadius: 62, dynamicIslandOverride: nil,
+      screenSize: CGSize(width: 402, height: 874)),
     horizontalSizeClass: .compact,
     verticalSizeClass: .regular
   )

@@ -91,6 +91,7 @@ struct AutoTraceSettingsView: View {
       }
       .disabled(!userPreferences.isAutoTraceEnabled)
     }
+    .sensorBarListMargin()
     .navigationTitle("Auto Trace")
     .navigationBarTitleDisplayMode(.inline)
     .postHogScreenView("Auto Trace Settings")
