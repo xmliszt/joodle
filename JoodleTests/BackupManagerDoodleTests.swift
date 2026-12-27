@@ -104,7 +104,7 @@ struct BackupManagerDoodleTests {
     defer { try? FileManager.default.removeItem(at: url) }
 
     let container = try makeInMemoryContainer()
-    let count = try BackupManager.shared.restoreBackup(from: url, into: container)
+    let count = try BackupManager.shared.restoreBackup(from: url, into: container).entryCount
     #expect(count == 1)
 
     let context = ModelContext(container)

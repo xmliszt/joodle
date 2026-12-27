@@ -16,6 +16,10 @@
 //    a `NavigationStack` SwiftUI's `.onDisappear` does NOT fire when a child is
 //    pushed over the screen — but `viewWillDisappear` reliably does.
 //
+//  • `.hidesFeatureTips(while:)` marks a popup that no tip may cover. Tips are
+//    drawn above the whole app, so a popup inside a screen needs it. A system
+//    sheet does not.
+//
 //  `isEnabled` gates registration for targets that stay in the view tree while
 //  not actually visible (e.g. the drawing canvas tucked behind the Dynamic
 //  Island when collapsed). When disabled, the anchor unregisters so the bubble
@@ -173,7 +177,39 @@ private struct FeatureTipScopeProbe: UIViewControllerRepresentable {
     }
 }
 
+// MARK: - Popups
+
+extension EnvironmentValues {
+    /// The manager `hidesFeatureTips(while:)` holds tips back in, `nil` for the shared one.
+    @Entry var featureTipManager: FeatureTipManager? = nil
+}
+
+private struct FeatureTipHold: ViewModifier {
+    let isActive: Bool
+
+    @State private var id = UUID()
+    @Environment(\.featureTipManager) private var manager
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear { update(isActive) }
+            .onChange(of: isActive) { _, isActive in update(isActive) }
+            .onDisappear { update(false) }
+    }
+
+    private func update(_ holds: Bool) {
+        let manager = manager ?? .shared
+        if holds { manager.hold(by: id) } else { manager.release(by: id) }
+    }
+}
+
 extension View {
+    /// Hide every feature tip while this view is on screen and `isActive` is
+    /// `true`. A tip that was due shows afterwards.
+    func hidesFeatureTips(while isActive: Bool = true) -> some View {
+        modifier(FeatureTipHold(isActive: isActive))
+    }
+
     /// Mark this view as a feature-discovery tooltip target. For
     /// `.anchorVisible` tips the bubble appears while this anchor is on screen
     /// (and `isEnabled`) and the tip is unseen; for `.scoped` tips it positions

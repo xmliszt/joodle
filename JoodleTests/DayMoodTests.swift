@@ -93,13 +93,27 @@ struct DayMoodTests {
     #expect(try DayMood.current(on: day, in: context)?.mood == .awful)
   }
 
+  @Test func aFailedSaveKeepsAMoodThatHasJustArrived() throws {
+    let context = try makeContext()
+    let now = try noon(on: day)
+    #expect(throws: CocoaError.self) {
+      try DayMood.save(.good, on: day, in: context, now: now) { context in
+        try insert("low", updatedAtSeconds: now.timeIntervalSince1970 + 60, in: context)
+        throw CocoaError(.fileWriteUnknown)
+      }
+    }
+    try context.save()
+    #expect(try storedRawValues(in: context) == ["low"])
+  }
+
   // MARK: - Several records for one date
 
   @Test(arguments: [
     // The newest wins, even when it is a cleared mood.
     (loser: (mood: "great", seconds: 100.0), winner: (mood: "", seconds: 200.0)),
-    // At the same time the larger raw value wins, so a mood beats a cleared one.
-    (loser: (mood: "", seconds: 100.0), winner: (mood: "good", seconds: 100.0)),
+    // At the same time a cleared mood wins, and otherwise the larger raw value.
+    (loser: (mood: "good", seconds: 100.0), winner: (mood: "", seconds: 100.0)),
+    (loser: (mood: "good", seconds: 100.0), winner: (mood: "low", seconds: 100.0)),
   ], [false, true])
   func theSameRecordCountsInEitherOrder(
     records: (loser: (mood: String, seconds: Double), winner: (mood: String, seconds: Double)), reversed: Bool
@@ -110,17 +124,6 @@ struct DayMoodTests {
     let stored = reversed ? moods.reversed() : moods
     #expect(DayMood.newestByDate(stored)["2026-03-14"]?.moodRawValue == records.winner.mood)
     #expect(DayMood.moodsByDate(stored)["2026-03-14"] == Mood(rawValue: records.winner.mood))
-  }
-
-  @Test func cleanupDeletesOnlyReplacedRecords() throws {
-    let context = try makeContext()
-    try insert("okay", updatedAtSeconds: 50, in: context)
-    // Identical records stay, so two devices cannot each delete the other's copy.
-    try insert("good", updatedAtSeconds: 100, in: context)
-    try insert("good", updatedAtSeconds: 100, in: context)
-    try insert("low", on: CalendarDate(year: 2026, month: 3, day: 15), updatedAtSeconds: 50, in: context)
-    #expect(try DayMood.deleteReplacedRecords(in: context) == 1)
-    #expect(try storedRawValues(in: context) == ["good", "good", "low"])
   }
 
   // MARK: - Year menu

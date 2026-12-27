@@ -556,18 +556,29 @@ extension DayEntry {
 
     @discardableResult
     func save(_ text: String, in context: ModelContext) throws -> Bool {
-      guard text != initialText else { return false }
+      guard let entry = try write(text, in: context) else { return false }
+      if entry.isEmpty { context.delete(entry) }
+      try context.save()
+      return true
+    }
+
+    /// Write the text to the day without saving `context`.
+    /// - Returns: The entry that now has the text, or `nil` if there was nothing
+    ///   to write.
+    func write(_ text: String, in context: ModelContext) throws -> DayEntry? {
+      guard text != initialText else { return nil }
       let matches = try DayEntry.records(on: date, in: context)
+      let dayHasText = matches.contains { $0.body == text }
+      if initialText.isEmpty && dayHasText { return nil }
       if let entry = matches.first(where: { $0.persistentModelID == entryID }),
         entry.body == initialText {
         entry.body = text
-        if entry.isEmpty { context.delete(entry) }
-      } else {
-        guard !text.isEmpty, !matches.contains(where: { $0.body == text }) else { return false }
-        context.insert(DayEntry(body: text, calendarDate: date))
+        return entry
       }
-      try context.save()
-      return true
+      guard !text.isEmpty, !dayHasText else { return nil }
+      let added = DayEntry(body: text, calendarDate: date)
+      context.insert(added)
+      return added
     }
   }
 

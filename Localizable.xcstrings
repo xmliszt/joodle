@@ -243,6 +243,126 @@
         }
       }
     },
+    "Couldn’t Save" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible d’enregistrer"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存できませんでした"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "저장할 수 없어요"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kaydedilemedi"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法保存"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法儲存"
+          }
+        }
+      }
+    },
+    "Your answers are still here. Please try again." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vos réponses sont toujours là. Veuillez réessayer."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "入力した内容は残っています。もう一度お試しください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "입력한 내용은 그대로 있습니다. 다시 시도해 주세요."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yanıtların hâlâ burada. Lütfen tekrar dene."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你填写的内容还在。请重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你填寫的內容還在。請再試一次。"
+          }
+        }
+      }
+    },
+    "This backup has only moods. Your doodles and notes were kept, and any newer moods were added." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette sauvegarde ne contient que des humeurs. Vos dessins et vos notes ont été conservés, et les éventuelles humeurs plus récentes ont été ajoutées."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このバックアップには気分だけが含まれています。落書きとメモはそのまま残り、より新しい気分があれば追加されました。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 백업에는 기분만 있습니다. 낙서와 메모는 그대로 유지되었고, 더 최근의 기분이 있으면 추가되었습니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu yedekte yalnızca ruh halleri var. Karalamaların ve notların korundu, varsa daha yeni ruh halleri eklendi."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此备份只包含心情。你的涂鸦和笔记已保留，如有较新的心情，也已添加。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此備份只包含心情。你的塗鴉和筆記已保留，如有較新的心情，也已加入。"
+          }
+        }
+      }
+    },
     "Discard Drawing" : {
       "localizations" : {
         "fr" : {
@@ -32040,42 +32160,42 @@
         }
       }
     },
-    "Your data will remain on this device and in iCloud, but will stop syncing with other devices." : {
+    "Your data stays on this device and in iCloud. Syncing stops after you close Joodle completely and open it again." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Vos données resteront sur cet appareil et dans iCloud, mais ne seront plus synchronisées avec les autres appareils."
+            "value" : "Vos données restent sur cet appareil et dans iCloud. La synchronisation s’arrête une fois que vous avez fermé complètement Joodle et que vous l’avez rouvert."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "データはこのデバイスと iCloud に残りますが、他のデバイスとの同期は停止されます。"
+            "value" : "データはこのデバイスと iCloud に残ります。同期は、Joodle を完全に終了して再度開くと停止します。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "데이터는 이 기기와 iCloud에 남아 있지만, 다른 기기와의 동기화는 중지됩니다."
+            "value" : "데이터는 이 기기와 iCloud에 그대로 남아 있습니다. Joodle을 완전히 종료한 뒤 다시 열면 동기화가 중지됩니다."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Verilerin bu cihazda ve iCloud'da kalır ama diğer cihazlarla eşitlenmeyi durdurur."
+            "value" : "Verilerin bu cihazda ve iCloud’da kalır. Eşitleme, Joodle’ı tamamen kapatıp yeniden açtıktan sonra durur."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "你的数据将保留在此设备和  iCloud云服务中，但将停止与其他设备同步。"
+            "value" : "你的数据会保留在此设备和 iCloud 中。完全关闭 Joodle 并重新打开后，同步才会停止。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "你的資料將保留在此裝置和 iCloud 中，但將停止與其他裝置同步。"
+            "value" : "你的資料會保留在此裝置和 iCloud 中。完全關閉 Joodle 並重新開啟後，同步才會停止。"
           }
         }
       }

@@ -300,6 +300,8 @@ class OnboardingViewModel: ObservableObject {
 
             // Use CloudSyncManager to properly disable sync
             CloudSyncManager.shared.disableSync()
+            // Without iCloud the step shows no switch, so the person chose nothing.
+            if !canEnableCloudSync { UserPreferences.shared.pauseCloudSync() }
             return
         }
 

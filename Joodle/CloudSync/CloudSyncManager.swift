@@ -27,14 +27,6 @@ enum CloudSyncStatePersistence {
   private static let secondaryKey = "cloud_sync_was_enabled"
   private static let lastSyncTimestampKey = "cloud_sync_enabled_timestamp"
 
-  /// Check if iCloud previously had sync enabled (survives app reinstall)
-  /// Checks both primary and secondary keys for redundancy
-  static func wasCloudSyncPreviouslyEnabled() -> Bool {
-    // Force a sync to get the latest values from iCloud
-    cloudStore.synchronize()
-    return cloudStore.bool(forKey: primaryKey) || cloudStore.bool(forKey: secondaryKey)
-  }
-
   /// Check if there's any indication of previous sync activity
   static func hasPreviousSyncHistory() -> Bool {
     cloudStore.synchronize()
@@ -58,33 +50,6 @@ enum CloudSyncStatePersistence {
       cloudStore.set(Date().timeIntervalSince1970, forKey: lastSyncTimestampKey)
     }
     cloudStore.synchronize()
-  }
-
-  /// Check if this is a fresh install with existing iCloud data
-  /// Returns true if iCloud says sync was enabled but local preference is off
-  static func isReinstallWithCloudData() -> Bool {
-    let localSyncEnabled = UserPreferences.shared.isCloudSyncEnabled
-    let cloudSyncWasEnabled = wasCloudSyncPreviouslyEnabled()
-    let hasUbiquityToken = FileManager.default.ubiquityIdentityToken != nil
-
-    // Fresh install scenario: local says no, but iCloud says yes
-    return !localSyncEnabled && cloudSyncWasEnabled && hasUbiquityToken
-  }
-
-  /// Restore sync state from iCloud to local preferences
-  /// Call this BEFORE creating ModelContainer on fresh install
-  static func restoreSyncStateIfNeeded() -> Bool {
-    guard isReinstallWithCloudData() else { return false }
-
-    // iCloud sync is free for all users - no subscription check needed
-
-    print("CloudSyncStatePersistence: Detected reinstall with existing iCloud sync data")
-    print("CloudSyncStatePersistence: Restoring sync state from iCloud")
-
-    // Restore the local preference
-    UserPreferences.shared.isCloudSyncEnabled = true
-
-    return true
   }
 }
 
@@ -210,7 +175,7 @@ final class CloudSyncManager {
   private func handleSystemCloudDisabled() {
     // If our app preference still thinks sync is enabled, disable it
     if userPreferences.isCloudSyncEnabled {
-      userPreferences.isCloudSyncEnabled = false
+      userPreferences.pauseCloudSync()
 
       // Update UI state - restart will be needed
       hasError = true
@@ -335,6 +300,7 @@ final class CloudSyncManager {
     case .import:
       // Data came down from CloudKit
       lastObservedImport = event.endDate
+      WidgetHelper.shared.markWidgetDataOutdated()
       isObservingSyncActivity = false
       isSyncing = false
       syncProgress = String(localized: "Import complete")
@@ -432,7 +398,7 @@ final class CloudSyncManager {
   }
 
   func disableSync() {
-    userPreferences.isCloudSyncEnabled = false
+    userPreferences.turnOffCloudSync()
 
     // Persist sync state to iCloud KVS (so reinstall knows sync is disabled)
     CloudSyncStatePersistence.saveSyncEnabled(false)

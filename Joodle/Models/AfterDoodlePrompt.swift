@@ -31,12 +31,33 @@ struct AfterDoodlePrompt: Equatable {
     guard isFirstDoodle && (asksMood || asksNote) else { return nil }
   }
 
-  /// Save the popup's answers to the day.
-  /// - Returns: `false` if the mood could not be saved. The note is then not saved
-  ///   either, so that the popup can stay open with both.
-  func save(mood: Mood?, note: String, entry: DayEntry?, in context: ModelContext, now: Date = Date()) -> Bool {
-    if let mood, !DayMood.savePicked(mood, on: day, in: context, now: now) { return false }
-    _ = try? DayEntry.NoteDraft(date: day.displayDate, entry: entry, initialText: "").save(note, in: context)
-    return true
+  /// Save the popup's answers to the day, both or neither.
+  /// - Returns: `false` if they could not be saved. The popup can then stay open
+  ///   and try again.
+  func save(
+    mood: Mood?, note: String, entry: DayEntry?, in context: ModelContext, now: Date = Date(),
+    commit: (ModelContext) throws -> Void = { try $0.save() }
+  ) -> Bool {
+    var undoMood: (() -> Void)?
+    var notedEntry: DayEntry?
+    do {
+      if let mood {
+        undoMood = try DayMood.set(mood, on: day, in: context, now: now)
+        guard try DayMood.current(on: day, in: context)?.mood == mood else {
+          undoMood?()
+          return false
+        }
+      }
+      notedEntry = try DayEntry.NoteDraft(date: day.displayDate, entry: entry, initialText: "").write(note, in: context)
+      try commit(context)
+      return true
+    } catch {
+      undoMood?()
+      if let notedEntry {
+        notedEntry.body = ""
+        if notedEntry.isEmpty { context.delete(notedEntry) }
+      }
+      return false
+    }
   }
 }

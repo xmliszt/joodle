@@ -27,6 +27,8 @@
 //    • A tip flagged `nudgeable` can be put back on screen for a few seconds by
 //      `nudge(_:)` even once seen, for a user who is visibly stuck (see
 //      `registerMissedTap(nudging:)` and `MissedTapStreak`).
+//    • No tip shows while a view holds them (see `hold(by:)`). The due tip
+//      stays unseen and shows after the last release.
 //
 
 import SwiftUI
@@ -50,7 +52,7 @@ final class FeatureTipManager: ObservableObject {
 
     // MARK: - Private State
 
-    private let defaults = UserDefaults.standard
+    private let defaults: UserDefaults
     private let seenIDsKey = "featureTip_seenIDs"
 
     /// anchorID → latest global frame, only for anchors currently on screen.
@@ -69,6 +71,9 @@ final class FeatureTipManager: ObservableObject {
     /// in `suspendedTipID` and resolved when it ends. See `beginInteraction`.
     private var suspendedAnchorID: String?
     private var suspendedTipID: String?
+
+    /// Views that hide the tips now (see `.hidesFeatureTips(while:)`).
+    private var holders: Set<UUID> = []
 
     /// Full-screen height reported by the overlay, used to derive the fallback
     /// edge from a last-known frame.
@@ -112,7 +117,8 @@ final class FeatureTipManager: ObservableObject {
         nudgedTipID.flatMap { id in FeatureTipDefinitions.all.first { $0.id == id } }
     }
 
-    private init() {
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
         let stored = defaults.stringArray(forKey: seenIDsKey) ?? []
         let seen = Set(stored)
         seenIDs = seen
@@ -262,6 +268,22 @@ final class FeatureTipManager: ObservableObject {
         }
     }
 
+    // MARK: - Holding Tips Back
+
+    /// Hide every tip until `release(by:)` is called with the same id. Nothing
+    /// is marked seen.
+    func hold(by holder: UUID) {
+        holders.insert(holder)
+        recompute()
+    }
+
+    /// End the hold started by `hold(by:)`. Tips stay hidden while another
+    /// holder is left.
+    func release(by holder: UUID) {
+        holders.remove(holder)
+        recompute()
+    }
+
     // MARK: - Nudges
 
     /// How long a nudged tip stays on screen. Long enough to read and act on,
@@ -361,7 +383,7 @@ final class FeatureTipManager: ObservableObject {
 
     /// Pick the highest-priority eligible tip and publish its position.
     private func recompute() {
-        let eligible = FeatureTipDefinitions.all.filter(isEligible)
+        let eligible = holders.isEmpty ? FeatureTipDefinitions.all.filter(isEligible) : []
         // A nudge answers a question the user is asking right now, so it jumps
         // the queue rather than waiting its turn on priority.
         let candidate = eligible.first { $0.id == nudgedTipID }

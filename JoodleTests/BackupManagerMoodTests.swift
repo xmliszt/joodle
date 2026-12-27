@@ -33,7 +33,7 @@ struct BackupManagerMoodTests {
   }
 
   @discardableResult
-  private func restore(_ data: Data, into context: ModelContext) throws -> Int {
+  private func restore(_ data: Data, into context: ModelContext) throws -> BackupManager.RestoreResult {
     let url = FileManager.default.temporaryDirectory
       .appendingPathComponent("joodle-mood-backup-test-\(UUID().uuidString).json")
     try data.write(to: url, options: .atomic)
@@ -58,7 +58,7 @@ struct BackupManagerMoodTests {
         makeMood("ecstatic", on: otherDay, updatedAtSeconds: 200),
       ])
     let context = try makeContext()
-    #expect(try restore(data, into: context) == 1)
+    #expect(try restore(data, into: context) == .init(entryCount: 1, hasOnlyMoods: false))
     #expect(try storedMoods(in: context.container) == ["2026-03-14 great 100", "2026-03-15 ecstatic 200"])
     #expect(try ModelContext(context.container).fetch(FetchDescriptor<DayEntry>()).map(\.dateString) == ["2026-03-14"])
   }
@@ -92,11 +92,72 @@ struct BackupManagerMoodTests {
     #expect(try storedMoods(in: context.container) == ["2026-03-14 good 100"])
   }
 
+  @Test(arguments: [("note", ["2026-03-15"]), ("", ["2026-03-14"])])
+  func aBackupReplacesTheJournalOnlyIfItHasContent(backedUpNote: String, kept: [String]) throws {
+    let context = try makeContext()
+    context.insert(DayEntry(body: "current", calendarDate: day))
+    let data = try BackupManager.shared.serializeEntries(
+      [DayEntry(body: backedUpNote, calendarDate: otherDay)],
+      moods: [makeMood("good", on: otherDay, updatedAtSeconds: 100)])
+    #expect(try restore(data, into: context) == .init(
+      entryCount: backedUpNote.isEmpty ? 0 : 1, hasOnlyMoods: backedUpNote.isEmpty))
+    #expect(try ModelContext(context.container).fetch(FetchDescriptor<DayEntry>()).map(\.dateString) == kept)
+    #expect(try storedMoods(in: context.container) == ["2026-03-15 good 100"])
+  }
+
+  /// Return the names of the files that a version without moods offers to
+  /// restore. Such a file replaces the whole journal there.
+  private func namesOfferedWithoutMoods(in directory: URL) throws -> [String] {
+    try FileManager.default.contentsOfDirectory(atPath: directory.path)
+      .filter { $0.hasPrefix("Joodle_Data_Backup_") }
+      .sorted()
+  }
+
+  private func makeBackupsDirectory() throws -> URL {
+    let directory = FileManager.default.temporaryDirectory
+      .appendingPathComponent("BackupManagerMoodTests-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    return directory
+  }
+
+  @Test(arguments: [(nil, nil, true), ("", nil, true), ("note", nil, false), ("", "ink", false)] as [(String?, String?, Bool)])
+  func aVersionWithoutMoodsIsNotOfferedABackupWithoutContent(note: String?, drawing: String?, isHidden: Bool) throws {
+    let directory = try makeBackupsDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let entries = note.map {
+      [DayEntry(body: $0, calendarDate: day, drawingData: drawing.map { Data($0.utf8) })]
+    } ?? []
+    let backup = try BackupManager.shared.writeBackup(
+      entries, moods: [makeMood("good", on: otherDay, updatedAtSeconds: 100)], to: directory)
+    #expect(try namesOfferedWithoutMoods(in: directory).isEmpty == isHidden)
+    #expect(try BackupManager.shared.listBackups(in: directory).map(\.url.lastPathComponent) == [backup.lastPathComponent])
+  }
+
+  @Test func backupsWithoutContentRemoveOnlyOlderOnesOfTheirKind() throws {
+    let directory = try makeBackupsDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    func write(_ entries: [DayEntry], atSeconds seconds: Int) throws {
+      let now = Date(timeIntervalSince1970: TimeInterval(seconds))
+      let url = try BackupManager.shared.writeBackup(entries, moods: [], to: directory, now: now)
+      try FileManager.default.setAttributes([.modificationDate: now], ofItemAtPath: url.path)
+    }
+    try write([DayEntry(body: "note", calendarDate: day)], atSeconds: 1)
+    for seconds in 2...10 { try write([], atSeconds: seconds) }
+    #expect(try BackupManager.shared.listBackups(in: directory).map(\.url.lastPathComponent) ==
+      (4...10).reversed().map { "Joodle_Moods_Backup_\($0).json" } + ["Joodle_Data_Backup_1.json"])
+  }
+
+  @Test func anEmptyBackupHasNoMoodsToReport() throws {
+    let data = try BackupManager.shared.serializeEntries([], moods: [])
+    #expect(try restore(data, into: makeContext()) == .init(entryCount: 0, hasOnlyMoods: false))
+  }
+
   @Test(arguments: [
     (current: (mood: "good", seconds: 200.0), backedUp: (mood: "low", seconds: 100.0), kept: "2026-03-14 good 200"),
     (current: (mood: "good", seconds: 100.0), backedUp: (mood: "low", seconds: 200.0), kept: "2026-03-14 low 200"),
-    // At the same time the larger raw value wins.
+    // At the same time a cleared mood wins, and otherwise the larger raw value.
     (current: (mood: "good", seconds: 100.0), backedUp: (mood: "low", seconds: 100.0), kept: "2026-03-14 low 100"),
+    (current: (mood: "good", seconds: 100.0), backedUp: (mood: "", seconds: 100.0), kept: "2026-03-14  100"),
   ])
   func restoreKeepsTheNewerMoodInOneRecord(
     current: (mood: String, seconds: Double), backedUp: (mood: String, seconds: Double), kept: String

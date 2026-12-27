@@ -85,6 +85,7 @@ struct NoteEditingPopupView: View {
         Spacer()
       }
     }
+    .hidesFeatureTips()
     .onAppear {
       isAnimating = true
       DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {

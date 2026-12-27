@@ -52,16 +52,62 @@ struct AfterDoodlePromptTests {
 
   // MARK: - Save
 
+  private func makeContext() throws -> ModelContext {
+    let config = ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none)
+    return ModelContext(try ModelContainer(for: DayEntry.self, DayMood.self, configurations: config))
+  }
+
   @Test(arguments: [true, false])
   func theNoteIsSavedOnlyIfTheMoodIs(moodIsRefused: Bool) throws {
-    let config = ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none)
-    let context = ModelContext(try ModelContainer(for: DayEntry.self, DayMood.self, configurations: config))
+    let context = try makeContext()
     let prompt = try #require(makePrompt())
     // A clock that is still on the day before makes the prompt's day a future one.
     let now = today.displayDate.addingTimeInterval(moodIsRefused ? -24 * 3600 : 0)
     #expect(prompt.save(mood: .good, note: "Sunny", entry: nil, in: context, now: now) == !moodIsRefused)
     #expect(try DayMood.current(on: today, in: context)?.mood == (moodIsRefused ? nil : .good))
     #expect(try DayEntry.records(on: today, in: context).map(\.body) == (moodIsRefused ? [] : ["Sunny"]))
+  }
+
+  @Test(arguments: [true, false])
+  func bothAnswersAreSavedOnASecondTryAfterAFailedOne(dayHasEntry: Bool) throws {
+    let context = try makeContext()
+    let entry = dayHasEntry ? DayEntry(body: "", calendarDate: today, drawingData: Data("ink".utf8)) : nil
+    if let entry { context.insert(entry) }
+    try context.save()
+    let prompt = try #require(makePrompt())
+    let now = today.displayDate
+
+    #expect(!prompt.save(mood: .good, note: "Sunny", entry: entry, in: context, now: now) { _ in
+      throw CocoaError(.fileWriteUnknown)
+    })
+    #expect(try DayMood.current(on: today, in: context) == nil)
+    #expect(try DayEntry.records(on: today, in: context).map(\.body) == (dayHasEntry ? [""] : []))
+
+    #expect(prompt.save(mood: .good, note: "Sunny", entry: entry, in: context, now: now))
+    let stored = ModelContext(context.container)
+    #expect(try DayMood.current(on: today, in: stored)?.mood == .good)
+    #expect(try DayEntry.records(on: today, in: stored).map(\.body) == ["Sunny"])
+  }
+
+  @Test func theNoteIsSavedWhenTheDayAlreadyHasTheMood() throws {
+    let context = try makeContext()
+    try DayMood.save(.good, on: today, in: context, now: today.displayDate)
+    #expect(try #require(makePrompt()).save(
+      mood: .good, note: "Sunny", entry: nil, in: context, now: today.displayDate))
+    #expect(try DayEntry.records(on: today, in: context).map(\.body) == ["Sunny"])
+  }
+
+  @Test func aNoteThatAnotherEntryOfTheDayAlreadyHasIsNotWrittenAgain() throws {
+    let context = try makeContext()
+    let doodle = DayEntry(body: "", calendarDate: today, drawingData: Data("ink".utf8))
+    context.insert(doodle)
+    context.insert(DayEntry(body: "Sunny", calendarDate: today))
+    try context.save()
+    #expect(try #require(makePrompt()).save(
+      mood: .good, note: "Sunny", entry: doodle, in: context, now: today.displayDate))
+    let stored = ModelContext(context.container)
+    #expect(try DayEntry.records(on: today, in: stored).map(\.body).sorted() == ["", "Sunny"])
+    #expect(try DayMood.current(on: today, in: stored)?.mood == .good)
   }
 
   // MARK: - Setting

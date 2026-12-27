@@ -28,24 +28,11 @@ extension DayMood {
     try current(on: day, in: context)?.moodRawValue.isEmpty == false
   }
 
-  /// Save a mood picked for a day, and undo the change if the store refuses it,
-  /// so that a later save cannot write it after all.
+  /// Save a mood picked for a day.
   /// - Returns: Whether the day has this mood now.
   static func savePicked(_ mood: Mood?, on day: CalendarDate, in context: ModelContext, now: Date = Date()) -> Bool {
     do {
-      let stored = try current(on: day, in: context)
-      let before = stored.map { (moodRawValue: $0.moodRawValue, updatedAt: $0.updatedAt) }
-      do {
-        return try save(mood, on: day, in: context, now: now) || stored?.mood == mood
-      } catch {
-        if let stored, let before {
-          stored.moodRawValue = before.moodRawValue
-          stored.updatedAt = before.updatedAt
-        } else if let added = try current(on: day, in: context) {
-          context.delete(added)
-        }
-        return false
-      }
+      return try save(mood, on: day, in: context, now: now) || current(on: day, in: context)?.mood == mood
     } catch {
       return false
     }

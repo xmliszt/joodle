@@ -71,6 +71,8 @@ struct ContentView: View {
   /// UI → persist) before collapsing. The canvas resets it once it begins.
   @State private var canvasSaveDismissTrigger: Bool = false
   @State private var afterDoodlePrompt: AfterDoodlePrompt?
+  /// If `true`, the canvas is closing and `afterDoodlePrompt` is about to be set.
+  @State private var afterDoodlePromptDue = false
   @State private var isNoteEditing: Bool = false
   @State private var noteEditingInitialText: String = ""
   @State private var noteEditingSaveHandler: ((String) -> Void)?
@@ -980,6 +982,7 @@ struct ContentView: View {
     .onPreferenceChange(SplitEntryPanelFramePreferenceKey.self) { frame in
       entryPanelFrame = frame
     }
+    .hidesFeatureTips(while: afterDoodlePromptDue || afterDoodlePrompt != nil)
     .background(CalendarReview.Observer(review: review))
     .onReceive(NotificationCenter.default.publisher(for: UIWindow.didResignKeyNotification)) {
       review.lostFocus($0)
@@ -1102,11 +1105,13 @@ struct ContentView: View {
         // Avoid extra fetch/write contention if CloudKit is actively syncing while backgrounding.
         if cloudSyncManager.isSyncing {
           print("ContentView: Skipping background widget sync during active iCloud sync")
+          WidgetHelper.shared.markWidgetDataOutdated()
         } else {
           // App went to background - sync data one final time
           WidgetHelper.shared.updateWidgetData(in: modelContext)
         }
       case .active:
+        WidgetHelper.shared.updateOutdatedWidgetData(in: modelContext.container)
         // iOS may never wake the BGProcessingTask if the user rarely opens the
         // app. Catch up on foreground if the last auto-backup is overdue.
         BackupScheduler.shared.runBackupIfOverdue()
@@ -1618,11 +1623,13 @@ struct ContentView: View {
       hasNote: !(entry?.body.isEmpty ?? true)
     ) else { return }
 
+    afterDoodlePromptDue = true
     // Show the popup after a short delay for smooth transition
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
       withAnimation {
         afterDoodlePrompt = prompt
       }
+      afterDoodlePromptDue = false
     }
   }
 

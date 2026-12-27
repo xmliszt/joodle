@@ -402,7 +402,7 @@ extension CalendarGridTests {
     #expect(bytes == expected.map { Data([$0]) })
   }
 
-  @Test(arguments: ["Draft", "", "Changed"])
+  @Test(arguments: ["Draft", "", "Changed", "Imported"])
   func importedNoteDuringOpenPopup(text: String) throws {
     let container = try makeContainer()
     let context = ModelContext(container)
@@ -426,7 +426,7 @@ extension CalendarGridTests {
     #expect(DayEntry.mergeSelectedDuplicates(ready, in: context))
     let records = try ModelContext(container).fetch(FetchDescriptor<DayEntry>())
     #expect(records.count == 1)
-    #expect(records.first?.body == (text.isEmpty ? "Imported" : text + "\n\n---\n\nImported"))
+    #expect(records.first?.body == (["", "Imported"].contains(text) ? "Imported" : text + "\n\n---\n\nImported"))
     #expect(records.first?.drawingData == drawing)
   }
 

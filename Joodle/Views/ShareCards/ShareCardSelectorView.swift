@@ -308,6 +308,8 @@ struct ShareCardSelectorView: View {
       .onAppear {
         setupInitialState()
       }
+      .tracksEarliestYear($earliestYear)
+      .onMoodsChange { loadMoods() }
       .onChange(of: colorScheme) { _, newScheme in
         // Only sync with system when user preference is set to follow system
         guard UserPreferences.shared.preferredColorScheme == nil else { return }
@@ -541,9 +543,9 @@ struct ShareCardSelectorView: View {
 
     let year = initialYear
     selectedYear = year
-    fetchEarliestYear()
+    earliestYear = min(earliestYear, year)
     loadYearData(for: year)
-    moodsByDate = ShareCardRenderer.shared.loadMoods(from: modelContext)
+    loadMoods()
     let currentYear = Calendar.current.component(.year, from: Date())
     if let day {
       selectedWeekStart = computeWeekStart(for: day.date)
@@ -561,14 +563,8 @@ struct ShareCardSelectorView: View {
     loadMonthData(for: year, month: selectedMonth)
   }
 
-  private func fetchEarliestYear() {
-    var descriptor = FetchDescriptor<DayEntry>(
-      sortBy: [SortDescriptor(\.createdAt, order: .forward)]
-    )
-    descriptor.fetchLimit = 1
-    if let firstEntry = try? modelContext.fetch(descriptor).first {
-      earliestYear = Calendar.current.component(.year, from: firstEntry.createdAt)
-    }
+  private func loadMoods() {
+    moodsByDate = ShareCardRenderer.shared.loadMoods(from: modelContext)
   }
 
   private func loadYearData(for year: Int) {
