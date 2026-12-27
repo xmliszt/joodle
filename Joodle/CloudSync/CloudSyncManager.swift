@@ -335,6 +335,7 @@ final class CloudSyncManager {
     case .import:
       // Data came down from CloudKit
       lastObservedImport = event.endDate
+      WidgetHelper.shared.markWidgetDataOutdated()
       isObservingSyncActivity = false
       isSyncing = false
       syncProgress = String(localized: "Import complete")

@@ -1105,11 +1105,13 @@ struct ContentView: View {
         // Avoid extra fetch/write contention if CloudKit is actively syncing while backgrounding.
         if cloudSyncManager.isSyncing {
           print("ContentView: Skipping background widget sync during active iCloud sync")
+          WidgetHelper.shared.markWidgetDataOutdated()
         } else {
           // App went to background - sync data one final time
           WidgetHelper.shared.updateWidgetData(in: modelContext)
         }
       case .active:
+        WidgetHelper.shared.updateOutdatedWidgetData(in: modelContext.container)
         // iOS may never wake the BGProcessingTask if the user rarely opens the
         // app. Catch up on foreground if the last auto-backup is overdue.
         BackupScheduler.shared.runBackupIfOverdue()

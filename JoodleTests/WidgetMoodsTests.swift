@@ -8,6 +8,47 @@ import Testing
 
 @testable import Joodle
 
+struct WidgetDataTests {
+  private let day = CalendarDate(year: 2026, month: 3, day: 14)
+
+  /// Run `check` with settings and a drawings folder of its own.
+  private func withStore(_ check: (UserDefaults, URL) throws -> Void) throws {
+    let suite = "WidgetDataTests-\(UUID())"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    let directory = FileManager.default.temporaryDirectory.appending(path: suite)
+    defer {
+      defaults.removePersistentDomain(forName: suite)
+      try? FileManager.default.removeItem(at: directory)
+    }
+    try check(defaults, directory)
+  }
+
+  @Test func theMoodsAreSavedWhenADrawingFileCannotBeWritten() throws {
+    try withStore { defaults, directory in
+      // A file where the folder should be makes every write in it fail.
+      try Data().write(to: directory)
+      _ = WidgetHelper.saveWidgetData(
+        entries: [], moodsByDate: [day.dateString: .good], to: defaults, drawingsIn: directory)
+      #expect(WidgetMoodStore.load(from: defaults) == [day.dateString: .good])
+    }
+  }
+
+  @Test func onlyAChangeIsReported() throws {
+    try withStore { defaults, directory in
+      func changes(ink: String, note: String = "", mood: Mood) -> Bool {
+        let entry = DayEntry(body: note, calendarDate: day, drawingData: Data(ink.utf8))
+        return WidgetHelper.saveWidgetData(
+          entries: [.init(entry)], moodsByDate: [day.dateString: mood], to: defaults, drawingsIn: directory)
+      }
+      #expect(changes(ink: "a", mood: .good))
+      #expect(!changes(ink: "a", mood: .good))
+      #expect(changes(ink: "a", mood: .low))
+      #expect(changes(ink: "b", mood: .low))
+      #expect(changes(ink: "b", note: "Sunny", mood: .low))
+    }
+  }
+}
+
 struct WidgetMoodsTests {
   private let past = "2026-03-13"
   private let today = "2026-03-14"
