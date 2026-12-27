@@ -153,10 +153,12 @@ struct DoodleRendererView: View {
         )
         .opacity(dotStyle.opacity)
       } else if let thumbnailData = thumbnail,
-                let uiImage = UIImage(data: thumbnailData)?.withRenderingMode(.alwaysTemplate) {
+                let image = UIImage(data: thumbnailData)?.cgImage {
         // Fallback to thumbnail image if available
         // Use template rendering mode so the image adapts to the stroke color
-        Image(uiImage: uiImage)
+        // Decorative, so VoiceOver does not stop at an image that has no label
+        Image(decorative: image, scale: 1)
+          .renderingMode(.template)
           .resizable()
           .aspectRatio(contentMode: .fit)
           .frame(width: size * renderScale, height: size * renderScale)
