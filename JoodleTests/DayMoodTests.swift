@@ -93,6 +93,19 @@ struct DayMoodTests {
     #expect(try DayMood.current(on: day, in: context)?.mood == .awful)
   }
 
+  @Test func aFailedSaveKeepsAMoodThatHasJustArrived() throws {
+    let context = try makeContext()
+    let now = try noon(on: day)
+    #expect(throws: CocoaError.self) {
+      try DayMood.save(.good, on: day, in: context, now: now) { context in
+        try insert("low", updatedAtSeconds: now.timeIntervalSince1970 + 60, in: context)
+        throw CocoaError(.fileWriteUnknown)
+      }
+    }
+    try context.save()
+    #expect(try storedRawValues(in: context) == ["low"])
+  }
+
   // MARK: - Several records for one date
 
   @Test(arguments: [
