@@ -29,6 +29,10 @@ final class BackupManager {
   static let ubiquityContainerIdentifier = "iCloud.dev.liyuxuan.joodle"
   static let backupsFolderName = "JoodleBackups"
   static let backupFilePrefix = "Joodle_Data_Backup_"
+  /// For a backup without doodles and notes. Versions without moods replace the
+  /// whole journal with any file they list, so this must not start with
+  /// `backupFilePrefix`.
+  static let moodsOnlyBackupFilePrefix = "Joodle_Moods_Backup_"
   static let maxRetainedBackups = 7
 
   /// Return the backup file's rows, each with the mood of its date. A day with
@@ -75,29 +79,40 @@ final class BackupManager {
     return dir
   }
 
-  /// Writes a backup to iCloud Drive and prunes older backups beyond
+  /// Writes a backup to iCloud Drive and prunes older backups of its kind beyond
   /// `maxRetainedBackups`. Returns the new file URL.
   @discardableResult
-  func writeBackupToICloudDrive(data: Data) throws -> URL {
-    let dir = try iCloudBackupsDirectory()
-    let filename = "\(Self.backupFilePrefix)\(Int(Date().timeIntervalSince1970)).json"
-    let dest = dir.appendingPathComponent(filename)
+  func writeBackupToICloudDrive(_ entries: [DayEntry], moods: [DayMood]) throws -> URL {
+    try writeBackup(entries, moods: moods, to: iCloudBackupsDirectory())
+  }
+
+  func writeBackup(
+    _ entries: [DayEntry], moods: [DayMood], to directory: URL, now: Date = Date()
+  ) throws -> URL {
+    let data = try serializeEntries(entries, moods: moods)
+    let prefix = entries.allSatisfy(\.isEmpty) ? Self.moodsOnlyBackupFilePrefix : Self.backupFilePrefix
+    let dest = directory.appendingPathComponent("\(prefix)\(Int(now.timeIntervalSince1970)).json")
     try data.write(to: dest, options: .atomic)
-    pruneOldBackups(in: dir)
+    pruneOldBackups(in: directory, prefix: prefix)
     return dest
   }
 
   /// Lists existing iCloud Drive backups, newest first.
   func listICloudBackups() throws -> [BackupFile] {
-    let dir = try iCloudBackupsDirectory()
+    try listBackups(in: iCloudBackupsDirectory())
+  }
+
+  func listBackups(in directory: URL) throws -> [BackupFile] {
     let fm = FileManager.default
     let urls = try fm.contentsOfDirectory(
-      at: dir,
+      at: directory,
       includingPropertiesForKeys: [.contentModificationDateKey, .fileSizeKey],
       options: [.skipsHiddenFiles]
     )
     return urls
-      .filter { $0.lastPathComponent.hasPrefix(Self.backupFilePrefix) }
+      .filter { url in
+        [Self.backupFilePrefix, Self.moodsOnlyBackupFilePrefix].contains { url.lastPathComponent.hasPrefix($0) }
+      }
       .compactMap { url -> BackupFile? in
         let values = try? url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
         let mtime = values?.contentModificationDate ?? .distantPast
@@ -162,7 +177,7 @@ final class BackupManager {
     dto.dateString.flatMap { CalendarDate(dateString: $0) } ?? CalendarDate.from(dto.createdAt)
   }
 
-  private func pruneOldBackups(in directory: URL) {
+  private func pruneOldBackups(in directory: URL, prefix: String) {
     let fm = FileManager.default
     guard let urls = try? fm.contentsOfDirectory(
       at: directory,
@@ -171,7 +186,7 @@ final class BackupManager {
     ) else { return }
 
     let backups = urls
-      .filter { $0.lastPathComponent.hasPrefix(Self.backupFilePrefix) }
+      .filter { $0.lastPathComponent.hasPrefix(prefix) }
       .map { url -> (URL, Date) in
         let mtime = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
         return (url, mtime)
