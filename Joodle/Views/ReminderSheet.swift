@@ -159,7 +159,6 @@ struct ReminderSheet: View {
                 .padding(.horizontal, 24)
             }
             .padding(.bottom, 16)
-            .blackSensorBar()
             .navigationTitle(CalendarDate(dateString: dateString)?.displayStringWithoutYear ?? dateString)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

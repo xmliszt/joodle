@@ -177,13 +177,13 @@ struct LayoutSpec: Equatable {
   /// of it or 0. Only the Duo's sensor bar gives an inset this wide.
   static func sensorBarInset(_ inset: CGFloat) -> CGFloat { inset >= 60 ? inset : 0 }
 
-  /// Return the part of `bounds` under the sensor bar, empty where there is
-  /// none. On the left in Split View only a navigation stack has a bar, and its
-  /// own safe area leaves it out.
+  /// Return the part of a navigation stack's `bounds` under the sensor bar,
+  /// empty where there is none. On the left in Split View the stack's own safe
+  /// area leaves the bar out.
   static func sensorBarFrame(
-    in bounds: CGRect, safeArea: UIEdgeInsets, verticalBarEdge: HorizontalEdge?, inNavigationStack: Bool
+    in bounds: CGRect, safeArea: UIEdgeInsets, verticalBarEdge: HorizontalEdge?
   ) -> CGRect {
-    let left = inNavigationStack && verticalBarEdge == .leading
+    let left = verticalBarEdge == .leading
       ? ScreenHardware.Duo.sensorBarWidth : sensorBarInset(safeArea.left)
     guard left == 0 else { return CGRect(x: 0, y: 0, width: left, height: bounds.height) }
     let right = sensorBarInset(safeArea.right)

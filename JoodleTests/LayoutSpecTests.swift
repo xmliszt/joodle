@@ -202,17 +202,14 @@ struct LayoutSpecTests {
     #expect(context.hinge == nil)
   }
 
-  @Test func theLeftAppInSplitViewHasItsBarOnTheLeftAndOnlyInANavigationStack() {
-    func bar(right: CGFloat = 0, inNavigationStack: Bool) -> CGRect {
-      LayoutSpec.sensorBarFrame(
+  @Test func theLeftAppInSplitViewHasItsBarOnTheLeft() {
+    // Coming from the right, the safe area can still have the bar of that side.
+    for right in [0, ScreenHardware.Duo.sensorBarWidth] {
+      let bar = LayoutSpec.sensorBarFrame(
         in: CGRect(x: 0, y: 0, width: 469, height: 669),
-        safeArea: UIEdgeInsets(top: 0, left: 0, bottom: 34, right: right), verticalBarEdge: .leading,
-        inNavigationStack: inNavigationStack)
+        safeArea: UIEdgeInsets(top: 0, left: 0, bottom: 34, right: right), verticalBarEdge: .leading)
+      #expect(bar == CGRect(x: 0, y: 0, width: ScreenHardware.Duo.sensorBarWidth, height: 669), "right \(right)")
     }
-    #expect(bar(inNavigationStack: true) == CGRect(x: 0, y: 0, width: ScreenHardware.Duo.sensorBarWidth, height: 669))
-    #expect(bar(inNavigationStack: false).width == 0)
-    // The safe area still has the bar of the side Joodle came from.
-    #expect(bar(right: ScreenHardware.Duo.sensorBarWidth, inNavigationStack: true).minX == 0)
   }
 
   @Test func regularStaysStackedButCapsTheGridAndContainer() {

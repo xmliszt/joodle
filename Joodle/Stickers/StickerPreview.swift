@@ -263,7 +263,6 @@ struct StickerPreview: View {
     }
     .background(StickerSpill(lamp: lamp))
     .background(StickerSurface(pack: true))
-    .blackSensorBar()
     .task(id: [animation.enabled, lampVisible, reduceMotion]) {
       await lamp.illuminate(powered: animation.enabled, visible: lampVisible, reduceMotion: reduceMotion)
     }

@@ -6,9 +6,11 @@
 import SwiftUI
 
 extension View {
-  /// Paint the Duo's sensor bar black behind its clock and buttons, so this
-  /// screen's content ends where the bar begins. Applied to the root of a
-  /// navigation stack, it covers every page of the stack.
+  /// Paint the Duo's sensor bar black behind its clock and buttons, so the
+  /// content ends where the bar begins. Apply it to the root of a navigation
+  /// stack whose toolbar has icon buttons, which the system puts in the bar; it
+  /// covers every page of the stack. A screen without buttons there runs to the
+  /// edge of the display instead.
   func blackSensorBar() -> some View {
     overlay {
       SensorBarBackdropInstaller()
@@ -19,7 +21,8 @@ extension View {
   }
 
   /// Color the clock and this sheet's edge for the black sensor bar when the
-  /// sheet reaches it. The system colors both by the sheet's style, so the
+  /// sheet reaches it: for a sheet that paints the bar black or leaves the clock
+  /// of such a screen uncovered. The system colors both by the sheet's style, so the
   /// sheet is dark there and its content keeps the scheme it asks for, or else
   /// `colorScheme`, the presenting view's.
   func sheetBesideSensorBar(colorScheme: ColorScheme) -> some View {
@@ -144,7 +147,6 @@ private struct SensorBarBackdropInstaller: UIViewControllerRepresentable {
 final class SensorBarBackdrop: UIView {
   private let bar = UIView()
   private let verticalBarEdge: (UITraitCollection) -> HorizontalEdge?
-  private var inNavigationStack = false
   private var stylesButtons = false
 
   private var navigationBarIndex: Int? {
@@ -162,17 +164,11 @@ final class SensorBarBackdrop: UIView {
 
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-  /// Add this view below the navigation bar of the controller's stack, or to the
-  /// controller's own view when it is in none.
+  /// Add this view below the navigation bar of the controller's stack.
   func install(for controller: UIViewController) {
-    inNavigationStack = controller.navigationController != nil
-    let host: UIView = controller.navigationController?.view ?? controller.view
-    frame = host.bounds
-    if let navigationBar = controller.navigationController?.navigationBar {
-      host.insertSubview(self, belowSubview: navigationBar)
-    } else {
-      host.addSubview(self)
-    }
+    guard let stack = controller.navigationController else { return }
+    frame = stack.view.bounds
+    stack.view.insertSubview(self, belowSubview: stack.navigationBar)
   }
 
   override func safeAreaInsetsDidChange() {
@@ -184,8 +180,7 @@ final class SensorBarBackdrop: UIView {
     super.layoutSubviews()
     // Reading the trait here also makes UIKit lay this view out when it changes.
     bar.frame = LayoutSpec.sensorBarFrame(
-      in: bounds, safeArea: safeAreaInsets, verticalBarEdge: verticalBarEdge(traitCollection),
-      inNavigationStack: inNavigationStack)
+      in: bounds, safeArea: safeAreaInsets, verticalBarEdge: verticalBarEdge(traitCollection))
     styleButtons(besideBar: bar.frame.width > 0)
   }
 

@@ -53,7 +53,6 @@ struct WeekPickerSheet: View {
         .pickerStyle(.wheel)
         .labelsHidden()
       }
-      .blackSensorBar()
       .navigationTitle("Jump to Week")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {

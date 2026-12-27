@@ -67,7 +67,6 @@ struct ManagePlanSheet: View {
         .padding(20)
         .padding(.bottom, 20)
       }
-      .blackSensorBar()
       .navigationTitle(String(localized: "Switch Plan"))
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {

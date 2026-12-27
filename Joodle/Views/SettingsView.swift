@@ -2742,7 +2742,6 @@ struct LearnCoreFeaturesView: View {
       InteractiveTutorialView(stepType: stepType) {
         selectedTutorialStep = nil
       }
-      .blackSensorBar()
     }
     
   }

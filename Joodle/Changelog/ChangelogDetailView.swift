@@ -80,25 +80,22 @@ extension View {
 }
 
 private struct WhatsNewSheetModifier: ViewModifier {
-    @Environment(\.colorScheme) private var colorScheme
     @Binding var entry: ChangelogEntry?
 
     func body(content: Content) -> some View {
         content.sheet(item: $entry) { entry in
             WhatsNewSheet(entry: entry)
-                .sheetBesideSensorBar(colorScheme: colorScheme)
         }
     }
 }
 
-private struct WhatsNewSheet: View {
+struct WhatsNewSheet: View {
     @Environment(\.dismiss) private var dismiss
     let entry: ChangelogEntry
 
     var body: some View {
         NavigationStack {
             ChangelogDetailView(entry: entry)
-                .blackSensorBar()
                 .navigationTitle("What's New")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {

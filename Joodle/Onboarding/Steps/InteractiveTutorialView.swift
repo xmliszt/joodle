@@ -16,7 +16,6 @@ struct InteractiveTutorialView: View {
     @StateObject private var mockStore: MockDataStore
     @Environment(\.layoutContext) private var layoutContext
     @Environment(\.layoutSpec) private var layoutSpec
-    @Environment(\.colorScheme) private var colorScheme
 
     // Animation state
     @State private var hasAnimatedIn = false
@@ -592,7 +591,6 @@ struct InteractiveTutorialView: View {
                     mockStore: mockStore
                 )
                 .presentationDetents([.height(280)])
-                .sheetBesideSensorBar(colorScheme: colorScheme)
                 .presentationDragIndicator(.visible)
             }
         }

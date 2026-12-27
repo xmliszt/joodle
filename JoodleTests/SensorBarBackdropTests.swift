@@ -3,6 +3,7 @@
 //  JoodleTests
 //
 
+import SwiftData
 import SwiftUI
 import Testing
 @testable import Joodle
@@ -11,10 +12,10 @@ import Testing
 struct SensorBarBackdropTests {
   nonisolated private static let bar = ScreenHardware.Duo.sensorBarWidth
 
-  @Test(arguments: [HorizontalEdge.leading, .trailing], [false, true])
-  func blackCoversTheSensorBarAndNothingElse(edge: HorizontalEdge, inNavigationStack: Bool) async throws {
+  @Test(arguments: [HorizontalEdge.leading, .trailing])
+  func blackCoversTheSensorBarAndNothingElse(edge: HorizontalEdge) async throws {
     let host = try HostedScreen(
-      Color.white.ignoresSafeArea().blackSensorBar(), inNavigationStack: inNavigationStack,
+      Color.white.ignoresSafeArea().blackSensorBar(), inNavigationStack: true,
       left: edge == .leading ? Self.bar : 0, right: edge == .trailing ? Self.bar : 0)
     defer { host.close() }
     let image = try await host.image()
@@ -27,7 +28,8 @@ struct SensorBarBackdropTests {
   }
 
   @Test func theBlackLeavesWithTheSensorBar() async throws {
-    let host = try HostedScreen(Color.white.ignoresSafeArea().blackSensorBar(), right: Self.bar)
+    let host = try HostedScreen(
+      Color.white.ignoresSafeArea().blackSensorBar(), inNavigationStack: true, right: Self.bar)
     defer { host.close() }
     let before = try await host.image()
     #expect(try before.pixel(atX: before.width - 2, y: 300) == [0, 0, 0, 255])
@@ -67,15 +69,6 @@ struct SensorBarBackdropTests {
     #expect(backdrop.subviews.first?.frame == CGRect(x: 0, y: 0, width: Self.bar, height: 669))
   }
 
-  @Test func theLeftAppInSplitViewHasNoBarOnAScreenWithoutANavigationStack() {
-    let screen = UIViewController()
-    screen.view.frame = CGRect(x: 0, y: 0, width: 469, height: 669)
-    let backdrop = SensorBarBackdrop(verticalBarEdge: { _ in .leading })
-    backdrop.install(for: screen)
-    screen.view.layoutIfNeeded()
-    #expect(backdrop.subviews.first?.frame.width == 0)
-  }
-
   @Test func touchesPassThroughToTheContent() async throws {
     var tapped = false
     let host = try HostedScreen(
@@ -88,10 +81,51 @@ struct SensorBarBackdropTests {
   }
 
   @Test func aSideInsetNarrowerThanTheSensorBarStaysTheColorOfTheContent() async throws {
-    let host = try HostedScreen(Color.white.ignoresSafeArea().blackSensorBar(), right: 40)
+    let host = try HostedScreen(
+      Color.white.ignoresSafeArea().blackSensorBar(), inNavigationStack: true, right: 40)
     defer { host.close() }
     let image = try await host.image()
     #expect(try image.pixel(atX: image.width - 2, y: 300) == [255, 255, 255, 255])
+  }
+
+  struct ToolbarCase: CustomTestStringConvertible {
+    let testDescription: String
+    let hasIcons: Bool
+    let screen: @MainActor () -> any View
+  }
+
+  /// The system puts a toolbar's icon buttons in the bar and keeps its text buttons in the content.
+  @Test(arguments: [
+    ToolbarCase(testDescription: "share", hasIcons: true) { ShareCardSelectorView(year: 2026) },
+    ToolbarCase(testDescription: "paywall", hasIcons: true) { StandalonePaywallView(source: "test") },
+    ToolbarCase(testDescription: "week picker", hasIcons: false) {
+      WeekPickerSheet(year: 2026, startOfWeek: "monday", selectedWeekStart: .constant(.now)) {}
+    },
+    ToolbarCase(testDescription: "month picker", hasIcons: false) {
+      MonthPickerSheet(year: 2026, selectedMonth: .constant(3)) {}
+    },
+    ToolbarCase(testDescription: "year picker", hasIcons: false) {
+      YearPickerSheet(earliestYear: 2025, selectedYear: .constant(2026)) {}
+    },
+    ToolbarCase(testDescription: "alarm", hasIcons: false) { ReminderSheet(dateString: "2026-03-14") },
+    ToolbarCase(testDescription: "plans", hasIcons: false) { ManagePlanSheet() },
+    ToolbarCase(testDescription: "What's New", hasIcons: false) {
+      WhatsNewSheet(entry: ChangelogEntry(version: "2.15", major: 2, minor: 15, date: .now, markdownContent: "New"))
+    },
+    ToolbarCase(testDescription: "onboarding", hasIcons: false) { OnboardingFlowView() },
+  ])
+  func theBarIsBlackOnlyWhereTheToolbarHasIcons(toolbar: ToolbarCase) async throws {
+    let config = ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none)
+    let container = try ModelContainer(for: DayEntry.self, DayMood.self, configurations: config)
+    let host = try HostedScreen(AnyView(toolbar.screen()).modelContainer(container))
+    defer { host.close() }
+    try await host.settle()
+    let stack = try #require(host.navigationController)
+    let items = try #require(stack.topViewController).navigationItem
+    let groups = items.leadingItemGroups + items.centerItemGroups + items.trailingItemGroups
+    let hasIcons = groups.flatMap(\.barButtonItems).contains { $0.image != nil }
+    #expect(hasIcons == toolbar.hasIcons)
+    #expect(stack.view.subviews.contains { $0 is SensorBarBackdrop } == hasIcons)
   }
 
   struct SheetCase: CustomTestStringConvertible {
@@ -251,6 +285,13 @@ private final class HostedScreen {
   func touch(at point: CGPoint) {
     let hit = window.hitTest(point, with: nil)
     sequence(first: hit, next: { $0?.superview }).lazy.compactMap { $0 as? Touchable.Target }.first?.action()
+  }
+
+  var navigationController: UINavigationController? {
+    func find(in controller: UIViewController) -> UINavigationController? {
+      controller as? UINavigationController ?? controller.children.lazy.compactMap(find).first
+    }
+    return window.rootViewController.flatMap(find)
   }
 
   func close() { window.isHidden = true }
