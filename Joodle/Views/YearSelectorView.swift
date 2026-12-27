@@ -100,7 +100,7 @@ private struct EarliestYearReader: View {
   private func read() {
     do {
       if let earliestYear = try YearSelectorView.earliestYear(in: modelContext) {
-        year = earliestYear
+        year = min(year, earliestYear)
       }
     } catch {
       print("Failed to fetch earliest year: \(error)")
@@ -109,8 +109,9 @@ private struct EarliestYearReader: View {
 }
 
 extension View {
-  /// Keep `year` at the first year that has an entry or a mood, also when a mood
-  /// arrives while the view is on screen.
+  /// Lower `year` to the first year that has an entry or a mood, also when a mood
+  /// arrives while the view is on screen. It never rises, because the view may be
+  /// showing the year whose last mood was just cleared.
   func tracksEarliestYear(_ year: Binding<Int>) -> some View {
     background(EarliestYearReader(year: year))
   }

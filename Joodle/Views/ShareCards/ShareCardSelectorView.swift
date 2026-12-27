@@ -543,6 +543,7 @@ struct ShareCardSelectorView: View {
 
     let year = initialYear
     selectedYear = year
+    earliestYear = min(earliestYear, year)
     loadYearData(for: year)
     loadMoods()
     let currentYear = Calendar.current.component(.year, from: Date())

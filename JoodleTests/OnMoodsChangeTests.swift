@@ -49,4 +49,30 @@ struct OnMoodsChangeTests {
     try DayMood.save(.low, on: CalendarDate(year: 2024, month: 3, day: 14), in: other)
     try await waitForYear(2024)
   }
+
+  @Test func theFirstYearStaysWhenItsOnlyMoodIsClearedWhileTheScreenIsOpen() async throws {
+    let config = ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none)
+    let container = try ModelContainer(for: DayEntry.self, DayMood.self, configurations: config)
+    let other = ModelContext(container)
+    let oldestDay = CalendarDate(year: 2022, month: 3, day: 14)
+    try DayMood.save(.good, on: oldestDay, in: other)
+    try DayMood.save(.good, on: CalendarDate(year: 2025, month: 3, day: 14), in: other)
+    var year = 2026
+    var changes = 0
+    let host = try HostedView(
+      Color.clear.tracksEarliestYear(Binding { year } set: { year = $0 }).onMoodsChange { changes += 1 }
+        .modelContainer(container),
+      size: CGSize(width: 100, height: 100))
+    defer { host.close() }
+    func wait(until condition: () -> Bool) async throws {
+      for _ in 0..<200 where !condition() { try await Task.sleep(for: .milliseconds(50)) }
+      #expect(condition())
+    }
+    try await wait { year == 2022 }
+
+    try DayMood.save(nil, on: oldestDay, in: other)
+    try await wait { changes == 1 }
+    try await Task.sleep(for: .milliseconds(200))
+    #expect(year == 2022)
+  }
 }
