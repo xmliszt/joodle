@@ -20,7 +20,7 @@ struct AfterDoodlePopupView: View {
   @State private var noteText: String = ""
   @State private var isAnimating: Bool = false
   @State private var isTextFieldFocused: Bool = false
-  @State private var moodSaveFailed = false
+  @State private var saveFailed = false
   @Environment(\.layoutContext) private var layoutContext
 
   /// If `true`, the screen is wide: the doodle sits beside the note instead of above it.
@@ -82,7 +82,11 @@ struct AfterDoodlePopupView: View {
         Spacer(minLength: 8)
       }
     }
-    .moodSaveAlert(isPresented: $moodSaveFailed)
+    .alert("Couldn’t Save", isPresented: $saveFailed) {
+      Button("OK", role: .cancel) {}
+    } message: {
+      Text("Your answers are still here. Please try again.")
+    }
     .hidesFeatureTips()
     .onAppear {
       isAnimating = true
@@ -269,7 +273,7 @@ struct AfterDoodlePopupView: View {
       if onSave(reel.mood, trimmedNote) {
         dismissPopup()
       } else {
-        moodSaveFailed = true
+        saveFailed = true
       }
     } label: {
       Text("Save")
