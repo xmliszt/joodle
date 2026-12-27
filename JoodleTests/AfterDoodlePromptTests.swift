@@ -97,6 +97,19 @@ struct AfterDoodlePromptTests {
     #expect(try DayEntry.records(on: today, in: context).map(\.body) == ["Sunny"])
   }
 
+  @Test func aNoteThatAnotherEntryOfTheDayAlreadyHasIsNotWrittenAgain() throws {
+    let context = try makeContext()
+    let doodle = DayEntry(body: "", calendarDate: today, drawingData: Data("ink".utf8))
+    context.insert(doodle)
+    context.insert(DayEntry(body: "Sunny", calendarDate: today))
+    try context.save()
+    #expect(try #require(makePrompt()).save(
+      mood: .good, note: "Sunny", entry: doodle, in: context, now: today.displayDate))
+    let stored = ModelContext(context.container)
+    #expect(try DayEntry.records(on: today, in: stored).map(\.body).sorted() == ["", "Sunny"])
+    #expect(try DayMood.current(on: today, in: stored)?.mood == .good)
+  }
+
   // MARK: - Setting
 
   /// Return the preferences of a launch with this stored note setting.

@@ -568,12 +568,14 @@ extension DayEntry {
     func write(_ text: String, in context: ModelContext) throws -> DayEntry? {
       guard text != initialText else { return nil }
       let matches = try DayEntry.records(on: date, in: context)
+      let dayHasText = matches.contains { $0.body == text }
+      if initialText.isEmpty && dayHasText { return nil }
       if let entry = matches.first(where: { $0.persistentModelID == entryID }),
         entry.body == initialText {
         entry.body = text
         return entry
       }
-      guard !text.isEmpty, !matches.contains(where: { $0.body == text }) else { return nil }
+      guard !text.isEmpty, !dayHasText else { return nil }
       let added = DayEntry(body: text, calendarDate: date)
       context.insert(added)
       return added
