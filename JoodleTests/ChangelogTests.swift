@@ -12,6 +12,9 @@ private class ChangelogProtocol: URLProtocol {
         let body: String
         let status: Int
         switch url.lastPathComponent {
+        case let version where url.host == "preview.example.org":
+            status = 200
+            body = #"{"version":"\#(version)","date":"2026-12-19","markdown":"Sticker Pack","media":[{"id":"sticker-pack","iphone":{"url":"https://example.org/phone.webp"}}]}"#
         case "joodle" where url.query == "locale=fr-CA":
             status = 200
             body = #"{"changelogs":[{"version":"2.15","date":"2026-12-20"}]}"#
@@ -30,9 +33,6 @@ private class ChangelogProtocol: URLProtocol {
         case "2.11":
             status = 404
             body = #"{"error":"Changelog not found"}"#
-        case "2.14" where url.host == "preview.example.org":
-            status = 200
-            body = #"{"version":"2.14","date":"2026-12-19","markdown":"Sticker Pack","media":[{"id":"sticker-pack","iphone":{"url":"https://example.org/phone.webp"}}]}"#
         case "2.14":
             status = 200
             body = #"{"version":"2.14","markdown":"#
@@ -65,12 +65,12 @@ private final class OfflineChangelogProtocol: ChangelogProtocol {
 
 @MainActor
 struct ChangelogTests {
-    private let previewURL = "https://preview.example.org/api/changelogs/joodle/2.14"
+    private func previewURL(version: String) -> String { "https://preview.example.org/api/changelogs/joodle/\(version)" }
 
     @Test func settingsOpensInternalNotesWithoutChangingPublishedHistory() async throws {
         let directory = try makeCacheDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
-        let remote = service(directory: directory, internalDetailURL: previewURL)
+        let remote = service(directory: directory, internalDetailURL: previewURL(version: "2.14"), appVersion: "2.14")
         let model = ChangelogViewModel(service: remote)
         await model.fetchChangelogIndex()
         #expect(model.changelogIndex.map(\.version) == ["2.14", "2.10.233"])
@@ -88,15 +88,15 @@ struct ChangelogTests {
         #expect(original.media == nil)
         let historical = try #require(model.changelogIndex.last)
         #expect(try await model.fetchChangelogDetail(for: historical).markdownContent == "Notes")
-        #expect(service(internalDetailURL: previewURL + "0").internalEntry == nil)
+        #expect(service(internalDetailURL: previewURL(version: "2.14"), appVersion: "2.15").internalEntry == nil)
     }
 
     @Test func internalLaunchWaitsForOnboardingAndMarksSeenOnlyOnDismissal() async throws {
-        guard AppEnvironment.appVersion == "2.14" else { return }
+        let version = AppEnvironment.appVersion
         let suite = UUID().uuidString
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let remote = service(internalDetailURL: previewURL)
+        let remote = service(internalDetailURL: previewURL(version: version), appVersion: version)
         let manager = ChangelogManager(defaults: defaults, remoteService: remote)
         await manager.checkAndPrepareChangelog()
         #expect(!manager.shouldShowChangelog)
@@ -111,8 +111,8 @@ struct ChangelogTests {
         await next.checkAndPrepareChangelog()
         #expect(!next.isChangelogDue)
         #expect(next.changelogToShow == nil)
-        #expect(next.hasSeenChangelog(for: "2.14.999"))
-        #expect(try await ChangelogViewModel(service: remote).fetchLivePreview(for: "2.14").version == "2.14")
+        #expect(next.hasSeenChangelog(for: "\(version).999"))
+        #expect(try await ChangelogViewModel(service: remote).fetchLivePreview(for: version).markdownContent == "Sticker Pack")
     }
 
     @Test func retryAfterMissingContentRevalidatesTheDetail() async throws {
@@ -219,11 +219,12 @@ struct ChangelogTests {
         }
     }
 
-    private func service(directory: URL? = nil, internalDetailURL: String? = nil, offline: Bool = false) -> RemoteChangelogService {
+    private func service(directory: URL? = nil, internalDetailURL: String? = nil, appVersion: String = AppEnvironment.appVersion,
+                         offline: Bool = false) -> RemoteChangelogService {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = offline ? [OfflineChangelogProtocol.self] : [ChangelogProtocol.self]
         return RemoteChangelogService(session: URLSession(configuration: configuration),
-                                      internalDetailURL: internalDetailURL, cacheDirectory: directory)
+                                      internalDetailURL: internalDetailURL, appVersion: appVersion, cacheDirectory: directory)
     }
 
     private func makeCacheDirectory() throws -> URL {

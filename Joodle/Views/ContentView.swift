@@ -530,6 +530,7 @@ struct ContentView: View {
               onShareAction: openShareSheet,
               isInMoveMode: isMovingDrawing,
               showsButtons: !layoutSpec.controlsInSensorBar,
+              showsMoodTip: quietCalendar && launchModals.owner == nil,
               moodStyle: MoodDayStyle(day: currentHighlightedItem?.date, moodsByDate: moodsByDate)
             )
           }
