@@ -72,23 +72,6 @@ struct ChangelogDetailView: View {
     }
 }
 
-extension View {
-    /// Present What's New for `entry` while it is set.
-    func whatsNewSheet(entry: Binding<ChangelogEntry?>) -> some View {
-        modifier(WhatsNewSheetModifier(entry: entry))
-    }
-}
-
-private struct WhatsNewSheetModifier: ViewModifier {
-    @Binding var entry: ChangelogEntry?
-
-    func body(content: Content) -> some View {
-        content.sheet(item: $entry) { entry in
-            WhatsNewSheet(entry: entry)
-        }
-    }
-}
-
 struct WhatsNewSheet: View {
     @Environment(\.dismiss) private var dismiss
     let entry: ChangelogEntry
