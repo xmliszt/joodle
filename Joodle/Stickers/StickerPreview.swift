@@ -439,7 +439,10 @@ struct StickerPreview: View {
               .frame(height: fade)
           }
         } else {
+          // The next sticker leaves at the edge of the display, also past the Duo's sensor bar.
           Rectangle()
+            .padding(.leading, -layoutContext.safeArea.leading)
+            .padding(.trailing, -layoutContext.safeArea.trailing)
         }
       }
       .allowsHitTesting(false)
@@ -477,7 +480,6 @@ struct StickerPreview: View {
       }
     }
     .frame(width: size.width, height: size.height)
-    .clipped()
     .overlay {
       StickerGesture(layout: layout, tap: { slot in
         if let page = track.adjacentPage(Int(sign) * slot) { select(page: page) }
