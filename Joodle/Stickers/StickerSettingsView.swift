@@ -49,7 +49,7 @@ struct StickerSettingsView: View {
   @State private var shredder = StickerShredder()
   @State private var posters = StickerBookPosters()
 
-  /// If `true`, the book has been dark on a Duo and is light from then on.
+  /// If `true`, dark mode was on while the book was open on a Duo. The book asks for the light style from then on.
   @State private var staysLight = false
 
   /// If `true`, this is a Duo, where the clock is on the paper.
@@ -200,8 +200,8 @@ struct StickerSettingsView: View {
     }
     .coordinateSpace(name: "stickerBook")
     .background(StickerSurface())
-    // The paper is light in dark mode too, and the system colors the clock by the screen's style.
-    // Without dark mode no style is set: after one, the clock takes a second to turn white over Settings.
+    // The paper is light in dark mode too, and the system colors the clock by the screen's style. In light
+    // mode the book asks for no style: that would keep the clock black over Settings for a second.
     .preferredColorScheme(staysLight ? .light : nil)
     .onChange(of: clockOnPaper && colorScheme == .dark, initial: true) { _, isDark in
       if isDark { staysLight = true }
