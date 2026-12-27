@@ -12,14 +12,24 @@ struct CalendarNavigation: Equatable {
   let id = UUID()
   let date: Date
   var opensCanvas = false
+  /// If `true`, the calendar changes to mood view and opens the day's mood picker.
+  var opensMoodPicker = false
   private(set) var ready = false
 
   mutating func didDismiss(for request: UUID) {
     if id == request { ready = true }
   }
 
-  func destination(canvasOpen: Bool) -> Self? {
-    ready && !canvasOpen ? self : nil
+  /// Return this request once the calendar can follow it. One for the mood
+  /// picker also waits for an open note, which loses its text when the day changes.
+  func destination(canvasOpen: Bool, noteOpen: Bool = false) -> Self? {
+    ready && !canvasOpen && !(noteOpen && opensMoodPicker) ? self : nil
+  }
+
+  /// Return the request of a `joodle://today` link. Its path `/mood` asks for the
+  /// mood picker; any other path is ignored.
+  static func today(link: URL) -> Self {
+    CalendarNavigation(date: Date(), opensMoodPicker: link.path == "/mood")
   }
 }
 

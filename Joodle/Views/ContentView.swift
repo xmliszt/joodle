@@ -85,6 +85,8 @@ struct ContentView: View {
   @State private var displayedDoodleIndex = 0
   /// The day the mood sheet is open for.
   @State private var moodSheetDay: CalendarDate?
+  /// Day whose mood picker a link asked for. It opens once nothing else is on the calendar.
+  @State private var requestedMoodDay: CalendarDate?
   @State private var navigateToNotePromptSetting = false
   @State private var hideDynamicIslandView = false
 
@@ -1099,9 +1101,15 @@ struct ContentView: View {
     }
     .task(id: readyTrace?.id) { await openPendingTrace() }
     .task(id: calendarAction) { await scheduleCalendarAction() }
+    .task(id: readyMoodDay) { await openRequestedMoodPicker() }
+    .onChange(of: selectedCalendarDate) { _, day in
+      if requestedMoodDay != day { requestedMoodDay = nil }
+    }
+    .onChange(of: moodSheetDay) { requestedMoodDay = nil }
     .onChange(of: scenePhase) { _, newPhase in
       switch newPhase {
       case .background:
+        requestedMoodDay = nil
         // Avoid extra fetch/write contention if CloudKit is actively syncing while backgrounding.
         if cloudSyncManager.isSyncing {
           print("ContentView: Skipping background widget sync during active iCloud sync")
@@ -1142,7 +1150,7 @@ struct ContentView: View {
 
   private var pendingNavigation: CalendarNavigation? {
     guard scenePhase == .active, scrollProxy != nil, moveSource == nil, !isMovingDrawing else { return nil }
-    return calendarNavigation?.destination(canvasOpen: showDrawingCanvas)
+    return calendarNavigation?.destination(canvasOpen: showDrawingCanvas, noteOpen: isNoteEditing)
   }
 
   private func navigateToRequestedDate() async {
@@ -1162,11 +1170,28 @@ struct ContentView: View {
     dataProvider.selectDateItem(item)
     scrollToRelevantDate(itemId: item.id, scrollProxy: scrollProxy, anchor: .center)
 
+    requestedMoodDay = request.opensMoodPicker ? .from(date) : nil
+    if request.opensMoodPicker { userPreferences.showsMoodView = true }
+
     if request.opensCanvas {
       editingDoodleIndex = 0
       entryHadDoodleOnCanvasOpen = selectedEntry?.drawingData != nil
       showDrawingCanvas = true
     }
+  }
+
+  private var readyMoodDay: CalendarDate? {
+    guard quietCalendar, launchModals.owner == nil, requestedMoodDay == selectedCalendarDate else { return nil }
+    return requestedMoodDay
+  }
+
+  private func openRequestedMoodPicker() async {
+    guard let day = readyMoodDay else { return }
+    // Gives the after-doodle popup its turn first, like the trial's sheets.
+    try? await Task.sleep(for: .milliseconds(850))
+    guard !Task.isCancelled, day == readyMoodDay else { return }
+    requestedMoodDay = nil
+    moodSheetDay = day
   }
 
   // MARK: - Conversion Funnel
