@@ -25,6 +25,14 @@ struct FeatureTipCatalogueTests {
     "featureTip.photoCanvasPan",
   ]
 
+  /// The auto-trace button's tips. Its button is on screen with the
+  /// reference-photo controls and is taught before them.
+  private let autoTraceSequence = [
+    "featureTip.autoTrace.tap",
+    "featureTip.autoTrace.detail",
+    "featureTip.autoTrace.relocate",
+  ]
+
   private func tip(_ id: String) -> FeatureTip? {
     FeatureTipDefinitions.all.first { $0.id == id }
   }
@@ -51,16 +59,18 @@ struct FeatureTipCatalogueTests {
     #expect(priorities == [17, 16, 16, 15, 14, 13])
   }
 
-  @Test func gestureTipsOutrankEveryOtherTip() {
-    let gestureIDs = Set(photoSequence + ["featureTip.cameraZoom.ruler"])
-    let gesture = FeatureTipDefinitions.all.filter { gestureIDs.contains($0.id) }
-    let others = FeatureTipDefinitions.all.filter { !gestureIDs.contains($0.id) }
-    let lowestGesture = gesture.map(\.priority).min()
-    let highestOther = others.map(\.priority).max()
-    #expect(lowestGesture != nil)
-    #expect(highestOther != nil)
-    if let lowestGesture, let highestOther {
+  @Test func gestureTipsOutrankEveryOtherTipExceptTheAutoTraceOnes() {
+    let gesture = (photoSequence + ["featureTip.cameraZoom.ruler"]).compactMap { tip($0)?.priority }
+    let autoTrace = autoTraceSequence.compactMap { tip($0)?.priority }
+    let sequences = Set(photoSequence + ["featureTip.cameraZoom.ruler"] + autoTraceSequence)
+    let highestOther = FeatureTipDefinitions.all.filter { !sequences.contains($0.id) }.map(\.priority).max()
+    #expect(autoTrace.count == autoTraceSequence.count)
+    if let lowestGesture = gesture.min(), let highestGesture = gesture.max(),
+       let lowestAutoTrace = autoTrace.min(), let highestOther {
       #expect(lowestGesture > highestOther)
+      #expect(lowestAutoTrace > highestGesture)
+    } else {
+      Issue.record("missing tips")
     }
   }
 
@@ -120,8 +130,8 @@ struct FeatureTipCatalogueTests {
   /// The checkmark is the only way out of the expanded canvas, so its tip must
   /// outrank every other non-gesture tip — except the erase-tool tip, which sits
   /// just above it (a stroke exists, so erasing is the more immediate action) —
-  /// while staying under the reference-photo sequence the user is mid-flow in
-  /// when those controls are up.
+  /// while staying under the auto-trace and reference-photo sequences the user is
+  /// mid-flow in when those controls are up.
   @Test func canvasFinishTipSitsBetweenTheGestureBandAndTheRest() {
     let finish = tip("featureTip.canvasFinish")
     #expect(finish != nil)
@@ -130,8 +140,9 @@ struct FeatureTipCatalogueTests {
     let lowestGesture = FeatureTipDefinitions.all
       .filter { gestureIDs.contains($0.id) }
       .map(\.priority).min()
+    let above = gestureIDs.union(autoTraceSequence + [finish.id, "featureTip.eraseTool"])
     let highestOther = FeatureTipDefinitions.all
-      .filter { !gestureIDs.contains($0.id) && $0.id != finish.id && $0.id != "featureTip.eraseTool" }
+      .filter { !above.contains($0.id) }
       .map(\.priority).max()
     #expect(lowestGesture.map { finish.priority < $0 } == true)
     #expect(highestOther.map { finish.priority > $0 } == true)

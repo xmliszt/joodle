@@ -14,6 +14,19 @@ struct ReviewRequestTests {
 
   private var defaults: UserDefaults { UserDefaults(suiteName: suite)! }
 
+  /// Wait longer than the manager's idle time. The manager starts that time in a
+  /// new task, which waits its turn on the main actor, up to a second in a full
+  /// run. This wait starts in a task behind it, so it cannot end first.
+  private func waitPastIdleTime() async throws {
+    try await Task { try await Task.sleep(for: .milliseconds(2200)) }.value
+  }
+
+  /// Wait until `condition` is true or 30 seconds have passed.
+  private func wait(until condition: () -> Bool) async throws {
+    let limit = ContinuousClock.now + .seconds(30)
+    while !condition(), ContinuousClock.now < limit { try await Task.sleep(for: .milliseconds(20)) }
+  }
+
   @Test func normalSaveCountsOnlyChangedPersistedDoodlesOnTheActivityDay() throws {
     defer { defaults.removePersistentDomain(forName: suite) }
     let container = try ModelContainer(
@@ -130,15 +143,17 @@ struct ReviewRequestTests {
     manager.reserve(in: other)
     manager.calendarReady(in: other, stillReady: { true }) { Issue.record("Wrong scene") }
     manager.cancel(in: other)
-    try await Task.sleep(for: .milliseconds(2150))
+    try await waitPastIdleTime()
     #expect(events == [.reviewEligible])
     var requests = 0
-    manager.calendarReady(in: scene, stillReady: { true }) { requests += 1 }
+    let readyAt = ContinuousClock.now
+    manager.calendarReady(in: scene, stillReady: { true }) {
+      requests += 1
+      #expect(ContinuousClock.now - readyAt > .seconds(1))
+      #expect(defaults.object(forKey: "review_last_attempt") == nil)
+    }
     manager.calendarReady(in: scene, stillReady: { true }) { Issue.record("Duplicate request") }
-    try await Task.sleep(for: .seconds(1))
-    #expect(requests == 0)
-    #expect(defaults.object(forKey: "review_last_attempt") == nil)
-    try await Task.sleep(for: .milliseconds(1200))
+    try await wait { requests > 0 }
     #expect(requests == 1)
     #expect(events == [.reviewEligible, .reviewRequested])
     #expect(defaults.stringArray(forKey: "review_attempted_versions") == ["1"])
@@ -171,7 +186,8 @@ struct ReviewRequestTests {
       manager.appEnteredBackground()
     default: manager.cancel(in: scene)
     }
-    try await Task.sleep(for: .milliseconds(2200))
+    try await waitPastIdleTime()
+    try await wait { !observing }
     #expect(!observing)
     #expect(store.object(forKey: "review_last_attempt") == nil)
     #expect(events == [.reviewEligible])
@@ -315,7 +331,7 @@ struct ReviewRequestTests {
     #expect(manager.reserve(in: scene))
     var requests = 0
     manager.calendarReady(in: scene, stillReady: { true }) { requests += 1 }
-    try await Task.sleep(for: .milliseconds(2200))
+    try await wait { requests > 0 }
     #expect(requests == 1)
     #expect(events == [.reviewEligible, .reviewRequested])
   }
