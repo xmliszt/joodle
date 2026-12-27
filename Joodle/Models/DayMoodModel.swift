@@ -37,10 +37,13 @@ final class DayMood {
 }
 
 extension DayMood {
-  /// Return whether this record replaces `other` for the same date. The
-  /// tie-break uses only synced fields, so every device picks the same record.
+  /// Return whether this record replaces `other` for the same date. At the same
+  /// time a cleared mood wins. The tie-break uses only synced fields, so every
+  /// device picks the same record.
   func replaces(_ other: DayMood) -> Bool {
-    updatedAt == other.updatedAt ? moodRawValue > other.moodRawValue : updatedAt > other.updatedAt
+    guard updatedAt == other.updatedAt else { return updatedAt > other.updatedAt }
+    guard moodRawValue.isEmpty == other.moodRawValue.isEmpty else { return moodRawValue.isEmpty }
+    return moodRawValue > other.moodRawValue
   }
 
   /// Return the record that counts for each date.

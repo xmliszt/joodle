@@ -95,8 +95,9 @@ struct BackupManagerMoodTests {
   @Test(arguments: [
     (current: (mood: "good", seconds: 200.0), backedUp: (mood: "low", seconds: 100.0), kept: "2026-03-14 good 200"),
     (current: (mood: "good", seconds: 100.0), backedUp: (mood: "low", seconds: 200.0), kept: "2026-03-14 low 200"),
-    // At the same time the larger raw value wins.
+    // At the same time a cleared mood wins, and otherwise the larger raw value.
     (current: (mood: "good", seconds: 100.0), backedUp: (mood: "low", seconds: 100.0), kept: "2026-03-14 low 100"),
+    (current: (mood: "good", seconds: 100.0), backedUp: (mood: "", seconds: 100.0), kept: "2026-03-14  100"),
   ])
   func restoreKeepsTheNewerMoodInOneRecord(
     current: (mood: String, seconds: Double), backedUp: (mood: String, seconds: Double), kept: String

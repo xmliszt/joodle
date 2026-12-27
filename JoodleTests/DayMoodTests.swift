@@ -98,8 +98,9 @@ struct DayMoodTests {
   @Test(arguments: [
     // The newest wins, even when it is a cleared mood.
     (loser: (mood: "great", seconds: 100.0), winner: (mood: "", seconds: 200.0)),
-    // At the same time the larger raw value wins, so a mood beats a cleared one.
-    (loser: (mood: "", seconds: 100.0), winner: (mood: "good", seconds: 100.0)),
+    // At the same time a cleared mood wins, and otherwise the larger raw value.
+    (loser: (mood: "good", seconds: 100.0), winner: (mood: "", seconds: 100.0)),
+    (loser: (mood: "good", seconds: 100.0), winner: (mood: "low", seconds: 100.0)),
   ], [false, true])
   func theSameRecordCountsInEitherOrder(
     records: (loser: (mood: String, seconds: Double), winner: (mood: String, seconds: Double)), reversed: Bool
