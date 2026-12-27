@@ -319,11 +319,10 @@ struct iCloudSyncView: View {
     .alert("Disable iCloud Sync", isPresented: $showDisableAlert) {
       Button("Cancel", role: .cancel) { }
       Button("Disable", role: .destructive) {
-        userPreferences.isCloudSyncEnabled = false
         syncManager.disableSync()
       }
     } message: {
-      Text("Your data will remain on this device and in iCloud, but will stop syncing with other devices.")
+      Text("Your data stays on this device and in iCloud. Syncing stops after you close Joodle completely and open it again.")
     }
     .onAppear {
       syncManager.checkCloudAvailability()

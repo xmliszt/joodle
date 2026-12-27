@@ -2,7 +2,7 @@
 //  PreferencesSyncManager.swift
 //  Joodle
 //
-//  Simplified to only handle sync state persistence for reinstall detection.
+//  Simplified to only handle the sync state that the person's devices share.
 //  User preferences are intentionally NOT synced - they are device-specific settings.
 //
 
@@ -10,14 +10,14 @@ import Foundation
 import Observation
 import SwiftUI
 
-/// Manages sync state persistence via iCloud KVS for reinstall detection.
+/// Saves in iCloud KVS whether sync is on, for all devices of the person.
 ///
 /// Design Philosophy:
 /// - Journal entries sync via SwiftData + CloudKit (automatic)
 /// - User preferences stay LOCAL to each device (intentional)
 /// - Users may want different settings per device (dark mode on iPhone, light on iPad)
 ///
-/// This manager only persists sync state to detect reinstalls and restore CloudKit configuration.
+/// `ModelContainerManager` reads the state at launch, to resume a paused sync.
 @Observable
 final class PreferencesSyncManager {
   // MARK: - Singleton
@@ -110,36 +110,6 @@ final class PreferencesSyncManager {
     let wasEnabled = cloudStore.bool(forKey: CloudKey.primarySyncKey) || cloudStore.bool(forKey: CloudKey.secondarySyncKey)
     print("PreferencesSyncManager: checkCloudSyncWasEnabled = \(wasEnabled)")
     return wasEnabled
-  }
-
-  /// Detect reinstall scenario: iCloud says sync was enabled, but local preference says no
-  /// Returns true if we should restore cloud sync state
-  static func shouldRestoreCloudSync() -> Bool {
-    let cloudStore = NSUbiquitousKeyValueStore.default
-    cloudStore.synchronize()
-
-    let cloudSaysEnabled = cloudStore.bool(forKey: CloudKey.primarySyncKey) || cloudStore.bool(forKey: CloudKey.secondarySyncKey)
-    let localSaysEnabled = UserDefaults.standard.bool(forKey: Pref.isCloudSyncEnabled.key)
-
-    // Reinstall scenario: cloud has sync enabled but local doesn't know about it
-    // Also check that system iCloud is available
-    let systemCloudEnabled = FileManager.default.ubiquityIdentityToken != nil
-
-    if cloudSaysEnabled && !localSaysEnabled && systemCloudEnabled {
-      print("PreferencesSyncManager: Detected reinstall with existing iCloud data - restoring sync state")
-      return true
-    }
-
-    return false
-  }
-
-  /// Restore cloud sync state after reinstall detection
-  static func restoreCloudSyncState() {
-    // Update local UserDefaults to match iCloud state
-    UserDefaults.standard.set(true, forKey: Pref.isCloudSyncEnabled.key)
-    // Also update the in-memory UserPreferences singleton
-    UserPreferences.shared.isCloudSyncEnabled = true
-    print("PreferencesSyncManager: Restored iCloud sync state from cloud")
   }
 
   // MARK: - Debug Helpers

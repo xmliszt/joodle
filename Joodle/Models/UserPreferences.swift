@@ -14,6 +14,7 @@ enum Pref {
   static let preferredColorScheme = Key<ColorScheme?>(key: "preferred_color_scheme", default: nil)
   static let enableHaptic = Key(key: "enable_haptic", default: true)
   static let isCloudSyncEnabled = Key(key: "is_cloud_sync_enabled", default: true)
+  static let isCloudSyncPaused = Key(key: "is_cloud_sync_paused", default: false)
   static let accentColor = Key(key: "accent_color", default: ThemeColor.defaultColor)
   static let isDailyReminderEnabled = Key(key: "is_daily_reminder_enabled", default: false)
   // Default to 9:00 AM - stored as seconds from midnight
@@ -85,6 +86,7 @@ enum Pref {
     preferredColorScheme.key,
     enableHaptic.key,
     isCloudSyncEnabled.key,
+    isCloudSyncPaused.key,
     accentColor.key,
     isDailyReminderEnabled.key,
     dailyReminderTimeSeconds.key,
@@ -504,6 +506,30 @@ final class UserPreferences {
     guard !get(Pref.didForceSaveToAlbumOn) else { return }
     set(Pref.didForceSaveToAlbumOn, true)
     saveCapturedPhotoToAlbum = true
+  }
+
+  // MARK: - iCloud Sync
+
+  /// Turn sync off because the person asked for it on this device. It stays off
+  /// until they turn it on again here.
+  func turnOffCloudSync() {
+    isCloudSyncEnabled = false
+    set(Pref.isCloudSyncPaused, false)
+  }
+
+  /// Turn sync off for another reason than the person's choice on this device,
+  /// such as iCloud being unavailable. A later launch may turn it on again.
+  func pauseCloudSync() {
+    isCloudSyncEnabled = false
+    set(Pref.isCloudSyncPaused, true)
+  }
+
+  /// Turn paused sync on again if `sharedValue`, the setting all devices of the
+  /// person share, is on. Every off value without a pause counts as the person's
+  /// choice, because versions before 2.15 saved no pause.
+  func resumeCloudSync(sharedValue: Bool) {
+    guard get(Pref.isCloudSyncPaused), sharedValue else { return }
+    isCloudSyncEnabled = true
   }
 
   // MARK: - Reset Method (automatically uses all registered keys!)

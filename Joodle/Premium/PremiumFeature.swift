@@ -197,7 +197,7 @@ final class PremiumAccessController: ObservableObject {
 
         // Disable iCloud sync if it was enabled
         if UserPreferences.shared.isCloudSyncEnabled {
-            UserPreferences.shared.isCloudSyncEnabled = false
+            UserPreferences.shared.pauseCloudSync()
             // Note: ModelContainerManager.needsRestartForSyncChange will be checked by UI
         }
     }

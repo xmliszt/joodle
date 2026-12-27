@@ -120,48 +120,27 @@ final class ModelContainerManager {
   /// Track whether sync was enabled when container was created
   let wasCloudSyncEnabledAtLaunch: Bool
 
-  /// Track if this is a detected reinstall with cloud data
-  let isReinstallWithCloudData: Bool
-
   private init() {
     let systemCloudEnabled = FileManager.default.ubiquityIdentityToken != nil
 
-    // Check local preference first
-    let localSyncPreference = UserPreferences.shared.isCloudSyncEnabled
-
-    // Check iCloud KVS for reinstall detection (survives app deletion)
-    // This allows us to restore sync immediately for reinstalling users
+    // The setting the person's devices share through iCloud KVS
     let cloudStore = NSUbiquitousKeyValueStore.default
     cloudStore.synchronize()
     let cloudSyncBackup = cloudStore.bool(forKey: "is_cloud_sync_enabled_backup") ||
                           cloudStore.bool(forKey: "cloud_sync_was_enabled")
 
-    // Determine if this is a reinstall scenario:
-    // - Local preference is OFF (fresh install/reinstall clears UserDefaults)
-    // - But iCloud KVS says sync WAS enabled (user had sync before)
-    // - And system iCloud is available
-    let isReinstall = !localSyncPreference && cloudSyncBackup && systemCloudEnabled
-    isReinstallWithCloudData = isReinstall
-
-    // Decide whether to enable CloudKit:
-    // 1. User's local preference says YES, OR
-    // 2. This is a reinstall with previous sync history
-    // AND system iCloud must be available
-    let shouldUseCloud = (localSyncPreference || isReinstall) && systemCloudEnabled
+    // Without iCloud a paused sync stays paused.
+    if systemCloudEnabled { UserPreferences.shared.resumeCloudSync(sharedValue: cloudSyncBackup) }
+    // A fresh install or reinstall has no saved setting, and sync is then on.
+    let shouldUseCloud = UserPreferences.shared.isCloudSyncEnabled && systemCloudEnabled
     wasCloudSyncEnabledAtLaunch = shouldUseCloud
-
-    if isReinstall {
-      print("ModelContainerManager: Detected reinstall with iCloud data - enabling CloudKit sync")
-      // Restore the local preference to match what we're doing
-      UserPreferences.shared.isCloudSyncEnabled = true
-    }
 
     // Create the container once with the determined configuration
     container = Self.createContainer(shouldUseCloud: shouldUseCloud)
 
     backupCloudSyncPreference()
 
-    print("ModelContainerManager: Container created with CloudKit=\(shouldUseCloud), isReinstall=\(isReinstall)")
+    print("ModelContainerManager: Container created with CloudKit=\(shouldUseCloud)")
   }
 
   func backupCloudSyncPreference() {

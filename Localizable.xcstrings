@@ -32160,42 +32160,42 @@
         }
       }
     },
-    "Your data will remain on this device and in iCloud, but will stop syncing with other devices." : {
+    "Your data stays on this device and in iCloud. Syncing stops after you close Joodle completely and open it again." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Vos données resteront sur cet appareil et dans iCloud, mais ne seront plus synchronisées avec les autres appareils."
+            "value" : "Vos données restent sur cet appareil et dans iCloud. La synchronisation s’arrête une fois que vous avez fermé complètement Joodle et que vous l’avez rouvert."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "データはこのデバイスと iCloud に残りますが、他のデバイスとの同期は停止されます。"
+            "value" : "データはこのデバイスと iCloud に残ります。同期は、Joodle を完全に終了して再度開くと停止します。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "데이터는 이 기기와 iCloud에 남아 있지만, 다른 기기와의 동기화는 중지됩니다."
+            "value" : "데이터는 이 기기와 iCloud에 그대로 남아 있습니다. Joodle을 완전히 종료한 뒤 다시 열면 동기화가 중지됩니다."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Verilerin bu cihazda ve iCloud'da kalır ama diğer cihazlarla eşitlenmeyi durdurur."
+            "value" : "Verilerin bu cihazda ve iCloud’da kalır. Eşitleme, Joodle’ı tamamen kapatıp yeniden açtıktan sonra durur."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "你的数据将保留在此设备和  iCloud云服务中，但将停止与其他设备同步。"
+            "value" : "你的数据会保留在此设备和 iCloud 中。完全关闭 Joodle 并重新打开后，同步才会停止。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "你的資料將保留在此裝置和 iCloud 中，但將停止與其他裝置同步。"
+            "value" : "你的資料會保留在此裝置和 iCloud 中。完全關閉 Joodle 並重新開啟後，同步才會停止。"
           }
         }
       }
