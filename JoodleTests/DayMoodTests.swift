@@ -112,17 +112,6 @@ struct DayMoodTests {
     #expect(DayMood.moodsByDate(stored)["2026-03-14"] == Mood(rawValue: records.winner.mood))
   }
 
-  @Test func cleanupDeletesOnlyReplacedRecords() throws {
-    let context = try makeContext()
-    try insert("okay", updatedAtSeconds: 50, in: context)
-    // Identical records stay, so two devices cannot each delete the other's copy.
-    try insert("good", updatedAtSeconds: 100, in: context)
-    try insert("good", updatedAtSeconds: 100, in: context)
-    try insert("low", on: CalendarDate(year: 2026, month: 3, day: 15), updatedAtSeconds: 50, in: context)
-    #expect(try DayMood.deleteReplacedRecords(in: context) == 1)
-    #expect(try storedRawValues(in: context) == ["good", "good", "low"])
-  }
-
   // MARK: - Year menu
 
   @Test func yearMenuStartsAtTheFirstEntryOrKnownMood() throws {

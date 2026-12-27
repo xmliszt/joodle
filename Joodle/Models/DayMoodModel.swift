@@ -17,7 +17,8 @@ final class DayMood {
 
   /// A `Mood` raw value, or an empty string once the mood is cleared. A cleared
   /// record stays so that an older record arriving through sync cannot bring
-  /// the mood back.
+  /// the mood back. A replaced record stays too, because another device may
+  /// still be changing it while offline.
   var moodRawValue: String = ""
 
   var updatedAt: Date = Date(timeIntervalSince1970: 0)
@@ -87,18 +88,5 @@ extension DayMood {
     }
     try context.save()
     return true
-  }
-
-  /// Delete every record that a newer one for the same date replaces. Identical
-  /// records stay, because two devices could each delete the other's copy.
-  /// - Returns: The number of deleted records.
-  @discardableResult
-  static func deleteReplacedRecords(in context: ModelContext) throws -> Int {
-    let records = try context.fetch(FetchDescriptor<DayMood>())
-    let newest = newestByDate(records)
-    let replaced = records.filter { newest[$0.dateString]?.replaces($0) == true }
-    replaced.forEach(context.delete)
-    try context.save()
-    return replaced.count
   }
 }
