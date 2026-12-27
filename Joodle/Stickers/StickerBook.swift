@@ -76,8 +76,7 @@ struct StickerPageLayout {
     content = page.inset(by: UIEdgeInsets(
       top: insets.top, left: column == 0 ? insets.leading : 0,
       bottom: insets.bottom, right: column == stride - 1 ? insets.trailing : 0))
-    let sideInset = stride == 1 ? insets.leading + insets.trailing : max(insets.leading, insets.trailing)
-    side = min((page.width - sideInset) * 0.435, content.height * 0.30)
+    side = min((page.width - insets.leading - insets.trailing) * 0.435, content.height * 0.30)
   }
 
   func center(slot: Int) -> CGPoint {
