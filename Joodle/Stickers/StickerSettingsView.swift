@@ -30,6 +30,7 @@ struct StickerSettingsView: View {
 
   @Environment(\.dismiss) private var dismiss
   @Environment(\.scenePhase) private var scenePhase
+  @Environment(\.colorScheme) private var colorScheme
   @State private var pack: StickerPack?
   @State private var reloadID = 0
   @State private var retryID = 0
@@ -47,6 +48,14 @@ struct StickerSettingsView: View {
   @State private var playback = StickerBookPlayback()
   @State private var shredder = StickerShredder()
   @State private var posters = StickerBookPosters()
+
+  /// If `true`, the book has been dark on a Duo and is light from then on.
+  @State private var staysLight = false
+
+  /// If `true`, this is a Duo, where the clock is on the paper.
+  private var clockOnPaper: Bool {
+    LayoutSpec.resolve(layoutContext).controlsInSensorBar || layoutContext.hinge != nil
+  }
 
   private var shareIndex: Int? {
     guard let sharedID = sharing.item?.stickerID else { return nil }
@@ -191,6 +200,12 @@ struct StickerSettingsView: View {
     }
     .coordinateSpace(name: "stickerBook")
     .background(StickerSurface())
+    // The paper is light in dark mode too, and the system colors the clock by the screen's style.
+    // Without dark mode no style is set: after one, the clock takes a second to turn white over Settings.
+    .preferredColorScheme(staysLight ? .light : nil)
+    .onChange(of: clockOnPaper && colorScheme == .dark, initial: true) { _, isDark in
+      if isDark { staysLight = true }
+    }
     .overlay {
       StickerShredderOverlay(view: shredder,
         enabled: !turning && scenePhase == .active && sharing.item == nil && sharing.request == nil && pending == nil,
