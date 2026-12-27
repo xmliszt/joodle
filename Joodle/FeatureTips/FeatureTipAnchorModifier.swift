@@ -16,9 +16,11 @@
 //    a `NavigationStack` SwiftUI's `.onDisappear` does NOT fire when a child is
 //    pushed over the screen — but `viewWillDisappear` reliably does.
 //
-//  • `.hidesFeatureTips(while:)` marks a popup that no tip may cover. Tips are
-//    drawn above the whole app, so a popup inside a screen needs it. A system
-//    sheet does not.
+//  • `.hidesFeatureTips(while:except:)` marks a popup that no tip may cover.
+//    Tips are drawn above the whole app, so a popup inside a screen needs it. A
+//    system sheet covers them, unless it draws tips itself with its own
+//    `FeatureTipOverlayView`: that one shows the tips of the screen behind too,
+//    so such a sheet needs it with its own anchors as the exception.
 //
 //  `isEnabled` gates registration for targets that stay in the view tree while
 //  not actually visible (e.g. the drawing canvas tucked behind the Dynamic
@@ -180,12 +182,13 @@ private struct FeatureTipScopeProbe: UIViewControllerRepresentable {
 // MARK: - Popups
 
 extension EnvironmentValues {
-    /// The manager `hidesFeatureTips(while:)` holds tips back in, `nil` for the shared one.
+    /// The manager `hidesFeatureTips(while:except:)` holds tips back in, `nil` for the shared one.
     @Entry var featureTipManager: FeatureTipManager? = nil
 }
 
 private struct FeatureTipHold: ViewModifier {
     let isActive: Bool
+    let allowedAnchorIDs: Set<String>
 
     @State private var id = UUID()
     @Environment(\.featureTipManager) private var manager
@@ -199,15 +202,15 @@ private struct FeatureTipHold: ViewModifier {
 
     private func update(_ holds: Bool) {
         let manager = manager ?? .shared
-        if holds { manager.hold(by: id) } else { manager.release(by: id) }
+        if holds { manager.hold(by: id, allowing: allowedAnchorIDs) } else { manager.release(by: id) }
     }
 }
 
 extension View {
-    /// Hide every feature tip while this view is on screen and `isActive` is
-    /// `true`. A tip that was due shows afterwards.
-    func hidesFeatureTips(while isActive: Bool = true) -> some View {
-        modifier(FeatureTipHold(isActive: isActive))
+    /// Hide every feature tip, except those of `anchorIDs`, while this view is on
+    /// screen and `isActive` is `true`. A tip that was due shows afterwards.
+    func hidesFeatureTips(while isActive: Bool = true, except anchorIDs: Set<String> = []) -> some View {
+        modifier(FeatureTipHold(isActive: isActive, allowedAnchorIDs: anchorIDs))
     }
 
     /// Mark this view as a feature-discovery tooltip target. For

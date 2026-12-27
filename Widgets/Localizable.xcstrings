@@ -1113,6 +1113,252 @@
         }
       }
     },
+    "This Week by Mood": {
+      "comment": "Name of the widget that shows the week's doodles in their mood colors.",
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La semaine selon l’humeur"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "気分の色で見る今週"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "기분 색으로 보는 이번 주"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ruh haline göre bu hafta"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按心情看本周"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "依心情看本週"
+          }
+        }
+      }
+    },
+    "View this week's Joodles colored by mood.": {
+      "comment": "Description of the widget that shows the week's doodles in their mood colors.",
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vos Joodles de la semaine, colorés selon l’humeur."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "今週の Joodle を気分の色で確認できます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이번 주의 낙서를 기분 색으로 보세요."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu haftaki Joodle'larını ruh haline göre renkli gör."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本周的涂鸦，按心情着色。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一覽本週依心情上色的塗鴉。"
+          }
+        }
+      }
+    },
+    "This Month by Mood": {
+      "comment": "Name of the widget that shows the month's doodles in their mood colors.",
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le mois selon l’humeur"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "気分の色で見る今月"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "기분 색으로 보는 이번 달"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ruh haline göre bu ay"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按心情看本月"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "依心情看本月"
+          }
+        }
+      }
+    },
+    "View this month's Joodles colored by mood.": {
+      "comment": "Description of the widget that shows the month's doodles in their mood colors.",
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vos Joodles du mois, colorés selon l’humeur."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "今月の Joodle を気分の色で確認できます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이번 달의 낙서를 기분 색으로 보세요."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu ayki Joodle'larını ruh haline göre renkli gör."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本月的涂鸦，按心情着色。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一覽本月依心情上色的塗鴉。"
+          }
+        }
+      }
+    },
+    "This Year by Mood": {
+      "comment": "Name of the widget that shows the year's doodles in their mood colors.",
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’année selon l’humeur"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "気分の色で見る今年"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "기분 색으로 보는 올해"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ruh haline göre bu yıl"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按心情看今年"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "依心情看今年"
+          }
+        }
+      }
+    },
+    "View your year of Joodles colored by mood.": {
+      "comment": "Description of the widget that shows the year's doodles in their mood colors.",
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vos Joodles de l’année, colorés selon l’humeur."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "今年の Joodle を気分の色で確認できます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "올해의 낙서를 기분 색으로 보세요."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu yılki Joodle'larını ruh haline göre renkli gör."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "今年的涂鸦，按心情着色。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一覽今年依心情上色的塗鴉。"
+          }
+        }
+      }
+    },
     "No mood" : {
       "comment" : "Shown and read out for a day without a mood.",
       "localizations" : {

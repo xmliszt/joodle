@@ -115,7 +115,7 @@ struct WeekGridTimelineEntry: MoodDisplayEntry, PremiumWidgetEntry {
   let year: Int
   let weekDayDateStrings: [String]
   let startOfWeek: String
-  let dayEntries: [WidgetDayEntry]
+  var dayEntries: [WidgetDayEntry]
   var hasPremiumAccess: Bool
   var moods: WidgetMoods?
 }

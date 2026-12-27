@@ -859,10 +859,10 @@ struct JoodleApp: App {
       }
     }
 
-    // Handle URL scheme: joodle://today
+    // Handle URL scheme: joodle://today and joodle://today/mood
     if url.host == "today" {
       AnalyticsManager.shared.trackNavigatedFromWidget(widgetType: "today")
-      NavigationHelper.navigate(CalendarNavigation(date: Date()), selection: $calendarNavigation)
+      NavigationHelper.navigate(.today(link: url), selection: $calendarNavigation)
     }
   }
 }

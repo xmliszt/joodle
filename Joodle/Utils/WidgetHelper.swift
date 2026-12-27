@@ -111,6 +111,9 @@ class WidgetHelper {
     "WeekMoodWidget",
     "MonthMoodWidget",
     "YearMoodWidget",
+    "WeekColoredDoodlesWidget",
+    "MonthColoredDoodlesWidget",
+    "YearColoredDoodlesWidget",
   ]
 
   /// Only widgets that depend on start-of-week preference
@@ -119,6 +122,8 @@ class WidgetHelper {
     "MonthGridWidget",
     "WeekMoodWidget",
     "MonthMoodWidget",
+    "WeekColoredDoodlesWidget",
+    "MonthColoredDoodlesWidget",
   ]
 
   // MARK: - Debounce State

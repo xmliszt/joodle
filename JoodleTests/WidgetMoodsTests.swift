@@ -102,6 +102,34 @@ struct WidgetMoodsTests {
     #expect(mark(.coloredDoodles, on: future, mood: .good, hasDrawing: true) == .doodle(nil))
   }
 
+  @Test(arguments: [
+    (.coloredDoodles, ["2026-03-12"], true), (.coloredDoodles, ["2026-03-15"], true),
+    (.coloredDoodles, ["2026-03-12", "2026-03-13"], false), (.faces, [], false), (.doodles, [], false),
+  ] as [(WidgetMoodDisplay, [String], Bool)])
+  func onlyAPreviewWithoutAColoredDoodleNeedsSamples(display: WidgetMoodDisplay, doodleDays: [String], expected: Bool) {
+    let moods = WidgetMoods(display: display, moodsByDate: [past: .good, future: .good], today: today)
+    #expect(moods.needsSampleDoodles(on: doodleDays) == expected)
+  }
+
+  @Test(arguments: [("2027-01-01", 365), ("2026-12-31", 365), ("2028-02-29", 366)])
+  func aSampleFillsTheYearAndTheWeekAroundADayWithAFewEmptyDays(day: String, daysInYear: Int) throws {
+    let date = try #require(CalendarDate(dateString: day)).displayDate
+    let sample = WidgetMoods.sample(.faces, around: date) { CalendarDate.from($0).dateString }
+    func shownDays(from start: Date, count: Int) -> Int {
+      (0..<count).filter { offset in
+        let date = Calendar.current.date(byAdding: .day, value: offset, to: start) ?? start
+        return sample.mood(on: CalendarDate.from(date).dateString) != nil
+      }.count
+    }
+    let year = try #require(Calendar.current.dateInterval(of: .year, for: date))
+    let shown = shownDays(from: year.start, count: daysInYear)
+    #expect(shown > daysInYear * 3 / 4 && shown < daysInYear)
+    for offset in -6...0 {
+      let weekStart = try #require(Calendar.current.date(byAdding: .day, value: offset, to: date))
+      #expect((5...6).contains(shownDays(from: weekStart, count: 7)))
+    }
+  }
+
   @Test func savedMoodsLoadAndUnknownOnesAreSkipped() throws {
     let suite = "WidgetMoodsTests.\(UUID().uuidString)"
     let defaults = try #require(UserDefaults(suiteName: suite))
