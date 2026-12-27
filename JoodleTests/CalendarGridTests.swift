@@ -257,7 +257,7 @@ struct CalendarGridTests {
     #expect(!DayEntry.canMerge([first, extra]))
   }
 
-  @Test func thumbnailsReuseOnlyIdenticalImages() throws {
+  @Test func thumbnailsReuseOnlyIdenticalImages() async throws {
     let cache = DrawingThumbnailCache()
     func png(_ color: UIColor) throws -> Data {
       try #require(UIGraphicsImageRenderer(size: CGSize(width: 4, height: 4)).image { context in
@@ -270,6 +270,25 @@ struct CalendarGridTests {
     #expect(cache.image(for: data) === image)
     #expect(try cache.image(for: png(.blue)) !== image)
     #expect(cache.image(for: Data([0xff])) == nil)
+    try await Task.sleep(for: .milliseconds(300))
+    #expect(cache.image(for: data) === image, "A small picture is never enlarged")
+  }
+
+  @Test func aLargeThumbnailIsReplacedByOneAtTheSizeTheCalendarNeeds() async throws {
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 1
+    let saved = UIGraphicsImageRenderer(size: CGSize(width: 600, height: 600), format: format).pngData { context in
+      context.fill(CGRect(x: 0, y: 0, width: 300, height: 600))
+    }
+    let cache = DrawingThumbnailCache()
+    #expect(cache.image(for: saved)?.cgImage?.width == 600)
+    for _ in 0..<50 where cache.image(for: saved)?.cgImage?.width == 600 {
+      try await Task.sleep(for: .milliseconds(100))
+    }
+    let small = try #require(cache.image(for: saved)?.cgImage)
+    #expect(small.width == 216)
+    #expect(try small.pixel(atX: 50, y: 100)[3] == 255)
+    #expect(try small.pixel(atX: 170, y: 100)[3] == 0, "The calendar colors everything that is not clear")
   }
 
   @Test func jumpingToAnEditedRowUsesTheCurrentDrawing() async throws {

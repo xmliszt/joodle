@@ -12,7 +12,7 @@ import SwiftUI
 /// side by side (grid leading, entry panel trailing) on wide shapes, where
 /// `LayoutSpec.splitIsResizable` fixes the columns and drops the handle. The
 /// `top` / `bottom` labels name the panels' roles, not their placement.
-struct ResizableSplitView<Top: View, Bottom: View>: View {
+struct ResizableSplitView<Top: View, Bottom: View, Seam: View>: View {
   @State private var splitPosition: CGFloat = 1.0
   @State private var isSnapping: Bool = false
   @State private var hasShownBottomView: Bool = false
@@ -28,6 +28,8 @@ struct ResizableSplitView<Top: View, Bottom: View>: View {
   let topView: Top
   let bottomView: Bottom
   let hasBottomView: Bool
+  /// Shows between the two panels.
+  let seam: Seam
   let onBottomDismissed: (() -> Void)?
   /// Called with the grid panel's size whenever a split animation settles or
   /// the container resizes.
@@ -39,6 +41,7 @@ struct ResizableSplitView<Top: View, Bottom: View>: View {
     @ViewBuilder top: () -> Top,
     @ViewBuilder bottom: () -> Bottom,
     hasBottomView: Bool,
+    @ViewBuilder seam: () -> Seam = { Color.appAccent },
     onBottomDismissed: (() -> Void)? = nil,
     onPrimarySizeChange: ((CGSize) -> Void)? = nil,
     tutorialMode: Bool = false,
@@ -47,6 +50,7 @@ struct ResizableSplitView<Top: View, Bottom: View>: View {
     self.topView = top()
     self.bottomView = bottom()
     self.hasBottomView = hasBottomView
+    self.seam = seam()
     self.onBottomDismissed = onBottomDismissed
     self.onPrimarySizeChange = onPrimarySizeChange
     self.tutorialMode = tutorialMode
@@ -83,8 +87,8 @@ struct ResizableSplitView<Top: View, Bottom: View>: View {
         : AnyLayout(HStackLayout(spacing: 0))
 
       ZStack {
-        // Accent shows through the handle gap between the two panels.
-        Color.appAccent
+        // Shows through the handle gap between the two panels.
+        seam
           .frame(maxWidth: .infinity, maxHeight: .infinity)
 
         layout {
@@ -249,7 +253,7 @@ struct ResizableSplitView<Top: View, Bottom: View>: View {
   /// Round the grid panel's edge facing the entry panel only while the entry
   /// panel is showing. As the grid reaches full screen (secondaryExtent -> 0)
   /// the radius collapses to 0 so the device's hardware corner mask does the
-  /// rounding, instead of self-carving a notch that reveals the accent behind.
+  /// rounding, instead of self-carving a notch that reveals the seam color behind.
   private func primaryClipShape(secondaryExtent: CGFloat) -> UnevenRoundedRectangle {
     let radii = panelRadii
     switch axis {

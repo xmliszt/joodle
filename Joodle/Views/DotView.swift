@@ -20,8 +20,10 @@ struct DotView: View {
     /// The dot's month (1-12), used to pick its color under the rainbow theme.
     /// `nil` falls back to the current month.
     let month: Int?
+    /// Replaces every theme, highlight and rainbow color when set.
+    let tint: Color?
 
-    init(size: CGFloat, highlighted: Bool, withEntry: Bool, dotStyle: DotStyle, scale: CGFloat, isAvailableForMove: Bool = false, month: Int? = nil) {
+    init(size: CGFloat, highlighted: Bool, withEntry: Bool, dotStyle: DotStyle, scale: CGFloat, isAvailableForMove: Bool = false, month: Int? = nil, tint: Color? = nil) {
         self.size = size
         self.highlighted = highlighted
         self.withEntry = withEntry
@@ -29,6 +31,7 @@ struct DotView: View {
         self.scale = scale
         self.isAvailableForMove = isAvailableForMove
         self.month = month
+        self.tint = tint
     }
 
     // MARK: Computed dot color
@@ -47,6 +50,7 @@ struct DotView: View {
     }
 
     private var dotColor: Color {
+        if let tint { return tint }
         if isAvailableForMove { return .appAccent.opacity(0.8) }
         if highlighted { return .appSecondary }
 
@@ -56,6 +60,7 @@ struct DotView: View {
     }
 
     private var ringColor: Color {
+        if let tint { return tint }
         if highlighted { return .appSecondary }
 
         if dotStyle == .present { return accentColor }
@@ -77,7 +82,7 @@ struct DotView: View {
                 .frame(width: computedSize, height: computedSize)
 
             // Visual dot that can scale without affecting layout
-            if highlighted {
+            if highlighted && tint == nil {
                 if #available(iOS 26.0, *) {
                     Circle()
                         .fill(dotColor)

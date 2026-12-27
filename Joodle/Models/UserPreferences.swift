@@ -38,6 +38,9 @@ enum Pref {
   static let announcementCommunityEnabled = Key(key: "announcement_community_enabled", default: true)
   static let announcementTipsEnabled = Key(key: "announcement_tips_enabled", default: true)
 
+  // Calendar in mood view instead of doodle view
+  static let showsMoodView = Key(key: "shows_mood_view", default: false)
+
   // Notes prompt after doodling
   static let promptForNotesAfterDoodling = Key(key: "prompt_for_notes_after_doodling", default: true)
 
@@ -92,6 +95,7 @@ enum Pref {
     announcementPromoEnabled.key,
     announcementCommunityEnabled.key,
     announcementTipsEnabled.key,
+    showsMoodView.key,
     promptForNotesAfterDoodling.key,
     shareCardWatermarkEnabled.key,
     saveCapturedPhotoToAlbum.key,
@@ -206,6 +210,13 @@ final class UserPreferences {
   var announcementTipsEnabled: Bool = Pref.announcementTipsEnabled.defaultValue {
     didSet {
       _announcementTipsEnabledWatcher = announcementTipsEnabled
+    }
+  }
+
+  // Calendar view
+  var showsMoodView: Bool = Pref.showsMoodView.defaultValue {
+    didSet {
+      _showsMoodViewWatcher = showsMoodView
     }
   }
 
@@ -374,6 +385,11 @@ final class UserPreferences {
     set { set(Pref.announcementTipsEnabled, newValue) }
   }
 
+  private var _showsMoodViewWatcher: Bool {
+    get { get(Pref.showsMoodView) }
+    set { set(Pref.showsMoodView, newValue) }
+  }
+
   private var _promptForNotesAfterDoodlingWatcher: Bool {
     get { get(Pref.promptForNotesAfterDoodling) }
     set { set(Pref.promptForNotesAfterDoodling, newValue) }
@@ -422,6 +438,7 @@ final class UserPreferences {
     announcementPromoEnabled = _announcementPromoEnabledWatcher
     announcementCommunityEnabled = _announcementCommunityEnabledWatcher
     announcementTipsEnabled = _announcementTipsEnabledWatcher
+    showsMoodView = _showsMoodViewWatcher
     promptForNotesAfterDoodling = _promptForNotesAfterDoodlingWatcher
     shareCardWatermarkEnabled = _shareCardWatermarkEnabledWatcher
     saveCapturedPhotoToAlbum = _saveCapturedPhotoToAlbumWatcher
@@ -489,6 +506,7 @@ final class UserPreferences {
     announcementPromoEnabled = Pref.announcementPromoEnabled.defaultValue
     announcementCommunityEnabled = Pref.announcementCommunityEnabled.defaultValue
     announcementTipsEnabled = Pref.announcementTipsEnabled.defaultValue
+    showsMoodView = Pref.showsMoodView.defaultValue
     promptForNotesAfterDoodling = Pref.promptForNotesAfterDoodling.defaultValue
     shareCardWatermarkEnabled = Pref.shareCardWatermarkEnabled.defaultValue
     saveCapturedPhotoToAlbum = Pref.saveCapturedPhotoToAlbum.defaultValue

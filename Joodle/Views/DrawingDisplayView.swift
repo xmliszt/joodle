@@ -26,19 +26,36 @@ extension EnvironmentValues {
 @MainActor
 final class DrawingThumbnailCache {
   static let shared = DrawingThumbnailCache()
+  /// The pixels a day's doodle covers at its largest, under the finger on a 3x screen.
+  static let maxSide = CalendarGridHelper.drawingSize * MAX_SCALE * 3
   private let images = NSCache<NSData, UIImage>()
 
   init() {
-    images.countLimit = 100
+    // The rows around the screen hold up to about 160 days at once.
+    images.countLimit = 400
     images.totalCostLimit = 96 * 1024 * 1024
   }
 
+  /// Return the saved picture at first, and a copy at the size the calendar needs once that is ready.
+  /// Making it while a row scrolls in would drop frames.
   func image(for data: Data) -> UIImage? {
-    let key = data as NSData
-    if let image = images.object(forKey: key) { return image }
-    guard let image = UIImage(data: data), let cgImage = image.cgImage else { return nil }
-    images.setObject(image, forKey: key, cost: cgImage.bytesPerRow * cgImage.height + data.count)
+    if let image = images.object(forKey: data as NSData) { return image }
+    guard let image = UIImage(data: data), image.cgImage != nil else { return nil }
+    store(image, for: data)
+    let shrink = Self.maxSide / max(image.size.width, image.size.height)
+    if shrink < 1 {
+      let size = CGSize(width: image.size.width * shrink, height: image.size.height * shrink)
+      image.prepareThumbnail(of: size) { @Sendable small in
+        guard let small else { return }
+        Task { @MainActor in self.store(small, for: data) }
+      }
+    }
     return image
+  }
+
+  private func store(_ image: UIImage, for data: Data) {
+    let bytes = image.cgImage.map { $0.bytesPerRow * $0.height } ?? 0
+    images.setObject(image, forKey: data as NSData, cost: bytes + data.count)
   }
 }
 
@@ -225,6 +242,8 @@ struct DrawingDisplayView: View {
           .frame(width: displaySize * scale, height: displaySize * scale)
           .scaleEffect(isVisible ? 1.0 : 0.9)
           .blur(radius: isVisible ? 0 : 5)
+          // The picture loads right after the view appears, and must not fade in when a day rises.
+          .transition(.identity)
       } else {
         // Use TimelineView to drive animation when animating, otherwise static Canvas
         if isAnimatingDrawing {
