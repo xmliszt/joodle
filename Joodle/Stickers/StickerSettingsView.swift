@@ -201,7 +201,7 @@ struct StickerSettingsView: View {
     .coordinateSpace(name: "stickerBook")
     .background(StickerSurface())
     // The paper is light in dark mode too, and the system colors the clock by the screen's style. In light
-    // mode the book asks for no style: that would keep the clock black over Settings for a second.
+    // mode the book asks for no style. After a light style the clock would stay black over Settings for a second.
     .preferredColorScheme(staysLight ? .light : nil)
     .onChange(of: clockOnPaper && colorScheme == .dark, initial: true) { _, isDark in
       if isDark { staysLight = true }

@@ -77,7 +77,7 @@ struct SensorBarBackdropTests {
   }
 
   @Test(arguments: [
-    (.duoCover, .dark, .light), (.duoInnerLandscape, .dark, .light), (.duoCover, .light, nil), (.iPhone17, .dark, nil),
+    (.duoCover, .dark, .light), (.duoInnerPortrait, .dark, .light), (.duoCover, .light, nil), (.iPhone17, .dark, nil),
   ] as [(LayoutFixture, ColorScheme, ColorScheme?)])
   func theStickerBookAsksForLightOnlyOnADarkDuo(
     fixture: LayoutFixture, colorScheme: ColorScheme, style: ColorScheme?
@@ -91,6 +91,21 @@ struct SensorBarBackdropTests {
     defer { host.close() }
     try await host.settle()
     #expect(requested == style)
+  }
+
+  @Test func theStickerBookStaysLightOnceItsOwnStyleTurnsTheScreenLight() async throws {
+    var requested: ColorScheme?
+    let screen = ScreenStyle()
+    let host = try HostedScreen(
+      StyledScreen(style: screen) {
+        StickerSettingsView().onPreferenceChange(PreferredColorSchemeKey.self) { requested = $0 }
+      }
+      .environment(\.layoutContext, LayoutFixture.duoCover.context))
+    defer { host.close() }
+    try await host.settle()
+    screen.colorScheme = .light
+    try await host.settle()
+    #expect(requested == .light)
   }
 
   @Test func touchesPassThroughToTheContent() async throws {
@@ -252,6 +267,19 @@ private final class SheetRecorder {
         .onChange(of: sheetContentColorScheme, initial: true) { recorder.contentBesideBar = sheetContentColorScheme }
     }
   }
+}
+
+@Observable
+private final class ScreenStyle {
+  var colorScheme = ColorScheme.dark
+}
+
+/// Show `content` in a style that a test can change while it is on screen.
+private struct StyledScreen<Content: View>: View {
+  let style: ScreenStyle
+  @ViewBuilder let content: Content
+
+  var body: some View { content.environment(\.colorScheme, style.colorScheme) }
 }
 
 /// A view that `HostedScreen.touch` finds by hit testing, then calls `action`.
