@@ -14,7 +14,7 @@ struct YearGridProvider: TimelineProvider {
       date: Date(),
       year: Calendar.current.component(.year, from: Date()),
       percentage: 0.0,
-      entries: [],
+      dayEntries: [],
       hasPremiumAccess: true
     )
   }
@@ -25,7 +25,7 @@ struct YearGridProvider: TimelineProvider {
       date: Date(),
       year: Calendar.current.component(.year, from: Date()),
       percentage: calculateYearProgress(),
-      entries: hasPremiumAccess ? loadEntries() : [],
+      dayEntries: hasPremiumAccess ? loadEntries() : [],
       hasPremiumAccess: hasPremiumAccess
     )
     completion(entry)
@@ -42,7 +42,7 @@ struct YearGridProvider: TimelineProvider {
       date: currentDate,
       year: year,
       percentage: percentage,
-      entries: entries,
+      dayEntries: entries,
       hasPremiumAccess: hasPremiumAccess
     )
 
@@ -103,7 +103,7 @@ struct YearGridEntry: MoodDisplayEntry, PremiumWidgetEntry {
   var date: Date
   let year: Int
   let percentage: Double
-  let entries: [WidgetDayEntry]
+  var dayEntries: [WidgetDayEntry]
   var hasPremiumAccess: Bool
   var moods: WidgetMoods?
 }
@@ -203,10 +203,10 @@ struct YearGridWidgetView: View {
 
   private var entriesByDateKey: [String: WidgetDayEntry] {
     var lookup: [String: WidgetDayEntry] = [:]
-    lookup.reserveCapacity(entry.entries.count)
+    lookup.reserveCapacity(entry.dayEntries.count)
 
     // Use dateString directly as the key (timezone-agnostic)
-    for dayEntry in entry.entries {
+    for dayEntry in entry.dayEntries {
       lookup[dayEntry.dateString] = dayEntry
     }
     return lookup
@@ -282,7 +282,8 @@ struct YearGridWidgetView: View {
 
           Group {
             if let mark = entry.moods?.mark(
-              on: WidgetDataManager.dateString(from: item.date), hasDrawing: dayEntry?.thumbnail != nil,
+              on: WidgetDataManager.dateString(from: item.date),
+              hasDrawing: dayEntry?.thumbnail != nil || dayEntry?.drawingData != nil,
               fullColor: widgetRenderingMode == .fullColor
             ) {
               MoodDayView(
@@ -290,7 +291,8 @@ struct YearGridWidgetView: View {
                 dotSide: dotSize / 2, showEmptyDots: showEmptyDots
               ) { color in
                 DoodleRendererView(
-                  size: dotSize, hasEntry: true, dotStyle: dotStyle, thumbnail: dayEntry?.thumbnail, strokeColor: color)
+                  size: dotSize, hasEntry: true, dotStyle: mark.mood == nil ? dotStyle : .past,
+                  drawingData: dayEntry?.drawingData, thumbnail: dayEntry?.thumbnail, strokeColor: color)
               }
             } else {
               DoodleRendererView(

@@ -34,7 +34,16 @@ struct MoodFacesIntent: MoodDisplayConfiguration {
   var display: WidgetMoodDisplay
 }
 
+/// The same option as `MoodDisplayIntent`, starting on doodles colored by mood.
+struct ColoredDoodlesIntent: MoodDisplayConfiguration {
+  static let title: LocalizedStringResource = "Show"
+
+  @Parameter(title: "Show", default: .coloredDoodles)
+  var display: WidgetMoodDisplay
+}
+
 protocol MoodDisplayEntry: TimelineEntry {
+  var dayEntries: [WidgetDayEntry] { get set }
   /// `nil` until `MoodDisplayProvider` sets it; the widget then shows plain doodles.
   var moods: WidgetMoods? { get set }
 }
@@ -63,28 +72,46 @@ where Base.Entry: MoodDisplayEntry {
   }
 
   private func withMoods(_ entries: [Base.Entry], display: WidgetMoodDisplay, isPreview: Bool = false) -> [Base.Entry] {
-    var moodsByDate = WidgetDataManager.shared.loadMoods()
-    // The widget gallery shows what the widget is for before the first mood.
-    if isPreview && moodsByDate.isEmpty { moodsByDate = Self.sampleMoods(until: Date()) }
+    let moodsByDate = WidgetDataManager.shared.loadMoods()
     return entries.map { entry in
       var entry = entry
       entry.moods = WidgetMoods(
         display: display, moodsByDate: moodsByDate, today: WidgetDataManager.dateString(from: entry.date))
+      if isPreview { fillPreview(&entry, display: display) }
       return entry
     }
   }
 
-  /// Return made-up moods for the days of the year until this one, and at least the last 31 days.
-  private static func sampleMoods(until date: Date) -> [String: Mood] {
-    let calendar = Calendar.current
-    let pattern: [Mood?] = [.good, .great, nil, .okay, .good, .low, .great, .okay, nil, .good, .awful]
-    let days = max(31, calendar.ordinality(of: .day, in: .year, for: date) ?? 1)
-    let moods = (0..<days).compactMap { daysAgo -> (String, Mood)? in
-      guard let mood = pattern[daysAgo % pattern.count],
-        let day = calendar.date(byAdding: .day, value: -daysAgo, to: date)
-      else { return nil }
-      return (WidgetDataManager.dateString(from: day), mood)
+  /// Add made-up days to a preview in the widget gallery, which shows what the
+  /// widget is for before the first mood.
+  private func fillPreview(_ entry: inout Base.Entry, display: WidgetMoodDisplay) {
+    guard let moods = entry.moods else { return }
+    let sample = WidgetMoods.sample(display, around: entry.date, dateString: WidgetDataManager.dateString)
+    if moods.moodsByDate.isEmpty {
+      entry.moods =
+        display == .faces
+        ? sample : WidgetMoods(display: display, moodsByDate: sample.moodsByDate, today: moods.today)
     }
-    return Dictionary(uniqueKeysWithValues: moods)
+    let doodleDays = entry.dayEntries.filter { $0.drawingData != nil || $0.thumbnail != nil }.map(\.dateString)
+    guard entry.moods?.needsSampleDoodles(on: doodleDays) == true else { return }
+    let doodles = Self.sampleDoodles()
+    guard !doodles.isEmpty else { return }
+    entry.moods = sample
+    entry.dayEntries = sample.moodsByDate.keys.sorted().enumerated().map { index, day in
+      WidgetDayEntry(
+        dateString: day, hasText: false, hasDrawing: true, thumbnail: nil, drawingData: doodles[index % doodles.count])
+    }
+  }
+
+  /// Return a few made-up doodles as drawing data.
+  private static func sampleDoodles() -> [Data] {
+    guard let url = Bundle.main.url(forResource: "sample-doodles", withExtension: "json"),
+          let data = try? Data(contentsOf: url),
+          let doodles = try? JSONDecoder().decode([[DoodlePathData]].self, from: data)
+    else {
+      assertionFailure("sample-doodles.json is missing or unreadable")
+      return []
+    }
+    return doodles.compactMap { try? JSONEncoder().encode($0) }
   }
 }
