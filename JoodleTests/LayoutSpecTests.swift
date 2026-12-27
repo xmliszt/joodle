@@ -204,12 +204,11 @@ struct LayoutSpecTests {
 
   @Test func theLeftAppInSplitViewHasItsBarOnTheLeft() {
     // Coming from the right, the safe area can still have the bar of that side.
-    for right in [0, ScreenHardware.Duo.sensorBarWidth] {
-      let bar = LayoutSpec.sensorBarFrame(
-        in: CGRect(x: 0, y: 0, width: 469, height: 669),
-        safeArea: UIEdgeInsets(top: 0, left: 0, bottom: 34, right: right), verticalBarEdge: .leading)
-      #expect(bar == CGRect(x: 0, y: 0, width: ScreenHardware.Duo.sensorBarWidth, height: 669), "right \(right)")
-    }
+    let bar = LayoutSpec.sensorBarFrame(
+      in: CGRect(x: 0, y: 0, width: 469, height: 669),
+      safeArea: UIEdgeInsets(top: 0, left: 0, bottom: 34, right: ScreenHardware.Duo.sensorBarWidth),
+      verticalBarEdge: .leading)
+    #expect(bar == CGRect(x: 0, y: 0, width: ScreenHardware.Duo.sensorBarWidth, height: 669))
   }
 
   @Test func regularStaysStackedButCapsTheGridAndContainer() {

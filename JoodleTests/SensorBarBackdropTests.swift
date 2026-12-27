@@ -69,6 +69,30 @@ struct SensorBarBackdropTests {
     #expect(backdrop.subviews.first?.frame == CGRect(x: 0, y: 0, width: Self.bar, height: 669))
   }
 
+  @Test func aScreenWithoutANavigationStackHasNoBar() {
+    let screen = UIViewController()
+    let backdrop = SensorBarBackdrop()
+    backdrop.install(for: screen)
+    #expect(backdrop.superview == nil)
+  }
+
+  @Test(arguments: [
+    (.duoCover, .dark, .light), (.duoInnerLandscape, .dark, .light), (.duoCover, .light, nil), (.iPhone17, .dark, nil),
+  ] as [(LayoutFixture, ColorScheme, ColorScheme?)])
+  func theStickerBookAsksForLightOnlyOnADarkDuo(
+    fixture: LayoutFixture, colorScheme: ColorScheme, style: ColorScheme?
+  ) async throws {
+    var requested: ColorScheme?
+    let host = try HostedScreen(
+      StickerSettingsView()
+        .onPreferenceChange(PreferredColorSchemeKey.self) { requested = $0 }
+        .environment(\.layoutContext, fixture.context)
+        .environment(\.colorScheme, colorScheme))
+    defer { host.close() }
+    try await host.settle()
+    #expect(requested == style)
+  }
+
   @Test func touchesPassThroughToTheContent() async throws {
     var tapped = false
     let host = try HostedScreen(
@@ -96,6 +120,11 @@ struct SensorBarBackdropTests {
 
   /// The system puts a toolbar's icon buttons in the bar and keeps its text buttons in the content.
   @Test(arguments: [
+    ToolbarCase(testDescription: "calendar", hasIcons: true) {
+      NavigationStack { ContentView(calendarNavigation: .constant(nil)) }
+        .environment(\.layoutContext, LayoutFixture.duoCover.context)
+        .environment(\.layoutSpec, .resolve(LayoutFixture.duoCover.context))
+    },
     ToolbarCase(testDescription: "share", hasIcons: true) { ShareCardSelectorView(year: 2026) },
     ToolbarCase(testDescription: "paywall", hasIcons: true) { StandalonePaywallView(source: "test") },
     ToolbarCase(testDescription: "week picker", hasIcons: false) {
