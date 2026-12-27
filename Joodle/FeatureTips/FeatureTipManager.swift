@@ -27,7 +27,8 @@
 //    • A tip flagged `nudgeable` can be put back on screen for a few seconds by
 //      `nudge(_:)` even once seen, for a user who is visibly stuck (see
 //      `registerMissedTap(nudging:)` and `MissedTapStreak`).
-//    • No tip shows while a view holds them (see `hold(by:)`). The due tip
+//    • No tip shows while a view holds them, except those the view allows (see
+//      `hold(by:allowing:)`). The due tip
 //      stays unseen and shows after the last release.
 //
 
@@ -72,8 +73,9 @@ final class FeatureTipManager: ObservableObject {
     private var suspendedAnchorID: String?
     private var suspendedTipID: String?
 
-    /// Views that hide the tips now (see `.hidesFeatureTips(while:)`).
-    private var holders: Set<UUID> = []
+    /// Views that hide the tips now, each with the anchors whose tips it still
+    /// allows (see `.hidesFeatureTips(while:except:)`).
+    private var holders: [UUID: Set<String>] = [:]
 
     /// Full-screen height reported by the overlay, used to derive the fallback
     /// edge from a last-known frame.
@@ -270,17 +272,17 @@ final class FeatureTipManager: ObservableObject {
 
     // MARK: - Holding Tips Back
 
-    /// Hide every tip until `release(by:)` is called with the same id. Nothing
-    /// is marked seen.
-    func hold(by holder: UUID) {
-        holders.insert(holder)
+    /// Hide every tip, except those of `anchorIDs`, until `release(by:)` is
+    /// called with the same id. Nothing is marked seen.
+    func hold(by holder: UUID, allowing anchorIDs: Set<String> = []) {
+        holders[holder] = anchorIDs
         recompute()
     }
 
-    /// End the hold started by `hold(by:)`. Tips stay hidden while another
+    /// End the hold started by `hold(by:allowing:)`. Tips stay hidden while another
     /// holder is left.
     func release(by holder: UUID) {
-        holders.remove(holder)
+        holders[holder] = nil
         recompute()
     }
 
@@ -383,7 +385,9 @@ final class FeatureTipManager: ObservableObject {
 
     /// Pick the highest-priority eligible tip and publish its position.
     private func recompute() {
-        let eligible = holders.isEmpty ? FeatureTipDefinitions.all.filter(isEligible) : []
+        let eligible = FeatureTipDefinitions.all.filter { tip in
+            holders.values.allSatisfy { $0.contains(tip.anchorID) } && isEligible(tip)
+        }
         // A nudge answers a question the user is asking right now, so it jumps
         // the queue rather than waiting its turn on priority.
         let candidate = eligible.first { $0.id == nudgedTipID }

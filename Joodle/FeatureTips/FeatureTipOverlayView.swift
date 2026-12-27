@@ -14,6 +14,7 @@ import SwiftUI
 
 struct FeatureTipOverlayView: View {
     @ObservedObject private var manager = FeatureTipManager.shared
+    @Environment(\.layoutContext) private var layoutContext
 
     /// Cached top safe-area inset. Only changes on rotation, so we capture it
     /// when the overlay size changes instead of walking the window list on every
@@ -23,18 +24,10 @@ struct FeatureTipOverlayView: View {
     var body: some View {
         GeometryReader { geo in
             if let tip = manager.activeTip, let target = resolvedTarget(tip: tip, screenSize: geo.size) {
-                // Anchor frames are reported in global space, but the bubble
-                // positions itself in this overlay's local space. They coincide
-                // when the overlay fills the window (app root), but when it's
-                // hosted inside a presented sheet the overlay's origin is offset
-                // from the window — so translate the target into local space.
-                let localOrigin = geo.frame(in: .global).origin
                 FeatureTipBubble(
                     message: tip.message,
-                    targetFrame: target.frame.offsetBy(dx: -localOrigin.x, dy: -localOrigin.y),
-                    horizontalTarget: tip.horizontalTarget,
-                    targetInset: tip.targetInset,
-                    screenSize: geo.size
+                    placement: FeatureTipPlacement(
+                        tip: tip, target: target.frame, overlay: geo.frame(in: .global), context: layoutContext)
                 )
                 .opacity(target.opacity)
                 .id(tip.id)
@@ -126,83 +119,19 @@ struct FeatureTipOverlayView: View {
 
 private struct FeatureTipBubble: View {
     let message: LocalizedStringResource
-    let targetFrame: CGRect
-    let horizontalTarget: FeatureTipHorizontalTarget
-    /// Points the attach edge is pulled into the target — see `FeatureTip.targetInset`.
-    let targetInset: CGFloat
-    let screenSize: CGSize
+    let placement: FeatureTipPlacement
 
     @State private var bubbleSize: CGSize = .zero
 
     private let maxWidth: CGFloat = 240
-    private let gap: CGFloat = 10          // distance between target edge and beak tip
-    private let edgePadding: CGFloat = 16  // keep bubble this far from screen edges
-    private let beakWidth: CGFloat = 18
-    private let beakHeight: CGFloat = 9
-    private let cornerRadius: CGFloat = 16
     /// Points the beak is pushed back under the pill so the two read as one
     /// shape: butted edge-to-edge they leave a hairline antialiasing seam.
     private let beakOverlap: CGFloat = 1
-    /// Roughly half a UISwitch's width — used to aim the beak at the switch when
-    /// the target is a whole toggle row rather than the control itself.
-    private let trailingInset: CGFloat = 26
-
-    /// The x the beak should point at within the target.
-    private var pointX: CGFloat {
-        switch horizontalTarget {
-        case .center:   return targetFrame.midX
-        case .trailing: return targetFrame.maxX - trailingInset
-        }
-    }
-
-    /// Place below the target when there's more room below; otherwise above.
-    private var placeBelow: Bool {
-        let spaceAbove = targetFrame.minY
-        let spaceBelow = screenSize.height - targetFrame.maxY
-        return spaceBelow >= spaceAbove
-    }
-
-    /// Horizontal center of the bubble, clamped to stay on screen.
-    private var bubbleCenterX: CGFloat {
-        let half = bubbleSize.width / 2
-        let minX = edgePadding + half
-        let maxX = screenSize.width - edgePadding - half
-        guard minX <= maxX else { return screenSize.width / 2 }
-        return min(max(pointX, minX), maxX)
-    }
-
-    /// The y the beak tip aims at: the target's near edge, pulled `targetInset`
-    /// into the frame (never past its middle).
-    private var pointY: CGFloat {
-        let inset = min(max(targetInset, 0), targetFrame.height / 2)
-        return placeBelow ? targetFrame.maxY - inset : targetFrame.minY + inset
-    }
-
-    /// Vertical center of the whole bubble+beak stack. When the target is past a
-    /// screen edge (off-screen), this sits the bubble flush against that edge —
-    /// intentionally ignoring the safe area so it reads as "blocked by the edge".
-    private var bubbleCenterY: CGFloat {
-        // `bubbleSize` is the measured pill *and* beak (the whole VStack), so the
-        // beak must not be added again here — doing so parked every bubble a beak
-        // further from its target than `gap` says.
-        let half = bubbleSize.height / 2
-        return placeBelow ? pointY + gap + half : pointY - gap - half
-    }
-
-    /// Beak horizontal offset from the bubble center so it keeps pointing at the
-    /// target even when the bubble is clamped to a screen edge. Bounded so the
-    /// beak's whole base stays on the pill's straight edge — pushed into a
-    /// rounded corner, the curve cuts away from the base and the beak reads as a
-    /// detached triangle.
-    private var beakOffsetX: CGFloat {
-        let raw = pointX - bubbleCenterX
-        let limit = max(0, bubbleSize.width / 2 - cornerRadius - beakWidth / 2)
-        return min(max(raw, -limit), limit)
-    }
 
     var body: some View {
         // Negative spacing tucks the beak's base under the pill so the seam
         // between two identically-filled shapes never shows.
+        let placeBelow = placement.placesBelow(bubble: bubbleSize)
         VStack(spacing: -beakOverlap) {
             if placeBelow {
                 beak(pointingUp: true)
@@ -216,7 +145,7 @@ private struct FeatureTipBubble: View {
                 .padding(.vertical, 12)
                 .frame(maxWidth: maxWidth)
                 .background(
-                    RoundedRectangle(cornerRadius: cornerRadius)
+                    RoundedRectangle(cornerRadius: FeatureTipPlacement.cornerRadius)
                         .fill(Color.appAccent)
                 )
 
@@ -232,15 +161,15 @@ private struct FeatureTipBubble: View {
                     .onChange(of: geo.size) { _, newSize in bubbleSize = newSize }
             }
         )
-        .position(x: bubbleCenterX, y: bubbleCenterY)
+        .position(placement.center(bubble: bubbleSize))
     }
 
     private func beak(pointingUp: Bool) -> some View {
         BeakTriangle()
             .fill(Color.appAccent)
-            .frame(width: beakWidth, height: beakHeight)
+            .frame(width: FeatureTipPlacement.beakWidth, height: FeatureTipPlacement.beakHeight)
             .rotationEffect(.degrees(pointingUp ? 0 : 180))
-            .offset(x: beakOffsetX)
+            .offset(x: placement.beakOffsetX(bubble: bubbleSize))
     }
 }
 
@@ -271,10 +200,9 @@ private struct BeakTriangle: Shape {
 
         FeatureTipBubble(
             message: "Take a photo as reference",
-            targetFrame: CGRect(x: 318, y: 98, width: 44, height: 44),
-            horizontalTarget: .center,
-            targetInset: 0,
-            screenSize: CGSize(width: 393, height: 852)
+            placement: FeatureTipPlacement(
+                targetFrame: CGRect(x: 318, y: 98, width: 44, height: 44), targetInset: 0,
+                overlaySize: CGSize(width: 393, height: 852), contentMinX: 0, contentMaxX: 393)
         )
     }
 }
@@ -292,10 +220,9 @@ private struct BeakTriangle: Shape {
 
         FeatureTipBubble(
             message: "Try dragging to zoom",
-            targetFrame: CGRect(x: 345, y: 497, width: 48, height: 275),
-            horizontalTarget: .center,
-            targetInset: 40,
-            screenSize: CGSize(width: 393, height: 852)
+            placement: FeatureTipPlacement(
+                targetFrame: CGRect(x: 345, y: 497, width: 48, height: 275), targetInset: 40,
+                overlaySize: CGSize(width: 393, height: 852), contentMinX: 0, contentMaxX: 393)
         )
     }
 }
@@ -306,10 +233,9 @@ private struct BeakTriangle: Shape {
 
         FeatureTipBubble(
             message: "Make your doodles wiggle",
-            targetFrame: CGRect(x: 196, y: 852, width: 0, height: 0),
-            horizontalTarget: .center,
-            targetInset: 0,
-            screenSize: CGSize(width: 393, height: 852)
+            placement: FeatureTipPlacement(
+                targetFrame: CGRect(x: 196, y: 852, width: 0, height: 0), targetInset: 0,
+                overlaySize: CGSize(width: 393, height: 852), contentMinX: 0, contentMaxX: 393)
         )
     }
 }

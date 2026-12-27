@@ -70,6 +70,10 @@ struct FeatureTip: Identifiable {
     /// Clamped to half the frame's height at render time.
     let targetInset: CGFloat
 
+    /// If `true`, the bubble goes below the target wherever it fits on a screen
+    /// with the Duo's sensor bar, because above the target it covers the day's date.
+    let keepsDateClear: Bool
+
     /// Higher wins when several tips are eligible on the same screen — only one
     /// shows at a time.
     let priority: Int
@@ -105,6 +109,7 @@ struct FeatureTip: Identifiable {
         behavior: FeatureTipBehavior = .anchorVisible,
         horizontalTarget: FeatureTipHorizontalTarget = .center,
         targetInset: CGFloat = 0,
+        keepsDateClear: Bool = false,
         priority: Int = 0,
         nudgeable: Bool = false,
         requiresPremium: Bool = false,
@@ -117,6 +122,7 @@ struct FeatureTip: Identifiable {
         self.behavior = behavior
         self.horizontalTarget = horizontalTarget
         self.targetInset = targetInset
+        self.keepsDateClear = keepsDateClear
         self.priority = priority
         self.nudgeable = nudgeable
         self.requiresPremium = requiresPremium

@@ -327,6 +327,7 @@ struct ShareCardSelectorView: View {
       .overlay {
         FeatureTipOverlayView()
       }
+      .hidesFeatureTips(except: [FeatureTipDefinitions.AnchorID.instagramShare])
     }
     .pageSizedPresentation()
   }

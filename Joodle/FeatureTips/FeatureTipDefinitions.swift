@@ -292,6 +292,7 @@ enum FeatureTipDefinitions {
             featureKey: "multiDoodle",
             message: "Swipe to add more doodles",
             horizontalTarget: .trailing,
+            keepsDateClear: true,
             priority: 2,
             showsAfterOnboarding: true
         ),

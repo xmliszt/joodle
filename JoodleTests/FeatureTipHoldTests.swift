@@ -36,6 +36,17 @@ struct FeatureTipHoldTests {
     #expect(manager.activeTip?.anchorID == Self.anchor)
   }
 
+  @Test func aTipThatOneHoldAllowsWaitsForAnotherHold() throws {
+    let manager = try managerWithDueTip()
+    let popup = UUID()
+    manager.hold(by: UUID(), allowing: [Self.anchor])
+    #expect(manager.activeTip?.anchorID == Self.anchor)
+    manager.hold(by: popup)
+    #expect(manager.activeTip == nil)
+    manager.release(by: popup)
+    #expect(manager.activeTip?.anchorID == Self.anchor)
+  }
+
   enum Popup: CaseIterable { case moodSheet, noteEditor, afterDoodle }
 
   @Test(arguments: Popup.allCases) func aDueTipWaitsWhileThePopupIsOpen(_ popup: Popup) async throws {
@@ -47,6 +58,23 @@ struct FeatureTipHoldTests {
 
   @Test func aDueTipWaitsWhileAScreenHoldsTips() async throws {
     try await expectTipToWait { ConditionHost(state: $0) }
+  }
+
+  @Test func theShareSheetHoldsEveryTipButItsOwn() async throws {
+    let container = try ModelContainer(
+      for: DayEntry.self, DayMood.self,
+      configurations: ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none))
+    let manager = try managerWithDueTip()
+    let instagram = FeatureTipDefinitions.AnchorID.instagramShare
+    manager.registerFrame(anchorID: instagram, frame: Self.frame)
+    #expect(manager.activeTip?.anchorID == Self.anchor)
+
+    let host = try HostedView(
+      ShareCardSelectorView(year: 2026).modelContainer(container).environment(\.featureTipManager, manager),
+      size: CGSize(width: 402, height: 874))
+    defer { host.close() }
+    for _ in 0..<100 where manager.activeTip?.anchorID == Self.anchor { try await Task.sleep(for: .milliseconds(50)) }
+    #expect(manager.activeTip?.anchorID == instagram)
   }
 
   private func expectTipToWait(under screen: (PopupState) -> some View) async throws {
