@@ -279,7 +279,6 @@ struct JoodleApp: App {
     runDuplicateEntryCleanup(container: container)
     runEmptyEntryCleanup(container: container)
     runLegacyThumbnailCleanup(container: container)
-    await CanvasSizeMigration.runIfNeeded(container: container)
     await runDualThumbnailRegeneration(container: container)
     await runThinStrokeThumbnailRegeneration(container: container)
   }
