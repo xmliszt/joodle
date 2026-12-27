@@ -104,9 +104,9 @@ struct DayRise: ViewModifier {
   /// Applied here because a transition also wraps what comes after it.
   let offset: CGSize
 
-  static let magnification: CGFloat = 1.25
+  nonisolated static let magnification: CGFloat = 1.25
   /// The magnified doodle and a gap around it.
-  static let side: CGFloat = CalendarGridHelper.drawingSize * magnification + 12
+  nonisolated static let side: CGFloat = CalendarGridHelper.drawingSize * magnification + 12
   static let cornerRadius: CGFloat = 18
   static let lineWidth: CGFloat = 1.5
 

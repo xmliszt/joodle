@@ -185,7 +185,7 @@ struct SettingsSplitView: View {
 
   var body: some View {
     NavigationSplitView {
-      SettingsView(navigateToNotePromptSetting: $navigateToNotePromptSetting)
+      SettingsView(navigateToNotePromptSetting: $navigateToNotePromptSetting, inSplitView: true)
         // The sidebar paints its selected row with the tint; a neutral fill
         // keeps the row's own text and icon readable.
         .tint(Color(.systemGray4))
@@ -218,9 +218,14 @@ struct SettingsView: View {
   
   /// When true, auto-navigates to Customization and scrolls to note prompt setting
   @Binding var navigateToNotePromptSetting: Bool
+  private let inSplitView: Bool
   
-  init(navigateToNotePromptSetting: Binding<Bool> = .constant(false)) {
+  init(navigateToNotePromptSetting: Binding<Bool> = .constant(false), inSplitView: Bool = false) {
     self._navigateToNotePromptSetting = navigateToNotePromptSetting
+    self.inSplitView = inSplitView
+    // A stack drops a push that starts while this page is still sliding in.
+    _showCustomization = State(initialValue: navigateToNotePromptSetting.wrappedValue && !inSplitView)
+    _scrollToNotePromptSetting = State(initialValue: navigateToNotePromptSetting.wrappedValue)
   }
   @State private var showOnboarding = false
   @State private var showNotificationDeniedAlert = false
@@ -259,8 +264,8 @@ struct SettingsView: View {
 
   // Navigation state for sub-pages
   @State private var showExperimentalFeatures = false
-  @State private var showCustomization = false
-  @State private var scrollToNotePromptSetting = false
+  @State private var showCustomization: Bool
+  @State private var scrollToNotePromptSetting: Bool
 
   // Language change state
   @State private var showLanguageRestartAlert = false
@@ -438,12 +443,13 @@ struct SettingsView: View {
         await checkForAppUpdate()
       }
       
-      // Auto-navigate to Customization if requested
       if navigateToNotePromptSetting {
-        scrollToNotePromptSetting = true
         navigateToNotePromptSetting = false  // Reset flag to avoid re-navigating
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-          showCustomization = true
+        // A split view ignores a page that was asked for before it appeared.
+        if inSplitView {
+          DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+            showCustomization = true
+          }
         }
       }
     }
@@ -1346,7 +1352,7 @@ struct CustomizationSettingsView: View {
   @Binding var showPaywall: Bool
   @Binding var paywallSource: String
   
-  /// When true, scrolls to the "Prompt for notes after doodling" toggle on appear
+  /// When true, scrolls to the "Ask for notes after doodling" toggle on appear
   var scrollToNotePromptSetting: Bool = false
 
   // Shown when the user enables "Save photos to album" but Photos add-only
@@ -1581,7 +1587,7 @@ struct CustomizationSettingsView: View {
           Text("Makes your doodles come alive with a shaky wiggle that never sits still.")
         }
 
-        // Prompt for notes after doodling - no header
+        // Doodling, sharing and photos - no header
         Section {
           Toggle(isOn: Binding(
             get: { userPreferences.promptForNotesAfterDoodling },
@@ -1598,7 +1604,7 @@ struct CustomizationSettingsView: View {
             }
           )) {
             VStack(alignment: .leading, spacing: 4) {
-              Text("Prompt for notes after doodling")
+              Text("Ask for notes after doodling")
               Text("Show a popup to add notes after doodling")
                 .font(.appCaption())
                 .foregroundStyle(.secondary)
@@ -1606,7 +1612,30 @@ struct CustomizationSettingsView: View {
           }
           .tint(.appAccent)
           .id("notePromptSetting")
-          
+
+          Toggle(isOn: Binding(
+            get: { userPreferences.promptForMoodAfterDoodling },
+            set: { newValue in
+              let previousValue = userPreferences.promptForMoodAfterDoodling
+              userPreferences.promptForMoodAfterDoodling = newValue
+              if newValue != previousValue {
+                AnalyticsManager.shared.trackSettingChanged(
+                  name: "prompt_for_mood_after_doodling",
+                  value: newValue,
+                  previousValue: previousValue
+                )
+              }
+            }
+          )) {
+            VStack(alignment: .leading, spacing: 4) {
+              Text("Ask for mood after doodling")
+              Text("Show a popup to pick a mood after doodling")
+                .font(.appCaption())
+                .foregroundStyle(.secondary)
+            }
+          }
+          .tint(.appAccent)
+
           Toggle(isOn: shareCardWatermarkBinding) {
             HStack(spacing: 8) {
               VStack(alignment: .leading, spacing: 2) {

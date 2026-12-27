@@ -42,6 +42,8 @@ struct EntryEditingView: View {
   private let disableDrawingTap: Bool
   /// Called with the carousel page on screen whenever it changes.
   private let onDisplayedDoodleChange: ((Int) -> Void)?
+  /// Called when the user taps the mood button, which only mood view shows.
+  private let onMoodRequested: (() -> Void)?
   /// How mood view draws the day, `nil` in doodle view.
   private let moodStyle: MoodDayStyle?
   /// `true` if the header's toolbar items show in the Duo's sensor bar now;
@@ -61,6 +63,7 @@ struct EntryEditingView: View {
     onNoteEditDismissed: (() -> Void)? = nil,
     onMoveDrawingRequested: ((Int) -> Void)? = nil,
     onDisplayedDoodleChange: ((Int) -> Void)? = nil,
+    onMoodRequested: (() -> Void)? = nil,
     disableDrawingTap: Bool = false,
     moodStyle: MoodDayStyle? = nil,
     showsSensorBarControls: Bool = true
@@ -77,6 +80,7 @@ struct EntryEditingView: View {
     self.onNoteEditDismissed = onNoteEditDismissed
     self.onMoveDrawingRequested = onMoveDrawingRequested
     self.onDisplayedDoodleChange = onDisplayedDoodleChange
+    self.onMoodRequested = onMoodRequested
     self.disableDrawingTap = disableDrawingTap
     self.moodStyle = moodStyle
     self.showsSensorBarControls = showsSensorBarControls
@@ -288,9 +292,22 @@ struct EntryEditingView: View {
     return min(max(0, carouselIndex), count)
   }
 
+  private var dayButtons: Set<DayHeaderButton> {
+    guard let date else { return [] }
+    return DayHeaderButton.buttons(for: .from(date), inMoodView: moodStyle != nil)
+  }
+
+  @ViewBuilder
+  private var moodButton: some View {
+    if dayButtons.contains(.mood), !isEditingNote, showButtons {
+      DayMoodButton(mood: moodStyle?.mood, inSensorBar: controlsInBar) { onMoodRequested?() }
+        .transition(.opacity)
+    }
+  }
+
   @ViewBuilder
   private var stickerButton: some View {
-    if !isMockMode && !isEditingNote && showButtons, let entry,
+    if dayButtons.contains(.sticker) && !isMockMode && !isEditingNote && showButtons, let entry,
       let selection = StickerSource(
         doodles: entry.doodles, index: carouselIndex,
         ink: UIColor(Color.appDrawingColor(forMonth: entry.month))
@@ -319,8 +336,9 @@ struct EntryEditingView: View {
   }
 
   @ViewBuilder
-  private var headerStickerButton: some View {
+  private var headerMoodAndStickerButtons: some View {
     if showsHeaderButtons {
+      moodButton
       stickerButton
     }
   }
@@ -720,10 +738,10 @@ struct EntryEditingView: View {
                 HStack(spacing: 8) {
                   // Reminder Button
                   // - only show when:
-                  //   - entry is today or future
+                  //   - the day has it (see `DayHeaderButton`)
                   //   - and not editing
                   //   - and should show buttons
-                  if (isToday || isFuture) && !isEditingNote && showsHeaderButtons {
+                  if dayButtons.contains(.reminder) && !isEditingNote && showsHeaderButtons {
                     Button {
                       setShowReminderSheet(true)
                     } label: {
@@ -742,7 +760,7 @@ struct EntryEditingView: View {
                     }
                     .transition(.opacity)
                   }
-                  headerStickerButton
+                  headerMoodAndStickerButtons
                 }
               }
               .animation(.springFkingSatifying, value: isEditingNote)
@@ -751,10 +769,10 @@ struct EntryEditingView: View {
               HStack(spacing: 8) {
                 // Reminder Button
                 // - only show when:
-                //   - entry is today or future
+                //   - the day has it (see `DayHeaderButton`)
                 //   - and not editing
                 //   - and should show buttons
-                if (isToday || isFuture) && !isEditingNote && showsHeaderButtons {
+                if dayButtons.contains(.reminder) && !isEditingNote && showsHeaderButtons {
                   Button {
                     setShowReminderSheet(true)
                   } label: {
@@ -778,7 +796,7 @@ struct EntryEditingView: View {
                   }
                   .transition(.opacity)
                 }
-                headerStickerButton
+                headerMoodAndStickerButtons
               }
               .animation(.springFkingSatifying, value: isEditingNote)
               .animation(.springFkingSatifying, value: hasEntryContent)
@@ -901,7 +919,7 @@ struct EntryEditingView: View {
         }
         .tint(.primary)
 
-        if isToday || isFuture {
+        if dayButtons.contains(.reminder) {
           Button {
             setShowReminderSheet(true)
           } label: {
@@ -910,6 +928,7 @@ struct EntryEditingView: View {
           .tint(hasReminder ? .appAccent : .primary)
         }
 
+        moodButton
         stickerButton
 
         if !isMockMode && hasEntryContent {
