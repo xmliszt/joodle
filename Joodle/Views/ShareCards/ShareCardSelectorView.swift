@@ -48,7 +48,8 @@ struct ShareSheetMetrics: Equatable {
 }
 
 struct ShareCardSelectorView: View {
-  /// The entry and date to share as a card, or `nil` when no day is selected.
+  /// The entry and date to share as a card, or `nil` when there is no day to share.
+  /// A day with only a mood has no entry.
   let day: (entry: DayEntry?, date: Date)?
   let initialYear: Int
   @Environment(\.dismiss) private var dismiss
@@ -79,6 +80,9 @@ struct ShareCardSelectorView: View {
   // Month grid data
   @State private var selectedMonth: Int = Calendar.current.component(.month, from: Date())
   @State private var monthEntries: [DayEntry] = []
+
+  // Every day's mood, for the mood cards
+  @State private var moodsByDate: [String: Mood] = [:]
 
   // Quick-jump picker sheets
   @State private var showWeekPicker: Bool = false
@@ -150,33 +154,10 @@ struct ShareCardSelectorView: View {
     ShareCardScope.available(hasDay: day != nil)
   }
 
-  /// Check if the entry has a drawing (required for animated styles)
-  private var hasDrawing: Bool {
-    switch mode {
-    case .entry(let entry, _):
-      return entry?.drawingData != nil && !(entry?.drawingData?.isEmpty ?? true)
-    case .yearGrid:
-      return false
-    }
-  }
-
   private var availableStyles: [ShareCardStyle] {
-    guard scope == .day, let date = day?.date else { return scope.gridStyles }
-    let isFuture = Calendar.current.startOfDay(for: date) > Calendar.current.startOfDay(for: Date())
-
-    var styles: [ShareCardStyle]
-    if isFuture {
-      styles = ShareCardStyle.entryStyles
-    } else {
-      styles = ShareCardStyle.entryStyles.filter { $0 != .anniversary }
-    }
-
-    // Add animated styles only if entry has a drawing
-    if hasDrawing {
-      styles += ShareCardStyle.animatedStyles
-    }
-
-    return styles
+    guard scope == .day, let day else { return scope.gridStyles }
+    let isFuture = Calendar.current.startOfDay(for: day.date) > Calendar.current.startOfDay(for: Date())
+    return ShareCardStyle.dayStyles(for: day.entry, isFuture: isFuture)
   }
 
   private var navigationTitle: String {
@@ -352,6 +333,8 @@ struct ShareCardSelectorView: View {
       }
     }
     .tabViewStyle(.page(indexDisplayMode: .never))
+    // A new pager per scope. A kept one stays on its old page number and selects that card in the new list.
+    .id(scope)
     // Square, so the dots below sit against the card rather than the column's bottom.
     .frame(height: previewWidth)
     .disabled(isSharing || isExportingAnimated)
@@ -553,6 +536,7 @@ struct ShareCardSelectorView: View {
     selectedYear = year
     fetchEarliestYear()
     loadYearData(for: year)
+    moodsByDate = ShareCardRenderer.shared.loadMoods(from: modelContext)
     let currentYear = Calendar.current.component(.year, from: Date())
     if let day {
       selectedWeekStart = computeWeekStart(for: day.date)
@@ -870,6 +854,12 @@ struct ShareCardSelectorView: View {
         case .anniversary:
           AnniversaryView(entry: entry, date: date, highResDrawing: nil, showWatermark: false)
             .preferredColorScheme(previewColorScheme)
+        case .dayMoodDoodle:
+          MinimalView(entry: entry, date: date, highResDrawing: nil, showWatermark: false, moods: style.moods(from: moodsByDate))
+            .preferredColorScheme(previewColorScheme)
+        case .dayMoodFace:
+          ExcerptView(entry: nil, date: date, highResDrawing: nil, showWatermark: false, moods: style.moods(from: moodsByDate))
+            .preferredColorScheme(previewColorScheme)
         default:
           EmptyView()
         }
@@ -884,24 +874,29 @@ struct ShareCardSelectorView: View {
         case .yearGridJoodlesOnly:
           YearGridJoodlesView(year: selectedYear, percentage: displayPercentage, entries: yearEntries, showWatermark: false, showEmptyDots: false)
             .preferredColorScheme(previewColorScheme)
-        case .weekGrid:
+        case .yearMoodDoodles, .yearMoodFaces:
+          YearGridJoodlesView(year: selectedYear, percentage: displayPercentage, entries: yearEntries, showWatermark: false, moods: style.moods(from: moodsByDate))
+            .preferredColorScheme(previewColorScheme)
+        case .weekGrid, .weekMoodDoodles, .weekMoodFaces:
           WeekGridView(
             year: selectedYear,
             weekStartDate: selectedWeekStart,
             startOfWeek: UserPreferences.shared.startOfWeek,
             entries: weekEntries,
             showWatermark: false,
-            strokeMultiplier: 1.0
+            strokeMultiplier: 1.0,
+            moods: style.moods(from: moodsByDate)
           )
           .preferredColorScheme(previewColorScheme)
-        case .monthGrid:
+        case .monthGrid, .monthMoodDoodles, .monthMoodFaces:
           MonthGridView(
             year: selectedYear,
             month: selectedMonth,
             startOfWeek: UserPreferences.shared.startOfWeek,
             entries: monthEntries,
             showWatermark: false,
-            strokeMultiplier: 1.0
+            strokeMultiplier: 1.0,
+            moods: style.moods(from: moodsByDate)
           )
           .preferredColorScheme(previewColorScheme)
         default:
@@ -1011,6 +1006,7 @@ struct ShareCardSelectorView: View {
         style: style,
         entry: entry,
         date: date,
+        moods: style.moods(from: moodsByDate),
         colorScheme: previewColorScheme,
         showWatermark: watermarkSetting
       )
@@ -1022,6 +1018,7 @@ struct ShareCardSelectorView: View {
           weekStartDate: selectedWeekStart,
           startOfWeek: UserPreferences.shared.startOfWeek,
           entries: weekEntries,
+          moods: style.moods(from: moodsByDate),
           colorScheme: previewColorScheme,
           showWatermark: watermarkSetting
         )
@@ -1032,6 +1029,7 @@ struct ShareCardSelectorView: View {
           month: selectedMonth,
           startOfWeek: UserPreferences.shared.startOfWeek,
           entries: monthEntries,
+          moods: style.moods(from: moodsByDate),
           colorScheme: previewColorScheme,
           showWatermark: watermarkSetting
         )
@@ -1041,6 +1039,7 @@ struct ShareCardSelectorView: View {
         year: selectedYear,
         percentage: displayPercentage,
         entries: yearEntries,
+        moods: style.moods(from: moodsByDate),
         colorScheme: previewColorScheme,
         showWatermark: watermarkSetting
       )
@@ -1134,6 +1133,7 @@ struct ShareCardSelectorView: View {
     let capturedMonth = selectedMonth
     let capturedMonthEntries = monthEntries
     let capturedStartOfWeek = UserPreferences.shared.startOfWeek
+    let capturedMoods = selectedStyle.moods(from: moodsByDate)
 
     Task.detached { [mode, yearEntries, displayPercentage] in
       // Render on background thread
@@ -1149,7 +1149,8 @@ struct ShareCardSelectorView: View {
         weekEntries: capturedWeekEntries,
         selectedMonth: capturedMonth,
         monthEntries: capturedMonthEntries,
-        startOfWeek: capturedStartOfWeek
+        startOfWeek: capturedStartOfWeek,
+        moods: capturedMoods
       )
 
       await MainActor.run {
@@ -1175,7 +1176,8 @@ struct ShareCardSelectorView: View {
     weekEntries: [DayEntry] = [],
     selectedMonth: Int = 1,
     monthEntries: [DayEntry] = [],
-    startOfWeek: String = "sunday"
+    startOfWeek: String = "sunday",
+    moods: WidgetMoods? = nil
   ) -> UIImage? {
     switch mode {
     case .entry(let entry, let date):
@@ -1183,6 +1185,7 @@ struct ShareCardSelectorView: View {
         style: style,
         entry: entry,
         date: date,
+        moods: moods,
         colorScheme: colorScheme,
         showWatermark: watermarkSetting
       )
@@ -1194,6 +1197,7 @@ struct ShareCardSelectorView: View {
           weekStartDate: weekStartDate,
           startOfWeek: startOfWeek,
           entries: weekEntries,
+          moods: moods,
           colorScheme: colorScheme,
           showWatermark: watermarkSetting
         )
@@ -1204,6 +1208,7 @@ struct ShareCardSelectorView: View {
           month: selectedMonth,
           startOfWeek: startOfWeek,
           entries: monthEntries,
+          moods: moods,
           colorScheme: colorScheme,
           showWatermark: watermarkSetting
         )
@@ -1213,6 +1218,7 @@ struct ShareCardSelectorView: View {
         year: selectedYear,
         percentage: displayPercentage,
         entries: yearEntries,
+        moods: moods,
         colorScheme: colorScheme,
         showWatermark: watermarkSetting
       )
@@ -1244,6 +1250,7 @@ struct ShareCardSelectorView: View {
     let capturedMonth = selectedMonth
     let capturedMonthEntries = monthEntries
     let capturedStartOfWeek = UserPreferences.shared.startOfWeek
+    let capturedMoods = selectedStyle.moods(from: moodsByDate)
 
     Task.detached { [mode, yearEntries, displayPercentage] in
       let image = await Self.renderCardToImageBackground(
@@ -1258,7 +1265,8 @@ struct ShareCardSelectorView: View {
         weekEntries: capturedWeekEntries,
         selectedMonth: capturedMonth,
         monthEntries: capturedMonthEntries,
-        startOfWeek: capturedStartOfWeek
+        startOfWeek: capturedStartOfWeek,
+        moods: capturedMoods
       )
 
       await MainActor.run {
@@ -1389,7 +1397,7 @@ extension ShareCardSelectorView {
     self.day = (entry, date)
     self.initialYear = Calendar.current.component(.year, from: date)
     _scope = State(initialValue: .opening(hasDay: true))
-    _selectedStyle = State(initialValue: .minimal)
+    _selectedStyle = State(initialValue: ShareCardStyle.dayStyles(for: entry, isFuture: false).first ?? .minimal)
   }
 
   /// Create a selector for `year`'s grids.

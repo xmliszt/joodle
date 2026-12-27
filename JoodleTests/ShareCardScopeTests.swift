@@ -3,7 +3,7 @@
 //  JoodleTests
 //
 
-import CoreGraphics
+import Foundation
 import Testing
 @testable import Joodle
 
@@ -22,7 +22,39 @@ struct ShareCardScopeTests {
     #expect(ShareCardScope.day.gridStyles == [])
     #expect(ShareCardScope.week.gridStyles == ShareCardStyle.weekGridStyles)
     #expect(ShareCardScope.month.gridStyles == ShareCardStyle.monthGridStyles)
-    #expect(ShareCardScope.year.gridStyles == [.yearGridDots, .yearGridJoodles, .yearGridJoodlesOnly])
+    #expect(ShareCardScope.year.gridStyles == [
+      .yearGridDots, .yearGridJoodles, .yearGridJoodlesOnly, .yearMoodDoodles, .yearMoodFaces,
+    ])
+  }
+
+  @Test(arguments: [(.week, .weekGrid), (.month, .monthGrid)] as [(ShareCardScope, ShareCardStyle)])
+  func aGridScopeOpensOnItsPlainCard(scope: ShareCardScope, style: ShareCardStyle) {
+    #expect(scope.gridStyles.first == style)
+    #expect(style.moods(from: [:]) == nil)
+  }
+
+  @Test func aDayWithADoodleEndsWithBothMoodCards() {
+    let styles = ShareCardStyle.dayStyles(for: entry(drawingData: Data([1])), isFuture: false)
+    #expect(styles == [.minimal, .excerpt, .detailed] + ShareCardStyle.animatedStyles + [.dayMoodDoodle, .dayMoodFace])
+  }
+
+  @Test(arguments: [nil, Data()])
+  func aDayWithOnlyANoteHasNoDoodleMoodCard(drawingData: Data?) {
+    let styles = ShareCardStyle.dayStyles(for: entry(drawingData: drawingData), isFuture: false)
+    #expect(styles == [.minimal, .excerpt, .detailed, .dayMoodFace])
+  }
+
+  @Test func aDayWithOnlyAMoodOffersOnlyItsFace() {
+    #expect(ShareCardStyle.dayStyles(for: nil, isFuture: false) == [.dayMoodFace])
+  }
+
+  @Test func aFutureDayAlsoOffersTheCountdown() {
+    let styles = ShareCardStyle.dayStyles(for: entry(drawingData: nil), isFuture: true)
+    #expect(styles == [.minimal, .excerpt, .detailed, .anniversary, .dayMoodFace])
+  }
+
+  private func entry(drawingData: Data?) -> DayEntry {
+    DayEntry(body: "A note", calendarDate: CalendarDate(year: 2026, month: 3, day: 9), drawingData: drawingData)
   }
 }
 
