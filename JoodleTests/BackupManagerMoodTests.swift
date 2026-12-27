@@ -33,7 +33,7 @@ struct BackupManagerMoodTests {
   }
 
   @discardableResult
-  private func restore(_ data: Data, into context: ModelContext) throws -> Int {
+  private func restore(_ data: Data, into context: ModelContext) throws -> BackupManager.RestoreResult {
     let url = FileManager.default.temporaryDirectory
       .appendingPathComponent("joodle-mood-backup-test-\(UUID().uuidString).json")
     try data.write(to: url, options: .atomic)
@@ -58,7 +58,7 @@ struct BackupManagerMoodTests {
         makeMood("ecstatic", on: otherDay, updatedAtSeconds: 200),
       ])
     let context = try makeContext()
-    #expect(try restore(data, into: context) == 1)
+    #expect(try restore(data, into: context) == .init(entryCount: 1, hasOnlyMoods: false))
     #expect(try storedMoods(in: context.container) == ["2026-03-14 great 100", "2026-03-15 ecstatic 200"])
     #expect(try ModelContext(context.container).fetch(FetchDescriptor<DayEntry>()).map(\.dateString) == ["2026-03-14"])
   }
@@ -90,6 +90,24 @@ struct BackupManagerMoodTests {
     let data = try BackupManager.shared.serializeEntries([DayEntry(body: "note", calendarDate: day)], moods: [])
     try restore(data, into: context)
     #expect(try storedMoods(in: context.container) == ["2026-03-14 good 100"])
+  }
+
+  @Test(arguments: [("note", ["2026-03-15"]), ("", ["2026-03-14"])])
+  func aBackupReplacesTheJournalOnlyIfItHasContent(backedUpNote: String, kept: [String]) throws {
+    let context = try makeContext()
+    context.insert(DayEntry(body: "current", calendarDate: day))
+    let data = try BackupManager.shared.serializeEntries(
+      [DayEntry(body: backedUpNote, calendarDate: otherDay)],
+      moods: [makeMood("good", on: otherDay, updatedAtSeconds: 100)])
+    #expect(try restore(data, into: context) == .init(
+      entryCount: backedUpNote.isEmpty ? 0 : 1, hasOnlyMoods: backedUpNote.isEmpty))
+    #expect(try ModelContext(context.container).fetch(FetchDescriptor<DayEntry>()).map(\.dateString) == kept)
+    #expect(try storedMoods(in: context.container) == ["2026-03-15 good 100"])
+  }
+
+  @Test func anEmptyBackupHasNoMoodsToReport() throws {
+    let data = try BackupManager.shared.serializeEntries([], moods: [])
+    #expect(try restore(data, into: makeContext()) == .init(entryCount: 0, hasOnlyMoods: false))
   }
 
   @Test(arguments: [

@@ -20,6 +20,12 @@ final class BackupManager {
     var id: URL { url }
   }
 
+  struct RestoreResult: Equatable {
+    let entryCount: Int
+    /// If `true`, the backup has moods but no doodles and no notes.
+    let hasOnlyMoods: Bool
+  }
+
   static let ubiquityContainerIdentifier = "iCloud.dev.liyuxuan.joodle"
   static let backupsFolderName = "JoodleBackups"
   static let backupFilePrefix = "Joodle_Data_Backup_"
@@ -105,11 +111,10 @@ final class BackupManager {
     try FileManager.default.removeItem(at: url)
   }
 
-  /// Restores from a backup, replacing all existing DayEntry records. Moods are
-  /// not replaced: each date keeps the newer of its current and backed-up mood.
-  /// Returns the number of entries restored.
-  @discardableResult
-  func restoreBackup(from url: URL, into container: ModelContainer) throws -> Int {
+  /// Restores from a backup, replacing all existing DayEntry records, unless the
+  /// backup has no doodles and no notes. Moods are not replaced: each date keeps
+  /// the newer of its current and backed-up mood.
+  func restoreBackup(from url: URL, into container: ModelContainer) throws -> RestoreResult {
     let fm = FileManager.default
     if !fm.fileExists(atPath: url.path) {
       try? fm.startDownloadingUbiquitousItem(at: url)
@@ -117,26 +122,25 @@ final class BackupManager {
     let data = try Data(contentsOf: url)
     let dtos = try JSONDecoder().decode([DayEntryDTO].self, from: data)
 
-    let context = ModelContext(container)
-    let existing = try context.fetch(FetchDescriptor<DayEntry>())
-    for entry in existing {
-      context.delete(entry)
-    }
-
-    var moodsByDate = DayMood.newestByDate(try context.fetch(FetchDescriptor<DayMood>()))
-    var restoredCount = 0
-    for dto in dtos {
-      let calendarDate = (dto.dateString.flatMap { CalendarDate(dateString: $0) })
-        ?? CalendarDate.from(dto.createdAt)
-      let entry = DayEntry(body: dto.body, calendarDate: calendarDate, drawingData: dto.drawingData)
+    let entries = dtos.map { dto in
+      let entry = DayEntry(body: dto.body, calendarDate: calendarDate(of: dto), drawingData: dto.drawingData)
       entry.drawingThumbnail20 = dto.drawingThumbnail20
       entry.drawingThumbnail200 = dto.drawingThumbnail200
       entry.extraDoodlesData = dto.extraDoodlesData
-      if !entry.isEmpty {
-        context.insert(entry)
-        restoredCount += 1
-      }
+      return entry
+    }.filter { !$0.isEmpty }
 
+    let context = ModelContext(container)
+    if !entries.isEmpty {
+      for entry in try context.fetch(FetchDescriptor<DayEntry>()) {
+        context.delete(entry)
+      }
+      entries.forEach(context.insert)
+    }
+
+    var moodsByDate = DayMood.newestByDate(try context.fetch(FetchDescriptor<DayMood>()))
+    for dto in dtos {
+      let calendarDate = calendarDate(of: dto)
       guard let moodRawValue = dto.mood, let updatedAt = dto.moodUpdatedAt else { continue }
       let backedUp = DayMood(calendarDate: calendarDate, moodRawValue: moodRawValue, updatedAt: updatedAt)
       if let current = moodsByDate[calendarDate.dateString] {
@@ -150,7 +154,12 @@ final class BackupManager {
     }
 
     try context.save()
-    return restoredCount
+    return RestoreResult(
+      entryCount: entries.count, hasOnlyMoods: entries.isEmpty && dtos.contains { $0.mood != nil })
+  }
+
+  private func calendarDate(of dto: DayEntryDTO) -> CalendarDate {
+    dto.dateString.flatMap { CalendarDate(dateString: $0) } ?? CalendarDate.from(dto.createdAt)
   }
 
   private func pruneOldBackups(in directory: URL) {

@@ -148,10 +148,12 @@ struct ICloudBackupListView: View {
     let url = file.url
     Task.detached(priority: .userInitiated) {
       do {
-        let count = try BackupManager.shared.restoreBackup(from: url, into: container)
+        let result = try BackupManager.shared.restoreBackup(from: url, into: container)
         await MainActor.run {
-          AnalyticsManager.shared.trackDataImported(entryCount: count)
-          resultMessage = "Restored \(count) entries from backup."
+          AnalyticsManager.shared.trackDataImported(entryCount: result.entryCount)
+          resultMessage = result.hasOnlyMoods
+            ? String(localized: "This backup has only moods. Your doodles and notes were kept, and newer moods were added.")
+            : "Restored \(result.entryCount) entries from backup."
           showResultAlert = true
         }
       } catch {
