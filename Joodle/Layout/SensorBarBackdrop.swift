@@ -72,8 +72,8 @@ private struct SheetBesideSensorBarModifier: ViewModifier {
     content
       .onPreferenceChange(PreferredColorSchemeKey.self) { requestedColorScheme = $0 }
       .background {
-        // Hides the sheet's own dark background.
-        if reachesBar { Rectangle().fill(.background).ignoresSafeArea() }
+        // Hides the sheet's own dark background, and the black bar under a sheet of glass.
+        if reachesBar { Color(.systemBackground).ignoresSafeArea() }
       }
       .environment(\.colorScheme, contentColorScheme)
       .environment(\.sheetContentColorScheme, reachesBar ? contentColorScheme : nil)
