@@ -301,6 +301,22 @@ private struct Touchable: UIViewRepresentable {
   }
 }
 
+@MainActor
+private final class FrameCounter: NSObject {
+  private(set) var count = 0
+  private var link: CADisplayLink?
+
+  override init() {
+    super.init()
+    link = CADisplayLink(target: self, selector: #selector(countFrame))
+    link?.add(to: .main, forMode: .common)
+  }
+
+  func stop() { link?.invalidate() }
+
+  @objc private func countFrame() { count += 1 }
+}
+
 /// A view that fills a light window with extra safe area at its sides.
 @MainActor
 private final class HostedScreen {
@@ -320,7 +336,14 @@ private final class HostedScreen {
     window.rootViewController?.additionalSafeAreaInsets = UIEdgeInsets(top: 0, left: left, bottom: 0, right: right)
   }
 
-  func settle() async throws { try await Task.sleep(for: .milliseconds(300)) }
+  /// Wait until the screen has been drawn a few times. A fixed time is not enough
+  /// while other tests keep the main thread busy.
+  func settle() async throws {
+    let frames = FrameCounter()
+    defer { frames.stop() }
+    for _ in 0..<1000 where frames.count < 18 { try await Task.sleep(for: .milliseconds(20)) }
+    try #require(frames.count >= 18)
+  }
 
   func image() async throws -> CGImage {
     try await settle()
