@@ -1,0 +1,113 @@
+//
+//  FeatureTipHoldTests.swift
+//  JoodleTests
+//
+
+import SwiftData
+import SwiftUI
+import Testing
+
+@testable import Joodle
+
+@MainActor
+@Suite(.serialized)
+struct FeatureTipHoldTests {
+  private static let anchor = FeatureTipDefinitions.AnchorID.multiDoodleCarousel
+  private static let frame = CGRect(x: 0, y: 400, width: 300, height: 160)
+
+  private func managerWithDueTip() throws -> FeatureTipManager {
+    let suite = "FeatureTipHoldTests-\(UUID())"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    let manager = FeatureTipManager(defaults: defaults)
+    manager.registerFrame(anchorID: Self.anchor, frame: Self.frame)
+    try #require(manager.activeTip?.anchorID == Self.anchor)
+    return manager
+  }
+
+  @Test func aDueTipShowsAgainAfterTheLastOfTwoHoldsEnds() throws {
+    let manager = try managerWithDueTip()
+    let (first, second) = (UUID(), UUID())
+    manager.hold(by: first)
+    #expect(manager.activeTip == nil)
+    manager.hold(by: second)
+    manager.release(by: first)
+    #expect(manager.activeTip == nil)
+    manager.release(by: second)
+    #expect(manager.activeTip?.anchorID == Self.anchor)
+  }
+
+  enum Popup: CaseIterable { case moodSheet, noteEditor, afterDoodle }
+
+  @Test(arguments: Popup.allCases) func aDueTipWaitsWhileThePopupIsOpen(_ popup: Popup) async throws {
+    let container = try ModelContainer(
+      for: DayEntry.self, DayMood.self,
+      configurations: ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none))
+    try await expectTipToWait { PopupHost(popup: popup, state: $0).modelContainer(container) }
+  }
+
+  @Test func aDueTipWaitsWhileAScreenHoldsTips() async throws {
+    try await expectTipToWait { ConditionHost(state: $0) }
+  }
+
+  private func expectTipToWait(under screen: (PopupState) -> some View) async throws {
+    let manager = try managerWithDueTip()
+    let state = PopupState()
+    let host = try HostedView(
+      screen(state).environment(\.featureTipManager, manager), size: CGSize(width: 402, height: 874))
+    defer { host.close() }
+    try await Task.sleep(for: .milliseconds(200))
+    #expect(manager.activeTip?.anchorID == Self.anchor)
+
+    for open in [true, false] {
+      state.open = open
+      for _ in 0..<100 where (manager.activeTip == nil) != open { try await Task.sleep(for: .milliseconds(50)) }
+      #expect((manager.activeTip == nil) == open)
+    }
+  }
+}
+
+@MainActor
+@Observable
+private final class PopupState {
+  var open = false
+}
+
+private struct ConditionHost: View {
+  let state: PopupState
+
+  var body: some View {
+    Color.clear.hidesFeatureTips(while: state.open)
+  }
+}
+
+private struct PopupHost: View {
+  let popup: FeatureTipHoldTests.Popup
+  let state: PopupState
+
+  private var moodDay: Binding<CalendarDate?> {
+    Binding { popup == .moodSheet && state.open ? .today() : nil } set: { _ in }
+  }
+
+  var body: some View {
+    ZStack {
+      if state.open {
+        switch popup {
+        case .moodSheet:
+          EmptyView()
+        case .noteEditor:
+          NoteEditingPopupView(initialText: "", onSave: { _ in }, onDismiss: {})
+        case .afterDoodle:
+          if let prompt = AfterDoodlePrompt(
+            day: .today(), isFirstDoodle: true, settings: .init(asksMood: true, asksNote: true),
+            hasMood: false, hasNote: false)
+          {
+            AfterDoodlePopupView(
+              prompt: prompt, doodle: nil, onSave: { _, _ in true }, onDismiss: {}, onNavigateToSettings: {})
+          }
+        }
+      }
+    }
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .moodSheet(day: moodDay, doodle: nil)
+  }
+}

@@ -83,6 +83,7 @@ struct AfterDoodlePopupView: View {
       }
     }
     .moodSaveAlert(isPresented: $moodSaveFailed)
+    .hidesFeatureTips()
     .onAppear {
       isAnimating = true
       // With the film on screen the keyboard waits for a tap on the note.

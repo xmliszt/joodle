@@ -154,6 +154,7 @@ private struct DayMoodSheet: ViewModifier {
               saveFailed = !kept
               return kept
             }
+              .hidesFeatureTips()
               .id(opened.day)
               .frame(width: width, height: height)
               .padding(.bottom, Self.bottomMargin)
