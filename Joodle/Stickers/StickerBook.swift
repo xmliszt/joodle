@@ -67,13 +67,18 @@ struct StickerBookLayout: Equatable {
 
 struct StickerPageLayout {
   let content: CGRect
+  /// Side of a sticker, the same on both pages of a spread.
+  let side: CGFloat
 
-  init(page: CGRect, insets: EdgeInsets) {
-    content = page.inset(by: UIEdgeInsets(top: insets.top, left: insets.leading,
-                                          bottom: insets.bottom, right: insets.trailing))
+  /// Lay out `page`, number `column` of the `stride` pages side by side. Only the
+  /// book's outer edges have side `insets`; its pages meet without any.
+  init(page: CGRect, column: Int, stride: Int, insets: EdgeInsets) {
+    content = page.inset(by: UIEdgeInsets(
+      top: insets.top, left: column == 0 ? insets.leading : 0,
+      bottom: insets.bottom, right: column == stride - 1 ? insets.trailing : 0))
+    let sideInset = stride == 1 ? insets.leading + insets.trailing : max(insets.leading, insets.trailing)
+    side = min((page.width - sideInset) * 0.435, content.height * 0.30)
   }
-
-  var side: CGFloat { min(content.width * 0.435, content.height * 0.30) }
 
   func center(slot: Int) -> CGPoint {
     let column = slot.isMultiple(of: 2) ? 0.27 : 0.73
@@ -85,7 +90,7 @@ struct StickerPageLayout {
     let column = index / StickerPages.capacity - pages.first
     let width = book.width / CGFloat(pages.stride)
     let page = CGRect(x: book.minX + CGFloat(column) * width, y: book.minY, width: width, height: book.height)
-    let layout = StickerPageLayout(page: page, insets: insets)
+    let layout = StickerPageLayout(page: page, column: column, stride: pages.stride, insets: insets)
     let point = layout.center(slot: index % StickerPages.capacity)
     return CGRect(x: point.x - layout.side / 2, y: point.y - layout.side / 2,
                   width: layout.side, height: layout.side).intersection(layout.content)

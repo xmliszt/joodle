@@ -326,7 +326,9 @@ struct StickerSettingsView: View {
     StickerPaper(left: pages.stride == 2 && index.isMultiple(of: 2))
       .overlay {
         GeometryReader { proxy in
-          let layout = StickerPageLayout(page: CGRect(origin: .zero, size: proxy.size), insets: insets)
+          let layout = StickerPageLayout(
+            page: CGRect(origin: .zero, size: proxy.size), column: index % pages.stride, stride: pages.stride,
+            insets: insets)
           let content = layout.content
           let stickers = pack.savedStickers.dropFirst(index * StickerPages.capacity).prefix(StickerPages.capacity)
           Color.clear

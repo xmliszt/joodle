@@ -16,7 +16,7 @@ struct StickerBookTests {
     #expect(spread.edgeTurn(at: 20, width: 500, page: 3) == nil)
   }
 
-  @Test func shareInsetsApplyToEachPageAfterSplittingTheSpread() {
+  @Test func sideInsetsApplyOnlyToTheOuterEdgesOfASpread() {
     let book = CGRect(x: 0, y: 10, width: 900, height: 620)
     var context = LayoutContext.placeholder
     context.size = book.size
@@ -24,11 +24,13 @@ struct StickerBookTests {
     #expect(spread)
     let pages = StickerPages(stickers: 17, page: 0, spread: spread, sharing: 6)
     for leading in [0.0, 84.0] {
-      let insets = EdgeInsets(top: 24, leading: leading, bottom: 16, trailing: 84 - leading)
+      let trailing = 84 - leading
+      let insets = EdgeInsets(top: 24, leading: leading, bottom: 16, trailing: trailing)
       let left = StickerPageLayout.anchor(index: 0, pages: pages, book: book, insets: insets)
       let right = StickerPageLayout.anchor(index: 6, pages: pages, book: book, insets: insets)
-      #expect(abs(left.midX - (leading + 98.82)) < 0.001)
-      #expect(abs(right.midX - (450 + leading + 98.82)) < 0.001)
+      #expect(abs(left.midX - (leading + (450 - leading) * 0.27)) < 0.001)
+      #expect(abs(right.midX - (450 + (450 - trailing) * 0.27)) < 0.001)
+      #expect(abs(left.width - right.width) < 0.001)
       #expect(abs(right.midY - 138.4) < 0.001)
       #expect(abs(right.width - 159.21) < 0.001)
     }
