@@ -9,7 +9,6 @@ import SwiftUI
 import SwiftData
 
 struct YearSelectorView: View {
-  @Environment(\.modelContext) private var modelContext
   @State private var earliestYear: Int = Calendar.current.component(.year, from: Date())
 
   let highlightedItem: DateItem?
@@ -62,21 +61,10 @@ struct YearSelectorView: View {
       }
     }
     .menuStyle(.borderlessButton)
-    .onAppear {
-      fetchEarliestYear()
-    }
+    .tracksEarliestYear($earliestYear)
   }
 
   // MARK: - Helper Methods
-  private func fetchEarliestYear() {
-    do {
-      if let year = try Self.earliestYear(in: modelContext) {
-        earliestYear = year
-      }
-    } catch {
-      print("Failed to fetch earliest year: \(error)")
-    }
-  }
 
   /// Return the first year that has an entry or a mood.
   static func earliestYear(in context: ModelContext) throws -> Int? {
@@ -94,6 +82,37 @@ struct YearSelectorView: View {
   private func getFormattedDate(_ date: Date) -> String {
     let style = Date.FormatStyle().month(.abbreviated).day()
     return date.formatted(style)
+  }
+}
+
+/// A view of its own, so that the year menu, which renders on every scrub step,
+/// does not read the moods each time.
+private struct EarliestYearReader: View {
+  @Binding var year: Int
+  @Environment(\.modelContext) private var modelContext
+
+  var body: some View {
+    Color.clear
+      .onAppear(perform: read)
+      .onMoodsChange(perform: read)
+  }
+
+  private func read() {
+    do {
+      if let earliestYear = try YearSelectorView.earliestYear(in: modelContext) {
+        year = earliestYear
+      }
+    } catch {
+      print("Failed to fetch earliest year: \(error)")
+    }
+  }
+}
+
+extension View {
+  /// Keep `year` at the first year that has an entry or a mood, also when a mood
+  /// arrives while the view is on screen.
+  func tracksEarliestYear(_ year: Binding<Int>) -> some View {
+    background(EarliestYearReader(year: year))
   }
 }
 
