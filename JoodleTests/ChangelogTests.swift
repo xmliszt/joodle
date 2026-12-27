@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Testing
 @testable import Joodle
 
@@ -426,5 +427,32 @@ struct ChangelogTests {
         await #expect(throws: ChangelogServiceError.self) {
             try await remote.fetchChangelogDetail(version: "2.12", locale: "ko")
         }
+    }
+
+    @Test func playsVideosOnlyOnScreenInTheActiveApp() {
+        let playback = ChangelogVideoPlayback()
+        #expect(playback.isRunning(visible: true, reduceMotion: false, scenePhase: .active))
+        #expect(!playback.isRunning(visible: false, reduceMotion: false, scenePhase: .active))
+        #expect(!playback.isRunning(visible: true, reduceMotion: false, scenePhase: .inactive))
+        #expect(!playback.isRunning(visible: true, reduceMotion: true, scenePhase: .active))
+    }
+
+    @Test func repeatsVideosUntilATapPausesThem() {
+        var playback = ChangelogVideoPlayback()
+        playback.reachEnd(reduceMotion: false)
+        #expect(playback.plays(reduceMotion: false))
+        playback.toggle(reduceMotion: false)
+        playback.reachEnd(reduceMotion: false)
+        #expect(!playback.plays(reduceMotion: false))
+        playback.toggle(reduceMotion: false)
+        #expect(playback.plays(reduceMotion: false))
+    }
+
+    @Test func playsVideosOnceAfterATapWithReduceMotion() {
+        var playback = ChangelogVideoPlayback()
+        playback.toggle(reduceMotion: true)
+        #expect(playback.plays(reduceMotion: true))
+        playback.reachEnd(reduceMotion: true)
+        #expect(!playback.plays(reduceMotion: true))
     }
 }

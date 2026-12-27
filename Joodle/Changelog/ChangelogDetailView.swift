@@ -5,7 +5,7 @@
 //  Created by Claude on 2025.
 //
 
-import AVKit
+import AVFoundation
 import Combine
 import MarkdownUI
 import SwiftUI
@@ -123,9 +123,7 @@ private struct ChangelogMediaView: View {
         let ratio = aspectRatio ?? 9.0 / 16
         return Group {
             if isVideo {
-                ChangelogVideoView(url: variant.url)
-                    .accessibilityElement(children: .contain)
-                    .accessibilityLabel(Text(verbatim: alt))
+                ChangelogVideoView(url: variant.url, alt: alt)
             } else {
                 AnimatedImageView(url: variant.url)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -142,11 +140,40 @@ private struct ChangelogMediaView: View {
     }
 }
 
+/// Decides when a video in the notes plays: by itself, or with Reduce Motion only once after a tap.
+struct ChangelogVideoPlayback {
+    /// If `true`, the reader tapped to play; if `false`, to pause. `nil` follows Reduce Motion.
+    private(set) var choice: Bool?
+
+    func plays(reduceMotion: Bool) -> Bool { choice ?? !reduceMotion }
+
+    func isRunning(visible: Bool, reduceMotion: Bool, scenePhase: ScenePhase) -> Bool {
+        visible && plays(reduceMotion: reduceMotion) && scenePhase == .active
+    }
+
+    mutating func toggle(reduceMotion: Bool) { choice = !plays(reduceMotion: reduceMotion) }
+
+    mutating func reachEnd(reduceMotion: Bool) {
+        if reduceMotion { choice = nil }
+    }
+}
+
 private struct ChangelogVideoView: View {
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var player: AVPlayer?
     @State private var failed = false
+    @State private var appeared = false
+    @State private var inViewport = false
+    @State private var playback = ChangelogVideoPlayback()
     let url: URL
+    let alt: String
+
+    private var plays: Bool { playback.plays(reduceMotion: reduceMotion) }
+    private var running: Bool {
+        player != nil
+            && playback.isRunning(visible: appeared && inViewport, reduceMotion: reduceMotion, scenePhase: scenePhase)
+    }
 
     var body: some View {
         Group {
@@ -155,28 +182,93 @@ private struct ChangelogVideoView: View {
                     .font(.title2)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .accessibilityLabel(Text(verbatim: alt))
+                    .accessibilityHidden(alt.isEmpty)
             } else {
-                VideoPlayer(player: player)
+                video
             }
         }
-            .task {
-                if player == nil {
-                    let player = AVPlayer(url: url)
-                    player.isMuted = true
-                    self.player = player
+        .onGeometryChange(for: Bool.self) { proxy in
+            guard let viewport = proxy.bounds(of: .scrollView) else { return true }
+            let shown = viewport.intersection(CGRect(origin: .zero, size: proxy.size))
+            return shown.height > proxy.size.height / 2
+        } action: { inViewport = $0 }
+        .task {
+            if player == nil {
+                // Some release videos have a sound track. The ambient category lets the reader's music play on.
+                try? AVAudioSession.sharedInstance().setCategory(.ambient)
+                let player = AVPlayer(url: url)
+                player.isMuted = true
+                player.allowsExternalPlayback = false
+                player.preventsDisplaySleepDuringVideoPlayback = false
+                self.player = player
+            }
+            guard let item = player?.currentItem else { return }
+            for await status in item.publisher(for: \.status, options: [.initial, .new]).values {
+                if status == .failed {
+                    failed = true
+                    break
                 }
-                guard let item = player?.currentItem else { return }
-                for await status in item.publisher(for: \.status, options: [.initial, .new]).values {
-                    if status == .failed {
-                        failed = true
-                        break
+            }
+        }
+        .onChange(of: running) { _, running in
+            if running { player?.play() } else { player?.pause() }
+        }
+        .onChange(of: reduceMotion) {
+            if !plays { player?.seek(to: .zero) }
+        }
+        .onReceive(
+            NotificationCenter.default.publisher(for: AVPlayerItem.didPlayToEndTimeNotification)
+                .receive(on: DispatchQueue.main)
+        ) { note in
+            guard let player, note.object as? AVPlayerItem === player.currentItem else { return }
+            player.seek(to: .zero)
+            playback.reachEnd(reduceMotion: reduceMotion)
+            if running { player.play() }
+        }
+        .onAppear { appeared = true }
+        .onDisappear {
+            appeared = false
+            player?.pause()
+        }
+    }
+
+    private var video: some View {
+        let action = plays ? Text("Pause video") : Text("Play video")
+        return Button {
+            playback.toggle(reduceMotion: reduceMotion)
+        } label: {
+            PlayerLayerView(player: player)
+                .overlay {
+                    if !plays {
+                        Image(systemName: "play.fill")
+                            .font(.title2)
+                            .foregroundStyle(.black)
+                            .frame(width: 56, height: 56)
+                            .background(.white.opacity(0.92), in: .circle)
                     }
                 }
-            }
-            .onChange(of: scenePhase) { _, phase in
-                if phase != .active { player?.pause() }
-            }
-            .onDisappear { player?.pause() }
+                .contentShape(.rect)
+                .clipShape(.rect(cornerRadius: 14))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(alt.isEmpty ? action : Text(verbatim: alt))
+        .accessibilityHint(alt.isEmpty ? Text(verbatim: "") : action)
+    }
+}
+
+private struct PlayerLayerView: UIViewRepresentable {
+    let player: AVPlayer?
+
+    func makeUIView(context: Context) -> LayerView { LayerView() }
+
+    func updateUIView(_ view: LayerView, context: Context) {
+        view.playerLayer?.player = player
+    }
+
+    final class LayerView: UIView {
+        override class var layerClass: AnyClass { AVPlayerLayer.self }
+        var playerLayer: AVPlayerLayer? { layer as? AVPlayerLayer }
     }
 }
 
