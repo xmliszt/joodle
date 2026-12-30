@@ -43,6 +43,8 @@ extension DoodlePhotoTests {
     let host = try HostedView(strip, size: CGSize(width: 352, height: FilmGauge.stage))
     defer { host.close() }
     try await Task.sleep(for: .seconds(1))
+    // The photo's corner, where the film shows.
+    #expect(try host.image().pixel(atX: 115, y: 78)[0] > 100)
     reel.hold()
     for travel in [0.0, 0.5, 1.0] {
       reel.pull(by: travel)
@@ -53,5 +55,22 @@ extension DoodlePhotoTests {
         #expect(try image.pixel(atX: x, y: 178).prefix(3).allSatisfy { $0 > 240 })
       }
     }
+  }
+
+  @MainActor @Test func thePhotoStaysOffTheFilmUntilItIsShown() async throws {
+    let store = try store()
+    let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let data = try #require(try first(store, photo: PhotoLink(role: .kept, ink: .black)).data)
+    let strip = MoodFilmStrip(
+      doodle: Doodle(drawingData: data), reel: FilmReel(mood: nil), path: FilmPath(sheetWidth: 352),
+      showsDoodle: false, tilt: .zero)
+      .frame(width: 352, height: FilmGauge.stage)
+      .modifier(PhotoSourcesReader(cache: PhotoThumbnailCache(directory: folder)))
+      .modelContainer(store)
+    let host = try HostedView(strip, size: CGSize(width: 352, height: FilmGauge.stage))
+    defer { host.close() }
+    try await Task.sleep(for: .seconds(1))
+    #expect(try host.image().pixel(atX: 176, y: 100)[0] > 100)
   }
 }

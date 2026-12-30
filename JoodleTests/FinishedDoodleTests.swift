@@ -77,10 +77,13 @@ extension DoodlePhotoTests {
           highlighted: false, scale: 1, tint: tint)
       }
       FinishedDoodle(drawing: data, side: 160, size: .card(480), tint: Mood.good.color) { Color.red }
+      DoodleCarouselCell(
+        entry: nil, doodles: [Doodle(drawingData: data)], displaySize: 44, dotStyle: .past,
+        highlighted: false, scale: 1, moving: true)
     }
     .modifier(PhotoSourcesReader(cache: PhotoThumbnailCache(directory: folder)))
     .modelContainer(store)
-    let host = try HostedView(view, size: CGSize(width: 292, height: 160))
+    let host = try HostedView(view, size: CGSize(width: 336, height: 160))
     defer { host.close() }
     try await Task.sleep(for: .seconds(1))
     let image = try host.image(scale: 3)
@@ -93,6 +96,8 @@ extension DoodlePhotoTests {
     #expect(plain[0] < 15)
     #expect(unrated == [132, 136, 143, 255])
     #expect(corner == [255, 255, 255, 255])
+    let movingGap = try sample(314, 2)
+    #expect(movingGap == [255, 255, 255, 255])
     for (x, width) in [(110, 2), (212, 3)] {
       let border = try sample(x, width - 1)
       let gap = try sample(x, width)
