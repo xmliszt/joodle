@@ -64,4 +64,18 @@ import Testing
     #expect(saved.drawingData == result.data)
     #expect(try fixture.photos(store).count == (erase ? 0 : 1))
   }
+
+  @Test func aFailedDayDeletionReportsTheErrorAndKeepsTheNoteAndPhoto() throws {
+    let slot = try fixture.first(store)
+    let entry = try #require(try DayEntry.records(on: fixture.day, in: store.mainContext).first)
+    entry.body = "pending"
+    #expect(throws: CocoaError.self) {
+      try entry.deleteAllForSameDate(in: store) { _ in throw CocoaError(.fileWriteOutOfSpace) }
+    }
+    let reader = ModelContext(store)
+    let saved = try #require(try DayEntry.records(on: fixture.day, in: reader).first)
+    #expect(saved.body == "pending")
+    #expect(saved.drawingData == slot.data)
+    #expect(try DoodlePhoto.resolve(#require(saved.drawingData), in: reader) != nil)
+  }
 }

@@ -507,12 +507,15 @@ final class DayEntry {
     try? context.save()
   }
 
-  func deleteAllForSameDate(in container: ModelContainer) throws {
+  func deleteAllForSameDate(
+    in container: ModelContainer, commit: (ModelContext) throws -> Void = { try $0.save() }
+  ) throws {
+    if let modelContext, modelContext.hasChanges { try modelContext.save() }
     let writer = ModelContext(container)
     let key = dateString
     let matches = FetchDescriptor<DayEntry>(predicate: #Predicate { $0.dateString == key })
     try DoodlePhoto.deleteEntries(writer.fetch(matches), in: writer)
-    try writer.save()
+    try commit(writer)
   }
 }
 
