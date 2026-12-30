@@ -33,6 +33,8 @@ struct PhotoFlap: UIViewRepresentable {
       bottom.frame = page.offsetBy(dx: 0, dy: page.height)
       hinge.anchorPoint = CGPoint(x: 0.5, y: 1)
       hinge.frame = page
+      // Keep the pivot in front of the shadows when Core Animation sorts by depth.
+      hinge.zPosition = 0.1
       for side in [front, back] {
         hinge.addSublayer(side)
         side.frame = page
@@ -68,6 +70,7 @@ struct PhotoFlap: UIViewRepresentable {
       CATransaction.setDisableActions(true)
       defer { CATransaction.commit() }
       let images = [faces.paper, faces.tracing, faces.kept]
+      hinge.isHidden = blend != nil
       for fade in fades { fade.isHidden = blend == nil }
       if let blend {
         for (index, fade) in fades.enumerated() {
@@ -85,8 +88,9 @@ struct PhotoFlap: UIViewRepresentable {
       let angle = (progress - CGFloat(previous)) * .pi
       let depth = sin(angle)
       let middle = page.height
-      let edge = middle - cos(angle) * middle / (1 - middle * depth / 1580)
-      let center = edge + (cos(angle) >= 0 ? -4 : 11) * depth
+      let axis = cos(angle)
+      let edge = middle - axis * middle / (1 - middle * depth / 1580)
+      let center = edge + (3.5 - 7.5 * axis) * depth
       let radius = 7 + depth * 55
       cast.frame = CGRect(x: 0, y: center - radius, width: page.width, height: radius * 2.65)
       crease.frame = CGRect(x: 0, y: middle - 83 * depth, width: page.width, height: 181 * depth)

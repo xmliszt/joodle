@@ -4,6 +4,32 @@ import Testing
 @testable import Joodle
 
 struct PhotoFacesTests {
+  @MainActor
+  @Test func aSlowTurnKeepsThePageAboveBothShadowsAndTheCastContinuous() throws {
+    let view = PhotoFlap.PageView()
+    let faces = try #require(input(x: nil).render())
+    let layers = try #require(view.layer.sublayers)
+    let hinge = try #require(layers.first { $0 is CATransformLayer })
+    let shadows = layers.filter { $0 is CAGradientLayer }
+    let cast = try #require(shadows.first)
+    #expect(shadows.allSatisfy { $0.zPosition < hinge.zPosition })
+    view.show(faces, progress: 0.5, blend: SIMD3(0.5, 0.5, 0))
+    #expect(hinge.isHidden)
+    var previous: CGFloat?
+    var largestStep: CGFloat = 0
+    let frames = 6 * 120
+    for frame in 0..<frames {
+      let travel = CGFloat(frame) / CGFloat(frames)
+      let progress = travel - 0.3 / (2 * .pi) * sin(2 * .pi * travel)
+      view.show(faces, progress: progress, blend: nil)
+      let center = cast.frame.minY + cast.frame.height / 2.65
+      if let previous { largestStep = max(largestStep, abs(center - previous)) }
+      previous = center
+    }
+    #expect(!hinge.isHidden)
+    #expect(largestStep < 1.2)
+  }
+
   private func input(x: CGFloat?) -> PhotoFaces.Input {
     let image = UIGraphicsImageRenderer(size: CGSize(width: 100, height: 100)).image { renderer in
       UIColor.white.setFill()
