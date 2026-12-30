@@ -2,21 +2,7 @@ import SwiftUI
 
 struct PhotoStripCard: View {
   let strip: PhotoStrip
-  @Environment(\.colorScheme) private var scheme
   @GestureState private var touching = false
-
-  private var dark: Bool { scheme == .dark }
-
-  private var stock: LinearGradient {
-    LinearGradient(
-      stops: [
-        .init(color: RainbowPalette.dynamicColor(light: 0xECEBE6, dark: 0x363639), location: 0),
-        .init(color: RainbowPalette.dynamicColor(light: 0xFCFBF6, dark: 0x4B4B50), location: dark ? 0.62 : 0.65),
-        .init(color: RainbowPalette.dynamicColor(light: 0xE5E4DE, dark: 0x39393C), location: 1),
-      ],
-      startPoint: .init(x: dark ? -0.308 : -0.275, y: dark ? 0.319 : 0.364),
-      endPoint: .init(x: dark ? 1.308 : 1.275, y: dark ? 0.681 : 0.636))
-  }
 
   var body: some View {
     let height = strip.exposed
@@ -25,7 +11,7 @@ struct PhotoStripCard: View {
       Color.clear
         .frame(width: 216, height: 290)
         .overlay(alignment: .top) {
-          card.offset(y: height - 224)
+          StripFace(strip: strip).offset(y: height - 224)
         }
         .overlay(alignment: .top) {
           PhotoHintView(strip: strip).offset(x: 9, y: height - 224)
@@ -70,12 +56,19 @@ struct PhotoStripCard: View {
       .onChanged { strip.drag(strip.layout.coordinate($0.location)) }
       .onEnded { strip.release(strip.layout.coordinate($0.location)) }
   }
+}
 
-  private var card: some View {
+/// Does not read the strip's travel, so a pull moves the card without drawing its gradients again.
+private struct StripFace: View {
+  let strip: PhotoStrip
+  @Environment(\.colorScheme) private var scheme
+  private var dark: Bool { scheme == .dark }
+
+  var body: some View {
     ZStack(alignment: .bottom) {
       StripStock().fill(RainbowPalette.dynamicColor(light: 0xA4A29D, dark: 0x88898C))
-      StripStock().fill(stock).padding(.horizontal, 0.5).padding(.bottom, 1)
-      PhotoPrint(strip: strip, stock: stock)
+      StripStock().fill(StripPaper.gradient(dark: dark)).padding(.horizontal, 0.5).padding(.bottom, 1)
+      PhotoPrint(strip: strip)
       PaperGrain()
         .clipShape(StripStock())
         .padding(.horizontal, 0.5)
@@ -103,6 +96,23 @@ struct PhotoStripCard: View {
     ]
     return LinearGradient(colors: strip.selected == stop ? [.appAccent, .appAccent] : colors,
                           startPoint: .top, endPoint: .bottom)
+  }
+}
+
+struct StripPaper: View {
+  @Environment(\.colorScheme) private var scheme
+
+  var body: some View { Self.gradient(dark: scheme == .dark) }
+
+  static func gradient(dark: Bool) -> LinearGradient {
+    LinearGradient(
+      stops: [
+        .init(color: RainbowPalette.dynamicColor(light: 0xECEBE6, dark: 0x363639), location: 0),
+        .init(color: RainbowPalette.dynamicColor(light: 0xFCFBF6, dark: 0x4B4B50), location: dark ? 0.62 : 0.65),
+        .init(color: RainbowPalette.dynamicColor(light: 0xE5E4DE, dark: 0x39393C), location: 1),
+      ],
+      startPoint: .init(x: dark ? -0.308 : -0.275, y: dark ? 0.319 : 0.364),
+      endPoint: .init(x: dark ? 1.308 : 1.275, y: dark ? 0.681 : 0.636))
   }
 }
 

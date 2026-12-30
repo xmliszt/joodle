@@ -284,6 +284,51 @@ final class BackupManagerPhotoTests {
     #expect(rows.map(\.persistentModelID) == [original.persistentModelID])
   }
 
+  @Test func aRestoreTakesAPhotoThatIsBeingDeletedFromTheBackup() async throws {
+    addPhoto(kept)
+    let url = try backUp([kept])
+    let store = context.container
+    let plan = try manager.prepareRestore(from: url, into: store)
+    let deletion = holdDeletion(of: kept, in: store)
+    let restore = Task.detached { [manager] in try manager.restoreBackup(plan, into: store) }
+    try await Task.sleep(for: .milliseconds(500))
+    deletion.signal()
+    _ = try await restore.value
+    DoodlePhoto.finishDeletions()
+    let reader = ModelContext(store)
+    let restored = try #require(try reader.fetch(FetchDescriptor<DayEntry>()).first?.drawingData)
+    #expect(PhotoLink.read(restored) == kept)
+    #expect(try DoodlePhoto.rows(for: kept.photoID, in: reader).map(\.imageData) == [jpeg])
+  }
+
+  @Test func aPhotoThatIsBeingDeletedCountsAsMissingWithoutItsFile() async throws {
+    addPhoto(kept)
+    let url = try backUp([kept])
+    try FileManager.default.removeItem(at: files.url(for: kept.photoID))
+    let store = context.container
+    let deletion = holdDeletion(of: kept, in: store)
+    let plan = Task.detached { [manager] in try manager.prepareRestore(from: url, into: store) }
+    try await Task.sleep(for: .milliseconds(500))
+    deletion.signal()
+    #expect(try await plan.value.missingPhotoCount == 1)
+  }
+
+  /// Queue the end of a deletion that found no link to the photo and return the signal it waits for.
+  private func holdDeletion(of link: PhotoLink, in store: ModelContainer) -> DispatchSemaphore {
+    let signal = DispatchSemaphore(value: 0)
+    DoodlePhoto.deletionQueue.async {
+      signal.wait()
+      let writer = ModelContext(store)
+      do {
+        for row in try DoodlePhoto.rows(for: link.photoID, in: writer) { writer.delete(row) }
+        try writer.save()
+      } catch {
+        Issue.record(error)
+      }
+    }
+    return signal
+  }
+
   @Test(arguments: ["deleted", "evicted"])
   func aPhotoLostAfterConfirmationAbortsBeforeReplacingAnything(reason: String) throws {
     addPhoto(kept)

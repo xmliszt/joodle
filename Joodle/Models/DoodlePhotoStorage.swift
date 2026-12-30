@@ -1,5 +1,7 @@
 import Foundation
 import SwiftData
+import UIKit
+import os
 
 extension DayEntry.DrawingSlot {
   enum PhotoError: Error { case invalidLink, missingImage, staleDrawing }
@@ -115,6 +117,45 @@ extension DoodlePhoto {
     for link in links where !remaining.contains(link.photoID) {
       for row in try rows(for: link.photoID, in: context) where row.role.flatMap(PhotoLink.Role.init(rawValue:)) != nil {
         context.delete(row)
+      }
+    }
+  }
+
+  static let deletionQueue = DispatchQueue(label: "dev.liyuxuan.joodle.photo-deletion", qos: .utility)
+
+  /// Wait for the photos that saves replaced, so that a restore does not count on one that is about to go.
+  static func finishDeletions() { deletionQueue.sync {} }
+
+  /// Takes what to do when the time runs out. Returns how to give the time back, or nil if iOS refuses.
+  typealias BackgroundTime = @MainActor (@escaping @MainActor @Sendable () -> Void) -> (@Sendable () -> Void)?
+
+  /// Ask iOS to keep the app running after it leaves the screen.
+  @MainActor
+  static func backgroundTime(expired: @escaping @MainActor @Sendable () -> Void) -> (@Sendable () -> Void)? {
+    let app = UIApplication.shared
+    let task = app.beginBackgroundTask(withName: "DeleteReplacedPhoto", expirationHandler: expired)
+    guard task != .invalid else { return nil }
+    return { app.endBackgroundTask(task) }
+  }
+
+  /// Delete the photo a saved drawing no longer links, unless a day links it by then.
+  @MainActor
+  static func deleteUnlinkedInBackground(
+    _ drawing: Data, keeping replacement: Data?, in container: ModelContainer,
+    backgroundTime: BackgroundTime = backgroundTime
+  ) {
+    let expired = OSAllocatedUnfairLock(initialState: false)
+    guard let end = backgroundTime({ expired.withLock { $0 = true } }) else { return }
+    deletionQueue.async {
+      defer { end() }
+      let writer = ModelContext(container)
+      writer.autosaveEnabled = false
+      do {
+        try deleteUnlinked([drawing], keeping: replacement, in: writer)
+        // iOS ends an app that it suspends while the shared store is locked.
+        if writer.hasChanges, !expired.withLock({ $0 }) { try writer.save() }
+      } catch {
+        NSLog("Photo deletion failed: %@", error.localizedDescription)
       }
     }
   }

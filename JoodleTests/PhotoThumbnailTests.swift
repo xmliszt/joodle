@@ -228,6 +228,7 @@ import Testing
     let other = try #require(PhotoThumbnail(changed, sources: next, size: .calendar))
     #expect(preview.image(for: other) == nil)
     try edited.deleteDoodle(in: store)
+    #expect(try photos(store).isEmpty)
     #expect(try await cache.prepareSaved(picture, in: store, pixels: 120) == nil)
   }
 }

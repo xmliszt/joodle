@@ -1,3 +1,4 @@
+import SwiftData
 import SwiftUI
 
 struct StickerSource: Identifiable, Hashable {
@@ -11,6 +12,12 @@ struct StickerSource: Identifiable, Hashable {
     id = selected.id
     drawingData = selected.drawingData
     self.ink = ink
+  }
+
+  /// Read the photo this doodle keeps. A traced or missing photo gives `nil`.
+  @concurrent
+  func photo(in container: ModelContainer) async -> Data? {
+    try? DoodlePhoto.resolve(drawingData, in: ModelContext(container))?.imageData
   }
 }
 

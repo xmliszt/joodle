@@ -105,6 +105,42 @@ private let strokeTraceDuration: TimeInterval = 0.5
 /// File-scoped because a generic type can't hold a `static` stored property.
 private let eraserRadius: CGFloat = 12
 
+/// Compared by its values, so a moving finger redraws only the line it draws.
+struct CanvasLines: View, Equatable {
+  let paths: [Path]
+  let dots: [Bool]
+  /// The points of each path, which can be a line behind right after a new line.
+  var sources: [[CGPoint]] = []
+  var wiggleFrame: Int?
+  var color: Color
+  var lineWidth = DRAWING_LINE_WIDTH
+
+  var body: some View {
+    Canvas { context, _ in
+      for (index, path) in paths.enumerated() {
+        let dot = index < dots.count && dots[index]
+        let line = wiggleFrame.flatMap {
+          sources.count == paths.count ? WigglyStroke.path(points: sources[index], isDot: dot, frame: $0) : nil
+        } ?? path
+        if dot {
+          let inset = (DRAWING_LINE_WIDTH - lineWidth) / 2
+          context.fill(Path(ellipseIn: line.boundingRect.insetBy(dx: inset, dy: inset)), with: .color(color))
+        } else {
+          context.stroke(line, with: .color(color), style: StrokeStyle(
+            lineWidth: lineWidth, lineCap: .round, lineJoin: .round))
+        }
+      }
+    }
+  }
+
+  func edge(_ color: Color) -> CanvasLines {
+    var lines = self
+    lines.color = color
+    lines.lineWidth = PhotoDrawingStyle.outlineWidth
+    return lines
+  }
+}
+
 /// A reusable canvas view that handles drawing logic, rendering, and gestures.
 /// It is designed to be stateless regarding the data persistence, delegating that to the parent view.
 struct SharedCanvasView<TrailingHeader: View>: View {
@@ -647,30 +683,20 @@ struct SharedCanvasView<TrailingHeader: View>: View {
             TimelineView(.animation) { timeline in
               let elapsed = timeline.date.timeIntervalSince(strokeRevealDate)
               let progress = min(max(elapsed / strokeTraceDuration, 0), 1)
-              Canvas { context, _ in
-                renderCanvasContents(context: &context, wiggleFrame: nil)
-              }
-              .opacity(progress)
+              lines(wiggleFrame: nil)
+                .compositingGroup()
+                .opacity(progress)
             }
           } else if wiggleEnabled, let photoStrip, photoStrip.moving {
-            Canvas { context, _ in
-              renderCanvasContents(context: &context, wiggleFrame: photoStrip.cache.wiggle)
-            }
+            lines(wiggleFrame: photoStrip.cache.wiggle)
           } else if wiggleEnabled {
             // Periodic clock at the boil rate (~7fps) — the effect only changes
             // state that often, so there's no need to redraw at 60fps.
             TimelineView(.periodic(from: wiggleEpoch, by: WigglyStroke.boilInterval)) { timeline in
-              Canvas { context, _ in
-                renderCanvasContents(
-                  context: &context,
-                  wiggleFrame: WigglyStroke.frameIndex(at: timeline.date.timeIntervalSinceReferenceDate)
-                )
-              }
+              lines(wiggleFrame: WigglyStroke.frameIndex(at: timeline.date.timeIntervalSinceReferenceDate))
             }
           } else {
-            Canvas { context, _ in
-              renderCanvasContents(context: &context, wiggleFrame: nil)
-            }
+            lines(wiggleFrame: nil)
           }
         }
         .frame(width: CANVAS_SIZE, height: CANVAS_SIZE)
@@ -974,63 +1000,31 @@ struct SharedCanvasView<TrailingHeader: View>: View {
     }
   }
 
-  /// Draw the canvas contents into `context`. When `wiggleFrame` is non-nil the
-  /// committed strokes are jittered for that boil frame. The whole-drawing
-  /// fade-in reveal is handled by the caller (a TimelineView animating the
-  /// `Canvas`'s opacity), so every stroke here is always drawn full.
-  private func renderCanvasContents(
-    context: inout GraphicsContext,
-    wiggleFrame: Int?
-  ) {
-    // Draw placeholder if empty
-    if paths.isEmpty && currentPath.isEmpty && !placeholderPaths.isEmpty {
-      for (path, isDot) in placeholderPaths {
-        if isDot {
-          context.fill(path, with: .color(.gray.opacity(0.2)))
-        } else {
-          context.stroke(
-            path,
-            with: .color(.gray.opacity(0.2)),
-            style: StrokeStyle(lineWidth: DRAWING_LINE_WIDTH, lineCap: .round, lineJoin: .round)
-          )
-        }
-      }
-    }
-
-    let boilFrame = wiggleSources.count == paths.count ? wiggleFrame : nil
+  /// Show the drawing, its committed strokes jittered when `wiggleFrame` is non-nil.
+  @ViewBuilder
+  private func lines(wiggleFrame: Int?) -> some View {
     let ink = photoStrip?.settled == .kept ? photoStrip?.cache.ink : nil
-    var outline = Path()
+    let color = ink.map { Color(uiColor: $0.color) } ?? strokeColor
+    let committed = CanvasLines(
+      paths: paths, dots: pathMetadata.map(\.isDot),
+      sources: wiggleSources, wiggleFrame: wiggleFrame, color: color)
+    let current = CanvasLines(paths: currentPath.isEmpty ? [] : [currentPath], dots: [currentPathIsDot], color: color)
 
-    func draw(_ path: Path, dot: Bool) {
-      let color = ink.map { Color(uiColor: $0.color) } ?? strokeColor
-      if ink != nil {
-        if dot {
-          let edge = PhotoDrawingStyle.edgeWidth
-          outline.addEllipse(in: path.boundingRect.insetBy(dx: -edge, dy: -edge))
-        } else {
-          outline.addPath(path.strokedPath(StrokeStyle(
-            lineWidth: PhotoDrawingStyle.outlineWidth, lineCap: .round, lineJoin: .round)))
+    ZStack {
+      if paths.isEmpty && currentPath.isEmpty && !placeholderPaths.isEmpty {
+        CanvasLines(paths: placeholderPaths.map(\.path), dots: placeholderPaths.map(\.isDot), color: .gray.opacity(0.2))
+      }
+      if let ink {
+        // One group, so overlapping edges do not darken each other.
+        ZStack {
+          committed.edge(Color(uiColor: ink.edge))
+          current.edge(Color(uiColor: ink.edge))
         }
+        .compositingGroup()
+        .opacity(PhotoDrawingStyle.edgeOpacity)
       }
-      if dot {
-        context.fill(path, with: .color(color))
-      } else {
-        context.stroke(path, with: .color(color),
-                       style: StrokeStyle(lineWidth: DRAWING_LINE_WIDTH, lineCap: .round, lineJoin: .round))
-      }
-    }
-
-    for (index, path) in paths.enumerated() {
-      let dot = index < pathMetadata.count && pathMetadata[index].isDot
-      let line = boilFrame.map {
-        WigglyStroke.path(points: wiggleSources[index], isDot: dot, frame: $0)
-      } ?? path
-      draw(line, dot: dot)
-    }
-    if !currentPath.isEmpty { draw(currentPath, dot: currentPathIsDot) }
-    if let ink {
-      context.blendMode = .destinationOver
-      context.fill(outline, with: .color(Color(uiColor: ink.edge).opacity(PhotoDrawingStyle.edgeOpacity)))
+      committed
+      current
     }
   }
 

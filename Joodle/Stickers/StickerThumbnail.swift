@@ -70,7 +70,7 @@ struct StickerThumbnail: View {
               StickerLoop(poster: poster, url: url, item: item, decoder: playback.decoder, shredder: shredder)
             } else {
               StickerBookPreview(item: item, image: poster.image, darkBacking: poster.backing == .black,
-                shredder: shredder, reflectionMask: playing ? poster.reflectionMask : nil)
+                shredder: shredder, reflectionMask: poster.reflectionMask, holdsPhoto: poster.holdsPhoto, playing: playing)
             }
           }
           .padding(4)
@@ -104,8 +104,10 @@ struct StickerThumbnail: View {
 }
 
 struct StickerPoster {
-  let image: UIImage
+  private(set) var image: UIImage
   let backing: Color?
+  /// If `true`, this Original or Shiny sticker holds a photo.
+  let holdsPhoto: Bool
   private(set) var reflectionMask: CGImage?
 
   @concurrent
@@ -119,7 +121,14 @@ struct StickerPoster {
       return image
     }
     if finish == .shiny, let frame = poster?.image.cgImage {
-      poster?.reflectionMask = reflectionMask(for: frame)
+      if poster?.holdsPhoto == true {
+        if let picture = StickerPicture.withoutReflection(frame) {
+          poster?.image = UIImage(cgImage: picture)
+          poster?.reflectionMask = StickerPicture.reflectionMask.cgImage
+        }
+      } else {
+        poster?.reflectionMask = reflectionMask(for: frame)
+      }
     }
     return poster
   }
@@ -153,7 +162,8 @@ struct StickerPoster {
     for index in frameCount == 1 ? [0] : [frameCount - 1, 0] {
       guard let frame = frameAt(index), let ink = Self.visibleColor(frame) else { continue }
       image = UIImage(cgImage: frame)
-      backing = finish == .original ? StickerPreview.foreground(for: ink) : nil
+      holdsPhoto = (finish == .original || finish == .shiny) && StickerPicture.holdsPhoto(frame)
+      backing = finish == .original && !holdsPhoto ? StickerPreview.foreground(for: ink) : nil
       return
     }
     return nil
@@ -196,7 +206,8 @@ actor StickerFrameDecoder {
     let movie = try StickerMovie(data: Data(contentsOf: url))
     let bytesPerFrame = 2 * 1024 * 1024 / movie.delays.count
     let shiny = SavedSticker(url: url)?.finish == .shiny
-    let side = min(256, Int(sqrt(Double(bytesPerFrame / (shiny ? 5 : 4)))))
+    let holdsPhoto = try shiny && StickerPicture.holdsPhoto(movie.frame(at: 0))
+    let side = min(256, Int(sqrt(Double(bytesPerFrame / (shiny && !holdsPhoto ? 5 : 4)))))
     return try movie.delays.enumerated().map { index, delay in
       try autoreleasepool {
         let frame = try movie.frame(at: index)
@@ -206,9 +217,10 @@ actor StickerFrameDecoder {
         else { throw CocoaError(.fileReadCorruptFile) }
         context.interpolationQuality = .high
         context.draw(frame, in: CGRect(x: 0, y: 0, width: side, height: side))
-        guard let image = context.makeImage() else { throw CocoaError(.fileReadCorruptFile) }
-        return Frame(image: UIImage(cgImage: image), delay: .seconds(delay),
-          reflectionMask: shiny ? StickerPoster.reflectionMask(for: image) : nil)
+        guard let image = context.makeImage(), let shown = holdsPhoto ? StickerPicture.withoutReflection(image) : image
+        else { throw CocoaError(.fileReadCorruptFile) }
+        let mask = holdsPhoto ? StickerPicture.reflectionMask.cgImage : shiny ? StickerPoster.reflectionMask(for: image) : nil
+        return Frame(image: UIImage(cgImage: shown), delay: .seconds(delay), reflectionMask: mask)
       }
     }
   }
@@ -228,7 +240,7 @@ private struct StickerLoop: View {
     let frame = frames.isEmpty ? nil : frames[index]
     StickerBookPreview(item: item, image: frame?.image ?? poster.image,
       darkBacking: poster.backing == .black, shredder: shredder, paused: $paused,
-      reflectionMask: frame == nil ? poster.reflectionMask : frame?.reflectionMask)
+      reflectionMask: frame == nil ? poster.reflectionMask : frame?.reflectionMask, holdsPhoto: poster.holdsPhoto)
       .task(id: paused) {
         guard !paused else { return }
         if frames.isEmpty {
