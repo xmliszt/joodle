@@ -5,6 +5,18 @@ import UniformTypeIdentifiers
 struct DoodlePhotoJPEG {
   let data: Data
 
+  static func isImage(_ bytes: Data) -> Bool {
+    let options = [
+      kCGImageSourceCreateThumbnailFromImageAlways: true,
+      kCGImageSourceThumbnailMaxPixelSize: 1,
+      kCGImageSourceShouldCacheImmediately: true
+    ] as CFDictionary
+    // ImageIO can report a complete thumbnail even when half the JPEG is missing.
+    guard bytes.suffix(2) == Data([0xff, 0xd9]),
+          let source = CGImageSourceCreateWithData(bytes as CFData, nil) else { return false }
+    return CGImageSourceCreateThumbnailAtIndex(source, 0, options) != nil
+  }
+
   /// Encode the upright square before the canvas applies its transform.
   init(square: CGImage) throws {
     let side = min(square.width, 2048)
