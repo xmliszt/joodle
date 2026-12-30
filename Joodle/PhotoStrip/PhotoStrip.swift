@@ -72,6 +72,7 @@ final class PhotoStrip {
   var saveStop: PhotoStop { held ? selected : pull.stop }
   private(set) var moving = false
   private(set) var held = false
+  var holdsFeatureTips: Bool { hint.light || held || moving || saving || feed != 1 }
 
   var entryDuration: TimeInterval { reduced ? 0.15 : 0.4 }
 

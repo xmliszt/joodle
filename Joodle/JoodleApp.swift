@@ -643,8 +643,8 @@ struct JoodleApp: App {
           }
           // Non-blocking feature-discovery tooltips for already-onboarded
           // users. Lives only in this branch so it never covers onboarding.
-          .overlay {
-            FeatureTipOverlayView()
+          .overlayPreferenceValue(FeatureTipReservedArea.self) { area in
+            FeatureTipOverlayView(reservedArea: area)
           }
           }
         }

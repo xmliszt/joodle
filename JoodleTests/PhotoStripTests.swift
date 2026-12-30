@@ -11,6 +11,21 @@ struct PhotoStripTests {
     return strip
   }
 
+  @Test func theFirstHintKeepsOtherTipsWaitingUntilTheStripSettles() {
+    let strip = strip()
+    var drawings = 0
+    strip.hint.begin(count: &drawings, now: Date())
+    #expect(strip.holdsFeatureTips)
+    strip.drag(0)
+    strip.drag(80)
+    #expect(strip.hint.used && strip.holdsFeatureTips)
+    strip.release(80)
+    #expect(strip.holdsFeatureTips)
+    strip.advance(to: CACurrentMediaTime() + 1)
+    #expect(!strip.holdsFeatureTips)
+    strip.reset()
+  }
+
   @Test func savesTheClosestFaceOnlyAfterThePullFinishes() {
     let strip = strip()
     strip.drag(20)

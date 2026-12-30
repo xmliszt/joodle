@@ -45,6 +45,7 @@ struct PhotoStripCard: View {
         .allowsHitTesting(false)
       Color.clear
         .frame(width: 108, height: hitHeight)
+        .anchorPreference(key: FeatureTipReservedArea.self, value: .bounds) { $0 }
         .contentShape(StripTouch(exposed: height))
         .gesture(drag)
         .onChange(of: touching) { _, held in
@@ -60,6 +61,7 @@ struct PhotoStripCard: View {
         .allowsHitTesting(strip.feed == 1 && !strip.saving)
     }
     .frame(width: 216, height: 290)
+    .hidesFeatureTips(while: strip.holdsFeatureTips)
   }
 
   private var drag: some Gesture {
