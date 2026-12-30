@@ -69,7 +69,8 @@ extension DoodlePhotoTests {
     try context.save()
     let first = try photoSave(Slot(date: day, entry: row, index: 0))
     let third = try photoSave(Slot(date: day, entry: row, index: 2))
-    row.drawingData = try JSONEncoder().encode([line, line])
+    let remote = try JSONEncoder().encode([line, line])
+    row.drawingData = remote
     row.appendDoodle(drawingData: bytes, thumbnail20: nil, thumbnail200: nil)
     try context.save()
     #expect(try third.write([line], via: store, in: context) == nil)
@@ -80,8 +81,24 @@ extension DoodlePhotoTests {
     #expect(saved.photo?.ink == .white)
     #expect(try photos(store.container).count == 1)
     #expect(try context.fetchCount(FetchDescriptor<DayEntry>()) == 2)
-    let remote = try JSONEncoder().encode([line, line])
     #expect(row.drawingData == remote)
+  }
+
+  @MainActor
+  @Test func anEmptySlotStillAcceptsAPhotoAfterASecondNoteArrives() throws {
+    let store = try canvas()
+    let context = store.container.mainContext
+    let note = DayEntry(body: "note", calendarDate: day)
+    context.insert(note)
+    try context.save()
+    let save = try photoSave(Slot(date: day, entry: note, index: 0))
+    context.insert(DayEntry(body: "from the iPad", calendarDate: day))
+    try context.save()
+    let saved = try #require(try save.write([line], via: store, in: context))
+    #expect(saved.entryID == note.persistentModelID)
+    #expect(saved.photo?.role == .kept)
+    #expect(try photos(store.container).count == 1)
+    #expect(try context.fetchCount(FetchDescriptor<DayEntry>()) == 2)
   }
 
   @MainActor

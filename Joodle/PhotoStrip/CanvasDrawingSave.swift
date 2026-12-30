@@ -11,9 +11,7 @@ struct CanvasDrawingSave {
     }
 
     init(rejected slot: DayEntry.DrawingSlot, in context: ModelContext) throws {
-      let records = try DayEntry.records(on: slot.date, in: context)
-      self = slot.data == nil && records.contains { $0.doodleCount >= DayEntry.maxDoodlesPerDay }
-        ? .dayFull : .other
+      self = try slot.isFullDayAppend(in: context) ? .dayFull : .other
     }
   }
 

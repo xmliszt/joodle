@@ -1,6 +1,13 @@
 import SwiftData
 import SwiftUI
 
+extension DayEntry.DrawingSlot {
+  func isFullDayAppend(in context: ModelContext) throws -> Bool {
+    guard data == nil else { return false }
+    return try DayEntry.records(on: date, in: context).contains { $0.doodleCount >= DayEntry.maxDoodlesPerDay }
+  }
+}
+
 struct EncodedCanvasPhoto {
   let image: UIImage
   let jpeg: DoodlePhotoJPEG
@@ -44,6 +51,7 @@ struct StoredCanvasPhotos: CanvasPhotoStoring {
     replacing original: CanvasPhoto?, encoded: EncodedCanvasPhoto? = nil
   ) throws -> DayEntry.DrawingSlot? {
     guard paths != nil || photo != original else { return nil }
+    guard try !slot.isFullDayAppend(in: container.mainContext) else { return nil }
     let strokes: [PathData]
     if let paths {
       strokes = paths
@@ -70,7 +78,6 @@ struct StoredCanvasPhotos: CanvasPhotoStoring {
         }
       }
     }
-    return try slot.save(paths: strokes, photo: link, newImage: pixels, in: container,
-                         traces: traces, requireEmptySlot: slot.entryID != nil && slot.data == nil)
+    return try slot.save(paths: strokes, photo: link, newImage: pixels, in: container, traces: traces)
   }
 }
