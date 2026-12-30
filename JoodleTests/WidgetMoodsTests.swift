@@ -5,6 +5,7 @@
 
 import Foundation
 import Testing
+import WidgetKit
 
 @testable import Joodle
 
@@ -94,6 +95,11 @@ struct WidgetMoodsTests {
 
   @Test func coloredDoodlesBecomeFacesWithoutFullColor() {
     #expect(mark(.coloredDoodles, on: past, mood: .great, hasDrawing: true, fullColor: false) == .face(.great))
+  }
+
+  @Test(arguments: [(.fullColor, true), (.accented, true), (.vibrant, false)] as [(WidgetRenderingMode, Bool)])
+  func moodColorsStayExceptWhereWidgetsHaveOnlyBrightness(mode: WidgetRenderingMode, keepsMoodColors: Bool) {
+    #expect(mode.keepsMoodColors == keepsMoodColors)
   }
 
   @Test func aDoodleWithoutAMoodStaysWithoutFullColor() {

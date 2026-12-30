@@ -292,7 +292,7 @@ struct MonthGridWidgetContentView: View {
 
                       if let mark = moods?.mark(
                         on: dateString, hasDrawing: dayEntry?.drawingData != nil,
-                        fullColor: widgetRenderingMode == .fullColor
+                        fullColor: widgetRenderingMode.keepsMoodColors
                       ) {
                         MoodDayView(
                           mark: mark, date: date(ofDay: dayNumber), cellSize: cellSize, drawingData: dayEntry?.drawingData)
@@ -302,7 +302,6 @@ struct MonthGridWidgetContentView: View {
                           drawingData: drawingData,
                           color: WidgetDataManager.shared.doodleStrokeColor(forMonth: month)
                         )
-                        .widgetAccentable()
                       }
                     }
                     .frame(width: cellSize, height: cellSize)

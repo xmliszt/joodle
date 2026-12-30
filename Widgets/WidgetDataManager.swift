@@ -184,7 +184,7 @@ struct WidgetDataManager {
     return nil
   }
 
-  /// Load the picture of a drawing, or `nil` when the drawing has no kept photo.
+  /// Load the picture of a drawing, or `nil` when the app has written none.
   func loadPicture(_ picture: WidgetPicture, for drawing: Data, pixels: Int) -> CGImage? {
     FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupIdentifier).flatMap {
       picture.image(for: drawing, pixels: pixels, in: WidgetPicture.directory(in: $0))

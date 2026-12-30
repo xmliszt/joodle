@@ -310,8 +310,8 @@ struct YearGridWidgetView: View {
   }
 
   /// The days of a year with moods. One canvas holds all days, because a view
-  /// for each day takes the widget over its memory limit. Doodles, faces and dots
-  /// have their own, because the tinted style colors each of them differently.
+  /// for each day takes the widget over its memory limit. Faces have their own,
+  /// because the tinted style gives them its accent color.
   private func moodGrid(
     _ moods: WidgetMoods, dotsPerRow: Int, spacing: CGFloat, lookup: [String: WidgetDayEntry]
   ) -> some View {
@@ -327,7 +327,7 @@ struct YearGridWidgetView: View {
       guard let mark = moods.mark(
         on: WidgetDataManager.dateString(from: item.date),
         hasDrawing: entry?.thumbnail != nil || entry?.drawingData != nil,
-        fullColor: widgetRenderingMode == .fullColor
+        fullColor: widgetRenderingMode.keepsMoodColors
       ), !mark.isEmptyDot || showEmptyDots else { return nil }
       return MoodDay(
         mark: mark, entry: entry, isFuture: item.date > todayStart,
@@ -335,14 +335,24 @@ struct YearGridWidgetView: View {
           x: offset(index % dotsPerRow), y: offset(index / dotsPerRow), width: dotSize * 2, height: dotSize * 2))
     }
 
+    let size = CGSize(
+      width: CGFloat(dotsPerRow) * step - spacing + margin * 2,
+      height: CGFloat(numberOfRows(dotsPerRow: dotsPerRow)) * step - spacing + margin * 2)
     return ZStack {
-      Canvas { context, _ in days.forEach { drawDoodle(of: $0, in: context) } }
-        .widgetAccentable()
+      if moods.display == .coloredDoodles {
+        FullColorLayer(size: size) {
+          Canvas { context, _ in
+            days.forEach { drawDoodle(of: $0, in: context) }
+            days.forEach { drawDot(of: $0, in: context) }
+          }
+        }
+      } else {
+        Canvas { context, _ in days.forEach { drawDot(of: $0, in: context) } }
+      }
       Canvas { context, _ in drawFaces(of: days, in: context) }
         .widgetAccentable()
-      Canvas { context, _ in days.forEach { drawDot(of: $0, in: context) } }
     }
-    .frame(height: CGFloat(numberOfRows(dotsPerRow: dotsPerRow)) * step - spacing + margin * 2)
+    .frame(width: size.width, height: size.height)
     .padding(-margin)
   }
 

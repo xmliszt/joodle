@@ -383,8 +383,8 @@ struct TodayDoodleJoodleView: View {
       let offsetY = (size.height - DOODLE_CANVAS_SIZE * scale) / 2
 
       // Use consistent line width (5.0) that scales proportionally
-      // This ensures the doodle looks "normal" regardless of widget size
-      // At least 1 pt, so that the lines stay visible in the round Lock Screen widget
+      // This ensures the doodle looks "normal" regardless of widget size,
+      // but at least 1 pt, so that the lines stay visible in the round Lock Screen widget
       let lineWidth: CGFloat = max(5.0 * scale, 1)
 
       for pathData in paths {

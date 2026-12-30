@@ -294,7 +294,7 @@ struct WeekGridWidgetContentView: View {
                   )
 
                 if let mark = moods?.mark(
-                  on: dateString, hasDrawing: dayEntry?.drawingData != nil, fullColor: widgetRenderingMode == .fullColor
+                  on: dateString, hasDrawing: dayEntry?.drawingData != nil, fullColor: widgetRenderingMode.keepsMoodColors
                 ) {
                   MoodDayView(
                     mark: mark, date: dateFromString(dateString), cellSize: cellSize, drawingData: dayEntry?.drawingData)
@@ -306,7 +306,6 @@ struct WeekGridWidgetContentView: View {
                       forMonth: WidgetDataManager.shared.month(fromDateString: dateString)
                     )
                   )
-                  .widgetAccentable()
                 }
               }
               .frame(width: cellSize, height: cellSize)
