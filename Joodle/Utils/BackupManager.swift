@@ -9,6 +9,11 @@ final class BackupManager {
 
   private init() {}
 
+  private let publishing = NSLock()
+  private let activityLock = NSLock()
+  private var writing = Set<URL>()
+  private var restoring = Set<ObjectIdentifier>()
+
   enum BackupError: Error {
     case ubiquityUnavailable
   }
@@ -18,6 +23,12 @@ final class BackupManager {
     let createdAt: Date
     let sizeBytes: Int64
     var id: URL { url }
+  }
+
+  struct WriteResult {
+    let url: URL
+    let entryCount: Int
+    let missingPhotoCount: Int
   }
 
   struct RestoreResult: Equatable {
@@ -39,6 +50,10 @@ final class BackupManager {
   /// only a mood becomes a row without content, because versions without moods
   /// can read only this array.
   func serializeEntries(_ entries: [DayEntry], moods: [DayMood]) throws -> Data {
+    try JSONEncoder().encode(backupDrawings(entries, moods: moods).rows)
+  }
+
+  private func backupDrawings(_ entries: [DayEntry], moods: [DayMood]) throws -> BackupDrawings {
     let moodsByDate = DayMood.newestByDate(moods)
     let entryDates = Set(entries.map { calendarDate(of: $0).dateString })
     let moodOnlyDays = moodsByDate.keys.sorted()
@@ -59,7 +74,7 @@ final class BackupManager {
         moodUpdatedAt: mood?.updatedAt
       )
     }
-    return try JSONEncoder().encode(dtos)
+    return try BackupDrawings(dtos)
   }
 
   private func calendarDate(of entry: DayEntry) -> CalendarDate {
@@ -80,21 +95,51 @@ final class BackupManager {
   }
 
   /// Writes a backup to iCloud Drive and prunes older backups of its kind beyond
-  /// `maxRetainedBackups`. Returns the new file URL.
+  /// `maxRetainedBackups`. Returns `nil` if a backup is already running.
   @discardableResult
-  func writeBackupToICloudDrive(_ entries: [DayEntry], moods: [DayMood]) throws -> URL {
+  func writeBackupToICloudDrive(_ entries: [DayEntry], moods: [DayMood]) throws -> WriteResult? {
     try writeBackup(entries, moods: moods, to: iCloudBackupsDirectory())
   }
 
+  /// Writes a backup of the newest entries as soon as no other backup to `directory` is running.
+  func writeNextBackup(of container: ModelContainer, to directory: URL) async throws -> WriteResult {
+    while true {
+      let context = ModelContext(container)
+      if let backup = try writeBackup(
+        context.fetch(FetchDescriptor<DayEntry>()), moods: context.fetch(FetchDescriptor<DayMood>()), to: directory
+      ) { return backup }
+      try await Task.sleep(for: .milliseconds(200))
+    }
+  }
+
+  /// Writes a backup. Returns `nil`, before it reads the entries, if one is already running.
   func writeBackup(
-    _ entries: [DayEntry], moods: [DayMood], to directory: URL, now: Date = Date()
-  ) throws -> URL {
-    let data = try serializeEntries(entries, moods: moods)
-    let prefix = entries.allSatisfy(\.isEmpty) ? Self.moodsOnlyBackupFilePrefix : Self.backupFilePrefix
-    let dest = directory.appendingPathComponent("\(prefix)\(Int(now.timeIntervalSince1970)).json")
-    try data.write(to: dest, options: .atomic)
-    pruneOldBackups(in: directory, prefix: prefix)
-    return dest
+    _ entries: @autoclosure () throws -> [DayEntry], moods: @autoclosure () throws -> [DayMood],
+    to directory: URL, now: Date = Date()
+  ) throws -> WriteResult? {
+    try withBackup(in: directory) {
+      let entries = try entries()
+      let moods = try moods()
+      let drawings = try backupDrawings(entries, moods: moods)
+      let photos = BackupPhotoFiles(directory: directory)
+      let data = try JSONEncoder().encode(drawings.rows)
+      let prefix = entries.allSatisfy(\.isEmpty) ? Self.moodsOnlyBackupFilePrefix : Self.backupFilePrefix
+      let dest = directory.appendingPathComponent("\(prefix)\(Int(now.timeIntervalSince1970)).json")
+      return try publishing.withLock {
+        let missing = try photos.write(drawings.photoIDs, from: entries.first?.modelContext?.container, now: now)
+        try Task.checkCancellation()
+        try data.write(to: dest, options: .atomic)
+        try? photos.prune(prefix: prefix, now: now, keeping: drawings.photoIDs)
+        return WriteResult(url: dest, entryCount: entries.count, missingPhotoCount: missing)
+      }
+    }
+  }
+
+  /// Runs `write`, or returns `nil` if a backup to the same folder is already running.
+  func withBackup<T>(in directory: URL, _ write: () throws -> T) rethrows -> T? {
+    guard activityLock.withLock({ writing.insert(directory).inserted }) else { return nil }
+    defer { _ = activityLock.withLock { writing.remove(directory) } }
+    return try write()
   }
 
   /// Lists existing iCloud Drive backups, newest first.
@@ -123,20 +168,55 @@ final class BackupManager {
   }
 
   func deleteBackup(at url: URL) throws {
-    try FileManager.default.removeItem(at: url)
+    try publishing.withLock { try FileManager.default.removeItem(at: url) }
   }
 
-  /// Restores from a backup, replacing all existing DayEntry records, unless the
-  /// backup has no doodles and no notes. Moods are not replaced: each date keeps
-  /// the newer of its current and backed-up mood.
-  func restoreBackup(from url: URL, into container: ModelContainer) throws -> RestoreResult {
-    let fm = FileManager.default
-    if !fm.fileExists(atPath: url.path) {
-      try? fm.startDownloadingUbiquitousItem(at: url)
-    }
-    let data = try Data(contentsOf: url)
-    let dtos = try JSONDecoder().decode([DayEntryDTO].self, from: data)
+  struct RestorePlan {
+    fileprivate let drawings: BackupDrawings
+    fileprivate let photos: BackupPhotoFiles
+    fileprivate let rowBytes: Int
+    let missingPhotoCount: Int
+    let cloudPhotoCount: Int
+  }
 
+  func prepareRestore(
+    from url: URL, into container: ModelContainer,
+    photoStatus: (URL) throws -> URLUbiquitousItemDownloadingStatus? = BackupPhotoFiles.downloadStatus,
+    download: (URL) throws -> Void = FileManager.default.startDownloadingUbiquitousItem(at:)
+  ) throws -> RestorePlan {
+    let data = try BackupPhotoFiles.read(url)
+    let rows = try JSONDecoder().decode([DayEntryDTO].self, from: data)
+    let photos = BackupPhotoFiles(directory: url.deletingLastPathComponent())
+    let drawings = try BackupDrawings(rows)
+    var inCloud = 0
+    let unavailable = try drawings.photoIDs.filter { id in
+      try Task.checkCancellation()
+      return try autoreleasepool {
+        switch try photos.source(for: id, in: ModelContext(container), status: photoStatus, download: download) {
+        case .local, .file: return false
+        case .inCloud: inCloud += 1
+        case nil: break
+        }
+        return true
+      }
+    }
+    let ready = unavailable.isEmpty ? drawings : try BackupDrawings(drawings.rows, excluding: unavailable)
+    return RestorePlan(drawings: ready, photos: photos, rowBytes: data.count,
+                       missingPhotoCount: unavailable.count - inCloud, cloudPhotoCount: inCloud)
+  }
+
+  /// Apply the confirmed backup, checking again in case a photo disappeared during confirmation.
+  func restoreBackup(
+    _ plan: RestorePlan, into container: ModelContainer,
+    freeSpace: (URL) throws -> Int? = DoodlePhoto.freeSpace,
+    commit: (ModelContext) throws -> Void = { try $0.save() }
+  ) throws -> RestoreResult {
+    let journal = ObjectIdentifier(container)
+    guard activityLock.withLock({ restoring.insert(journal).inserted }) else { throw CocoaError(.fileLocking) }
+    defer { _ = activityLock.withLock { restoring.remove(journal) } }
+    var stagedBytes = plan.rowBytes
+    try DoodlePhoto.requireSpace(for: stagedBytes, in: container, freeSpace: freeSpace)
+    let dtos = plan.drawings.rows
     let entries = dtos.map { dto in
       let entry = DayEntry(body: dto.body, calendarDate: calendarDate(of: dto), drawingData: dto.drawingData)
       entry.drawingThumbnail20 = dto.drawingThumbnail20
@@ -146,11 +226,11 @@ final class BackupManager {
     }.filter { !$0.isEmpty }
 
     let context = ModelContext(container)
+    context.autosaveEnabled = false
     if !entries.isEmpty {
-      for entry in try context.fetch(FetchDescriptor<DayEntry>()) {
-        context.delete(entry)
-      }
+      let replaced = try context.fetch(FetchDescriptor<DayEntry>())
       entries.forEach(context.insert)
+      try DoodlePhoto.deleteEntries(replaced, in: context)
     }
 
     var moodsByDate = DayMood.newestByDate(try context.fetch(FetchDescriptor<DayMood>()))
@@ -168,34 +248,34 @@ final class BackupManager {
       }
     }
 
-    try context.save()
+    var localPhotos = Set<PersistentIdentifier>()
+    for id in plan.drawings.photoIDs {
+      try Task.checkCancellation()
+      try autoreleasepool {
+        switch try plan.photos.source(for: id, in: ModelContext(container)) {
+        case .local(let identifier): localPhotos.insert(identifier)
+        case .file(let bytes, let damaged):
+          stagedBytes += bytes.count
+          try DoodlePhoto.requireSpace(for: stagedBytes, in: container, freeSpace: freeSpace)
+          for identifier in damaged {
+            if let row = context.model(for: identifier) as? DoodlePhoto { context.delete(row) }
+          }
+          context.insert(DoodlePhoto(photoID: id, imageData: bytes, createdAt: .now, role: "kept"))
+        case .inCloud, nil: throw CocoaError(.fileReadNoSuchFile)
+        }
+      }
+    }
+    if !localPhotos.isEmpty {
+      let remaining = try ModelContext(container).fetchIdentifiers(FetchDescriptor<DoodlePhoto>())
+      guard localPhotos.isSubset(of: remaining) else { throw CocoaError(.fileReadNoSuchFile) }
+    }
+    try Task.checkCancellation()
+    try commit(context)
     return RestoreResult(
       entryCount: entries.count, hasOnlyMoods: entries.isEmpty && dtos.contains { $0.mood != nil })
   }
 
   private func calendarDate(of dto: DayEntryDTO) -> CalendarDate {
     dto.dateString.flatMap { CalendarDate(dateString: $0) } ?? CalendarDate.from(dto.createdAt)
-  }
-
-  private func pruneOldBackups(in directory: URL, prefix: String) {
-    let fm = FileManager.default
-    guard let urls = try? fm.contentsOfDirectory(
-      at: directory,
-      includingPropertiesForKeys: [.contentModificationDateKey],
-      options: [.skipsHiddenFiles]
-    ) else { return }
-
-    let backups = urls
-      .filter { $0.lastPathComponent.hasPrefix(prefix) }
-      .map { url -> (URL, Date) in
-        let mtime = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
-        return (url, mtime)
-      }
-      .sorted { $0.1 > $1.1 }
-
-    guard backups.count > Self.maxRetainedBackups else { return }
-    for (url, _) in backups.dropFirst(Self.maxRetainedBackups) {
-      try? fm.removeItem(at: url)
-    }
   }
 }
