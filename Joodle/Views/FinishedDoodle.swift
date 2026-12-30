@@ -1,12 +1,20 @@
 import Combine
+import CryptoKit
 import SwiftData
 import SwiftUI
 
-extension EnvironmentValues {
-  @Entry var photoSources = PhotoThumbnail.Sources()
+private struct PhotoSources {
+  let cache: PhotoThumbnailCache
+  let names: PhotoThumbnail.Sources
+  let retry: (PhotoThumbnail) -> Void
+}
+
+private extension EnvironmentValues {
+  @Entry var photoSources: PhotoSources?
 }
 
 struct PhotoSourcesReader: ViewModifier {
+  var cache = PhotoThumbnailCache.shared
   @Environment(\.modelContext) private var context
   @Environment(\.cloudSyncManager) private var sync
   @State private var sources = PhotoThumbnail.Sources()
@@ -14,16 +22,24 @@ struct PhotoSourcesReader: ViewModifier {
 
   func body(content: Content) -> some View {
     content
-      .environment(\.photoSources, sources)
-      .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave).receive(on: RunLoop.main)) { _ in
-        revision += 1
+      .environment(\.photoSources, PhotoSources(cache: cache, names: sources, retry: retry))
+      .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave).receive(on: RunLoop.main)) { save in
+        if PhotoThumbnail.drawingsChanged(save, in: context.container) { revision += 1 }
       }
       .onChange(of: sync.lastObservedImport) { revision += 1 }
       .task(id: revision) {
-        let updated = try? await PhotoThumbnailCache.shared.prepare(
-          in: context.container, pixels: Int(DrawingThumbnailCache.maxSide))
+        let updated = try? await cache.prepare(in: context.container, pixels: Int(DrawingThumbnailCache.maxSide)) {
+          if !Task.isCancelled { sources = $0 }
+        }
         if !Task.isCancelled { sources = updated ?? [:] }
       }
+  }
+
+  private func retry(_ request: PhotoThumbnail) {
+    let key = SHA256.hash(data: request.drawing)
+    guard sources[key] == request.source else { return }
+    sources.removeValue(forKey: key)
+    revision += 1
   }
 }
 
@@ -39,7 +55,8 @@ struct FinishedDoodle<Lines: View>: View {
   @State private var loaded: PhotoThumbnail.Result?
 
   var body: some View {
-    if let drawing, !sources.isEmpty, let request = PhotoThumbnail(drawing, sources: sources, size: size) {
+    if let drawing, let sources, !sources.names.isEmpty,
+       let request = PhotoThumbnail(drawing, sources: sources.names, size: size) {
       Group {
         if let image = loaded?.image(for: request) {
           Image(image, scale: 1, label: Text("Doodle on a photo"))
@@ -57,10 +74,10 @@ struct FinishedDoodle<Lines: View>: View {
         }
       }
       .task(id: request) {
-        let image = await PhotoThumbnailCache.shared.image(for: request, in: context.container)
-        if !Task.isCancelled {
-          loaded = image.map { PhotoThumbnail.Result(request: request, image: $0) }
-        }
+        let image = await sources.cache.image(for: request, in: context.container)
+        guard !Task.isCancelled else { return }
+        loaded = image.map { PhotoThumbnail.Result(request: request, image: $0) }
+        if image == nil, size == .calendar { sources.retry(request) }
       }
     } else {
       fallback

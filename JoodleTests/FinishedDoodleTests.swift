@@ -4,8 +4,30 @@ import Testing
 @testable import Joodle
 
 extension DoodlePhotoTests {
+  @Test func onlySavesFromThisJournalThatCanAffectPicturesRefreshTheIndex() throws {
+    let store = try store()
+    let context = ModelContext(store)
+    let mood = DayMood(calendarDate: day, moodRawValue: "good", updatedAt: .now)
+    let entry = DayEntry(body: "note", calendarDate: day)
+    let photo = DoodlePhoto(photoID: kept.photoID, imageData: nil, createdAt: .now, role: "kept")
+    func refresh(_ key: ModelContext.NotificationKey, _ ids: [PersistentIdentifier]) -> Bool {
+      let save = Notification(name: ModelContext.didSave, object: context, userInfo: [key.rawValue: ids])
+      return PhotoThumbnail.drawingsChanged(save, in: store)
+    }
+    #expect(!refresh(.insertedIdentifiers, [mood.persistentModelID]))
+    #expect(!refresh(.updatedIdentifiers, [mood.persistentModelID]))
+    #expect(!refresh(.deletedIdentifiers, [mood.persistentModelID]))
+    #expect(refresh(.updatedIdentifiers, [entry.persistentModelID]))
+    #expect(refresh(.deletedIdentifiers, [photo.persistentModelID]))
+    #expect(refresh(.insertedIdentifiers, []))
+    let other = Notification(name: ModelContext.didSave, object: ModelContext(try self.store()))
+    #expect(!PhotoThumbnail.drawingsChanged(other, in: store))
+  }
+
   @MainActor @Test func anOpenDayFollowsAPhotoSavedAndDeletedByAnotherContext() async throws {
     let store = try store()
+    let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
     let bytes = try drawing(PhotoLink(photoID: kept.photoID, role: .kept, ink: .black))
     let writer = ModelContext(store)
     writer.insert(DayEntry(body: "", calendarDate: day, drawingData: bytes))
@@ -13,7 +35,7 @@ extension DoodlePhotoTests {
     let view = FinishedDoodle(drawing: bytes, side: 80, size: .card(240)) {
       Color.red.frame(width: 80, height: 80)
     }
-    .modifier(PhotoSourcesReader())
+    .modifier(PhotoSourcesReader(cache: PhotoThumbnailCache(directory: folder)))
     .modelContainer(store)
     let host = try HostedView(view, size: CGSize(width: 80, height: 80))
     defer { host.close() }
@@ -62,6 +84,8 @@ private struct OpenPhotoDay: View {
 extension DoodlePhotoTests {
   @MainActor @Test func theRaisedCalendarDayShowsThePageOpenBelowIt() async throws {
     let store = try store()
+    let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
     let context = ModelContext(store)
     var link = PhotoLink(role: .kept, ink: .white)
     let entry = DayEntry(body: "", calendarDate: day, drawingData: try drawing(link))
@@ -72,9 +96,14 @@ extension DoodlePhotoTests {
     context.insert(DoodlePhoto(photoID: link.photoID, imageData: jpeg, createdAt: .now, role: "kept"))
     context.insert(entry)
     try context.save()
+    let initial = PhotoThumbnailCache(directory: folder)
+    let names = try await initial.prepare(in: store, pixels: Int(DrawingThumbnailCache.maxSide))
+    let bytes = try #require(entry.drawingData)
+    let first = try #require(PhotoThumbnail(bytes, sources: names, size: .calendar))
+    try Data([1]).write(to: folder.appending(path: first.name))
     let page = PhotoPage()
     let view = OpenPhotoDay(entry: entry, page: page)
-      .modifier(PhotoSourcesReader())
+      .modifier(PhotoSourcesReader(cache: PhotoThumbnailCache(directory: folder)))
       .modelContainer(store)
     let host = try HostedView(view, size: CGSize(width: 402, height: 130))
     defer { host.close() }

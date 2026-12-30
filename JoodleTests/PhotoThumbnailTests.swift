@@ -87,7 +87,8 @@ extension DoodlePhotoTests {
     #expect(!FileManager.default.fileExists(atPath: path.path))
   }
 
-  @Test func aColdCalendarDoesNotReadTheOriginalWhenItsPNGWasPurged() async throws {
+  @Test(arguments: [true, false])
+  func aColdCalendarWaitsForPreparationWhenItsPNGWasPurgedOrDamaged(damaged: Bool) async throws {
     let store = try store()
     let slot = try first(store)
     let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
@@ -96,11 +97,53 @@ extension DoodlePhotoTests {
     let sources = try await cache.prepare(in: store, pixels: 120)
     let bytes = try #require(slot.data)
     let request = try #require(PhotoThumbnail(bytes, sources: sources, size: .calendar))
-    try FileManager.default.removeItem(at: folder.appending(path: request.name))
+    let file = folder.appending(path: request.name)
+    if damaged {
+      try Data([1, 2, 3]).write(to: file)
+    } else {
+      try FileManager.default.removeItem(at: file)
+    }
     let fresh = PhotoThumbnailCache(directory: folder)
     #expect(await fresh.image(for: request, in: store) == nil)
+    #expect(!FileManager.default.fileExists(atPath: file.path))
     _ = try await fresh.prepare(in: store, pixels: 120)
     #expect(await fresh.image(for: request, in: store) != nil)
+  }
+
+  @Test func aWarmCalendarAgreesWithStorageWhenADuplicateArrivesBeforeItsBytes() async throws {
+    let store = try store()
+    let slot = try first(store)
+    let link = try #require(slot.photo)
+    let bytes = try #require(slot.data)
+    let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let cache = PhotoThumbnailCache(directory: folder)
+    #expect(try await cache.prepare(in: store, pixels: 120).count == 1)
+    let context = ModelContext(store)
+    context.insert(DoodlePhoto(photoID: link.photoID, imageData: nil, createdAt: .now, role: "kept"))
+    try context.save()
+    let available = try DoodlePhoto.resolve(bytes, in: context) != nil
+    let sources = try await cache.prepare(in: store, pixels: 120)
+    #expect((PhotoThumbnail(bytes, sources: sources, size: .calendar) != nil) == available)
+  }
+
+  @Test @MainActor func theFirstCalendarPictureArrivesBeforeTheWholeBatch() async throws {
+    let store = try store()
+    let slot = try first(store)
+    let context = ModelContext(store)
+    let entry = try #require(try slot.moveSource(in: context))
+    let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let cache = PhotoThumbnailCache(directory: folder)
+    var link = try #require(slot.photo)
+    link.radians += 0.1
+    let extra = try drawing(link)
+    #expect(entry.appendDoodle(drawingData: extra, thumbnail20: nil, thumbnail200: nil))
+    try context.save()
+    var updates = [Int]()
+    let sources = try await cache.prepare(in: store, pixels: 120) { updates.append($0.count) }
+    #expect(updates == [0, 1])
+    #expect(sources.count == 2)
   }
 
   @Test(arguments: [["traced"], ["kept", "kept"], ["missing"], ["corrupt"]])

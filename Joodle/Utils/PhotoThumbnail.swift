@@ -32,6 +32,13 @@ struct PhotoThumbnail: Equatable {
     self.size = size
   }
 
+  static func drawingsChanged(_ notification: Notification, in container: ModelContainer) -> Bool {
+    if let context = notification.object as? ModelContext, context.container !== container { return false }
+    let keys: [ModelContext.NotificationKey] = [.insertedIdentifiers, .updatedIdentifiers, .deletedIdentifiers]
+    let changes = keys.flatMap { notification.userInfo?[$0.rawValue] as? [PersistentIdentifier] ?? [] }
+    return changes.isEmpty || changes.contains { $0.entityName == "DayEntry" || $0.entityName == "DoodlePhoto" }
+  }
+
   var name: String {
     switch size {
     case .calendar: source
@@ -52,9 +59,12 @@ actor PhotoThumbnailCache {
   }
 
   /// Prepare the live calendar pictures at launch and after a save or import.
-  func prepare(in container: ModelContainer, pixels: Int) throws -> PhotoThumbnail.Sources {
+  func prepare(
+    in container: ModelContainer, pixels: Int,
+    publish: (@MainActor @Sendable (PhotoThumbnail.Sources) -> Void)? = nil
+  ) async throws -> PhotoThumbnail.Sources {
     let context = ModelContext(container)
-    var descriptor = FetchDescriptor<DoodlePhoto>(predicate: #Predicate { $0.imageData != nil })
+    var descriptor = FetchDescriptor<DoodlePhoto>()
     descriptor.propertiesToFetch = [\.photoID, \.role]
     let rows = try context.fetch(descriptor)
     let groups = Dictionary(grouping: rows, by: { $0.photoID ?? "" })
@@ -66,6 +76,7 @@ actor PhotoThumbnailCache {
     let files = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
     var obsolete = Set(files)
     var sources = PhotoThumbnail.Sources()
+    var pending = [SHA256.Digest: (picture: PhotoDrawing, name: String)]()
     let marker = Data("\"photo\"".utf8)
     var days = FetchDescriptor<DayEntry>()
     days.propertiesToFetch = [\.drawingData, \.extraDoodlesData]
@@ -83,19 +94,27 @@ actor PhotoThumbnailCache {
           hash.update(data: Data(digest))
           let key = hash.finalize().map { String(format: "%02x", $0) }.joined()
           let name = "\(picture.photoID)-\(key)-\(pixels).png"
-          if obsolete.remove(name) == nil && sources[digest] == nil {
-            let ready = autoreleasepool {
-              makeCalendarImage(picture, name: name, pixels: pixels, in: container)
-            }
-            guard ready else { continue }
+          if obsolete.remove(name) != nil {
+            sources[digest] = name
+          } else if sources[digest] == nil {
+            pending[digest] = (picture, name)
           }
-          sources[digest] = name
         }
       }
     }
     for name in obsolete {
       memory.removeObject(forKey: name as NSString)
       try? FileManager.default.removeItem(at: directory.appending(path: name))
+    }
+    if let publish, !pending.isEmpty { await publish(sources) }
+    for (index, item) in pending.enumerated() {
+      try Task.checkCancellation()
+      let (picture, name) = item.value
+      let ready = autoreleasepool {
+        makeCalendarImage(picture, name: name, pixels: pixels, in: container)
+      }
+      if ready { sources[item.key] = name }
+      if let publish, index.isMultiple(of: 24) { await publish(sources) }
     }
     return sources
   }
@@ -120,10 +139,15 @@ actor PhotoThumbnailCache {
     let image: CGImage
     switch request.size {
     case .calendar:
-      guard let png = try? Data(contentsOf: directory.appending(path: request.name)),
+      let file = directory.appending(path: request.name)
+      guard let png = try? Data(contentsOf: file),
             let source = CGImageSourceCreateWithData(png as CFData, nil),
             let cached = CGImageSourceCreateImageAtIndex(source, 0,
-              [kCGImageSourceShouldCacheImmediately: true] as CFDictionary) else { return nil }
+              [kCGImageSourceShouldCacheImmediately: true] as CFDictionary),
+            CGImageSourceGetStatusAtIndex(source, 0) == .statusComplete else {
+        try? FileManager.default.removeItem(at: file)
+        return nil
+      }
       image = cached
     case .card(let pixels):
       guard let picture = PhotoDrawing(request.drawing),
