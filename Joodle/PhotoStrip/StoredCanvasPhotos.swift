@@ -20,15 +20,7 @@ struct EncodedCanvasPhoto {
 }
 
 @MainActor
-protocol CanvasPhotoStoring {
-  func load(_ slot: DayEntry.DrawingSlot, enabled: Bool) throws -> CanvasPhoto?
-  func save(
-    _ slot: DayEntry.DrawingSlot, paths: [PathData]?, photo: CanvasPhoto?,
-    replacing original: CanvasPhoto?, encoded: EncodedCanvasPhoto?
-  ) throws -> DayEntry.DrawingSlot?
-}
-
-struct StoredCanvasPhotos: CanvasPhotoStoring {
+struct StoredCanvasPhotos {
   let container: ModelContainer
   let traces: TracedPhotoDeletion
   var encode: (UIImage) throws -> DoodlePhotoJPEG = { try EncodedCanvasPhoto($0).jpeg }

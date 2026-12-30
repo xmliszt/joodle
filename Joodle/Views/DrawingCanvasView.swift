@@ -24,7 +24,7 @@ enum JoodleAccessState {
 struct DrawingCanvasView: View {
   @Environment(\.modelContext) private var modelContext
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  private var photos: any CanvasPhotoStoring {
+  private var photos: StoredCanvasPhotos {
     StoredCanvasPhotos(container: modelContext.container, traces: ModelContainerManager.shared.tracedPhotos)
   }
   @State private var encodedPhoto: EncodedCanvasPhoto?

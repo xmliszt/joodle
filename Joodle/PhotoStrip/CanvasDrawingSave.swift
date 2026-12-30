@@ -36,7 +36,7 @@ struct CanvasDrawingSave {
   }
 
   func write(
-    _ strokes: [PathData]?, via store: any CanvasPhotoStoring, in context: ModelContext,
+    _ strokes: [PathData]?, via store: StoredCanvasPhotos, in context: ModelContext,
     trial: TrialTraceTarget? = nil, current: TrialTraceTarget? = nil, premium: Bool = false
   ) throws -> DayEntry.DrawingSlot? {
     if usesPhotoStore {
