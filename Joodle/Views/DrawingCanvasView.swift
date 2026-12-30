@@ -23,6 +23,15 @@ enum JoodleAccessState {
 
 struct DrawingCanvasView: View {
   @Environment(\.modelContext) private var modelContext
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  private var photos: StoredCanvasPhotos {
+    StoredCanvasPhotos(container: modelContext.container, traces: ModelContainerManager.shared.tracedPhotos)
+  }
+  @State private var encodedPhoto: EncodedCanvasPhoto?
+  @State private var restoredPhoto: CanvasPhoto?
+  @Environment(\.userPreferences) private var userPreferences
+  private var keepPhotos: Bool { userPreferences.keepPhotos }
+  @AppStorage("photo_strip_hint_drawings") private var hintDrawings = 0
   @Environment(\.scenePhase) private var scenePhase
   @StateObject private var subscriptionManager = SubscriptionManager.shared
 
@@ -37,7 +46,7 @@ struct DrawingCanvasView: View {
   @State private var presenter = UUID()
   @State private var canvasTrace: TrialTraceRequest?
   @State private var preparedTrace: TrialTraceTarget?
-  @State private var traceSaveFailed = false
+  @State private var saveFailure: CanvasDrawingSave.Failure?
   let onDismiss: () -> Void
   /// We need this external state as DrawingCanvasView is rendered when an entry is selected
   /// But that doesn't make it visible yet as controlled by DynamicIslandExpandedView
@@ -269,6 +278,30 @@ struct DrawingCanvasView: View {
   }
 
   private var cameraBackdropImage: UIImage? { isCameraFeatureActive ? cameraContext.backdropImage : nil }
+
+  private var photoToEncode: UIImage? {
+    guard !isMockMode, keepPhotos, let image = cameraBackdropImage,
+          restoredPhoto?.image !== image else { return nil }
+    return image
+  }
+
+  private func installPhoto(_ image: UIImage) {
+    let strip = cameraContext.strip
+    let restore = restoredPhoto?.image === image ? restoredPhoto : nil
+    guard keepPhotos || restore?.stop == .kept else {
+      strip.reset()
+      return
+    }
+    strip.install(stop: restore?.stop ?? .tracing, layout: PhotoStripLayout(), reduced: reduceMotion,
+                  animated: true, ink: restore?.ink)
+    strip.visible = keepPhotos
+    if keepPhotos, restore == nil {
+      strip.hint.begin(count: &hintDrawings, now: Date().addingTimeInterval(strip.entryDuration))
+    }
+    strip.hasLines = !paths.isEmpty
+    strip.promptOpen = currentPrompt != nil
+  }
+
   private var cameraSession: AVCaptureSession? { isCameraFeatureActive ? cameraContext.session : nil }
   private var cameraDevice: AVCaptureDevice? { isCameraFeatureActive ? cameraContext.currentDevice : nil }
   private var cameraMirrored: Bool { isCameraFeatureActive && cameraContext.isFrontFacing }
@@ -332,7 +365,8 @@ struct DrawingCanvasView: View {
             }
           }
           .buttonStyle(.borderedProminent)
-          .disabled(isSaving || !canEditOrCreate)
+          .disabled(isSaving || !canEditOrCreate || isDismissing)
+          .accessibilityLabel(cameraContext.strip.active ? cameraContext.strip.saveLabel : Text("Done"))
         }
 
         ToolbarItemGroup(placement: .topBarTrailing) {
@@ -340,26 +374,27 @@ struct DrawingCanvasView: View {
             Button(action: enterCamera) {
               Label("Take a photo as reference", systemImage: "camera.fill")
             }
-            .disabled(isShutterCycling)
+            .disabled(isShutterCycling || isDismissing || !canEditOrCreate)
             .tint(.primary)
           }
 
           Button(action: rollInspirationPrompt) {
             Label("Inspiration", systemImage: "lightbulb.max.fill")
           }
+          .disabled(isDismissing || !canEditOrCreate)
           .tint(.primary)
 
           if !undoStack.isEmpty || !redoStack.isEmpty || undoHistoryPending {
             Button(action: undoLastStroke) {
               Label("Undo", systemImage: "arrow.uturn.backward")
             }
-            .disabled(undoStack.isEmpty)
+            .disabled(undoStack.isEmpty || isDismissing || !canEditOrCreate)
             .tint(.primary)
 
             Button(action: redoLastStroke) {
               Label("Redo", systemImage: "arrow.uturn.forward")
             }
-            .disabled(redoStack.isEmpty)
+            .disabled(redoStack.isEmpty || isDismissing || !canEditOrCreate)
             .tint(.primary)
           }
 
@@ -367,6 +402,7 @@ struct DrawingCanvasView: View {
             Button(action: toggleEraser) {
               Label("Eraser", systemImage: "eraser")
             }
+            .disabled(isDismissing || !canEditOrCreate)
             .tint(isEraserActive ? .appAccent : .primary)
             .accessibilityAddTraits(isEraserActive ? .isSelected : [])
 
@@ -375,6 +411,7 @@ struct DrawingCanvasView: View {
             } label: {
               Label("Clear drawing", systemImage: "trash")
             }
+            .disabled(isDismissing || !canEditOrCreate)
             .tint(.red)
           }
         }
@@ -426,7 +463,7 @@ struct DrawingCanvasView: View {
 
   private var canvasStack: some View {
     ZStack(alignment: .top) {
-      VStack(spacing: 12) {
+      VStack(spacing: 0) {
         SharedCanvasView(
           paths: $paths,
           pathMetadata: $pathMetadata,
@@ -438,6 +475,7 @@ struct DrawingCanvasView: View {
           displaySide: canvasDisplaySide,
           strokeColor: Color.appDrawingColor(for: date),
           backdropImage: cameraBackdropImage,
+          photoStrip: !isMockMode && cameraContext.strip.active ? cameraContext.strip : nil,
           backdropZoom: isCameraFeatureActive ? cameraContext.backdropZoom : 1.0,
           backdropOffset: isCameraFeatureActive ? cameraContext.backdropOffset : .zero,
           backdropRotation: isCameraFeatureActive ? cameraContext.backdropRotation : .zero,
@@ -456,7 +494,8 @@ struct DrawingCanvasView: View {
           cameraZoomRange: cameraZoomRange,
           onSetCameraZoom: { cameraContext.setZoom($0) },
           // Travel is zero while the photo exactly covers the canvas.
-          onBackdropPan: isCameraFeatureActive && cameraContext.backdropTranslationRange > 0 ? panBackdrop : nil,
+          onBackdropPan: isCameraFeatureActive && cameraContext.strip.showAdjustments
+            && cameraContext.backdropTranslationRange > 0 ? panBackdrop : nil,
           topButtonsVisible: topButtonsVisible,
           showsButtonsRow: !controlsInBar,
           strokeRevealDate: strokeRevealDate,
@@ -481,6 +520,7 @@ struct DrawingCanvasView: View {
           }
           .circularGlassButton()
           .disabled(isSaving)
+          .accessibilityLabel(cameraContext.strip.active ? cameraContext.strip.saveLabel : Text("Done"))
           .tutorialHighlightAnchor(.button(id: .canvasSaveButton), cornerRadius: 22)
           // Same gating rationale as the camera button's tip below: the canvas
           // stays tucked in the tree when collapsed, and the bubble must not
@@ -489,7 +529,7 @@ struct DrawingCanvasView: View {
             FeatureTipDefinitions.AnchorID.canvasFinish,
             isEnabled: isShowing && canEditOrCreate)
         }
-        .disabled(!canEditOrCreate)
+        .disabled(!canEditOrCreate || isDismissing)
         .background(Color.clear)
         .overlay {
           // Show lock overlay when access is denied (not in mock mode)
@@ -499,18 +539,8 @@ struct DrawingCanvasView: View {
         }
         .fixedSize(horizontal: false, vertical: true)
 
-        // Inspiration prompt text — centered, below the canvas (hidden in tutorial mode)
-        if !isMockMode, let prompt = currentPrompt, !isCameraLive {
-          InspirationPromptView(prompt: prompt)
-            .id(promptID)
-            .transition(.opacity.combined(with: .scale(scale: 0.95)))
-            .padding(.horizontal, 20)
-            .padding(.bottom, 4)
-        }
-
+        CanvasPromptSpace(prompt: !isMockMode && !isCameraLive ? currentPrompt : nil, id: promptID)
       }
-      .animation(.springFkingSatifying, value: currentPrompt == nil)
-      .animation(.springFkingSatifying, value: promptID)
       // Non-overshooting curve for camera-mode transitions to prevent the DI
       // container momentarily exceeding its final height (which would briefly
       // reveal the white surface behind it).
@@ -589,15 +619,12 @@ struct DrawingCanvasView: View {
         resetCanvasReveal()
         canvasTrace = nil
 
-        // Tear down camera state so the LED turns off and the transient
-        // tracing photo doesn't leak into the next entry.
-        if isCameraFeatureActive {
-          cameraContext.reset()
+        // The finished photo stays inside the glass until the collapse ends.
+        defer {
+          if isCameraFeatureActive, !cameraContext.strip.saving { cameraContext.reset() }
         }
 
-        // The normal dismiss route (`runSaveFlow`) owns persistence: it defers
-        // the save + in-memory clear until after the collapse so the main
-        // thread stays free for the animation. Skip both here in that case.
+        // The normal dismiss route writes before collapse and clears the canvas afterward.
         guard !didSaveOnDismiss else { return }
 
         // Out-of-band dismiss (e.g. selection cleared while showing) that
@@ -621,10 +648,43 @@ struct DrawingCanvasView: View {
         }
       }
     }
+    .onChange(of: canEditOrCreate) { _, allowed in
+      guard isShowing, !isMockMode else { return }
+      if allowed {
+        restoreBackdrop()
+      } else if !isDismissing {
+        finishInterruptedStroke(drawing: $isDrawing, path: $currentPath, commit: commitCurrentStroke)
+        cameraContext.lockEditing {
+          if canSaveOpenDrawing {
+            saveDrawingToStore(generateThumbnails: false, scheduleWidgetSync: false)
+          }
+          return saveFailure == nil
+        }
+      }
+    }
+    .onChange(of: cameraBackdropImage, initial: true) { _, image in
+      guard !isMockMode else { return }
+      guard let image else {
+        cameraContext.strip.reset()
+        return
+      }
+      if restoredPhoto?.image !== image || !cameraContext.strip.active { installPhoto(image) }
+    }
+    .onChange(of: reduceMotion) { _, reduced in cameraContext.strip.reduced = reduced }
+    .onChange(of: keepPhotos) { _, _ in
+      guard !isMockMode, isShowing, !isDismissing, let image = cameraBackdropImage else { return }
+      installPhoto(image)
+    }
+    .onChange(of: isDrawing) { _, drawing in
+      cameraContext.strip.drawing = drawing
+      cameraContext.strip.hint.pause(now: Date())
+    }
+    .onChange(of: currentPrompt) { _, prompt in cameraContext.strip.promptOpen = prompt != nil }
     .onChange(of: paths.isEmpty) { _, isEmpty in
       // The eraser pill is only present while strokes exist (same visibility as
       // the trash). Once the canvas empties — via erasing, undo, or clear — the
       // pill is replaced by the camera button, so drop erase mode too.
+      cameraContext.strip.hasLines = !isEmpty
       if isEmpty, isEraserActive {
         isEraserActive = false
       }
@@ -632,6 +692,7 @@ struct DrawingCanvasView: View {
     .onChange(of: saveDismissTrigger.wrappedValue) { _, requested in
       // Parent (e.g. tap-outside) asked us to save and dismiss.
       if requested {
+        saveDismissTrigger.wrappedValue = false
         runSaveFlow()
       }
     }
@@ -646,8 +707,11 @@ struct DrawingCanvasView: View {
       // Guard by isShowing so a hidden canvas (DI devices) doesn't accidentally
       // re-save stale paths for an entry that was deleted in EntryEditingView.
       if newPhase == .active, !showTrialClaim { consumeTrialTrace() }
-      if newPhase == .background, !isMockMode, isShowing, preparedTrace == nil,
-         drawingSlot?.canSaveInBackground(hasLines: paths.contains { !$0.isEmpty }) == true {
+      if newPhase != .active, isShowing {
+        finishInterruptedStroke(drawing: $isDrawing, path: $currentPath, commit: commitCurrentStroke)
+      }
+      if newPhase == .background, canSaveOpenDrawing {
+        cameraContext.strip.settleForBackground()
         beginBackgroundSaveTaskIfNeeded()
         saveDrawingToStore(generateThumbnails: false, scheduleWidgetSync: false)
         endBackgroundSaveTaskIfNeeded()
@@ -657,6 +721,12 @@ struct DrawingCanvasView: View {
 
   var body: some View {
     decoratedCanvas
+      .task(id: photoToEncode) {
+        encodedPhoto = nil
+        guard let image = photoToEncode else { return }
+        let encoded = await Task.detached(priority: .userInitiated) { try? EncodedCanvasPhoto(image) }.value
+        if !Task.isCancelled { encodedPhoto = encoded }
+      }
       .toolbar { sensorBarToolbarItems }
       .confirmationDialog("Clear Drawing", isPresented: $showClearConfirmation) {
       Button("Clear", role: .destructive, action: clearDrawing).circularGlassButton()
@@ -680,15 +750,24 @@ struct DrawingCanvasView: View {
         .environment(\.trialTraceTarget, emptyCanvasTarget)
         .environment(\.trialTraceRequest, $canvasTrace)
     }
-    .alert("Couldn’t Save Doodle", isPresented: $traceSaveFailed) {
+    .alert("Couldn’t Save Doodle", isPresented: Binding(
+      get: { saveFailure != nil }, set: { if !$0 { saveFailure = nil } }
+    ), presenting: saveFailure) { _ in
       Button("Keep Editing", role: .cancel) {}
       Button("Discard Drawing", role: .destructive) {
         didSaveOnDismiss = true
         clearInMemoryDrawingState()
         onDismiss()
       }
-    } message: {
-      Text("Your drawing is still on the canvas. Check that this day has space and try saving again.")
+    } message: { failure in
+      switch failure {
+      case .outOfSpace:
+        Text("Your drawing is still on the canvas. Free up some storage on this device and try saving again.")
+      case .dayFull:
+        Text("Your drawing is still on the canvas. Check that this day has space and try saving again.")
+      case .other:
+        Text("Your drawing is still on the canvas. Try saving again.")
+      }
     }
     .alert("Camera Access Needed", isPresented: cameraPermissionAlertBinding) {
       Button("Cancel", role: .cancel) {}
@@ -711,7 +790,7 @@ struct DrawingCanvasView: View {
       Text("Joodle couldn't find clear shapes in this photo. Try moving closer, adding light, or picking a subject that stands out from its background.")
     }
     .onChange(of: cameraContext.autoTraceResult) { _, result in
-      guard isCameraFeatureActive, let result else { return }
+      guard isCameraFeatureActive, !isDismissing, isShowing, let result else { return }
       applyAutoTrace(result)
       if !isMockMode && isShowing && !result.strokes.isEmpty {
         trialOfferManager.recordCompletedTrace()
@@ -736,6 +815,7 @@ struct DrawingCanvasView: View {
         // dialog) — otherwise `suppressPreview` would stay stuck `true` and the
         // next live session would come up black.
         cameraContext.suppressPreview = false
+        if isShowing, canEditOrCreate, !isDismissing { restoreBackdrop() }
       case .background:
         // Real background transition: tear the camera all the way down.
         if cameraContext.mode == .live {
@@ -1043,10 +1123,8 @@ struct DrawingCanvasView: View {
     Haptic.play(with: .light)
 
     // Swap prompt directly and force view recreation for fresh animation
-    withAnimation(.springFkingSatifying) {
-      currentPrompt = newPrompt
-      promptID = UUID()
-    }
+    currentPrompt = newPrompt
+    promptID = UUID()
   }
 
   // MARK: - Canvas Content Reveal
@@ -1238,7 +1316,19 @@ struct DrawingCanvasView: View {
 
   }
 
+  private func restoreBackdrop() {
+    guard let photo = restoredPhoto, keepPhotos || photo.stop == .kept,
+          cameraContext.backdropImage == nil, cameraContext.mode == .idle else { return }
+    cameraContext.backdropZoom = photo.position.zoom
+    cameraContext.backdropRotation = photo.position.rotation
+    cameraContext.backdropOffset = photo.position.offset
+    installPhoto(photo.image)
+    cameraContext.backdropImage = photo.image
+  }
+
   private func loadExistingDrawing() {
+    if !isMockMode, cameraContext.strip.saving { cameraContext.reset() }
+    cameraContext.strip.hint = PhotoHint()
     // Reset inspiration prompt for new session
     currentPrompt = nil
     isIlluminated = false
@@ -1256,6 +1346,7 @@ struct DrawingCanvasView: View {
     preparedTrace = nil
     let slot = DayEntry.DrawingSlot(date: .from(date), entry: entry, index: doodleIndex)
     drawingSlot = slot
+    restoredPhoto = nil
     savedPaths = []
     needsThumbnails = false
     drawingStateLoaded = false
@@ -1276,7 +1367,7 @@ struct DrawingCanvasView: View {
       return
     }
 
-    loadPathsFromData(bytes)
+    loadPathsFromData(bytes, photo: try? photos.load(slot, enabled: keepPhotos))
   }
 
   private func loadMockDrawing() {
@@ -1308,7 +1399,7 @@ struct DrawingCanvasView: View {
   /// the strokes are applied, so the existing save guards skip any save
   /// attempt during the in-flight window instead of clobbering the entry with
   /// an empty canvas.
-  private func loadPathsFromData(_ data: Data) {
+  private func loadPathsFromData(_ data: Data, photo: CanvasPhoto? = nil) {
     // Drop any leftover strokes from a previous session synchronously so the
     // decoded result never merges with them (e.g. reopening the same date
     // before its 0.45s-deferred post-dismiss clear has run).
@@ -1365,9 +1456,16 @@ struct DrawingCanvasView: View {
         return path
       }
       let loadedMetadata = decodedPaths.map { PathMetadata(isDot: $0.isDot) }
+      let prepared = photo.map {
+        CanvasPhoto(image: $0.image.preparingForDisplay() ?? $0.image, position: $0.position, role: $0.role)
+      }
 
       DispatchQueue.main.async {
         guard generation == loadGeneration else { return }
+        if let prepared, isShowing, !isDismissing {
+          restoredPhoto = prepared
+          if canEditOrCreate { restoreBackdrop() }
+        }
 
         // Hold the decoded strokes until the expansion settles instead of
         // applying them mid-animation — rendering a dense doodle's Canvas
@@ -1396,21 +1494,31 @@ struct DrawingCanvasView: View {
   /// Used by both the Save button and the tap-outside trigger.
   private func runSaveFlow() {
     guard !isDismissing else { return }
+    finishInterruptedStroke(drawing: $isDrawing, path: $currentPath, commit: commitCurrentStroke)
     isDismissing = true
+    if isCameraFeatureActive { cameraContext.cancelAutoTrace() }
+    if !isMockMode, cameraContext.strip.active {
+      let generation = saveFlowGeneration
+      cameraContext.strip.prepareSave {
+        guard generation == saveFlowGeneration, isShowing else { return }
+        finishSaveFlow()
+      }
+    } else {
+      finishSaveFlow()
+    }
+  }
 
+  private func finishSaveFlow() {
     // Surface the saving state only when there's a drawing whose save actually
     // costs something — the synchronous CloudKit write in the real app. An
     // empty / cleared canvas, or the in-memory mock store (tutorial), dismisses
     // with no spinner flash.
-    let showSavingState = !paths.isEmpty && !isMockMode
+    let showSavingState = !paths.isEmpty && !isMockMode && !cameraContext.strip.active
     if showSavingState {
       withAnimation(.easeInOut(duration: 0.2)) {
         isSaving = true
       }
     }
-
-    // Reset the parent trigger immediately so a future dismiss can re-fire it.
-    saveDismissTrigger.wrappedValue = false
 
     // We own persistence — keep the onChange(isShowing)/onDisappear safety-net
     // saves from also firing (which would run synchronously during collapse).
@@ -1423,13 +1531,15 @@ struct DrawingCanvasView: View {
     // Let the saving-state frame render before the (brief) blocking save.
     let saveDelay = showSavingState ? 0.08 : 0.0
     DispatchQueue.main.asyncAfter(deadline: .now() + saveDelay) {
+      guard token == saveFlowGeneration else { return }
       if isMockMode {
         saveMockDrawing()
       } else {
         // Persist drawing data now (masked by the saving state); hold the
         // thumbnail write until after the collapse so it can't stutter it.
         saveDrawingToStore(thumbnailSaveDelay: 0.5, onSaved: onDoodleSaved)
-        if traceSaveFailed {
+        if saveFailure != nil {
+          cameraContext.strip.cancelSave()
           didSaveOnDismiss = false
           isSaving = false
           isDismissing = false
@@ -1439,11 +1549,19 @@ struct DrawingCanvasView: View {
 
       // Collapse now — the after-doodle popup sees the freshly-saved drawing data,
       // and the main thread is free for the animation.
-      onDismiss()
+      if cameraContext.strip.active {
+        cameraContext.strip.withdraw {
+          guard token == saveFlowGeneration else { return }
+          onDismiss()
+        }
+      } else {
+        onDismiss()
+      }
 
       // Clear in-memory state once the collapse has settled.
       DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
         guard saveFlowGeneration == token else { return }
+        if cameraContext.strip.saving { cameraContext.reset() }
         clearInMemoryDrawingState()
       }
     }
@@ -1469,6 +1587,7 @@ struct DrawingCanvasView: View {
     drawingSlot = nil
     preparedTrace = nil
     savedPaths = []
+    restoredPhoto = nil
     isSaving = false
     isDismissing = false
     lastAutoTrace = nil
@@ -1524,34 +1643,39 @@ struct DrawingCanvasView: View {
     onSaved: (() -> Void)? = nil
   ) {
     guard drawingStateLoaded, var slot = drawingSlot else { return }
-    if paths != savedPaths {
+    let strip = cameraContext.strip
+    let stop = strip.active ? strip.saveStop : .tracing
+    let photo = CanvasPhoto.result(
+      hasLines: !paths.isEmpty, image: cameraBackdropImage,
+      position: .init(zoom: cameraContext.backdropZoom, rotation: cameraContext.backdropRotation,
+                      offset: cameraContext.backdropOffset),
+      stop: stop, ink: strip.cache.inkForSave(at: stop),
+      enabled: keepPhotos, existing: restoredPhoto)
+    let changed = paths != savedPaths
+    if changed || photo != restoredPhoto {
       do {
-        let pathsData = paths.enumerated().map { index, path in
-          let isDot = index < pathMetadata.count && pathMetadata[index].isDot
-          return PathData(points: path.extractPoints(), isDot: isDot)
+        let save = CanvasDrawingSave(slot: slot, photo: photo, original: restoredPhoto, encoded: encodedPhoto)
+        let strokes = changed ? save.strokes(paths, metadata: pathMetadata) : nil
+        let saved = try Self.persistDrawing(review: .shared, onSaved: onSaved) {
+          try save.write(strokes, via: photos, in: modelContext, trial: preparedTrace,
+                         current: preparedTrace == nil ? nil : currentTraceTarget(),
+                         premium: subscriptionManager.hasPremiumAccess)
         }
-        guard let saved = try Self.persistDrawing(review: .shared, onSaved: onSaved, write: {
-          if let target = preparedTrace, !pathsData.isEmpty {
-            let bytes = try JSONEncoder().encode(pathsData)
-            guard subscriptionManager.hasPremiumAccess,
-                  let result = try target.save(bytes, slot: slot, current: currentTraceTarget(), in: modelContext) else {
-              traceSaveFailed = true
-              return nil
-            }
-            preparedTrace = nil
-            return result
-          }
-          return try slot.save(paths: pathsData, photo: slot.photo, in: modelContext.container)
-        }) else { return }
+        guard let saved else {
+          saveFailure = try .init(rejected: slot, in: modelContext)
+          return
+        }
+        preparedTrace = nil
         slot = saved
         drawingSlot = saved
+        restoredPhoto = photo
         savedPaths = paths
         needsThumbnails = saved.data != nil
         if scheduleWidgetSync {
           WidgetHelper.shared.scheduleWidgetDataUpdate(in: modelContext)
         }
       } catch {
-        traceSaveFailed = true
+        saveFailure = .init(error)
         NSLog("Failed to save drawing: %@", error.localizedDescription)
         return
       }
@@ -1585,6 +1709,11 @@ struct DrawingCanvasView: View {
       onSaved?()
     }
     return saved
+  }
+
+  private var canSaveOpenDrawing: Bool {
+    !isMockMode && isShowing && preparedTrace == nil &&
+      drawingSlot?.canSaveInBackground(hasLines: paths.contains { !$0.isEmpty }) == true
   }
 
   private func beginBackgroundSaveTaskIfNeeded() {

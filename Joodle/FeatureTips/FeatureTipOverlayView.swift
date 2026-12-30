@@ -12,7 +12,15 @@
 
 import SwiftUI
 
+struct FeatureTipReservedArea: PreferenceKey {
+    static let defaultValue: Anchor<CGRect>? = nil
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+        value = nextValue() ?? value
+    }
+}
+
 struct FeatureTipOverlayView: View {
+    var reservedArea: Anchor<CGRect>? = nil
     @ObservedObject private var manager = FeatureTipManager.shared
     @Environment(\.layoutContext) private var layoutContext
 
@@ -27,7 +35,8 @@ struct FeatureTipOverlayView: View {
                 FeatureTipBubble(
                     message: tip.message,
                     placement: FeatureTipPlacement(
-                        tip: tip, target: target.frame, overlay: geo.frame(in: .global), context: layoutContext)
+                        tip: tip, target: target.frame, overlay: geo.frame(in: .global), context: layoutContext,
+                        reservedFrame: reservedArea.map { geo[$0] })
                 )
                 .opacity(target.opacity)
                 .id(tip.id)
@@ -162,6 +171,7 @@ private struct FeatureTipBubble: View {
             }
         )
         .position(placement.center(bubble: bubbleSize))
+        .opacity(placement.fits(bubble: bubbleSize) ? 1 : 0)
     }
 
     private func beak(pointingUp: Bool) -> some View {

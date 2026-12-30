@@ -617,6 +617,7 @@ extension DayEntry {
       let replacement = try bytes.map(preservingUnknownPhoto)
       let target: DayEntry
       let savedIndex: Int
+      var clearedSlot: DrawingSlot?
       if let current = records.first(where: matches) {
         target = current
         savedIndex = index
@@ -624,6 +625,7 @@ extension DayEntry {
           current.updateDoodle(at: index, drawingData: replacement, thumbnail20: nil, thumbnail200: nil)
         } else {
           current.removeDoodle(at: index)
+          clearedSlot = DrawingSlot(date: date, entry: current.isEmpty ? nil : current, index: current.doodleCount)
           if current.isEmpty { context.delete(current) }
         }
         if let data { try DoodlePhoto.deleteUnlinked([data], keeping: replacement, in: context) }
@@ -635,10 +637,7 @@ extension DayEntry {
         savedIndex = 0
       }
       try commit(context)
-      if bytes == nil {
-        return DrawingSlot(date: date, entry: nil, index: 0)
-      }
-      return DrawingSlot(date: date, entry: target, index: savedIndex)
+      return clearedSlot ?? DrawingSlot(date: date, entry: target, index: savedIndex)
     }
 
     @discardableResult

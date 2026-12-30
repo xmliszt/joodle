@@ -1,0 +1,256 @@
+import SwiftUI
+import Testing
+
+@testable import Joodle
+
+@MainActor
+struct PhotoStripTests {
+  private func strip(_ stop: PhotoStop = .tracing, reduced: Bool = false) -> PhotoStrip {
+    let strip = PhotoStrip()
+    strip.install(stop: stop, layout: .init(), reduced: reduced, animated: false)
+    return strip
+  }
+
+  @Test func theFirstHintKeepsOtherTipsWaitingUntilTheStripSettles() {
+    let strip = strip()
+    var drawings = 0
+    strip.hint.begin(count: &drawings, now: Date())
+    #expect(strip.holdsFeatureTips)
+    strip.drag(0)
+    strip.drag(80)
+    #expect(strip.hint.used && strip.holdsFeatureTips)
+    strip.release(80)
+    #expect(strip.holdsFeatureTips)
+    strip.advance(to: CACurrentMediaTime() + 1)
+    #expect(!strip.holdsFeatureTips)
+    strip.reset()
+  }
+
+  @Test func savesTheClosestFaceOnlyAfterThePullFinishes() {
+    let strip = strip()
+    strip.drag(20)
+    strip.drag(82)
+    var stops = [PhotoStop]()
+    strip.prepareSave { stops.append(strip.settled) }
+    strip.drag(5)
+    #expect(stops.isEmpty)
+    #expect(!strip.held)
+    strip.advance(to: CACurrentMediaTime() + 1)
+    #expect(stops == [.kept])
+    strip.advance(to: CACurrentMediaTime() + 2)
+    #expect(stops.count == 1)
+  }
+
+  @Test(arguments: 0...2)
+  func anInterruptedStrokeEndsOnceAndAllowsTheStripToMove(pointCount: Int) {
+    let strip = strip()
+    strip.drawing = true
+    let drawing = Binding(get: { strip.drawing }, set: { strip.drawing = $0 })
+    var path = Path()
+    if pointCount > 0 { path.move(to: .zero) }
+    if pointCount > 1 { path.addLine(to: CGPoint(x: 8, y: 12)) }
+    let draft = Binding(get: { path }, set: { path = $0 })
+    var saved = [Path]()
+    strip.adjustmentChanged(true)
+    finishInterruptedStroke(drawing: drawing, path: draft) { saved.append(path) }
+    strip.adjustmentChanged(false)
+    finishInterruptedStroke(drawing: drawing, path: draft) { saved.append(path) }
+    #expect(saved == (pointCount > 1 ? [path] : []))
+    #expect(path.isEmpty == (pointCount < 2))
+    strip.drag(20)
+    #expect(strip.held)
+    strip.reset()
+  }
+
+  @Test(arguments: ["no tick", "late tick", "waiting for faces"])
+  func aSuccessfulSaveDismissesExactlyOnceEvenIfCleanupRunsFirst(_ timing: String) {
+    let strip = strip(.kept)
+    var dismissals = 0
+    strip.prepareSave { strip.withdraw { dismissals += 1 } }
+    if timing == "waiting for faces" {
+      strip.cache.prepare(.init(
+        image: UIImage(), position: .init(zoom: 1, rotation: .zero, offset: .zero),
+        lines: [], dots: [], paper: .white, accent: .red, scale: 1))
+    }
+    if timing != "no tick" { strip.advance(to: CACurrentMediaTime() + 1) }
+    if timing == "late tick" { #expect(dismissals == 1) }
+    strip.reset()
+    #expect(dismissals == 1)
+    strip.advance(to: CACurrentMediaTime() + 2)
+    strip.reset()
+    #expect(dismissals == 1)
+  }
+
+  @Test func foldsTracingToPaperAndFinishesDespiteChangingReduceMotion() {
+    let strip = strip(reduced: true)
+    #expect(strip.blend == SIMD3(0, 1, 0))
+    strip.drag(5)
+    #expect(strip.blend == SIMD3(0, 1, 0))
+    var saved = false
+    strip.prepareSave { saved = true }
+    strip.advance(to: CACurrentMediaTime() + 1)
+    #expect(!saved)
+    strip.advance(to: CACurrentMediaTime() + 1)
+    strip.reduced = false
+    strip.advance(to: CACurrentMediaTime() + 2)
+    #expect(strip.settled == .paper)
+    #expect(strip.blend == nil)
+    #expect(saved)
+  }
+
+  @Test func penDownInterruptsTheSpringButCannotOverrideAHeldStripOrASave() {
+    let strip = strip(.paper, reduced: true)
+    strip.drag(2)
+    strip.settleForDrawing()
+    #expect(strip.held)
+    strip.release(2)
+    strip.settleForDrawing()
+    #expect(!strip.moving)
+    #expect(strip.settled == .tracing)
+    #expect(strip.blend == SIMD3(0, 1, 0))
+    strip.prepareSave {}
+    strip.settleForDrawing()
+    #expect(strip.moving)
+    strip.reset()
+  }
+
+  @Test func adjustmentReleaseDelaysTheHintAndDraggingRetiresIt() {
+    let strip = strip()
+    var count = 0
+    strip.hint.begin(count: &count, now: .distantPast)
+    strip.adjustmentChanged(true)
+    #expect(strip.adjusting)
+    let start = Date()
+    strip.adjustmentChanged(false)
+    #expect(!strip.adjusting && strip.hint.ready.timeIntervalSince(start) >= 3)
+    strip.drawing = true
+    strip.drag(20)
+    #expect(!strip.held && strip.hint.arrow)
+    strip.drawing = false
+    strip.drag(20)
+    #expect(!strip.hint.light)
+    strip.reset()
+  }
+
+  @Test func saveUsesTheFlightDestinationAndTheNearestHeldStop() {
+    let strip = strip()
+    strip.adjust(by: 1)
+    #expect(strip.saveStop == .kept)
+    strip.drag(30)
+    strip.drag(-110)
+    #expect(strip.saveStop == .paper)
+    strip.reset()
+  }
+
+  @Test(arguments: [CGFloat(0), 2.75, 12, 23.5, 24])
+  func theRingKeepsItsInnerEdgeOnTheGlassAsItsWidthChanges(width: CGFloat) {
+    let frame = CGRect(x: -24, y: -24, width: 422, height: 527)
+    let shape = RotationBand(bandWidth: width, innerCornerRadius: 56)
+    let band = shape.path(in: frame)
+    let outline = shape.paths(in: frame).outline
+    #expect(outline.boundingRect == CGRect(x: -width, y: -width, width: 374 + 2 * width, height: 479 + 2 * width))
+    #expect(outline.contains(CGPoint(x: 187, y: 240), eoFill: true))
+    #expect(!band.contains(CGPoint(x: 187, y: 240), eoFill: true))
+    for edge in [
+      (CGPoint(x: 0, y: 240), CGVector(dx: -1, dy: 0)),
+      (CGPoint(x: 374, y: 240), CGVector(dx: 1, dy: 0)),
+      (CGPoint(x: 187, y: 0), CGVector(dx: 0, dy: -1)),
+      (CGPoint(x: 187, y: 479), CGVector(dx: 0, dy: 1)),
+    ] {
+      func contains(_ distance: CGFloat) -> Bool {
+        let point = CGPoint(x: edge.0.x + distance * edge.1.dx, y: edge.0.y + distance * edge.1.dy)
+        return band.contains(point, eoFill: true)
+      }
+      #expect(!contains(-0.25))
+      #expect(contains(0.25) == (width > 0))
+      #expect(contains(width - 0.25) == (width > 0))
+      #expect(!contains(width + 0.25))
+    }
+  }
+
+  @Test func closingTheRingKeepsItClosedThroughSpringReboundAndAllowsANewPull() {
+    let strip = strip()
+    strip.adjust(by: -1)
+    #expect(!strip.showAdjustments)
+    let start = CACurrentMediaTime()
+    strip.advance(to: start + 0.25)
+    #expect(strip.band == 0)
+    strip.advance(to: start + 0.52)
+    #expect(strip.travel > 0 && strip.band == 0 && !strip.showAdjustments)
+    strip.advance(to: start + 1)
+    strip.drag(12)
+    strip.drag(66)
+    #expect(strip.showAdjustments && strip.band > 0)
+    strip.drag(20)
+    #expect(!strip.showAdjustments && strip.band > 0)
+    strip.reset()
+    #expect(strip.showAdjustments)
+  }
+
+  @Test func aLateRenderHoldsTheLiveFaceUntilTheImagesArrive() {
+    let strip = strip()
+    strip.cache.prepare(.init(
+      image: UIImage(), position: .init(zoom: 1, rotation: .zero, offset: .zero),
+      lines: [], dots: [], paper: .white, accent: .red, scale: 1))
+    strip.adjust(by: 1)
+    strip.waitForFaces()
+    strip.advance(to: CACurrentMediaTime() + 1)
+    #expect(strip.moving && strip.settled == .tracing)
+    strip.reset()
+  }
+
+  @Test(arguments: [true, false])
+  func aHeldStripMovesWhileRenderingAndResumesAtTheFingerWhenReady(reduced: Bool) async {
+    let strip = strip(reduced: reduced)
+    strip.drag(20)
+    strip.cache.prepare(.init(
+      image: UIImage(), position: .init(zoom: 1, rotation: .zero, offset: .zero),
+      lines: [], dots: [], paper: .white, accent: .red, scale: 1))
+    strip.waitForFaces()
+    strip.drag(74)
+    let distance = strip.travel
+    #expect(distance > 126 && strip.settled == .tracing)
+    #expect(strip.blend == SIMD3(0, 1, 0))
+    while strip.cache.preparing { await Task.yield() }
+    #expect(strip.cache.faces != nil)
+    strip.advance(to: CACurrentMediaTime() + 1)
+    #expect(strip.held && strip.travel == distance && strip.progress == distance / 84)
+    #expect((strip.blend != nil) == reduced)
+    strip.reset()
+  }
+
+  @Test func aRenderArrivingAfterTheSpringDissolvesFor150Milliseconds() {
+    let strip = strip()
+    strip.adjust(by: 1)
+    strip.waitForFaces()
+    let ready = CACurrentMediaTime() + 1
+    strip.advance(to: ready)
+    #expect(strip.blend == SIMD3(0, 1, 0))
+    strip.advance(to: ready + 0.075)
+    #expect(abs((strip.blend?.z ?? 0) - 0.5) < 0.01)
+    strip.advance(to: ready + 0.2)
+    #expect(strip.blend == nil && strip.settled == .kept && !strip.moving)
+  }
+
+  @Test func backgroundingResolvesAHoldAndAFlightWithoutWaitingForTheDisplay() {
+    let strip = strip()
+    strip.drag(30)
+    strip.drag(103)
+    strip.settleForBackground()
+    #expect(strip.settled == .kept && !strip.held && !strip.moving)
+    strip.adjust(by: -1)
+    strip.settleForBackground()
+    #expect(strip.settled == .tracing && !strip.moving)
+  }
+
+  @Test func failedSaveRestoresTracingAndBackgroundingCannotCancelItsCompletion() {
+    let strip = strip()
+    var called = false
+    strip.prepareSave { called = true }
+    strip.settleForBackground()
+    strip.advance(to: CACurrentMediaTime() + 1)
+    #expect(called && strip.settled == .paper)
+    strip.cancelSave()
+    #expect(!strip.saving && !strip.moving && strip.settled == .tracing)
+  }
+}
