@@ -29,9 +29,24 @@ struct CanvasPhoto: Equatable {
   }
 }
 
+struct CanvasPhotoRemoval {
+  let entry: PersistentIdentifier
+  let doodle: UUID
+  let promoted: UUID?
+
+  init?(_ source: DayEntry, index: Int) {
+    let doodles = source.doodles
+    guard doodles.indices.contains(index) else { return nil }
+    entry = source.persistentModelID
+    doodle = doodles[index].id
+    promoted = index == 0 ? doodles.dropFirst().first?.id : nil
+  }
+}
+
 @MainActor
 protocol CanvasPhotoStore: AnyObject {
-  func load(_ slot: DayEntry.DrawingSlot, doodles: [UUID]) -> CanvasPhoto?
+  func load(_ slot: DayEntry.DrawingSlot) -> CanvasPhoto?
+  func didRemove(_ removal: CanvasPhotoRemoval, movedTo destination: DayEntry.DrawingSlot?)
   func save(
     lines: Data?, photo: CanvasPhoto?, to slot: DayEntry.DrawingSlot,
     write: (Data?) throws -> DayEntry.DrawingSlot?
@@ -47,6 +62,11 @@ final class MemoryCanvasPhotoStore: CanvasPhotoStore {
     let entry: PersistentIdentifier
     let doodle: UUID
 
+    init(entry: PersistentIdentifier, doodle: UUID) {
+      self.entry = entry
+      self.doodle = doodle
+    }
+
     init?(_ slot: DayEntry.DrawingSlot) {
       guard let entry = slot.entryID, let doodle = slot.doodleID else { return nil }
       self.entry = entry
@@ -56,16 +76,19 @@ final class MemoryCanvasPhotoStore: CanvasPhotoStore {
 
   private var photos: [Key: (lines: Data, photo: CanvasPhoto)] = [:]
 
-  func load(_ slot: DayEntry.DrawingSlot, doodles: [UUID]) -> CanvasPhoto? {
+  func load(_ slot: DayEntry.DrawingSlot) -> CanvasPhoto? {
     guard let key = Key(slot), let record = photos[key], record.lines == slot.data else { return nil }
-    // A promoted doodle inherits its predecessor's date-based ID. Equal lines cannot disambiguate them.
-    let removed = photos.filter { $0.key.entry == key.entry && !doodles.contains($0.key.doodle) }
-    if slot.index == 0, removed.values.contains(where: { $0.lines == slot.data }) {
-      for id in removed.keys { photos.removeValue(forKey: id) }
-      photos.removeValue(forKey: key)
-      return nil
-    }
     return record.photo
+  }
+
+  func didRemove(_ removal: CanvasPhotoRemoval, movedTo destination: DayEntry.DrawingSlot?) {
+    let original = Key(entry: removal.entry, doodle: removal.doodle)
+    let removed = photos.removeValue(forKey: original)
+    if let destination, let target = Key(destination) { photos[target] = removed }
+    // The promoted doodle takes over the date-based primary ID.
+    if let promoted = removal.promoted {
+      photos[original] = photos.removeValue(forKey: Key(entry: removal.entry, doodle: promoted))
+    }
   }
 
   @discardableResult

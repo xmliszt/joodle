@@ -11,6 +11,7 @@ import SwiftUI
 
 struct ContentView: View {
   @Environment(\.modelContext) private var modelContext
+  @Environment(\.canvasPhotos) private var canvasPhotos
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.userPreferences) private var userPreferences
@@ -401,7 +402,7 @@ struct ContentView: View {
         .frame(width: 48, height: 275)
         .featureTip(
           tipAnchorID,
-          isEnabled: context == .referencePhoto && !tempZoomCommitted,
+          isEnabled: strip?.showAdjustments == true && !tempZoomCommitted,
           resolution: .none)
         .frame(maxWidth: .infinity, maxHeight: .infinity,
                alignment: tempEdge == .leading ? .bottomLeading : .bottomTrailing)
@@ -1514,6 +1515,7 @@ struct ContentView: View {
     }
 
     // 3. Remove the doodle from the source
+    let removal = CanvasPhotoRemoval(freshSourceEntry, index: sourceIndex)
     freshSourceEntry.removeDoodle(at: sourceIndex)
 
     // 4. If source entry is now empty (no doodles, no text), delete it
@@ -1522,7 +1524,11 @@ struct ContentView: View {
     }
 
     // 5. Save
-    try? modelContext.save()
+    if (try? modelContext.save()) != nil, let removal {
+      let destination = DayEntry.DrawingSlot(
+        date: .from(targetDate), entry: targetEntry, index: targetEntry.doodleCount - 1)
+      canvasPhotos.didRemove(removal, movedTo: destination)
+    }
 
     // 6. Sync widgets
     WidgetHelper.shared.scheduleWidgetDataUpdate(in: modelContext)

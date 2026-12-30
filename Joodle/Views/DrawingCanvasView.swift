@@ -1306,7 +1306,7 @@ struct DrawingCanvasView: View {
     preparedTrace = nil
     let slot = DayEntry.DrawingSlot(date: .from(date), entry: entry, index: doodleIndex)
     drawingSlot = slot
-    restoredPhoto = photos.load(slot, doodles: entry?.doodles.map(\.id) ?? [])
+    restoredPhoto = photos.load(slot)
     if canEditOrCreate { restoreBackdrop() }
     savedPaths = []
     needsThumbnails = false
@@ -1615,6 +1615,7 @@ struct DrawingCanvasView: View {
           if !pathsData.isEmpty { pathsData[0].photo = slot.photo }
           lines = pathsData.isEmpty ? nil : try JSONEncoder().encode(pathsData)
         }
+        let removal = lines == nil ? entry.flatMap { CanvasPhotoRemoval($0, index: slot.index) } : nil
         let saved = try Self.persistDrawing(review: .shared, onSaved: onSaved) {
           try photos.save(lines: lines, photo: photo, to: slot) { bytes in
             if let target = preparedTrace, let bytes {
@@ -1629,6 +1630,7 @@ struct DrawingCanvasView: View {
           traceSaveFailed = true
           return
         }
+        if let removal { photos.didRemove(removal, movedTo: nil) }
         preparedTrace = nil
         slot = saved
         drawingSlot = saved

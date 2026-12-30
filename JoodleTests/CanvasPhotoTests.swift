@@ -49,18 +49,17 @@ struct CanvasPhotoTests {
     entry.appendDoodle(drawingData: bytes, thumbnail20: nil, thumbnail200: nil)
     let first = DayEntry.DrawingSlot(date: date, entry: entry, index: 0)
     let second = DayEntry.DrawingSlot(date: date, entry: entry, index: 1)
-    let ids = entry.doodles.map(\.id)
     store.save(lines: bytes, photo: result(.kept), to: first) { _ in first }
     #expect(!store.hasTracingPhotos)
     store.save(lines: bytes, photo: result(.tracing), to: second) { _ in second }
     #expect(store.hasTracingPhotos)
-    #expect(store.load(second, doodles: ids)?.stop == .paper)
+    #expect(store.load(second)?.stop == .paper)
     store.deleteTracingPhotos()
     #expect(!store.hasTracingPhotos)
-    #expect(store.load(first, doodles: ids)?.stop == .kept)
-    #expect(store.load(second, doodles: ids) == nil)
+    #expect(store.load(first)?.stop == .kept)
+    #expect(store.load(second) == nil)
     entry.drawingData = Data([2])
-    #expect(store.load(.init(date: date, entry: entry, index: 0), doodles: ids) == nil)
+    #expect(store.load(.init(date: date, entry: entry, index: 0)) == nil)
   }
 
   @Test func aFailedWriteLeavesThePreviousPhotoInPlace() throws {
@@ -69,31 +68,51 @@ struct CanvasPhotoTests {
     let bytes = Data([1])
     let entry = DayEntry(body: "", calendarDate: date, drawingData: bytes)
     let slot = DayEntry.DrawingSlot(date: date, entry: entry, index: 0)
-    let ids = entry.doodles.map(\.id)
     store.save(lines: bytes, photo: result(.kept), to: slot) { _ in slot }
     let rejected = store.save(lines: bytes, photo: result(.tracing), to: slot) { _ in nil }
     #expect(rejected == nil)
-    #expect(store.load(slot, doodles: ids)?.stop == .kept)
+    #expect(store.load(slot)?.stop == .kept)
     #expect(throws: CocoaError.self) {
       try store.save(lines: bytes, photo: nil, to: slot) { _ in throw CocoaError(.fileWriteUnknown) }
     }
-    #expect(store.load(slot, doodles: ids)?.stop == .kept)
+    #expect(store.load(slot)?.stop == .kept)
     store.save(lines: bytes, photo: nil, to: slot) { _ in slot }
-    #expect(store.load(slot, doodles: ids) == nil)
+    #expect(store.load(slot) == nil)
   }
 
-  @Test func aPromotedCopyCannotInheritTheRemovedPhoto() {
+  @Test(arguments: [0, 1])
+  func deletingEitherCopyPreservesTheOtherPhoto(index: Int) throws {
     let store = MemoryCanvasPhotoStore()
     let date = CalendarDate(year: 2026, month: 12, day: 30)
     let bytes = Data([1])
     let entry = DayEntry(body: "", calendarDate: date, drawingData: bytes)
     entry.appendDoodle(drawingData: bytes, thumbnail20: nil, thumbnail200: nil)
-    for index in 0...1 {
-      let slot = DayEntry.DrawingSlot(date: date, entry: entry, index: index)
-      store.save(lines: bytes, photo: result(index == 0 ? .kept : .tracing), to: slot) { _ in slot }
+    for i in 0...1 {
+      let slot = DayEntry.DrawingSlot(date: date, entry: entry, index: i)
+      store.save(lines: bytes, photo: result(i == 0 ? .kept : .tracing), to: slot) { _ in slot }
     }
+    let removal = try #require(CanvasPhotoRemoval(entry, index: index))
+    entry.removeDoodle(at: index)
+    store.didRemove(removal, movedTo: nil)
+    let survivor = DayEntry.DrawingSlot(date: date, entry: entry, index: 0)
+    #expect(store.load(survivor)?.stop == (index == 0 ? .paper : .kept))
+  }
+
+  @Test func aMoveTransfersThePhotoWithoutLeavingItOnAnIdenticalPhotoFreeDrawing() throws {
+    let store = MemoryCanvasPhotoStore()
+    let date = CalendarDate(year: 2026, month: 12, day: 30)
+    let bytes = Data([1])
+    let entry = DayEntry(body: "", calendarDate: date, drawingData: bytes)
+    entry.appendDoodle(drawingData: bytes, thumbnail20: nil, thumbnail200: nil)
+    let slot = DayEntry.DrawingSlot(date: date, entry: entry, index: 0)
+    store.save(lines: bytes, photo: result(.kept), to: slot) { _ in slot }
+    let removal = try #require(CanvasPhotoRemoval(entry, index: 0))
+    let next = CalendarDate(year: 2026, month: 12, day: 31)
+    let other = DayEntry(body: "", calendarDate: next, drawingData: bytes)
+    let destination = DayEntry.DrawingSlot(date: next, entry: other, index: 0)
     entry.removeDoodle(at: 0)
-    let promoted = DayEntry.DrawingSlot(date: date, entry: entry, index: 0)
-    #expect(store.load(promoted, doodles: entry.doodles.map(\.id)) == nil)
+    store.didRemove(removal, movedTo: destination)
+    #expect(store.load(.init(date: date, entry: entry, index: 0)) == nil)
+    #expect(store.load(destination)?.stop == .kept)
   }
 }
