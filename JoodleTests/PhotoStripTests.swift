@@ -99,7 +99,27 @@ struct PhotoStripTests {
     strip.reset()
   }
 
-  @Test func aColdTurnDissolvesFor150Milliseconds() {
+  @Test(arguments: [true, false])
+  func aHeldStripMovesWhileRenderingAndResumesAtTheFingerWhenReady(reduced: Bool) async {
+    let strip = strip(reduced: reduced)
+    strip.drag(20)
+    strip.cache.prepare(.init(
+      image: UIImage(), position: .init(zoom: 1, rotation: .zero, offset: .zero),
+      lines: [], dots: [], paper: .white, accent: .red, scale: 1))
+    strip.waitForFaces()
+    strip.drag(74)
+    let distance = strip.travel
+    #expect(distance > 126 && strip.settled == .tracing)
+    #expect(strip.blend == SIMD3(0, 1, 0))
+    while strip.cache.preparing { await Task.yield() }
+    #expect(strip.cache.faces != nil)
+    strip.advance(to: CACurrentMediaTime() + 1)
+    #expect(strip.held && strip.travel == distance && strip.progress == distance / 84)
+    #expect((strip.blend != nil) == reduced)
+    strip.reset()
+  }
+
+  @Test func aRenderArrivingAfterTheSpringDissolvesFor150Milliseconds() {
     let strip = strip()
     strip.adjust(by: 1)
     strip.waitForFaces()

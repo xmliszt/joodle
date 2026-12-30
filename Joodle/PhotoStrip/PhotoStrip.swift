@@ -275,6 +275,10 @@ final class PhotoStrip {
       moving = true
       return
     }
+    if cold, !reduced, pull.moving {
+      cold = false
+      blend = nil
+    }
     if reduced || cold {
       let target = pull.hold == nil ? pull.stop : next
       if (fade?.to ?? settled) != target {
