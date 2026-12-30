@@ -24,7 +24,7 @@ extension DayEntry.DrawingSlot {
     } catch PhotoError.staleDrawing {
       // A sync import may already have removed this doodle.
     }
-    let records = try DayEntry.records(on: date, in: ModelContext(container))
+    let records = try DayEntry.records(on: date, in: container.mainContext)
     if records.contains(where: { $0.doodles.indices.contains(index) }) { throw PhotoError.staleDrawing }
   }
 
@@ -44,10 +44,9 @@ extension DayEntry.DrawingSlot {
     freeSpace: (URL) throws -> Int? = DoodlePhoto.freeSpace,
     commit: (ModelContext) throws -> Void = { try $0.save() }
   ) throws -> Self? {
-    // A pending note can otherwise write the old drawing back after this save.
-    if container.mainContext.hasChanges { try commit(container.mainContext) }
-    let writer = ModelContext(container)
-    writer.autosaveEnabled = false
+    let writer = container.mainContext
+    if writer.hasChanges { try commit(writer) }
+    defer { if writer.hasChanges { writer.rollback() } }
     var strokes = paths.filter { !$0.points.isEmpty }.map { PathData(points: $0.points, isDot: $0.isDot) }
     let conflict = try !strokes.isEmpty && photo != nil && !DayEntry.records(on: date, in: writer).contains(where: matches)
     let target = conflict ? Self(date: date, entry: nil, index: 0) : self

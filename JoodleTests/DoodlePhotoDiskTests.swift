@@ -65,6 +65,7 @@ import Testing
 
     let result = try #require(try slot.save(paths: lines, photo: slot.photo, in: store))
     #expect(!main.hasChanges)
+    #expect(entry.drawingData == result.data)
     try main.save()
     let saved = try #require(try DayEntry.records(on: fixture.day, in: ModelContext(store)).first)
     #expect(saved.body == "pending")
@@ -77,8 +78,14 @@ import Testing
     let entry = try #require(try DayEntry.records(on: fixture.day, in: store.mainContext).first)
     entry.body = "pending"
     #expect(throws: CocoaError.self) {
-      try entry.deleteAllForSameDate(in: store) { _ in throw CocoaError(.fileWriteOutOfSpace) }
+      try entry.deleteAllForSameDate(in: store) { context in
+        #expect(context === store.mainContext)
+        throw CocoaError(.fileWriteOutOfSpace)
+      }
     }
+    #expect(!store.mainContext.hasChanges)
+    #expect(entry.body == "pending")
+    #expect(entry.drawingData == slot.data)
     let reader = ModelContext(store)
     let saved = try #require(try DayEntry.records(on: fixture.day, in: reader).first)
     #expect(saved.body == "pending")
@@ -95,6 +102,7 @@ import Testing
     let slot = DayEntry.DrawingSlot(date: fixture.day, entry: entry, index: target.index)
     let data = try JSONEncoder().encode([fixture.line])
     _ = try target.save(data, slot: slot, current: target, in: main)
+    #expect(entry.doodles.count == 2)
     #expect(!main.hasChanges)
     try main.save()
     let saved = try #require(try DayEntry.records(on: fixture.day, in: ModelContext(store)).first)
@@ -116,9 +124,12 @@ import Testing
       try slot.save(paths: lines, photo: nil, in: store, commit: { _ in throw CocoaError(.fileWriteOutOfSpace) })
     }
     #expect(!main.hasChanges)
+    #expect(entry.body == "note")
+    #expect(entry.drawingData == original)
     try main.save()
     #expect(try DayEntry.records(on: fixture.day, in: ModelContext(store)).map(\.drawingData) == [original])
     let retry = try #require(try slot.save(paths: lines, photo: nil, in: store))
+    #expect(entry.drawingData == retry.data)
     #expect(try DayEntry.records(on: fixture.day, in: ModelContext(store)).map(\.drawingData) == [retry.data])
   }
 }

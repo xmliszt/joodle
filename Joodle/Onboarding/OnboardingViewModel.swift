@@ -243,10 +243,9 @@ class OnboardingViewModel: ObservableObject {
         commit: (ModelContext) throws -> Void = { try $0.save() }
     ) throws -> DrawingSave {
         if context.hasChanges { try context.save() }
-        let writer = ModelContext(context.container)
-        writer.autosaveEnabled = false
-        let records = try DayEntry.records(on: date, in: writer)
-        let days = try writer.fetch(SubscriptionManager.drawnDays)
+        defer { if context.hasChanges { context.rollback() } }
+        let records = try DayEntry.records(on: date, in: context)
+        let days = try context.fetch(SubscriptionManager.drawnDays)
         if !revisit, days.count == 1, let saved = days.first, let original = saved.calendarDate,
            saved.dateString == onboardingDefaults?.string(forKey: pendingFirstDrawingKey) {
             review?.recordActivityDay(on: original)
@@ -259,10 +258,6 @@ class OnboardingViewModel: ObservableObject {
                   premium || SubscriptionManager.canEditDay(existing, in: days, limit: limit) else { return .preserved }
         } else {
             guard premium || days.count < limit else { return .preserved }
-            let pending = try DayEntry.records(on: date, in: context)
-            guard !pending.contains(where: { $0.drawingData != nil || $0.extraDoodlesData != nil }) else {
-                return .preserved
-            }
         }
         guard let data, !data.isEmpty else {
             if !days.isEmpty || revisit { return .preserved }
@@ -270,17 +265,17 @@ class OnboardingViewModel: ObservableObject {
         }
 
         let entry = records.min(by: DayEntry.prefers) ?? DayEntry(body: "", calendarDate: date)
-        if entry.modelContext == nil { writer.insert(entry) }
+        if entry.modelContext == nil { context.insert(entry) }
         let previous = entry.drawingData
         entry.drawingData = data
-        if let previous { try DoodlePhoto.deleteUnlinked([previous], in: writer) }
+        if let previous { try DoodlePhoto.deleteUnlinked([previous], in: context) }
         entry.drawingThumbnail20 = nil
         entry.drawingThumbnail200 = nil
         if days.isEmpty && !revisit {
             onboardingDefaults?.set(date.dateString, forKey: pendingFirstDrawingKey)
         }
         do {
-            try commit(writer)
+            try commit(context)
         } catch {
             onboardingDefaults?.removeObject(forKey: pendingFirstDrawingKey)
             throw error
@@ -290,7 +285,7 @@ class OnboardingViewModel: ObservableObject {
         let slot = DayEntry.DrawingSlot(date: date, entry: entry, index: 0)
         Task {
             let thumbnails = await DrawingThumbnailGenerator.shared.generateThumbnails(from: data)
-            _ = try? slot.applyThumbnails(thumbnails.0, thumbnails.1, in: ModelContext(context.container))
+            _ = try? slot.applyThumbnails(thumbnails.0, thumbnails.1, in: context)
         }
         return .saved(date, first: days.isEmpty)
     }

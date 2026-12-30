@@ -67,10 +67,11 @@ import Testing
     let jpeg = try DoodlePhotoJPEG(square: square(32))
     #expect(throws: CocoaError.self) {
       try slot.save(paths: [line], photo: kept, newImage: jpeg, in: store, commit: { writer in
-        #expect(writer !== store.mainContext)
+        #expect(writer === store.mainContext)
         throw CocoaError(.fileWriteUnknown)
       })
     }
+    #expect(!store.mainContext.hasChanges)
     #expect(try DayEntry.records(on: day, in: ModelContext(store)).first?.drawingData == slot.data)
     #expect(try photos(store).map(\.photoID) == [slot.photo?.photoID.uuidString])
     let saved = try #require(try slot.save(paths: [line], photo: slot.photo, newImage: jpeg, in: store))
@@ -241,9 +242,13 @@ import Testing
       try OnboardingViewModel.persistDrawing(data, context: context, date: day, premium: true,
         limit: 7, revisit: true) { _ in throw CocoaError(.fileWriteUnknown) }
     }
+    #expect(!context.hasChanges)
+    #expect(existing.body == "pending")
+    #expect(existing.drawingData == slot.data)
     #expect(try photos(store).count == 1)
     #expect(try DayEntry.records(on: day, in: ModelContext(store)).first?.drawingData == slot.data)
     _ = try OnboardingViewModel.persistDrawing(data, context: context, date: day, premium: true, limit: 7, revisit: true)
+    #expect(existing.drawingData == data)
     try context.save()
     let saved = try #require(try DayEntry.records(on: day, in: ModelContext(store)).first)
     #expect(saved.body == "pending")
