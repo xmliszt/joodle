@@ -97,11 +97,65 @@ import Testing
     let old = try first(store)
     let edited = try #require(try old.save(paths: [line, line], photo: old.photo, in: store))
     #expect(throws: Slot.PhotoError.staleDrawing) { try old.save(paths: [], photo: nil, in: store) }
-    #expect(throws: Slot.PhotoError.staleDrawing) {
-      try old.save(paths: [line, line, line], photo: old.photo, in: store)
-    }
     #expect(try DayEntry.records(on: day, in: ModelContext(store)).first?.drawingData == edited.data)
     #expect(try photos(store).count == 1)
+  }
+
+  @Test(arguments: [true, false])
+  func concurrentEditsKeepBothDrawingsAndCopyAvailablePixelsWithANewID(fullDay: Bool) throws {
+    let store = try store()
+    let old = try first(store)
+    let other = try #require(try old.save(paths: [line, line], photo: old.photo, in: store))
+    if fullDay {
+      let context = ModelContext(store)
+      let entry = try #require(try DayEntry.records(on: day, in: context).first)
+      for count in 4...5 {
+        let bytes = try JSONEncoder().encode(Array(repeating: line, count: count))
+        #expect(entry.appendDoodle(drawingData: bytes, thumbnail20: nil, thumbnail200: nil))
+      }
+      try context.save()
+    }
+    let saved = try #require(try old.save(paths: [line, line, line], photo: old.photo, in: store))
+    let reader = ModelContext(store)
+    let records = try DayEntry.records(on: day, in: reader)
+    #expect(records.count == 2)
+    #expect(records.contains { $0.drawingData == other.data })
+    #expect(records.contains { $0.drawingData == saved.data })
+    #expect(DayEntry.canMerge(records) == !fullDay)
+    let originalData = try #require(other.data)
+    let copyData = try #require(saved.data)
+    let initial = try #require(try DoodlePhoto.resolve(originalData, in: reader))
+    let copied = try #require(try DoodlePhoto.resolve(copyData, in: reader))
+    #expect(initial.link.photoID != copied.link.photoID)
+    #expect(initial.imageData == copied.imageData)
+    #expect(try JSONDecoder().decode([PathData].self, from: copyData).count == 3)
+  }
+
+  @Test func aConcurrentEditAfterRemovalKeepsJustTheNewLines() throws {
+    let store = try store()
+    let old = try first(store)
+    _ = try old.save(paths: [], photo: nil, in: store)
+    let saved = try #require(try old.save(paths: [line, line], photo: old.photo, in: store))
+    #expect(saved.photo == nil)
+    #expect(try JSONDecoder().decode([PathData].self, from: #require(saved.data)).count == 2)
+    #expect(try photos(store).isEmpty)
+  }
+
+  @Test func duplicateRowsResolveWithTheRightRoleAndRetireTogether() throws {
+    let store = try store()
+    let context = ModelContext(store)
+    var stroke = line
+    stroke.photo = kept
+    let bytes = try JSONEncoder().encode([stroke])
+    let entry = DayEntry(body: "", calendarDate: day, drawingData: bytes)
+    context.insert(entry)
+    for (role, pixels) in [("traced", Data([1])), ("kept", Data()), ("kept", Data([2])), ("kept", Data([2]))] {
+      context.insert(DoodlePhoto(photoID: kept.photoID, imageData: pixels, createdAt: .now, role: role))
+    }
+    try context.save()
+    #expect(try DoodlePhoto.resolve(bytes, in: context)?.imageData == Data([2]))
+    try entry.deleteAllForSameDate(in: store)
+    #expect(try photos(store).isEmpty)
   }
 
   @Test func identicalInkOnTwoPhotosSurvivesMergePromotionAndMovingAnExtra() throws {

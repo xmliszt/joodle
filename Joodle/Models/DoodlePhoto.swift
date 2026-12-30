@@ -18,11 +18,15 @@ final class DoodlePhoto {
   static func resolve(_ drawing: Data, in context: ModelContext, editing: Bool = false) throws
     -> (link: PhotoLink, imageData: Data)? {
     guard let link = PhotoLink.read(drawing), editing || link.role == .kept else { return nil }
-    let id = link.photoID.uuidString
-    let rows = try context.fetch(FetchDescriptor<DoodlePhoto>(predicate: #Predicate { $0.photoID == id }))
-    guard rows.count == 1, let row = rows.first, row.role == link.role.rawValue,
-          let data = row.imageData, !data.isEmpty else { return nil }
-    return (link, data)
+    for row in try rows(for: link.photoID, in: context) where row.role == link.role.rawValue {
+      if let data = row.imageData, !data.isEmpty { return (link, data) }
+    }
+    return nil
+  }
+
+  static func rows(for photoID: UUID, in context: ModelContext) throws -> [DoodlePhoto] {
+    let id = photoID.uuidString
+    return try context.fetch(FetchDescriptor<DoodlePhoto>(predicate: #Predicate { $0.photoID == id }))
   }
 }
 

@@ -19,14 +19,18 @@ extension DayEntry.DrawingSlot {
     let writer = ModelContext(container)
     writer.autosaveEnabled = false
     var strokes = paths.filter { !$0.points.isEmpty }.map { PathData(points: $0.points, isDot: $0.isDot) }
+    let conflict = try !strokes.isEmpty && photo != nil && !DayEntry.records(on: date, in: writer).contains(where: matches)
+    let target = conflict ? Self(date: date, entry: nil, index: 0) : self
     if !strokes.isEmpty, var link = placement {
       guard link.isValid else { throw PhotoError.invalidLink }
       var pixels = newImage?.data
       if pixels == nil {
         guard let photo, photo.photoID == link.photoID else { throw PhotoError.invalidLink }
-        if link.role != photo.role {
-          guard let data, let previous = try DoodlePhoto.resolve(data, in: writer, editing: true)
-          else { throw PhotoError.missingImage }
+        if conflict || link.role != photo.role {
+          guard let data, let previous = try DoodlePhoto.resolve(data, in: writer, editing: true) else {
+            guard conflict else { throw PhotoError.missingImage }
+            return try target.save(JSONEncoder().encode(strokes), in: writer, commit: commit)
+          }
           pixels = previous.imageData
         }
       }
@@ -39,7 +43,7 @@ extension DayEntry.DrawingSlot {
       strokes[0].photo = link
     }
     let bytes = strokes.isEmpty ? nil : try JSONEncoder().encode(strokes)
-    return try save(bytes, in: writer, commit: commit)
+    return try target.save(bytes, in: writer, commit: commit)
   }
 }
 
@@ -83,9 +87,9 @@ extension DoodlePhoto {
       remaining.formUnion(entry.doodles.compactMap { reference($0.drawingData)?.photoID })
     }
     for link in links where !remaining.contains(link.photoID) {
-      let id = link.photoID.uuidString
-      let rows = try context.fetch(FetchDescriptor<DoodlePhoto>(predicate: #Predicate { $0.photoID == id }))
-      for row in rows where row.role == link.role { context.delete(row) }
+      for row in try rows(for: link.photoID, in: context) where row.role.flatMap(PhotoLink.Role.init(rawValue:)) != nil {
+        context.delete(row)
+      }
     }
   }
 

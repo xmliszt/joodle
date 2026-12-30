@@ -47,7 +47,7 @@ struct DoodlePhotoTests {
     #expect(throws: CocoaError.self) { try DoodlePhotoJPEG(square: image) }
   }
 
-  @Test func aMissingOrAmbiguousPhotoNeverBorrowsPixelsFromAnotherDrawing() throws {
+  @Test func aMissingPhotoNeverBorrowsPixelsFromAnotherDrawingOrRole() throws {
     let context = ModelContext(try store())
     var stroke = line
     stroke.photo = kept
@@ -59,10 +59,6 @@ struct DoodlePhotoTests {
       #expect(try DoodlePhoto.resolve(bytes, in: context) == nil)
       context.delete(row)
     }
-    for byte: UInt8 in [4, 5] {
-      context.insert(DoodlePhoto(photoID: kept.photoID, imageData: Data([byte]), createdAt: .now, role: "kept"))
-    }
-    #expect(try DoodlePhoto.resolve(bytes, in: context) == nil)
   }
 
   @Test(arguments: [PhotoLink(version: 2, role: .traced), PhotoLink(role: .kept), PhotoLink(role: .traced, ink: .black)])

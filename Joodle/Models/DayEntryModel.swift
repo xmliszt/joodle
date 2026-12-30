@@ -582,7 +582,7 @@ extension DayEntry {
       data = doodle?.drawingData
     }
 
-    private func matches(_ entry: DayEntry) -> Bool {
+    func matches(_ entry: DayEntry) -> Bool {
       guard entry.persistentModelID == entryID, entry.canEditDoodles else { return false }
       let doodles = entry.doodles
       if data == nil { return index == doodles.count && index < DayEntry.maxDoodlesPerDay }
