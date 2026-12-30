@@ -98,6 +98,48 @@ struct PhotoFacesTests {
   }
 
   @MainActor
+  @Test func theCanvasDrawsTheEdgesOfOverlappingLinesLikeTheSavedPicture() async throws {
+    let photo = UIGraphicsImageRenderer(size: CGSize(width: 100, height: 100)).image { renderer in
+      UIColor(white: 0.9, alpha: 1).setFill()
+      renderer.fill(CGRect(x: 0, y: 0, width: 100, height: 100))
+    }
+    let dots = [130, 168].map {
+      Path(ellipseIn: CGRect(x: $0, y: 173, width: DRAWING_LINE_WIDTH, height: DRAWING_LINE_WIDTH))
+    }
+    let line = Path { $0.addLines([CGPoint(x: 100, y: 170), CGPoint(x: 240, y: 170)]) }
+    let back = Path { $0.addLines([CGPoint(x: 240, y: 190), CGPoint(x: 170, y: 160), CGPoint(x: 100, y: 180)]) }
+    let request = PhotoFaces.Input(
+      image: photo, position: .init(zoom: 1, rotation: .zero, offset: .zero), lines: [line, back] + dots,
+      dots: [false, false, true, true], paper: .white, accent: .red, scale: 3)
+    let saved = try #require(request.render(ink: .white)).kept
+    let strip = PhotoStrip()
+    strip.install(stop: .kept, layout: .init(), reduced: false, animated: false, ink: .white)
+    let host = try HostedView(
+      SharedCanvasView(
+        paths: .constant([line, back, dots[0]]),
+        pathMetadata: .constant([false, false, true].map { PathMetadata(isDot: $0) }),
+        currentPath: .constant(dots[1]), currentPathIsDot: .constant(true), isDrawing: .constant(true),
+        backdropImage: photo, photoStrip: strip, onCommitStroke: {}, trailingHeader: { EmptyView() }),
+      size: CGSize(width: CANVAS_SIZE, height: CANVAS_SIZE))
+    defer { host.close() }
+    try await Task.sleep(for: .milliseconds(300))
+    let canvas = try host.image(scale: 3)
+    let area = CGRect(x: 270, y: 450, width: 480, height: 150)
+    let (shown, expected) = (try canvas.brightness(in: area), try saved.brightness(in: area))
+    #expect(zip(shown, expected).filter { abs(Int($0) - Int($1)) > 40 }.isEmpty)
+    #expect(Set(expected).count > 2)
+  }
+
+  @MainActor
+  @Test func aLineIsDrawnBeforeItsWigglePointsAreReady() throws {
+    let line = Path { $0.addLines([CGPoint(x: 20, y: 40), CGPoint(x: 80, y: 40)]) }
+    let host = try HostedView(
+      CanvasLines(paths: [line], dots: [false], wiggleFrame: 0, color: .black), size: CGSize(width: 100, height: 80))
+    defer { host.close() }
+    #expect(try host.image().pixel(atX: 50, y: 40)[0] < 20)
+  }
+
+  @MainActor
   @Test func preservesThePrintAndInkOnMemoryPressureButDropsThemOnExit() async throws {
     let cache = PhotoFaceCache()
     var value = input(x: 300)
