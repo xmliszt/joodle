@@ -18,11 +18,43 @@ final class DoodlePhoto {
   static func resolve(_ drawing: Data, in context: ModelContext, editing: Bool = false) throws
     -> (link: PhotoLink, imageData: Data)? {
     guard let link = PhotoLink.read(drawing), editing || link.role == .kept else { return nil }
-    let id = link.photoID.uuidString
-    let rows = try context.fetch(FetchDescriptor<DoodlePhoto>(predicate: #Predicate { $0.photoID == id }))
-    guard rows.count == 1, let row = rows.first, row.role == link.role.rawValue,
-          let data = row.imageData, !data.isEmpty else { return nil }
-    return (link, data)
+    for row in try rows(for: link.photoID, in: context) where row.role == link.role.rawValue {
+      if let data = row.imageData, !data.isEmpty { return (link, data) }
+    }
+    return nil
+  }
+
+  static func rows(for photoID: UUID, in context: ModelContext) throws -> [DoodlePhoto] {
+    let id = photoID.uuidString
+    return try context.fetch(FetchDescriptor<DoodlePhoto>(predicate: #Predicate { $0.photoID == id }))
+  }
+
+  /// Read an ID even when a newer placement or role cannot be displayed.
+  struct Reference: Decodable {
+    let photoID: UUID
+    let role: String?
+
+    private enum CodingKeys: CodingKey { case photoID, role }
+
+    init(from decoder: Decoder) throws {
+      let fields = try decoder.container(keyedBy: CodingKeys.self)
+      photoID = try fields.decode(UUID.self, forKey: .photoID)
+      role = try? fields.decode(String.self, forKey: .role)
+    }
+
+    static func read(_ data: Data, searchingFor ids: Set<UUID> = []) throws -> Reference? {
+      struct Stroke: Decodable { let photo: Reference? }
+      if !ids.isEmpty, !data.prefix(4).contains(0), data.range(of: Data(#"\u"#.utf8)) == nil {
+        let key = Data(#""photoID""#.utf8)
+        guard let field = data.range(of: key) else { return nil }
+        // A UUID can be upper or lower case. Only exclude a definite mismatch.
+        let tail = data[field.upperBound...]
+        let parts = tail.split(separator: 0x22, maxSplits: 2, omittingEmptySubsequences: false)
+        if parts.count == 3, let id = UUID(uuidString: String(decoding: parts[1], as: UTF8.self)),
+           !ids.contains(id), tail.range(of: key) == nil { return nil }
+      }
+      return try JSONDecoder().decode([Stroke].self, from: data).first?.photo
+    }
   }
 }
 

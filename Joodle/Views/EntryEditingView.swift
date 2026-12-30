@@ -89,6 +89,7 @@ struct EntryEditingView: View {
   }
 
   @State private var showDeleteConfirmation = false
+  @State private var deletionFailed = false
   @State private var doodlePendingDeletion: DayEntry.DrawingSlot?
   @State private var currentTime = Date()
   @State private var isTimerActive = false
@@ -663,7 +664,7 @@ struct EntryEditingView: View {
         guard let date else { return }
         refreshEntryState(for: date, preserveUserInput: isEditingNote)
       }
-      .onChange(of: showReminderSheet || stickerSource != nil || showDeleteConfirmation || doodlePendingDeletion != nil) {
+      .onChange(of: showReminderSheet || stickerSource != nil || showDeleteConfirmation || doodlePendingDeletion != nil || deletionFailed) {
         _, presented in onEntryModalChange?(presented)
       }
       .onChange(of: carouselIndex, initial: true) { _, index in
@@ -729,6 +730,11 @@ struct EntryEditingView: View {
         Button("Cancel", role: .cancel) {}
       } message: { _ in
         Text("Delete this doodle? This cannot be undone.")
+      }
+      .alert("Error", isPresented: $deletionFailed) {
+        Button("OK", role: .cancel) {}
+      } message: {
+        Text("A system error occurred. Please try again later.")
       }
       .toolbar { sensorBarToolbarItems }
       .sheet(isPresented: showReminderSheetBinding ?? $_showReminderSheetInternal) {
@@ -1014,7 +1020,13 @@ private var needsRealTimeUpdates: Bool {
 }
 
 private func deleteDoodle(_ slot: DayEntry.DrawingSlot) {
-  guard !isMockMode, (try? slot.save(paths: [], photo: nil, in: modelContext.container)) != nil else { return }
+  guard !isMockMode else { return }
+  do {
+    try slot.deleteDoodle(in: modelContext.container)
+  } catch {
+    deletionFailed = true
+    return
+  }
   refreshEntryState(for: slot.date.displayDate, preserveUserInput: isEditingNote)
 
   // Keep the carousel index within the new page range.
@@ -1035,7 +1047,12 @@ private func deleteEntry() {
 
   guard let entry else { return }
 
-  do { try entry.deleteAllForSameDate(in: modelContext.container) } catch { return }
+  do {
+    try entry.deleteAllForSameDate(in: modelContext.container)
+  } catch {
+    deletionFailed = true
+    return
+  }
 
   // Remove any associated reminder
   if let date = date {

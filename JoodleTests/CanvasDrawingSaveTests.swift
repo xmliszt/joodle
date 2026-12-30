@@ -22,7 +22,7 @@ extension DoodlePhotoTests {
   @MainActor
   @Test func mentionsDayCapacityOnlyForAnAppendToAFullDay() throws {
     let store = try canvas()
-    let context = ModelContext(store.container)
+    let context = store.container.mainContext
     let bytes = try JSONEncoder().encode([line])
     let row = DayEntry(body: "", calendarDate: day, drawingData: bytes)
     context.insert(row)
@@ -41,7 +41,7 @@ extension DoodlePhotoTests {
   @MainActor
   @Test func preservesFourPointLinesAndTheCentersOfDotsInPhotoDrawings() throws {
     let store = try canvas()
-    let context = ModelContext(store.container)
+    let context = store.container.mainContext
     let save = try photoSave(Slot(date: day, entry: nil, index: 0))
     let line = Path { path in
       path.move(to: .zero)
@@ -59,9 +59,9 @@ extension DoodlePhotoTests {
   }
 
   @MainActor
-  @Test func rejectsALateThirdSlotAndAStaleFirstPhotoWithoutCreatingAnotherDay() throws {
+  @Test func rejectsALateThirdSlotAndPreservesBothEditsToTheFirstDrawing() throws {
     let store = try canvas()
-    let context = ModelContext(store.container)
+    let context = store.container.mainContext
     let bytes = try JSONEncoder().encode([line])
     let row = DayEntry(body: "", calendarDate: day, drawingData: bytes)
     row.appendDoodle(drawingData: bytes, thumbnail20: nil, thumbnail200: nil)
@@ -73,21 +73,38 @@ extension DoodlePhotoTests {
     row.appendDoodle(drawingData: bytes, thumbnail20: nil, thumbnail200: nil)
     try context.save()
     #expect(try third.write([line], via: store, in: context) == nil)
-    #expect(throws: Slot.PhotoError.staleDrawing) {
-      try first.write([line], via: store, in: context)
-    }
     #expect(try photos(store.container).isEmpty)
-    #expect(try ModelContext(store.container).fetchCount(FetchDescriptor<DayEntry>()) == 1)
-    let retry = try photoSave(Slot(date: day, entry: row, index: 0))
-    let saved = try retry.write([line], via: store, in: context)
-    #expect(saved?.photo?.ink == .white)
+    #expect(try context.fetchCount(FetchDescriptor<DayEntry>()) == 1)
+    let saved = try #require(try first.write([line], via: store, in: context))
+    #expect(saved.entryID != row.persistentModelID)
+    #expect(saved.photo?.ink == .white)
+    #expect(try photos(store.container).count == 1)
+    #expect(try context.fetchCount(FetchDescriptor<DayEntry>()) == 2)
+    let remote = try JSONEncoder().encode([line, line])
+    #expect(row.drawingData == remote)
+  }
+
+  @MainActor
+  @Test func aConcurrentNoteAndTheFirstPhotoBothSurvive() throws {
+    let store = try canvas()
+    let context = store.container.mainContext
+    let first = try photoSave(Slot(date: day, entry: nil, index: 0))
+    let note = DayEntry(body: "memo", calendarDate: day)
+    context.insert(note)
+    try context.save()
+    let saved = try #require(try first.write([line], via: store, in: context))
+    #expect(saved.entryID != note.persistentModelID)
+    #expect(saved.photo?.ink == .white)
+    let rows = try DayEntry.records(on: day, in: ModelContext(store.container))
+    #expect(rows.count == 2)
+    #expect(rows.contains { $0.body == "memo" && $0.doodleCount == 0 })
   }
 
   @MainActor
   @Test(arguments: ["note", "sibling", "empty"])
   func drawingAgainAfterABackgroundClearUsesTheSurvivingDay(_ remainder: String) throws {
     let store = try canvas()
-    let context = ModelContext(store.container)
+    let context = store.container.mainContext
     let slot = try first(store.container)
     let entry = try #require(try slot.moveSource(in: context))
     let sibling = try JSONEncoder().encode([line, line])
@@ -112,7 +129,7 @@ extension DoodlePhotoTests {
   @MainActor
   @Test func linesOnlyCanSaveAndClearWithNoPhotoOrTrial() throws {
     let store = try canvas()
-    let context = ModelContext(store.container)
+    let context = store.container.mainContext
     let empty = Slot(date: day, entry: nil, index: 0)
     let save = CanvasDrawingSave(slot: empty, photo: nil, original: nil, encoded: nil)
     let saved = try #require(try save.write([line], via: store, in: context))
@@ -128,7 +145,7 @@ extension DoodlePhotoTests {
   @MainActor
   @Test func linesOnlyTrialRejectsLostAccessOrAChangedTarget() throws {
     let store = try canvas()
-    let context = ModelContext(store.container)
+    let context = store.container.mainContext
     let slot = Slot(date: day, entry: nil, index: 0)
     let save = CanvasDrawingSave(slot: slot, photo: nil, original: nil, encoded: nil)
     let target = try #require(TrialTraceTarget(scene: UUID(), date: day, year: day.year, entry: nil))
@@ -141,7 +158,7 @@ extension DoodlePhotoTests {
   @MainActor
   @Test func trialPhotoRequiresPremiumAndTheOriginalOpenSlotInTheCurrentScene() throws {
     let store = try canvas()
-    let context = ModelContext(store.container)
+    let context = store.container.mainContext
     let slot = Slot(date: day, entry: nil, index: 0)
     let save = try photoSave(slot)
     let other = try photoSave(Slot(date: day, entry: nil, index: 1))

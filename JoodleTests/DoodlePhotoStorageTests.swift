@@ -3,7 +3,7 @@ import SwiftData
 import Testing
 @testable import Joodle
 
-extension DoodlePhotoTests {
+@MainActor extension DoodlePhotoTests {
   typealias Slot = DayEntry.DrawingSlot
 
   func first(_ store: ModelContainer, photo: PhotoLink? = nil) throws -> Slot {
@@ -66,8 +66,12 @@ extension DoodlePhotoTests {
     let slot = try first(store)
     let jpeg = try DoodlePhotoJPEG(square: square(32))
     #expect(throws: CocoaError.self) {
-      try slot.save(paths: [line], photo: kept, newImage: jpeg, in: store) { _ in throw CocoaError(.fileWriteUnknown) }
+      try slot.save(paths: [line], photo: kept, newImage: jpeg, in: store, commit: { writer in
+        #expect(writer === store.mainContext)
+        throw CocoaError(.fileWriteUnknown)
+      })
     }
+    #expect(!store.mainContext.hasChanges)
     #expect(try DayEntry.records(on: day, in: ModelContext(store)).first?.drawingData == slot.data)
     #expect(try photos(store).map(\.photoID) == [slot.photo?.photoID.uuidString])
     let saved = try #require(try slot.save(paths: [line], photo: slot.photo, newImage: jpeg, in: store))
@@ -97,11 +101,69 @@ extension DoodlePhotoTests {
     let old = try first(store)
     let edited = try #require(try old.save(paths: [line, line], photo: old.photo, in: store))
     #expect(throws: Slot.PhotoError.staleDrawing) { try old.save(paths: [], photo: nil, in: store) }
-    #expect(throws: Slot.PhotoError.staleDrawing) {
-      try old.save(paths: [line, line, line], photo: old.photo, in: store)
-    }
+    #expect(throws: Slot.PhotoError.staleDrawing) { try old.deleteDoodle(in: store) }
     #expect(try DayEntry.records(on: day, in: ModelContext(store)).first?.drawingData == edited.data)
     #expect(try photos(store).count == 1)
+    try edited.deleteDoodle(in: store)
+    try edited.deleteDoodle(in: store)
+    #expect(try DayEntry.records(on: day, in: ModelContext(store)).isEmpty)
+  }
+
+  @Test(arguments: [true, false])
+  func concurrentEditsKeepBothDrawingsAndCopyAvailablePixelsWithANewID(fullDay: Bool) throws {
+    let store = try store()
+    let old = try first(store)
+    let other = try #require(try old.save(paths: [line, line], photo: old.photo, in: store))
+    if fullDay {
+      let context = ModelContext(store)
+      let entry = try #require(try DayEntry.records(on: day, in: context).first)
+      for count in 4...5 {
+        let bytes = try JSONEncoder().encode(Array(repeating: line, count: count))
+        #expect(entry.appendDoodle(drawingData: bytes, thumbnail20: nil, thumbnail200: nil))
+      }
+      try context.save()
+    }
+    let saved = try #require(try old.save(paths: [line, line, line], photo: old.photo, in: store))
+    let reader = ModelContext(store)
+    let records = try DayEntry.records(on: day, in: reader)
+    #expect(records.count == 2)
+    #expect(records.contains { $0.drawingData == other.data })
+    #expect(records.contains { $0.drawingData == saved.data })
+    #expect(DayEntry.canMerge(records) == !fullDay)
+    let originalData = try #require(other.data)
+    let copyData = try #require(saved.data)
+    let initial = try #require(try DoodlePhoto.resolve(originalData, in: reader))
+    let copied = try #require(try DoodlePhoto.resolve(copyData, in: reader))
+    #expect(initial.link.photoID != copied.link.photoID)
+    #expect(initial.imageData == copied.imageData)
+    #expect(try JSONDecoder().decode([PathData].self, from: copyData).count == 3)
+  }
+
+  @Test func aConcurrentEditAfterRemovalKeepsJustTheNewLines() throws {
+    let store = try store()
+    let old = try first(store)
+    _ = try old.save(paths: [], photo: nil, in: store)
+    let saved = try #require(try old.save(paths: [line, line], photo: old.photo, in: store))
+    #expect(saved.photo == nil)
+    #expect(try JSONDecoder().decode([PathData].self, from: #require(saved.data)).count == 2)
+    #expect(try photos(store).isEmpty)
+  }
+
+  @Test func duplicateRowsResolveWithTheRightRoleAndRetireTogether() throws {
+    let store = try store()
+    let context = ModelContext(store)
+    var stroke = line
+    stroke.photo = kept
+    let bytes = try JSONEncoder().encode([stroke])
+    let entry = DayEntry(body: "", calendarDate: day, drawingData: bytes)
+    context.insert(entry)
+    for (role, pixels) in [("traced", Data([1])), ("kept", Data()), ("kept", Data([2])), ("kept", Data([2]))] {
+      context.insert(DoodlePhoto(photoID: kept.photoID, imageData: pixels, createdAt: .now, role: role))
+    }
+    try context.save()
+    #expect(try DoodlePhoto.resolve(bytes, in: context)?.imageData == Data([2]))
+    try entry.deleteAllForSameDate(in: store)
+    #expect(try photos(store).isEmpty)
   }
 
   @Test func identicalInkOnTwoPhotosSurvivesMergePromotionAndMovingAnExtra() throws {
@@ -174,15 +236,24 @@ extension DoodlePhotoTests {
     let slot = try first(store)
     let context = ModelContext(store)
     let data = try JSONEncoder().encode([line])
+    let existing = try #require(try DayEntry.records(on: day, in: context).first)
+    existing.body = "pending"
     #expect(throws: CocoaError.self) {
       try OnboardingViewModel.persistDrawing(data, context: context, date: day, premium: true,
         limit: 7, revisit: true) { _ in throw CocoaError(.fileWriteUnknown) }
     }
+    #expect(!context.hasChanges)
+    #expect(existing.body == "pending")
+    #expect(existing.drawingData == slot.data)
     #expect(try photos(store).count == 1)
     #expect(try DayEntry.records(on: day, in: ModelContext(store)).first?.drawingData == slot.data)
     _ = try OnboardingViewModel.persistDrawing(data, context: context, date: day, premium: true, limit: 7, revisit: true)
+    #expect(existing.drawingData == data)
+    try context.save()
+    let saved = try #require(try DayEntry.records(on: day, in: ModelContext(store)).first)
+    #expect(saved.body == "pending")
+    #expect(saved.drawingData == data)
     #expect(try photos(store).isEmpty)
-    #expect(try DayEntry.records(on: day, in: ModelContext(store)).first?.drawingData == data)
   }
 
   @Test func anUnreadableExtraMayStillReferenceThePhoto() throws {
@@ -195,5 +266,114 @@ extension DoodlePhotoTests {
     try context.save()
     _ = try slot.save(paths: [], photo: nil, in: store)
     #expect(try photos(store).count == 1)
+  }
+
+  @Test func erasingBeforeBackgroundingKeepsThePhotoAvailableForUndo() throws {
+    let store = try store()
+    let slot = try first(store)
+    #expect(!slot.canSaveInBackground(hasLines: false))
+    #expect(slot.canSaveInBackground(hasLines: true))
+    let plain = DayEntry(body: "", calendarDate: day, drawingData: try JSONEncoder().encode([line]))
+    #expect(Slot(date: day, entry: plain, index: 0).canSaveInBackground(hasLines: false))
+    let saved = try #require(try slot.save(paths: [line, line], photo: slot.photo, in: store))
+    #expect(saved.photo == slot.photo)
+    #expect(try DoodlePhoto.resolve(#require(saved.data), in: ModelContext(store)) != nil)
+  }
+
+  @Test(arguments: ["kept", "future", "structured"])
+  func editingLinesPreservesEveryFieldOfAnUnknownPhotoUntilDeletion(role: String) throws {
+    let store = try store()
+    let writer = ModelContext(store)
+    let id = UUID()
+    var link: [String: Any] = ["photoID": id.uuidString, "role": role, "version": role == "kept" ? 2 : 1,
+                                "zoom": 1, "dx": 0, "dy": 1, "radians": 0, "ink": "white",
+                                "new": ["nested": [1, 2, 3]]]
+    if role == "structured" { link["role"] = ["kind": "kept"] }
+    let encoded = try JSONSerialization.data(withJSONObject: [["points": [[1, 2]], "photo": link]])
+    let json = String(decoding: encoded, as: UTF8.self)
+    let data = Data(json.replacingOccurrences(of: #""photo""#, with: #""\u0070hoto""#).utf8)
+    let entry = DayEntry(body: "", calendarDate: day, drawingData: data)
+    writer.insert(entry)
+    writer.insert(DoodlePhoto(photoID: id, imageData: Data([2]), createdAt: .now, role: role))
+    try writer.save()
+    let slot = Slot(date: day, entry: entry, index: 0)
+    #expect(slot.photo == nil)
+    #expect(!slot.canSaveInBackground(hasLines: false))
+    let edit = try #require(try slot.save(JSONEncoder().encode([line, line]), in: writer))
+    let bytes = try #require(edit.data)
+    let paths = try #require(try JSONSerialization.jsonObject(with: bytes) as? [[String: Any]])
+    #expect(paths.count == 2)
+    #expect((paths.first?["photo"] as? NSDictionary) == link as NSDictionary)
+    #expect(try photos(store).map(\.photoID) == [id.uuidString])
+    _ = try edit.save(nil, in: writer)
+    #expect(try photos(store).count == (role == "kept" ? 0 : 1))
+  }
+
+  @Test func anUnrelatedDrawingDoesNotNeedDecodingWhenCheckingTheLastLink() throws {
+    let ids: Set<UUID> = [kept.photoID, UUID()]
+    #expect(try DoodlePhoto.Reference.read(Data("not ink".utf8), searchingFor: ids) == nil)
+    let other = Data(#"{"photoID":"\#(UUID().uuidString)"}"#.utf8)
+    #expect(try DoodlePhoto.Reference.read(other, searchingFor: ids) == nil)
+    let nested = #"[{"more":{"photoID":"\#(UUID().uuidString)"},"photo":{"photoID":"\#(kept.photoID)","role":{"kind":"kept"}}}]"#
+    #expect(try DoodlePhoto.Reference.read(Data(nested.utf8), searchingFor: ids)?.photoID == kept.photoID)
+    var stroke = line
+    stroke.photo = kept
+    let bytes = try JSONEncoder().encode([stroke])
+    #expect(try DoodlePhoto.Reference.read(bytes, searchingFor: ids)?.photoID == kept.photoID)
+    let wide = try #require(String(decoding: bytes, as: UTF8.self).data(using: .utf16))
+    #expect(try DoodlePhoto.Reference.read(wide, searchingFor: ids)?.photoID == kept.photoID)
+  }
+
+  @Test func aConflictingEditStillCarriesTheUnrecognizedLink() throws {
+    let store = try store()
+    var stroke = line
+    stroke.photo = kept
+    stroke.photo?.version = 2
+    let data = try JSONEncoder().encode([stroke])
+    let writer = ModelContext(store)
+    let entry = DayEntry(body: "", calendarDate: day, drawingData: data)
+    writer.insert(entry)
+    try writer.save()
+    let slot = Slot(date: day, entry: entry, index: 0)
+    entry.drawingData = try JSONEncoder().encode([line])
+    try writer.save()
+    #expect(throws: Slot.PhotoError.staleDrawing) { try slot.save(nil, in: writer) }
+    let saved = try #require(try slot.save(paths: [line, line], photo: nil, in: store))
+    let paths = try JSONDecoder().decode([PathData].self, from: #require(saved.data))
+    #expect(paths.first?.photo == stroke.photo)
+    #expect(try DayEntry.records(on: day, in: ModelContext(store)).count == 2)
+  }
+
+  @Test(arguments: [true, false])
+  func aLowercaseOrEscapedPhotoIDStillProtectsTheSharedPhoto(escaped: Bool) throws {
+    let store = try store()
+    let slot = try first(store)
+    let id = try #require(slot.photo?.photoID.uuidString)
+    let original = String(decoding: try #require(slot.data), as: UTF8.self)
+    let spelling = escaped
+      ? original.replacingOccurrences(of: "photoID", with: #"\u0070hotoID"#)
+      : original.replacingOccurrences(of: id, with: id.lowercased())
+    let bytes = Data(spelling.utf8)
+    let context = ModelContext(store)
+    context.insert(DayEntry(body: "", calendarDate: "2026-12-25", drawingData: bytes))
+    try context.save()
+    _ = try slot.save(paths: [], photo: nil, in: store)
+    #expect(try DoodlePhoto.resolve(bytes, in: ModelContext(store)) != nil)
+  }
+
+  @Test func anExplicitReplacementTakesPrecedenceOverAnUnknownPhoto() throws {
+    let store = try store()
+    let context = ModelContext(store)
+    var stroke = line
+    stroke.photo = kept
+    stroke.photo?.version = 2
+    let entry = DayEntry(body: "", calendarDate: day, drawingData: try JSONEncoder().encode([stroke]))
+    context.insert(entry)
+    try context.save()
+    let slot = Slot(date: day, entry: entry, index: 0)
+    let jpeg = try DoodlePhotoJPEG(square: square(12))
+    let saved = try #require(try slot.save(paths: [line], photo: kept, newImage: jpeg, in: store))
+    let data = try #require(saved.data)
+    #expect(try DoodlePhoto.resolve(data, in: ModelContext(store))?.imageData == jpeg.data)
   }
 }

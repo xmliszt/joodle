@@ -507,12 +507,17 @@ final class DayEntry {
     try? context.save()
   }
 
-  func deleteAllForSameDate(in container: ModelContainer) throws {
-    let writer = ModelContext(container)
+  @MainActor
+  func deleteAllForSameDate(
+    in container: ModelContainer, commit: (ModelContext) throws -> Void = { try $0.save() }
+  ) throws {
+    let writer = container.mainContext
+    if writer.hasChanges { try writer.save() }
+    defer { if writer.hasChanges { writer.rollback() } }
     let key = dateString
     let matches = FetchDescriptor<DayEntry>(predicate: #Predicate { $0.dateString == key })
     try DoodlePhoto.deleteEntries(writer.fetch(matches), in: writer)
-    try writer.save()
+    try commit(writer)
   }
 }
 
@@ -582,7 +587,7 @@ extension DayEntry {
       data = doodle?.drawingData
     }
 
-    private func matches(_ entry: DayEntry) -> Bool {
+    func matches(_ entry: DayEntry) -> Bool {
       guard entry.persistentModelID == entryID, entry.canEditDoodles else { return false }
       let doodles = entry.doodles
       if data == nil { return index == doodles.count && index < DayEntry.maxDoodlesPerDay }
@@ -606,24 +611,25 @@ extension DayEntry {
         guard data == nil, records.count <= 1,
               records.first.map(matches) ?? (entryID == nil && index == 0) else { return nil }
       }
+      let replacement = try bytes.map(preservingUnknownPhoto)
       let target: DayEntry
       let savedIndex: Int
       var clearedSlot: DrawingSlot?
       if let current = records.first(where: matches) {
         target = current
         savedIndex = index
-        if let bytes {
-          current.updateDoodle(at: index, drawingData: bytes, thumbnail20: nil, thumbnail200: nil)
+        if let replacement {
+          current.updateDoodle(at: index, drawingData: replacement, thumbnail20: nil, thumbnail200: nil)
         } else {
           current.removeDoodle(at: index)
           clearedSlot = DrawingSlot(date: date, entry: current.isEmpty ? nil : current, index: current.doodleCount)
           if current.isEmpty { context.delete(current) }
         }
-        if let data { try DoodlePhoto.deleteUnlinked([data], keeping: bytes, in: context) }
+        if let data { try DoodlePhoto.deleteUnlinked([data], keeping: replacement, in: context) }
       } else {
-        guard photo == nil else { throw PhotoError.staleDrawing }
-        guard let bytes else { return nil }
-        target = DayEntry(body: "", calendarDate: date, drawingData: bytes)
+        guard photo == nil, bytes != nil || !hasPhotoReference else { throw PhotoError.staleDrawing }
+        guard let replacement else { return nil }
+        target = DayEntry(body: "", calendarDate: date, drawingData: replacement)
         context.insert(target)
         savedIndex = 0
       }

@@ -300,7 +300,7 @@ final class CloudSyncManager {
     case .import:
       // Data came down from CloudKit
       let store = ModelContainerManager.shared
-      try? store.tracedPhotos.deleteLateArrivals(in: store.container)
+      store.tracedPhotos.cleanupAfterImport(in: store.container)
       lastObservedImport = event.endDate
       WidgetHelper.shared.markWidgetDataOutdated()
       isObservingSyncActivity = false

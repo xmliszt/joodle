@@ -46,11 +46,11 @@ struct CanvasDrawingSave {
       return try store.save(slot, paths: strokes, photo: photo, replacing: original, encoded: encoded)
     }
     guard let strokes else { return nil }
-    let bytes = strokes.isEmpty ? nil : try JSONEncoder().encode(strokes)
-    if let trial, let bytes {
+    if let trial, !strokes.isEmpty {
       guard premium else { return nil }
+      let bytes = try JSONEncoder().encode(strokes)
       return try trial.save(bytes, slot: slot, current: current, in: context)
     }
-    return try slot.save(bytes, in: context)
+    return try slot.save(paths: strokes, photo: slot.photo, in: context.container)
   }
 }

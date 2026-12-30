@@ -530,6 +530,10 @@ final class UserPreferences {
     set { set(Pref.tracedPhotoDeletionDates, newValue) }
   }
 
+  func canDeleteTraces(through date: Date, account: String) -> Bool {
+    _isCloudSyncEnabledWatcher && tracedPhotoDeletionDates[account] == date
+  }
+
   func tracedPhotos(
     isMirrored: @escaping (ModelContainer) -> Bool = {
       $0.configurations.contains { $0.cloudKitContainerIdentifier != nil }
@@ -537,7 +541,7 @@ final class UserPreferences {
     identity: @escaping () -> (any NSCoding & NSCopying & NSObjectProtocol)? = { FileManager.default.ubiquityIdentityToken }
   ) -> TracedPhotoDeletion {
     let token = identity()
-    return TracedPhotoDeletion(preferences: self, isMirrored: isMirrored) {
+    return TracedPhotoDeletion(preferences: self, isMirrored: isMirrored, signedIn: { identity() != nil }) {
       guard let token, token.isEqual(identity()) else { return nil }
       return try? NSKeyedArchiver.archivedData(withRootObject: token, requiringSecureCoding: false).base64EncodedString()
     }

@@ -7,7 +7,7 @@ import Testing
 extension DoodlePhotoTests {
   @MainActor
   func canvas() throws -> StoredCanvasPhotos {
-    let traces = TracedPhotoDeletion(preferences: .shared, isMirrored: { _ in false }, account: { nil })
+    let traces = UserPreferences.shared.tracedPhotos(isMirrored: { _ in false }, identity: { nil })
     return StoredCanvasPhotos(container: try store(), traces: traces)
   }
 
