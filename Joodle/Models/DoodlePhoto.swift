@@ -1,0 +1,50 @@
+import Foundation
+import SwiftData
+
+@Model
+final class DoodlePhoto {
+  private(set) var photoID: String?
+  @Attribute(.externalStorage) private(set) var imageData: Data?
+  private(set) var createdAt: Date?
+  private(set) var role: String?
+
+  init(photoID: UUID, imageData: Data?, createdAt: Date?, role: String) {
+    self.photoID = photoID.uuidString
+    self.imageData = imageData
+    self.createdAt = createdAt
+    self.role = role
+  }
+
+  static func resolve(_ drawing: Data, in context: ModelContext, editing: Bool = false) throws
+    -> (link: PhotoLink, imageData: Data)? {
+    guard let link = PhotoLink.read(drawing), editing || link.role == .kept else { return nil }
+    let id = link.photoID.uuidString
+    let rows = try context.fetch(FetchDescriptor<DoodlePhoto>(predicate: #Predicate { $0.photoID == id }))
+    guard rows.count == 1, let row = rows.first, row.role == link.role.rawValue,
+          let data = row.imageData, !data.isEmpty else { return nil }
+    return (link, data)
+  }
+}
+
+struct PhotoLink: Codable, Equatable {
+  enum Role: String, Codable { case kept, traced }
+  enum Ink: String, Codable { case black, white }
+
+  var version = 1
+  var photoID = UUID()
+  var role: Role
+  var zoom = 1.0
+  var radians = 0.0
+  var dx = 0.0
+  var dy = 0.0
+  var ink: Ink?
+
+  var isValid: Bool { version == 1 && (role == .kept) == (ink != nil) }
+
+  static func read(_ drawing: Data) -> PhotoLink? {
+    struct Stroke: Decodable { let photo: PhotoLink? }
+    guard let link = try? JSONDecoder().decode([Stroke].self, from: drawing).first?.photo,
+          link.isValid else { return nil }
+    return link
+  }
+}

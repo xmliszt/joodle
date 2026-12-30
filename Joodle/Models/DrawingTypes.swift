@@ -16,6 +16,7 @@ let DRAWING_LINE_WIDTH: CGFloat = 5.0
 struct PathData: Codable {
   let points: [CGPoint]
   let isDot: Bool
+  var photo: PhotoLink?
 
   init(points: [CGPoint], isDot: Bool = false) {
     self.points = points
@@ -28,11 +29,13 @@ struct PathData: Codable {
     points = try container.decode([CGPoint].self, forKey: .points)
     // Default to false if isDot is not present (backward compatibility)
     isDot = try container.decodeIfPresent(Bool.self, forKey: .isDot) ?? false
+    photo = try? container.decode(PhotoLink.self, forKey: .photo)
   }
 
   private enum CodingKeys: String, CodingKey {
     case points
     case isDot
+    case photo
   }
 }
 

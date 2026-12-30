@@ -151,7 +151,7 @@ final class ModelContainerManager {
   }
 
   private static func createContainer(shouldUseCloud: Bool) -> ModelContainer {
-    let schema = Schema([DayEntry.self, DayMood.self])
+    let schema = Schema([DayEntry.self, DayMood.self, DoodlePhoto.self])
 
     let config = ModelConfiguration(
       schema: schema,
