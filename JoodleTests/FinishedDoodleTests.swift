@@ -33,7 +33,7 @@ extension DoodlePhotoTests {
     writer.insert(DayEntry(body: "", calendarDate: day, drawingData: bytes))
     try writer.save()
     let view = FinishedDoodle(drawing: bytes, side: 80, size: .card(240)) {
-      Color.red.frame(width: 80, height: 80)
+      Color(.sRGB, red: 1, green: 0, blue: 0).frame(width: 80, height: 80)
     }
     .modifier(PhotoSourcesReader(cache: PhotoThumbnailCache(directory: folder)))
     .modelContainer(store)
