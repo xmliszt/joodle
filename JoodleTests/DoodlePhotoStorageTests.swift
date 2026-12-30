@@ -275,11 +275,12 @@ import os
     let bytes = try JSONEncoder().encode([stroke])
     let entry = DayEntry(body: "", calendarDate: day, drawingData: bytes)
     context.insert(entry)
-    for (role, pixels) in [("traced", Data([1])), ("kept", Data()), ("kept", Data([2])), ("kept", Data([2]))] {
+    let jpeg = try DoodlePhotoJPEG(square: square(12)).data
+    for (role, pixels) in [("traced", Data([1])), ("kept", Data([0])), ("kept", jpeg), ("kept", jpeg)] {
       context.insert(DoodlePhoto(photoID: kept.photoID, imageData: pixels, createdAt: .now, role: role))
     }
     try context.save()
-    #expect(try DoodlePhoto.resolve(bytes, in: context)?.imageData == Data([2]))
+    #expect(try DoodlePhoto.resolve(bytes, in: context)?.imageData == jpeg)
     try entry.deleteAllForSameDate(in: store)
     #expect(try photos(store).isEmpty)
   }

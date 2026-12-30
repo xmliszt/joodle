@@ -52,8 +52,9 @@ struct DoodlePhotoTests {
     var stroke = line
     stroke.photo = kept
     let bytes = try JSONEncoder().encode([stroke])
-    for (id, role, data) in [(UUID(), "kept", Data([1])), (kept.photoID, "other", Data([2])),
-                             (kept.photoID, "traced", Data([3])), (kept.photoID, "kept", Data())] {
+    let jpeg = try DoodlePhotoJPEG(square: square(12)).data
+    for (id, role, data) in [(UUID(), "kept", jpeg), (kept.photoID, "other", jpeg),
+                             (kept.photoID, "traced", jpeg), (kept.photoID, "kept", Data([0]))] {
       let row = DoodlePhoto(photoID: id, imageData: data, createdAt: .now, role: role)
       context.insert(row)
       #expect(try DoodlePhoto.resolve(bytes, in: context) == nil)
