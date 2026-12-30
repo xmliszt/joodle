@@ -24,6 +24,7 @@ protocol CanvasPhotoStoring {
 struct StoredCanvasPhotos: CanvasPhotoStoring {
   let container: ModelContainer
   let traces: TracedPhotoDeletion
+  var encode: (UIImage) throws -> DoodlePhotoJPEG = { try EncodedCanvasPhoto($0).jpeg }
 
   func load(_ slot: DayEntry.DrawingSlot, enabled: Bool) throws -> CanvasPhoto? {
     guard let data = slot.data,
@@ -37,7 +38,7 @@ struct StoredCanvasPhotos: CanvasPhotoStoring {
       role: link.ink.map(CanvasPhoto.Role.kept) ?? .traced)
   }
 
-  /// A nil path list leaves the saved strokes intact. An empty list clears them.
+  /// Pass nil to preserve saved strokes or an empty list to clear them.
   func save(
     _ slot: DayEntry.DrawingSlot, paths: [PathData]?, photo: CanvasPhoto?,
     replacing original: CanvasPhoto?, encoded: EncodedCanvasPhoto? = nil
@@ -65,7 +66,7 @@ struct StoredCanvasPhotos: CanvasPhotoStoring {
         if let encoded, encoded.image === photo.image {
           pixels = encoded.jpeg
         } else {
-          pixels = try EncodedCanvasPhoto(photo.image).jpeg
+          pixels = try encode(photo.image)
         }
       }
     }

@@ -6,7 +6,7 @@ import Testing
 
 extension DoodlePhotoTests {
   @MainActor
-  private func canvas() throws -> StoredCanvasPhotos {
+  func canvas() throws -> StoredCanvasPhotos {
     let traces = TracedPhotoDeletion(preferences: .shared, isMirrored: { _ in false }, account: { nil })
     return StoredCanvasPhotos(container: try store(), traces: traces)
   }
@@ -18,7 +18,8 @@ extension DoodlePhotoTests {
   @MainActor
   @Test(arguments: PhotoStop.allCases)
   func restoresTheExactTransformAndRoleAtEachStop(stop: PhotoStop) throws {
-    let store = try canvas()
+    var store = try canvas()
+    store.encode = { _ in throw CocoaError(.fileWriteUnknown) }
     let image = UIImage(cgImage: try square(32))
     let photo = try #require(CanvasPhoto.result(
       hasLines: true, image: image, position: pose, stop: stop, ink: .white,
@@ -86,7 +87,8 @@ extension DoodlePhotoTests {
     let slot = Slot(date: day, entry: entry, index: 0)
     let snapshot = try store.load(slot, enabled: true)
     #expect(snapshot == nil)
-    let updated = try #require(try store.save(slot, paths: [line, line], photo: nil, replacing: nil))
+    let save = CanvasDrawingSave(slot: slot, photo: nil, original: nil, encoded: nil)
+    let updated = try #require(try save.write([line, line], via: store, in: context))
     #expect(updated.photo == kept)
     let jpeg = try DoodlePhotoJPEG(square: square(32))
     context.insert(DoodlePhoto(photoID: kept.photoID, imageData: jpeg.data, createdAt: .now, role: "kept"))

@@ -1,0 +1,42 @@
+import SwiftData
+import SwiftUI
+
+@MainActor
+struct CanvasDrawingSave {
+  let slot: DayEntry.DrawingSlot
+  let photo: CanvasPhoto?
+  let original: CanvasPhoto?
+  let encoded: EncodedCanvasPhoto?
+
+  private var usesPhotoStore: Bool { slot.photo != nil || photo != nil }
+
+  func strokes(_ paths: [Path], metadata: [PathMetadata]) -> [PathData] {
+    let withPhoto = usesPhotoStore
+    return paths.enumerated().map { index, path in
+      let dot = index < metadata.count && metadata[index].isDot
+      let points = withPhoto ? path.strokePoints(isDot: dot) : path.extractPoints()
+      return PathData(points: points, isDot: dot)
+    }
+  }
+
+  func accepts(_ target: TrialTraceTarget, current: TrialTraceTarget?, premium: Bool, in context: ModelContext) -> Bool {
+    premium && target == current && target.matches(slot) && target.isAvailable(in: context)
+  }
+
+  func write(
+    _ strokes: [PathData]?, via store: any CanvasPhotoStoring, in context: ModelContext,
+    trial: TrialTraceTarget? = nil, current: TrialTraceTarget? = nil, premium: Bool = false
+  ) throws -> DayEntry.DrawingSlot? {
+    if usesPhotoStore {
+      if let trial, !accepts(trial, current: current, premium: premium, in: context) { return nil }
+      return try store.save(slot, paths: strokes, photo: photo, replacing: original, encoded: encoded)
+    }
+    guard let strokes else { return nil }
+    let bytes = strokes.isEmpty ? nil : try JSONEncoder().encode(strokes)
+    if let trial, let bytes {
+      guard premium else { return nil }
+      return try trial.save(bytes, slot: slot, current: current, in: context)
+    }
+    return try slot.save(bytes, in: context)
+  }
+}

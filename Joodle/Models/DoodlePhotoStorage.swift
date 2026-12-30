@@ -14,6 +14,7 @@ extension DayEntry.DrawingSlot {
   ) throws -> Self? {
     let writer = ModelContext(container)
     writer.autosaveEnabled = false
+    if newImage != nil, data != nil, try moveSource(in: writer) == nil { throw PhotoError.staleDrawing }
     var strokes = paths.filter { !$0.points.isEmpty }.map { PathData(points: $0.points, isDot: $0.isDot) }
     if !strokes.isEmpty, var link = placement {
       guard link.isValid else { throw PhotoError.invalidLink }
@@ -34,7 +35,7 @@ extension DayEntry.DrawingSlot {
       strokes[0].photo = link
     }
     let bytes = strokes.isEmpty ? nil : try JSONEncoder().encode(strokes)
-    return try save(bytes, in: writer, commit: commit)
+    return try save(bytes, in: writer, requireEmptySlot: data == nil && newImage != nil, commit: commit)
   }
 }
 
