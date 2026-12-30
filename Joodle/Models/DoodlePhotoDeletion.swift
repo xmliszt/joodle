@@ -13,7 +13,8 @@ struct TracedPhotoDeletion {
   }
 
   func needsConfirmation(in context: ModelContext) throws -> Bool {
-    try isMirrored(context.container) || context.fetchCount(traces) > 0
+    try isMirrored(context.container) || (preferences.isCloudSyncEnabled && account() != nil)
+      || context.fetchCount(traces) > 0
   }
 
   func creationDate(now: Date = .now) -> Date {
@@ -26,14 +27,21 @@ struct TracedPhotoDeletion {
   ) throws {
     // A sync preference change only takes effect on the next launch.
     let mirrored = isMirrored(container)
-    let account = mirrored && preferences.isCloudSyncEnabled ? self.account() : nil
-    guard !mirrored || account != nil else { throw CocoaError(.fileWriteNoPermission) }
+    let account = preferences.isCloudSyncEnabled ? self.account() : nil
+    guard mirrored == (account != nil) else { throw CocoaError(.fileWriteNoPermission) }
     let writer = ModelContext(container)
     try writer.fetch(traces).forEach(writer.delete)
     try commit(writer)
     if let account {
       let previous = preferences.tracedPhotoDeletionDates[account] ?? .distantPast
       preferences.tracedPhotoDeletionDates[account] = max(now, previous)
+    }
+  }
+
+  @discardableResult
+  func cleanupAfterImport(in container: ModelContainer) -> Task<Void, Never> {
+    Task.detached(priority: .utility) {
+      try? deleteLateArrivals(in: container)
     }
   }
 

@@ -54,9 +54,27 @@ import Testing
     #expect(try fixture.photos(store).count == 1)
     preferences.isCloudSyncEnabled = true
     let date = Date(timeIntervalSince1970: 2000)
-    try preferences.tracedPhotos(identity: { "A" as NSString }).deleteAll(in: store, now: date)
+    let pending = preferences.tracedPhotos(identity: { "A" as NSString })
+    #expect(throws: CocoaError.self) { try pending.deleteAll(in: store, now: date) }
+    #expect(try fixture.photos(store).count == 1)
+    try preferences.tracedPhotos(identity: { nil }).deleteAll(in: store, now: date)
     #expect(try fixture.photos(store).isEmpty)
+    #expect(try pending.needsConfirmation(in: ModelContext(store)))
     #expect(deletion.creationDate(now: date) == date)
+  }
+
+  @Test func anImportCleansUpLatePhotosOffTheMainThread() async throws {
+    let store = try fixture.store()
+    let preferences = try preferences()
+    let account = { "A" as NSString }
+    try preferences.tracedPhotos(isMirrored: { _ in true }, identity: account).deleteAll(in: store, now: .distantFuture)
+    _ = try fixture.first(store, photo: PhotoLink(role: .traced))
+    let deletion = preferences.tracedPhotos(isMirrored: { _ in
+      #expect(!Thread.isMainThread)
+      return true
+    }, identity: account)
+    await deletion.cleanupAfterImport(in: store).value
+    #expect(try fixture.photos(store).isEmpty)
   }
 
   @Test func aPreviousAnswerDoesNotApplyToAnotherAccountOrAfterRestartingSync() throws {
