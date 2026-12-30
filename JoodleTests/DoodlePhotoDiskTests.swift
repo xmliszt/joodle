@@ -15,7 +15,10 @@ import Testing
     store.mainContext.autosaveEnabled = false
   }
 
-  deinit { try? FileManager.default.removeItem(at: folder) }
+  deinit {
+    DoodlePhoto.deletionQueue.sync {}
+    try? FileManager.default.removeItem(at: folder)
+  }
 
   @Test func aSecondPhotoSaveDoesNotTrustTheStoreURLsCachedCapacity() throws {
     let url = try #require(store.configurations.first?.url)
@@ -43,6 +46,22 @@ import Testing
       return minimum
     })
     #expect(saved?.photo?.role == .kept)
+  }
+
+  @Test func quittingBeforeTheDeletionLeavesTheDoodleWithItsPhotoAndOneUnusedPhoto() throws {
+    let slot = try fixture.first(store, photo: PhotoLink(role: .traced))
+    var kept = try #require(slot.photo)
+    kept.role = .kept
+    kept.ink = .white
+    try fixture.holdingDeletion {
+      _ = try slot.save(paths: [fixture.line], photo: kept, in: store)
+      let config = ModelConfiguration(url: folder.appendingPathComponent("Journal.store"), cloudKitDatabase: .none)
+      let reopened = try ModelContainer(for: DayEntry.self, DoodlePhoto.self, configurations: config)
+      let context = ModelContext(reopened)
+      let data = try #require(try DayEntry.records(on: fixture.day, in: context).first?.drawingData)
+      #expect(try DoodlePhoto.resolve(data, in: context)?.link.role == .kept)
+      #expect(try fixture.storedPhotoCount(reopened) == 2)
+    }
   }
 
   @Test(arguments: [true, false])

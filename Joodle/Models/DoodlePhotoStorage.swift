@@ -119,6 +119,22 @@ extension DoodlePhoto {
     }
   }
 
+  static let deletionQueue = DispatchQueue(label: "dev.liyuxuan.joodle.photo-deletion", qos: .utility)
+
+  /// Delete the photo a saved drawing no longer links, unless a day links it by then.
+  static func deleteUnlinkedInBackground(_ drawing: Data, keeping replacement: Data?, in container: ModelContainer) {
+    deletionQueue.async {
+      let writer = ModelContext(container)
+      writer.autosaveEnabled = false
+      do {
+        try deleteUnlinked([drawing], keeping: replacement, in: writer)
+        if writer.hasChanges { try writer.save() }
+      } catch {
+        NSLog("Photo deletion failed: %@", error.localizedDescription)
+      }
+    }
+  }
+
   static func deleteEntries(_ entries: [DayEntry], in context: ModelContext) throws {
     let removed = entries.flatMap(\.doodles).map(\.drawingData)
     entries.forEach(context.delete)

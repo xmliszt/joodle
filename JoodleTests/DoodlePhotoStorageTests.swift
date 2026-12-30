@@ -13,7 +13,8 @@ import Testing
   }
 
   func photos(_ store: ModelContainer) throws -> [DoodlePhoto] {
-    try ModelContext(store).fetch(FetchDescriptor<DoodlePhoto>())
+    DoodlePhoto.deletionQueue.sync {}
+    return try ModelContext(store).fetch(FetchDescriptor<DoodlePhoto>())
   }
 
   @Test func aNewPhotoWithoutLinesWritesNothing() throws {
@@ -23,6 +24,78 @@ import Testing
     #expect(saved == nil)
     #expect(try photos(store).isEmpty)
     #expect(try ModelContext(store).fetchCount(FetchDescriptor<DayEntry>()) == 0)
+  }
+
+  /// Run `work`, which must not call `photos`, while the deletion of unlinked photos is held back.
+  func holdingDeletion(_ work: () throws -> Void) rethrows {
+    DoodlePhoto.deletionQueue.suspend()
+    defer { DoodlePhoto.deletionQueue.resume() }
+    try work()
+  }
+
+  func storedPhotoCount(_ store: ModelContainer) throws -> Int {
+    try ModelContext(store).fetchCount(FetchDescriptor<DoodlePhoto>())
+  }
+
+  @Test func savingDoesNotWaitForItsPhotoToBeDeleted() throws {
+    let store = try store()
+    let slot = try first(store)
+    try holdingDeletion {
+      let saved = try slot.save(paths: [line], photo: nil, in: store)
+      #expect(saved?.photo == nil)
+      #expect(try storedPhotoCount(store) == 1)
+    }
+    #expect(try photos(store).isEmpty)
+  }
+
+  @Test func aSaveLeavesPhotosWaitingForTheirDay() throws {
+    let store = try store()
+    let slot = try first(store)
+    let context = ModelContext(store)
+    let waiting = DoodlePhoto(photoID: UUID(), imageData: Data([1]), createdAt: .now, role: "kept")
+    context.insert(waiting)
+    try context.save()
+    _ = try slot.save(paths: [line], photo: nil, in: store)
+    #expect(try photos(store).map(\.photoID) == [waiting.photoID])
+  }
+
+  @Test func aSaveThatNoLongerFindsItsDoodleLeavesThePhotoOfThatDoodle() throws {
+    let store = try store()
+    let context = ModelContext(store)
+    let id = UUID()
+    let link: [String: Any] = ["photoID": id.uuidString, "role": "kept", "version": 2]
+    let entry = DayEntry(body: "", calendarDate: day, drawingData: try JSONSerialization.data(
+      withJSONObject: [["points": [[1, 2]], "photo": link]]))
+    context.insert(entry)
+    context.insert(DoodlePhoto(photoID: id, imageData: Data([2]), createdAt: .now, role: "kept"))
+    try context.save()
+    let slot = Slot(date: day, entry: entry, index: 0)
+    context.delete(entry)
+    try context.save()
+    let saved = try slot.save(paths: [line], photo: kept, newImage: DoodlePhotoJPEG(square: square(8)), in: store)
+    let added = try #require(saved?.photo).photoID.uuidString
+    #expect(try Set(photos(store).map(\.photoID)) == [id.uuidString, added])
+  }
+
+  @Test func aPhotoLinkedAgainBeforeItsDeletionStays() throws {
+    let store = try store()
+    let slot = try first(store)
+    try holdingDeletion {
+      _ = try slot.save(paths: [], photo: nil, in: store)
+      let context = ModelContext(store)
+      context.insert(DayEntry(body: "", calendarDate: "2026-12-23", drawingData: slot.data))
+      try context.save()
+    }
+    #expect(try photos(store).map(\.photoID) == [slot.photo?.photoID.uuidString])
+  }
+
+  @Test func deletingADayDeletesItsPhotosAtOnce() throws {
+    let store = try store()
+    _ = try first(store)
+    try holdingDeletion {
+      try #require(try DayEntry.records(on: day, in: store.mainContext).first).deleteAllForSameDate(in: store)
+      #expect(try storedPhotoCount(store) == 0)
+    }
   }
 
   @Test func editingPlacementPreservesThePhotoAndOnlyTheFirstStrokeCarriesIt() throws {
@@ -130,6 +203,7 @@ import Testing
     #expect(records.contains { $0.drawingData == other.data })
     #expect(records.contains { $0.drawingData == saved.data })
     #expect(DayEntry.canMerge(records) == !fullDay)
+    #expect(try photos(store).count == 2)
     let originalData = try #require(other.data)
     let copyData = try #require(saved.data)
     let initial = try #require(try DoodlePhoto.resolve(originalData, in: reader))
@@ -143,6 +217,7 @@ import Testing
     let store = try store()
     let old = try first(store)
     _ = try old.save(paths: [], photo: nil, in: store)
+    #expect(try photos(store).isEmpty)
     let saved = try #require(try old.save(paths: [line, line], photo: old.photo, in: store))
     #expect(saved.photo == nil)
     #expect(try JSONDecoder().decode([PathData].self, from: #require(saved.data)).count == 2)
@@ -283,6 +358,7 @@ import Testing
     #expect(Slot(date: day, entry: plain, index: 0).canSaveInBackground(hasLines: false))
     let saved = try #require(try slot.save(paths: [line, line], photo: slot.photo, in: store))
     #expect(saved.photo == slot.photo)
+    #expect(try photos(store).count == 1)
     #expect(try DoodlePhoto.resolve(#require(saved.data), in: ModelContext(store)) != nil)
   }
 
@@ -364,6 +440,7 @@ import Testing
     context.insert(DayEntry(body: "", calendarDate: "2026-12-25", drawingData: bytes))
     try context.save()
     _ = try slot.save(paths: [], photo: nil, in: store)
+    #expect(try photos(store).count == 1)
     #expect(try DoodlePhoto.resolve(bytes, in: ModelContext(store)) != nil)
   }
 
