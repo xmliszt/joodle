@@ -120,3 +120,37 @@ extension DoodlePhotoTests {
     }
   }
 }
+
+private struct ScrubHeader: View {
+  let entries: [DayEntry]
+  @ObservedObject var day: PhotoPage
+
+  var body: some View {
+    GeometryReader { geometry in
+      HeaderView(
+        highlightedEntry: entries[day.index], geometry: geometry, highlightedItem: nil,
+        selectedYear: .constant(2026), onSettingsAction: {}, onShareAction: {}, showsButtons: false
+      )
+    }
+  }
+}
+
+extension DoodlePhotoTests {
+  @MainActor @Test func scrubbingToTheSameDrawingOnAnotherDateKeepsItAtFullSize() async throws {
+    let bytes = try JSONEncoder().encode([line])
+    let first = DayEntry(body: "", calendarDate: day, drawingData: bytes)
+    let next = DayEntry(body: "", calendarDate: "2026-12-23", drawingData: bytes)
+    let thumbnail = UIImage(cgImage: try square(64)).pngData()
+    first.drawingThumbnail200 = thumbnail
+    next.drawingThumbnail200 = thumbnail
+    let page = PhotoPage()
+    let host = try HostedView(ScrubHeader(entries: [first, next], day: page), size: CGSize(width: 220, height: 100))
+    defer { host.close() }
+    try await Task.sleep(for: .seconds(1))
+    let settled = try #require(try host.image().dataProvider?.data)
+    page.index = 1
+    try await Task.sleep(for: .milliseconds(50))
+    let moving = try #require(try host.image().dataProvider?.data)
+    #expect(CFEqual(settled, moving))
+  }
+}

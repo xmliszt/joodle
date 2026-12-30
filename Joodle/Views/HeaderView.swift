@@ -69,7 +69,7 @@ struct HeaderView: View {
                   DoodleCarouselCell(
                     entry: entry, doodles: entry.doodles, displaySize: drawingSize,
                     dotStyle: .present, accent: true, highlighted: false, scale: 1.0,
-                    tint: moodStyle?.doodleColor
+                    skipAppearAnimation: true, tint: moodStyle?.doodleColor
                   )
                   .frame(width: drawingSize, height: drawingSize)
                   .id(entry.dateString)
