@@ -158,6 +158,7 @@ final class CameraReferenceContext: ObservableObject {
   /// entry points treat it as a re-entrancy guard.
   @Published var isCapturing: Bool = false
   private var captureGeneration = 0
+  private var closingCamera = false
 
   #if DEBUG
   /// Debug-only override: when true, the camera behaves as if the user denied
@@ -224,6 +225,7 @@ final class CameraReferenceContext: ObservableObject {
   }
 
   func enterLive() async {
+    closingCamera = false
     #if DEBUG
     // Debug switch to exercise the permission-denied path on demand. Checked
     // before the real flow so it works in either build.
@@ -296,6 +298,7 @@ final class CameraReferenceContext: ObservableObject {
   }
 
   func cancelLive() {
+    closingCamera = true
     captureGeneration += 1
     isCapturing = false
     shutter.cycle {
@@ -482,7 +485,7 @@ final class CameraReferenceContext: ObservableObject {
     // `isCapturing` doubles as the re-entrancy guard: the on-screen shutter, the
     // volume buttons and the Camera Control click all land here, so without it a
     // double-fire could run two full-frame Core Image renders at once.
-    guard mode == .live, !isCapturing else { return }
+    guard mode == .live, !isCapturing, !closingCamera else { return }
     let generation = captureGeneration
     let scene = tutorialScene()
     let keepPhotos = scene == nil && UserPreferences.shared.keepPhotos
@@ -558,7 +561,7 @@ final class CameraReferenceContext: ObservableObject {
   /// `capture()` from there: the transform resets so a fresh reference starts
   /// centred, and the shutter cycles back out of camera mode.
   func importReference(loadData: () async -> Data?) async {
-    guard !isCapturing else { return }
+    guard mode == .live, !isCapturing, !closingCamera else { return }
     let generation = captureGeneration
     isCapturing = true
     let data = await loadData()
@@ -645,6 +648,7 @@ final class CameraReferenceContext: ObservableObject {
   /// suspended and resumed, buttons can end up rendered at an intermediate
   /// transition state).
   func reset() {
+    closingCamera = false
     captureGeneration += 1
     strip.reset()
     controller.stop()

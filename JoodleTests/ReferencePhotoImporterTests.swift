@@ -23,6 +23,21 @@ struct ReferencePhotoImporterTests {
   }
 
   @MainActor
+  @Test func closingRejectsBothShutterAndPickerWhileThePreviewIsStillLive() async {
+    let camera = CameraReferenceContext()
+    camera.mode = .live
+    camera.cancelLive()
+    let flash = camera.captureFlashID
+    await camera.capture()
+    await camera.importReference {
+      Issue.record("Started a picker read during exit")
+      return nil
+    }
+    #expect(camera.captureFlashID == flash && camera.backdropImage == nil)
+    camera.reset()
+  }
+
+  @MainActor
   @Test func closingAndReopeningTheCameraInvalidatesTheFirstImport() async {
     let camera = CameraReferenceContext()
     camera.mode = .live
