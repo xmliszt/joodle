@@ -1022,7 +1022,10 @@ private var needsRealTimeUpdates: Bool {
 private func deleteDoodle(_ slot: DayEntry.DrawingSlot) {
   guard !isMockMode else { return }
   do {
-    guard try slot.save(paths: [], photo: nil, in: modelContext.container) != nil else { return }
+    guard try slot.save(paths: [], photo: nil, in: modelContext.container) != nil else {
+      deletionFailed = true
+      return
+    }
   } catch {
     deletionFailed = true
     return

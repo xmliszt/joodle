@@ -1531,8 +1531,8 @@ struct DrawingCanvasView: View {
           return PathData(points: path.extractPoints(), isDot: isDot)
         }
         guard let saved = try Self.persistDrawing(review: .shared, onSaved: onSaved, write: {
-          if let photo = slot.photo {
-            return try slot.save(paths: pathsData, photo: photo, in: modelContext.container)
+          if slot.hasPhotoReference {
+            return try slot.save(paths: pathsData, photo: slot.photo, in: modelContext.container)
           }
           let bytes = pathsData.isEmpty ? nil : try JSONEncoder().encode(pathsData)
           if let target = preparedTrace, let bytes {
@@ -1554,7 +1554,7 @@ struct DrawingCanvasView: View {
           WidgetHelper.shared.scheduleWidgetDataUpdate(in: modelContext)
         }
       } catch {
-        if preparedTrace != nil || slot.photo != nil { traceSaveFailed = true }
+        traceSaveFailed = true
         NSLog("Failed to save drawing: %@", error.localizedDescription)
         return
       }

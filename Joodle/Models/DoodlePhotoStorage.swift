@@ -5,13 +5,14 @@ extension DayEntry.DrawingSlot {
   enum PhotoError: Error { case invalidLink, missingImage, staleDrawing }
 
   var photo: PhotoLink? { data.flatMap(PhotoLink.read) }
+  var hasPhotoReference: Bool { data.flatMap { try? DoodlePhoto.Reference.read($0) } != nil }
 
   func canSaveInBackground(hasLines: Bool) -> Bool {
-    hasLines || data.flatMap { try? DoodlePhoto.Reference.read($0) } == nil
+    hasLines || !hasPhotoReference
   }
 
   func preservingUnknownPhoto(in bytes: Data) throws -> Data {
-    guard let data, data.range(of: Data(#""photo""#.utf8)) != nil, photo == nil,
+    guard let data, hasPhotoReference, photo == nil,
           let original = try JSONSerialization.jsonObject(with: data) as? [[String: Any]],
           let link = original.first?["photo"],
           var edited = try JSONSerialization.jsonObject(with: bytes) as? [[String: Any]],
@@ -84,12 +85,12 @@ extension DoodlePhoto {
     let kept = replacement.flatMap { try? Reference.read($0) }?.photoID
     let links = removed.filter { $0.photoID != kept && $0.role.flatMap(PhotoLink.Role.init(rawValue:)) != nil }
     guard !links.isEmpty else { return }
-    let onlyID = links.count == 1 ? Data(links[0].photoID.uuidString.utf8) : nil
+    let ids = Set(links.map(\.photoID))
     var remaining = Set<UUID>()
     for entry in try context.fetch(FetchDescriptor<DayEntry>()) where !entry.isDeleted {
       guard entry.canEditDoodles else { return }
       for doodle in entry.doodles {
-        if let link = try? Reference.read(doodle.drawingData, searchingFor: onlyID) {
+        if let link = try? Reference.read(doodle.drawingData, searchingFor: ids) {
           remaining.insert(link.photoID)
         }
       }

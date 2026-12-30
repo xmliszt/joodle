@@ -242,6 +242,7 @@ class OnboardingViewModel: ObservableObject {
         onboardingDefaults: UserDefaults? = nil, review: ReviewRequestManager? = nil,
         commit: (ModelContext) throws -> Void = { try $0.save() }
     ) throws -> DrawingSave {
+        if context.hasChanges { try context.save() }
         let writer = ModelContext(context.container)
         writer.autosaveEnabled = false
         let records = try DayEntry.records(on: date, in: writer)

@@ -46,10 +46,10 @@ import Testing
     entry.body = "pending"
     let lines = erase ? [] : [fixture.line, fixture.line]
     #expect(throws: CocoaError.self) {
-      try slot.save(paths: lines, photo: slot.photo, in: store) { context in
+      try slot.save(paths: lines, photo: slot.photo, in: store, commit: { context in
         #expect(context === main)
         throw CocoaError(.fileWriteOutOfSpace)
-      }
+      })
     }
     let original = try #require(try DayEntry.records(on: fixture.day, in: ModelContext(store)).first)
     #expect(original.body.isEmpty)
@@ -77,5 +77,22 @@ import Testing
     #expect(saved.body == "pending")
     #expect(saved.drawingData == slot.data)
     #expect(try DoodlePhoto.resolve(#require(saved.drawingData), in: reader) != nil)
+  }
+
+  @Test func aTrialTracePreservesThePendingNoteAndExistingPhoto() throws {
+    let first = try fixture.first(store)
+    let main = store.mainContext
+    let entry = try #require(try DayEntry.records(on: fixture.day, in: main).first)
+    entry.body = "pending"
+    let target = try #require(TrialTraceTarget(scene: UUID(), date: fixture.day, year: fixture.day.year, entry: entry))
+    let slot = DayEntry.DrawingSlot(date: fixture.day, entry: entry, index: target.index)
+    let data = try JSONEncoder().encode([fixture.line])
+    _ = try target.save(data, slot: slot, current: target, in: main)
+    #expect(!main.hasChanges)
+    try main.save()
+    let saved = try #require(try DayEntry.records(on: fixture.day, in: ModelContext(store)).first)
+    #expect(saved.body == "pending")
+    let original = try #require(first.data)
+    #expect(saved.doodles.map(\.drawingData) == [original, data])
   }
 }

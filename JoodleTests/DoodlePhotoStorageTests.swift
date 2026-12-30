@@ -66,7 +66,8 @@ import Testing
     let slot = try first(store)
     let jpeg = try DoodlePhotoJPEG(square: square(32))
     #expect(throws: CocoaError.self) {
-      try slot.save(paths: [line], photo: kept, newImage: jpeg, in: store) { _ in throw CocoaError(.fileWriteUnknown) }
+      try slot.save(paths: [line], photo: kept, newImage: jpeg, in: store,
+                    commit: { _ in throw CocoaError(.fileWriteUnknown) })
     }
     #expect(try DayEntry.records(on: day, in: ModelContext(store)).first?.drawingData == slot.data)
     #expect(try photos(store).map(\.photoID) == [slot.photo?.photoID.uuidString])
@@ -228,6 +229,8 @@ import Testing
     let slot = try first(store)
     let context = ModelContext(store)
     let data = try JSONEncoder().encode([line])
+    let existing = try #require(try DayEntry.records(on: day, in: context).first)
+    existing.body = "pending"
     #expect(throws: CocoaError.self) {
       try OnboardingViewModel.persistDrawing(data, context: context, date: day, premium: true,
         limit: 7, revisit: true) { _ in throw CocoaError(.fileWriteUnknown) }
@@ -235,6 +238,10 @@ import Testing
     #expect(try photos(store).count == 1)
     #expect(try DayEntry.records(on: day, in: ModelContext(store)).first?.drawingData == slot.data)
     _ = try OnboardingViewModel.persistDrawing(data, context: context, date: day, premium: true, limit: 7, revisit: true)
+    try context.save()
+    let saved = try #require(try DayEntry.records(on: day, in: ModelContext(store)).first)
+    #expect(saved.body == "pending")
+    #expect(saved.drawingData == data)
     #expect(try photos(store).isEmpty)
     #expect(try DayEntry.records(on: day, in: ModelContext(store)).first?.drawingData == data)
   }
@@ -268,9 +275,12 @@ import Testing
     let store = try store()
     let writer = ModelContext(store)
     let id = UUID()
-    let link: [String: Any] = ["photoID": id.uuidString, "role": role, "version": 2,
-                               "new": ["nested": [1, 2, 3]]]
-    let data = try JSONSerialization.data(withJSONObject: [["points": [[1, 2]], "photo": link]])
+    let link: [String: Any] = ["photoID": id.uuidString, "role": role, "version": role == "kept" ? 2 : 1,
+                                "zoom": 1, "dx": 0, "dy": 1, "radians": 0, "ink": "white",
+                                "new": ["nested": [1, 2, 3]]]
+    let encoded = try JSONSerialization.data(withJSONObject: [["points": [[1, 2]], "photo": link]])
+    let json = String(decoding: encoded, as: UTF8.self)
+    let data = Data(json.replacingOccurrences(of: #""photo""#, with: #""\u0070hoto""#).utf8)
     let entry = DayEntry(body: "", calendarDate: day, drawingData: data)
     writer.insert(entry)
     writer.insert(DoodlePhoto(photoID: id, imageData: Data([2]), createdAt: .now, role: role))
@@ -289,11 +299,48 @@ import Testing
   }
 
   @Test func anUnrelatedDrawingDoesNotNeedDecodingWhenCheckingTheLastLink() throws {
-    let id = Data(kept.photoID.uuidString.utf8)
-    #expect(try DoodlePhoto.Reference.read(Data([0]), searchingFor: id) == nil)
+    let ids: Set<UUID> = [kept.photoID, UUID()]
+    #expect(try DoodlePhoto.Reference.read(Data([0]), searchingFor: ids) == nil)
+    let other = Data(#"{"photoID":"\#(UUID().uuidString)"}"#.utf8)
+    #expect(try DoodlePhoto.Reference.read(other, searchingFor: ids) == nil)
+    let nested = #"[{"more":{"photoID":"\#(UUID().uuidString)"},"photo":{"photoID":"\#(kept.photoID)"}}]"#
+    #expect(try DoodlePhoto.Reference.read(Data(nested.utf8), searchingFor: ids)?.photoID == kept.photoID)
     var stroke = line
     stroke.photo = kept
     let bytes = try JSONEncoder().encode([stroke])
-    #expect(try DoodlePhoto.Reference.read(bytes, searchingFor: id)?.photoID == kept.photoID)
+    #expect(try DoodlePhoto.Reference.read(bytes, searchingFor: ids)?.photoID == kept.photoID)
+  }
+
+  @Test func aConflictingEditStillCarriesTheUnrecognizedLink() throws {
+    let store = try store()
+    var stroke = line
+    stroke.photo = kept
+    stroke.photo?.version = 2
+    let data = try JSONEncoder().encode([stroke])
+    let writer = ModelContext(store)
+    let entry = DayEntry(body: "", calendarDate: day, drawingData: data)
+    writer.insert(entry)
+    try writer.save()
+    let slot = Slot(date: day, entry: entry, index: 0)
+    entry.drawingData = try JSONEncoder().encode([line])
+    try writer.save()
+    #expect(throws: Slot.PhotoError.staleDrawing) { try slot.save(nil, in: writer) }
+    let saved = try #require(try slot.save(paths: [line, line], photo: nil, in: store))
+    let paths = try JSONDecoder().decode([PathData].self, from: #require(saved.data))
+    #expect(paths.first?.photo == stroke.photo)
+    #expect(try DayEntry.records(on: day, in: ModelContext(store)).count == 2)
+  }
+
+  @Test func aLowercasePhotoIDStillProtectsTheSharedPhoto() throws {
+    let store = try store()
+    let slot = try first(store)
+    let id = try #require(slot.photo?.photoID.uuidString)
+    let original = String(decoding: try #require(slot.data), as: UTF8.self)
+    let bytes = Data(original.replacingOccurrences(of: id, with: id.lowercased()).utf8)
+    let context = ModelContext(store)
+    context.insert(DayEntry(body: "", calendarDate: "2026-12-25", drawingData: bytes))
+    try context.save()
+    _ = try slot.save(paths: [], photo: nil, in: store)
+    #expect(try DoodlePhoto.resolve(bytes, in: ModelContext(store)) != nil)
   }
 }

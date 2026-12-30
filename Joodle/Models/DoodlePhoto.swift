@@ -34,9 +34,17 @@ final class DoodlePhoto {
     let photoID: UUID
     let role: String?
 
-    static func read(_ data: Data, searchingFor id: Data? = nil) throws -> Reference? {
+    static func read(_ data: Data, searchingFor ids: Set<UUID> = []) throws -> Reference? {
       struct Stroke: Decodable { let photo: Reference? }
-      if let id, data.range(of: id) == nil { return nil }
+      if !ids.isEmpty, data.range(of: Data(#"\u"#.utf8)) == nil {
+        let key = Data(#""photoID""#.utf8)
+        guard let field = data.range(of: key) else { return nil }
+        // A UUID can be upper or lower case. Only exclude a definite mismatch.
+        let tail = data[field.upperBound...]
+        let parts = tail.split(separator: 0x22, maxSplits: 2, omittingEmptySubsequences: false)
+        if parts.count == 3, let id = UUID(uuidString: String(decoding: parts[1], as: UTF8.self)),
+           !ids.contains(id), tail.range(of: key) == nil { return nil }
+      }
       return try JSONDecoder().decode([Stroke].self, from: data).first?.photo
     }
   }

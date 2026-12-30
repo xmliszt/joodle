@@ -609,12 +609,12 @@ extension DayEntry {
         guard data == nil, records.count <= 1,
               records.first.map(matches) ?? (entryID == nil && index == 0) else { return nil }
       }
+      let replacement = try bytes.map(preservingUnknownPhoto)
       let target: DayEntry
       let savedIndex: Int
       if let current = records.first(where: matches) {
         target = current
         savedIndex = index
-        let replacement = try bytes.map(preservingUnknownPhoto)
         if let replacement {
           current.updateDoodle(at: index, drawingData: replacement, thumbnail20: nil, thumbnail200: nil)
         } else {
@@ -623,9 +623,9 @@ extension DayEntry {
         }
         if let data { try DoodlePhoto.deleteUnlinked([data], keeping: replacement, in: context) }
       } else {
-        guard photo == nil else { throw PhotoError.staleDrawing }
-        guard let bytes else { return nil }
-        target = DayEntry(body: "", calendarDate: date, drawingData: bytes)
+        guard photo == nil, bytes != nil || !hasPhotoReference else { throw PhotoError.staleDrawing }
+        guard let replacement else { return nil }
+        target = DayEntry(body: "", calendarDate: date, drawingData: replacement)
         context.insert(target)
         savedIndex = 0
       }
