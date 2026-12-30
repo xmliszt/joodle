@@ -20,7 +20,8 @@ import os
 /// Helper class for updating widget data from the main app
 ///
 /// This class is responsible for syncing data between the main app and the widget.
-/// It stores simplified entry data and each day's mood in shared UserDefaults and triggers targeted widget reloads.
+/// It stores simplified entry data and each day's mood in shared UserDefaults, the drawings and the pictures with
+/// photos as files, and triggers targeted widget reloads.
 ///
 /// Usage: Call `updateWidgetData(in:)` whenever entries or moods change in the main app.
 /// Use `scheduleWidgetDataUpdate(in:)` for debounced updates during rapid edits (e.g., drawing strokes).
@@ -28,27 +29,30 @@ import os
 class WidgetHelper {
   static let shared = WidgetHelper()
 
-  private let appGroupIdentifier = "group.dev.liyuxuan.joodle"
+  private static let appGroupIdentifier = "group.dev.liyuxuan.joodle"
   private static let entriesKey = "widgetEntries"
   private let subscriptionKey = "widgetSubscriptionStatus"
   private let themeColorKey = "widgetThemeColor"
   private let startOfWeekKey = "widgetStartOfWeek"
   private let appLanguageKey = "widgetAppLanguage"
 
-  /// If `true`, the store may have changed since the widget data was written.
+  /// If `true`, the widget data may be older than the journal.
   @MainActor private var isWidgetDataOutdated = false
 
-  private let writeQueue = DispatchQueue(label: "dev.liyuxuan.joodle.widget-entries", qos: .utility)
-  /// Counts the updates, so a running one knows when a newer one waits.
+  private let writeQueue = DispatchQueue(label: "dev.liyuxuan.joodle.widget-data", qos: .utility)
+  /// Counts the updates, so a running one knows when to stop for a newer one.
   private let latestUpdate = OSAllocatedUnfairLock(initialState: 0)
 
+  /// How many pictures an update draws before it writes a new note or doodle. An edit needs one or two.
+  static let picturesBeforeDrawings = 12
+
   /// Where the widgets read their data.
-  struct Store {
+  struct Storage {
     let defaults: UserDefaults
     let group: URL
   }
 
-  private let store: @Sendable () -> Store?
+  private let storage: @Sendable () -> Storage?
 
   struct EntrySnapshot: Encodable, Sendable {
     let dateString: String
@@ -143,30 +147,29 @@ class WidgetHelper {
   /// Cancelled and replaced on every new call so only the last update fires.
   private var debounceTask: Task<Void, Never>?
 
-  init(store: @escaping @Sendable () -> Store? = WidgetHelper.sharedStore) {
-    self.store = store
+  init(storage: @escaping @Sendable () -> Storage? = WidgetHelper.sharedStorage) {
+    self.storage = storage
   }
 
-  @Sendable private static func sharedStore() -> Store? {
-    let id = "group.dev.liyuxuan.joodle"
-    guard let defaults = UserDefaults(suiteName: id),
-      let group = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: id)
+  @Sendable private static func sharedStorage() -> Storage? {
+    guard let defaults = UserDefaults(suiteName: appGroupIdentifier),
+      let group = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupIdentifier)
     else { return nil }
-    return Store(defaults: defaults, group: group)
+    return Storage(defaults: defaults, group: group)
   }
 
   // MARK: - Targeted Reload Helpers
 
   /// Reload only the specified widget kinds via `WidgetCenter.reloadTimelines(ofKind:)`.
   /// This conserves iOS refresh budget by skipping widgets whose data hasn't changed.
-  @MainActor func reloadWidgets(ofKinds kinds: [String]) {
+  func reloadWidgets(ofKinds kinds: [String]) {
     for kind in kinds {
       WidgetCenter.shared.reloadTimelines(ofKind: kind)
     }
   }
 
   /// Convenience: reload all widgets.
-  @MainActor func reloadAllWidgets() {
+  func reloadAllWidgets() {
     reloadWidgets(ofKinds: Self.allWidgetKinds)
   }
 
@@ -176,7 +179,7 @@ class WidgetHelper {
   /// - Parameter reload: When `true` (default), immediately reloads all widget timelines.
   ///   Pass `false` when batching multiple data writes before a single manual reload.
   @MainActor func updateSubscriptionStatus(reload: Bool = true) {
-    guard let sharedDefaults = UserDefaults(suiteName: appGroupIdentifier) else {
+    guard let sharedDefaults = UserDefaults(suiteName: Self.appGroupIdentifier) else {
       print("Failed to access shared UserDefaults for widget subscription")
       return
     }
@@ -237,7 +240,7 @@ class WidgetHelper {
   /// - Parameter reload: When `true` (default), immediately reloads all widget timelines.
   ///   Pass `false` when batching multiple data writes before a single manual reload.
   @MainActor func updateThemeColor(reload: Bool = true) {
-    guard let sharedDefaults = UserDefaults(suiteName: appGroupIdentifier) else {
+    guard let sharedDefaults = UserDefaults(suiteName: Self.appGroupIdentifier) else {
       print("Failed to access shared UserDefaults for widget theme color")
       return
     }
@@ -270,7 +273,7 @@ class WidgetHelper {
   /// - Parameter reload: When `true` (default), reloads only the week and month widgets.
   ///   Pass `false` when batching multiple data writes before a single manual reload.
   @MainActor func updateStartOfWeek(reload: Bool = true) {
-    guard let sharedDefaults = UserDefaults(suiteName: appGroupIdentifier) else {
+    guard let sharedDefaults = UserDefaults(suiteName: Self.appGroupIdentifier) else {
       print("Failed to access shared UserDefaults for widget start of week")
       return
     }
@@ -291,7 +294,7 @@ class WidgetHelper {
   /// - Parameter reload: When `true` (default), immediately reloads all widget timelines.
   ///   Pass `false` when batching multiple data writes before a single manual reload.
   @MainActor func updateAppLanguage(reload: Bool = true) {
-    guard let sharedDefaults = UserDefaults(suiteName: appGroupIdentifier) else {
+    guard let sharedDefaults = UserDefaults(suiteName: Self.appGroupIdentifier) else {
       print("Failed to access shared UserDefaults for widget app language")
       return
     }
@@ -321,43 +324,45 @@ class WidgetHelper {
         try modelContext.save()
       } catch {
         NSLog("Widget update could not save the latest changes: %@", error.localizedDescription)
+        isWidgetDataOutdated = true
       }
     }
 
     let update = latestUpdate.withLock { $0 += 1; return $0 }
-    writeQueue.async { [store, latestUpdate, container = modelContext.container] in
-      guard let store = store() else { return }
-      Self.writeWidgetData(from: container, to: store, reload: reload) { latestUpdate.withLock { $0 } == update }
+    writeQueue.async { [self, container = modelContext.container] in
+      guard let storage = storage() else { return }
+      writeWidgetData(from: container, to: storage, reload: reload) { latestUpdate.withLock { $0 } == update }
     }
     if UIApplication.shared.applicationState == .background {
-      // Ask iOS to suspend the app only after the update.
-      ProcessInfo.processInfo.performExpiringActivity(withReason: "Widgets") { [writeQueue] expired in
-        if !expired { writeQueue.sync {} }
+      // Ask iOS to suspend the app only after the update. When the time is up, the rest of the pictures waits.
+      ProcessInfo.processInfo.performExpiringActivity(withReason: "Widgets") { [self] expired in
+        if expired {
+          latestUpdate.withLock { $0 += 1 }
+          Task { @MainActor in markWidgetDataOutdated() }
+        } else {
+          writeQueue.sync {}
+        }
       }
     }
   }
 
-  private static func writeWidgetData(
-    from container: ModelContainer, to store: Store, reload: Reload, isLatest: () -> Bool
+  private func writeWidgetData(
+    from container: ModelContainer, to storage: Storage, reload: Reload, isLatest: () -> Bool
   ) {
-    func reloadWidgets() {
-      for kind in allWidgetKinds {
-        WidgetCenter.shared.reloadTimelines(ofKind: kind)
-      }
-    }
-
     do {
-      let journal = try autoreleasepool { try readJournal(in: container) }
-      let pictures = WidgetPictureWriter(container: container, directory: WidgetPicture.directory(in: store.group))
-      let changed = saveWidgetData(
-        entries: journal.entries, moodsByDate: journal.moodsByDate, to: store.defaults,
-        drawingsIn: store.group.appendingPathComponent("drawings", isDirectory: true), pictures: pictures)
-      if reload == .always || changed { reloadWidgets() }
+      let journal = try autoreleasepool { try Self.readJournal(in: container) }
+      let pictures = try WidgetPictureWriter(
+        container: container, directory: WidgetPicture.directory(in: storage.group))
+      let changed = Self.saveWidgetData(
+        entries: journal.entries, moodsByDate: journal.moodsByDate, to: storage.defaults,
+        drawingsIn: storage.group.appendingPathComponent("drawings", isDirectory: true), pictures: pictures)
+      if reload == .always || changed { reloadAllWidgets() }
       // Many pictures are missing after a restore. A newer update must not wait for them.
       let rest = pictures.write(journal.entries, today: CalendarDate.today().dateString, while: isLatest)
-      if rest?.changed == true { reloadWidgets() }
+      if rest.changed { reloadAllWidgets() }
     } catch {
       NSLog("Failed to read the journal for the widgets: %@", error.localizedDescription)
+      Task { @MainActor in markWidgetDataOutdated() }
     }
   }
 
@@ -373,8 +378,8 @@ class WidgetHelper {
   }
 
   /// Save what the widgets show. The moods are saved even when a drawing file
-  /// cannot be written. New pictures come before the drawings that need them, and
-  /// old ones go last, so a widget that loads in between finds the picture of its drawing.
+  /// cannot be written. The new pictures of the latest days come before the drawings,
+  /// and old ones go last, so a widget that loads in between finds the picture of its drawing.
   /// - Returns: Whether anything the widgets show changed.
   static func saveWidgetData(
     entries: [EntrySnapshot], moodsByDate: [String: Mood], to defaults: UserDefaults, drawingsIn directory: URL,
@@ -386,14 +391,14 @@ class WidgetHelper {
       let encoder = JSONEncoder()
       encoder.outputFormatting = .sortedKeys
       let data = try encoder.encode(entries.sorted { $0.dateString < $1.dateString })
-      let written = pictures.write(entries, today: today, limit: 12)
-      if written?.changed == true { changed = true }
+      let written = pictures.write(entries, today: today, limit: picturesBeforeDrawings)
+      if written.changed { changed = true }
       if try syncDrawingFiles(entries, in: directory) { changed = true }
       if defaults.data(forKey: entriesKey) != data {
         defaults.set(data, forKey: entriesKey)
         changed = true
       }
-      if let written, try pictures.removeAll(except: written.names) { changed = true }
+      if try pictures.removeAll(except: written.names) { changed = true }
     } catch {
       NSLog("Widget entry refresh failed: %@", error.localizedDescription)
     }
@@ -410,7 +415,7 @@ class WidgetHelper {
   /// only if it changed.
   @MainActor func updateOutdatedWidgetData(in container: ModelContainer) {
     guard isWidgetDataOutdated else { return }
-    updateWidgetData(in: ModelContext(container), reload: .ifChanged)
+    updateWidgetData(in: container.mainContext, reload: .ifChanged)
   }
 
   // MARK: - Debounced Widget Update

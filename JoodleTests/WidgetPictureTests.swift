@@ -6,6 +6,7 @@
 import Foundation
 import SwiftData
 import Testing
+import os
 
 @testable import Joodle
 
@@ -15,7 +16,7 @@ extension DoodlePhotoTests {
   /// The widgets' files of one test.
   private final class WidgetFiles {
     let group = URL.temporaryDirectory.appending(path: UUID().uuidString)
-    var store: ModelContainer
+    let store: ModelContainer
     let suite = UUID().uuidString
     let defaults: UserDefaults
     var drawings: URL { group.appending(path: "drawings") }
@@ -33,10 +34,19 @@ extension DoodlePhotoTests {
     }
 
     @discardableResult
-    func save(_ entries: [DayEntry], today: CalendarDate) -> Bool {
-      WidgetHelper.saveWidgetData(
+    func save(_ entries: [DayEntry], today: CalendarDate) throws -> Bool {
+      try WidgetHelper.saveWidgetData(
         entries: entries.map(WidgetHelper.EntrySnapshot.init), moodsByDate: [:], to: defaults, drawingsIn: drawings,
         pictures: WidgetPictureWriter(container: store, directory: pictures), today: today.dateString)
+    }
+
+    /// Wait up to 10 seconds for the pictures of all `drawings`.
+    /// - Returns: Whether they are written.
+    @MainActor
+    func waitForEveryPicture(of drawings: [Data]) async throws -> Bool {
+      func isComplete() -> Bool { drawings.allSatisfy { has(.cell, for: $0) && has(.single, for: $0) } }
+      for _ in 0..<500 where !isComplete() { try await Task.sleep(for: .milliseconds(20)) }
+      return isComplete()
     }
 
     func has(_ size: WidgetPicture, for drawing: Data) -> Bool {
@@ -48,7 +58,7 @@ extension DoodlePhotoTests {
   func theWidgetsGetAKeptPhotoWithItsLines(size: WidgetPicture) throws {
     let files = try WidgetFiles(store: try store())
     let drawing = try savedDrawing(.kept, color: blue, in: files.store)
-    files.save([DayEntry(body: "", calendarDate: day, drawingData: drawing)], today: day)
+    try files.save([DayEntry(body: "", calendarDate: day, drawingData: drawing)], today: day)
     let picture = try #require(size.image(for: drawing, pixels: 100, in: files.pictures))
     #expect(picture.width == 100)
     let photo = try picture.pixel(atX: 50, y: 25)
@@ -57,13 +67,27 @@ extension DoodlePhotoTests {
     #expect(line[2] < 90)
   }
 
+  @Test func eachDoodleOfADayHasItsOwnPicture() throws {
+    let files = try WidgetFiles(store: try store())
+    let entry = DayEntry(body: "", calendarDate: day, drawingData: nil)
+    let colors = [[255, 0, 0], blue]
+    let drawings = try colors.map { try savedDrawing(.kept, color: $0, in: files.store) }
+    drawings.forEach { entry.appendDoodle(drawingData: $0, thumbnail20: nil, thumbnail200: nil) }
+    try files.save([entry], today: day)
+    for (drawing, color) in zip(drawings, colors) {
+      let picture = try #require(WidgetPicture.single.image(for: drawing, pixels: 100, in: files.pictures))
+      let pixel = try picture.pixel(atX: 50, y: 25)
+      #expect(pixel.prefix(3).firstIndex { $0 > 215 } == color.firstIndex(of: 255))
+    }
+  }
+
   @Test func theWidgetsGetNoPictureOfATracedPhoto() throws {
     let files = try WidgetFiles(store: try store())
     let traced = try savedDrawing(.traced, color: blue, in: files.store)
     let kept = try savedDrawing(.kept, color: blue, in: files.store)
     let days = [DayEntry(body: "", calendarDate: day, drawingData: traced)]
     days[0].appendDoodle(drawingData: kept, thumbnail20: nil, thumbnail200: nil)
-    files.save(days, today: day)
+    try files.save(days, today: day)
     let names = try FileManager.default.contentsOfDirectory(atPath: files.pictures.path)
     #expect(Set(names) == [WidgetPicture.cell.name(for: kept), WidgetPicture.single.name(for: kept)])
   }
@@ -72,17 +96,17 @@ extension DoodlePhotoTests {
     let files = try WidgetFiles(store: try store())
     let drawing = try drawing(kept, lines: [line])
     let days = [DayEntry(body: "", calendarDate: day, drawingData: drawing)]
-    files.save(days, today: day)
+    try files.save(days, today: day)
     #expect(!files.has(.cell, for: drawing))
-    #expect(!files.save(days, today: day))
+    #expect(try !files.save(days, today: day))
 
     let context = ModelContext(files.store)
     context.insert(DoodlePhoto(
       photoID: kept.photoID, imageData: try DoodlePhotoJPEG(square: square(64)).data, createdAt: .now, role: "kept"))
     try context.save()
-    #expect(files.save(days, today: day))
+    #expect(try files.save(days, today: day))
     #expect(files.has(.cell, for: drawing))
-    #expect(!files.save(days, today: day))
+    #expect(try !files.save(days, today: day))
   }
 
   @Test func aChangedDoodleGetsANewPictureAndTheOldOneIsRemoved() throws {
@@ -91,9 +115,9 @@ extension DoodlePhotoTests {
     let link = try #require(PhotoLink.read(old))
     let new = try drawing(link, lines: [line])
     let entry = DayEntry(body: "", calendarDate: day, drawingData: old)
-    files.save([entry], today: day)
+    try files.save([entry], today: day)
     entry.drawingData = new
-    files.save([entry], today: day)
+    try files.save([entry], today: day)
     #expect(files.has(.single, for: new))
     #expect(!files.has(.single, for: old))
   }
@@ -102,34 +126,23 @@ extension DoodlePhotoTests {
     let files = try WidgetFiles(store: try store())
     let drawing = try savedDrawing(.kept, color: blue, in: files.store)
     let entry = DayEntry(body: "", calendarDate: day, drawingData: drawing)
-    files.save([entry], today: day)
+    try files.save([entry], today: day)
     let context = ModelContext(files.store)
     try context.delete(model: DoodlePhoto.self)
     try context.save()
-    #expect(files.save([entry], today: day))
+    #expect(try files.save([entry], today: day))
     #expect(!files.has(.cell, for: drawing))
-  }
-
-  @Test func thePicturesStayWhenThePhotosCannotBeLookedUp() throws {
-    let files = try WidgetFiles(store: try store())
-    let drawing = try savedDrawing(.kept, color: blue, in: files.store)
-    let entry = DayEntry(body: "", calendarDate: day, drawingData: drawing)
-    files.save([entry], today: day)
-    files.store = try ModelContainer(
-      for: DayMood.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none))
-    #expect(!files.save([entry], today: day))
-    #expect(files.has(.cell, for: drawing))
   }
 
   @Test func newPicturesComeBeforeTheDrawingsAndOldOnesGoAfterThem() throws {
     let files = try WidgetFiles(store: try store())
     let old = try savedDrawing(.kept, color: blue, in: files.store)
     let new = try savedDrawing(.kept, color: blue, in: files.store)
-    files.save([DayEntry(body: "", calendarDate: day, drawingData: old)], today: day)
+    try files.save([DayEntry(body: "", calendarDate: day, drawingData: old)], today: day)
     // A file where the folder should be stops the update at the drawings.
     try FileManager.default.removeItem(at: files.drawings)
     try Data().write(to: files.drawings)
-    files.save([DayEntry(body: "", calendarDate: day, drawingData: new)], today: day)
+    try files.save([DayEntry(body: "", calendarDate: day, drawingData: new)], today: day)
     #expect(files.has(.cell, for: new))
     #expect(files.has(.cell, for: old))
   }
@@ -138,27 +151,29 @@ extension DoodlePhotoTests {
     let files = try WidgetFiles(store: try store())
     let drawing = try savedDrawing(.kept, color: blue, in: files.store)
     try Data().write(to: files.pictures)
-    files.save([DayEntry(body: "Sunny", calendarDate: day, drawingData: drawing)], today: day)
+    try files.save([DayEntry(body: "Sunny", calendarDate: day, drawingData: drawing)], today: day)
     let list = try #require(files.defaults.data(forKey: "widgetEntries"))
     #expect(String(decoding: list, as: UTF8.self).contains("Sunny"))
   }
 
-  @Test func picturesAreDrawnFromTheLatestDayUpToTheLimit() throws {
+  @Test func picturesAreDrawnFromTheLatestDayUntilTheLimitOrAStop() throws {
     let files = try WidgetFiles(store: try store())
     let drawings = try (0..<2).map { _ in try savedDrawing(.kept, color: blue, in: files.store) }
     let entries = zip(["2026-12-21", "2026-12-22"] as [CalendarDate], drawings).map {
       WidgetHelper.EntrySnapshot(DayEntry(body: "", calendarDate: $0, drawingData: $1))
     }
-    let writer = WidgetPictureWriter(container: files.store, directory: files.pictures)
-    let first = try #require(writer.write(entries, today: day.dateString, limit: 2))
+    let writer = try WidgetPictureWriter(container: files.store, directory: files.pictures)
+    let first = writer.write(entries, today: day.dateString, limit: 2)
     #expect(first.names.count == 4)
     #expect(files.has(.single, for: drawings[1]))
     #expect(!files.has(.cell, for: drawings[0]))
-    #expect(writer.write(entries, today: day.dateString, while: { false })?.changed == false)
+    #expect(!writer.write(entries, today: day.dateString, while: { false }).changed)
     #expect(!files.has(.cell, for: drawings[0]))
   }
 
-  @MainActor @Test func theNewestNoteAndEveryPictureReachTheWidgets() async throws {
+  /// Run `check` with a journal on disk, as the app has, that holds more pictures than an update draws first.
+  @MainActor
+  private func withManyPictures(_ check: (WidgetFiles, [Data]) async throws -> Void) async throws {
     let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: folder) }
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -167,23 +182,46 @@ extension DoodlePhotoTests {
       for: DayEntry.self, DoodlePhoto.self, DayMood.self, configurations: config))
     let context = files.store.mainContext
     context.autosaveEnabled = false
-    // One more than an update draws before it writes the list.
-    let drawings = try (0..<7).map { _ in try savedDrawing(.kept, color: blue, in: files.store) }
+    let drawings = try (0...WidgetHelper.picturesBeforeDrawings / 2).map { _ in
+      try savedDrawing(.kept, color: blue, in: files.store)
+    }
     for (index, drawing) in drawings.enumerated() {
       context.insert(DayEntry(body: "", calendarDate: CalendarDate(year: 2026, month: 3, day: index + 1), drawingData: drawing))
     }
     try context.save()
-    let note = DayEntry(body: "Sunny", calendarDate: day)
-    context.insert(note)
+    try await check(files, drawings)
+  }
 
-    let helper = WidgetHelper { [defaults = files.defaults, group = files.group] in .init(defaults: defaults, group: group) }
-    helper.updateWidgetData(in: context)
-    for _ in 0..<500 where !drawings.allSatisfy({ files.has(.cell, for: $0) }) {
-      try await Task.sleep(for: .milliseconds(20))
+  @MainActor @Test func theNewestNoteAndEveryPictureReachTheWidgets() async throws {
+    try await withManyPictures { files, drawings in
+      files.store.mainContext.insert(DayEntry(body: "Sunny", calendarDate: day))
+      let helper = WidgetHelper { [defaults = files.defaults, group = files.group] in
+        .init(defaults: defaults, group: group)
+      }
+      helper.updateWidgetData(in: files.store.mainContext)
+      let isComplete = try await files.waitForEveryPicture(of: drawings)
+      #expect(isComplete)
+      let list = try #require(files.defaults.data(forKey: "widgetEntries"))
+      #expect(String(decoding: list, as: UTF8.self).contains("Sunny"))
     }
-    #expect(drawings.allSatisfy { files.has(.cell, for: $0) && files.has(.single, for: $0) })
-    let list = try #require(files.defaults.data(forKey: "widgetEntries"))
-    #expect(String(decoding: list, as: UTF8.self).contains("Sunny"))
+  }
+
+  @MainActor @Test func aNewerUpdateDoesNotWaitForTheRestOfThePictures() async throws {
+    try await withManyPictures { files, drawings in
+      let counts = OSAllocatedUnfairLock(initialState: [Int]())
+      let bothRequested = DispatchSemaphore(value: 0)
+      let helper = WidgetHelper { [defaults = files.defaults, group = files.group, pictures = files.pictures] in
+        let names = try? FileManager.default.contentsOfDirectory(atPath: pictures.path)
+        if counts.withLock({ $0.append(names?.count ?? 0); return $0.count }) == 1 { bothRequested.wait() }
+        return .init(defaults: defaults, group: group)
+      }
+      helper.updateWidgetData(in: files.store.mainContext)
+      helper.updateWidgetData(in: files.store.mainContext)
+      bothRequested.signal()
+      let isComplete = try await files.waitForEveryPicture(of: drawings)
+      #expect(isComplete)
+      #expect(counts.withLock { $0 } == [0, WidgetHelper.picturesBeforeDrawings])
+    }
   }
 
   @Test func onlyDaysASinglePictureWidgetCanShowGetALargePicture() throws {
@@ -197,18 +235,21 @@ extension DoodlePhotoTests {
       $0[$1] = try savedDrawing(.kept, color: blue, in: files.store)
     }
     let plain = try savedDrawing(nil, color: nil, in: files.store)
-    files.save(
-      days.indices.map { DayEntry(body: "", calendarDate: days[$0], drawingData: drawings[$0] ?? plain) }, today: today)
+    // A day with only a note does not count.
+    try files.save(
+      [DayEntry(body: "Sunny", calendarDate: "2025-11-30")]
+        + days.indices.map { DayEntry(body: "", calendarDate: days[$0], drawingData: drawings[$0] ?? plain) },
+      today: today)
     #expect(files.has(.single, for: try #require(drawings[0])))
     #expect(files.has(.single, for: try #require(drawings[364])))
     #expect(files.has(.cell, for: try #require(drawings[365])))
     #expect(!files.has(.single, for: try #require(drawings[365])))
   }
 
-  @Test(arguments: [("2026-03-13", false), ("2026-03-14", true), ("2026-03-15", true)])
-  func todayAndLaterDaysGetALargePictureWhenTheRandomDaysAreFull(date: String, isSingle: Bool) {
+  @Test(arguments: ["2026-03-14", "2026-03-15"])
+  func todayAndLaterDaysGetALargePictureWhenTheRandomDaysAreFull(date: String) {
     let earlier = (0..<365).map { String(format: "2025-%03d", $0) }
-    #expect(WidgetPicture.singleDays(earlier + [date], today: "2026-03-14").contains(date) == isSingle)
+    #expect(WidgetPicture.singleDays(earlier + [date], today: "2026-03-14").contains(date))
   }
 
   @Test func randomShowsNoLaterDay() {

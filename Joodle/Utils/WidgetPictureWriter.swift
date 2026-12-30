@@ -7,6 +7,15 @@ import UniformTypeIdentifiers
 struct WidgetPictureWriter {
   let container: ModelContainer
   let directory: URL
+  private let photoIDs: Set<String>
+
+  init(container: ModelContainer, directory: URL) throws {
+    self.container = container
+    self.directory = directory
+    var descriptor = FetchDescriptor<DoodlePhoto>()
+    descriptor.propertiesToFetch = [\.photoID]
+    photoIDs = Set(try ModelContext(container).fetch(descriptor).compactMap(\.photoID))
+  }
 
   struct Result {
     /// The pictures of the current doodles, also those still to be written.
@@ -18,27 +27,24 @@ struct WidgetPictureWriter {
   /// - Parameters:
   ///   - limit: How many pictures to draw at most.
   ///   - canContinue: Asked before each picture.
-  /// - Returns: `nil` when the photos cannot be looked up.
   func write(
     _ entries: [WidgetHelper.EntrySnapshot], today: String, limit: Int = .max, while canContinue: () -> Bool = { true }
-  ) -> Result? {
+  ) -> Result {
     var result = Result()
-    let context = ModelContext(container)
-    guard let photos = try? photoIDs(in: context) else { return nil }
 
     try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     let singles = WidgetPicture.singleDays(entries.filter(\.hasDrawing).map(\.dateString), today: today)
     var drawn = 0
     for entry in entries.sorted(by: { $0.dateString > $1.dateString }) {
       for drawing in entry.drawings {
-        guard let picture = PhotoDrawing(drawing), photos.contains(picture.photoID.uuidString) else { continue }
+        guard let picture = PhotoDrawing(drawing), photoIDs.contains(picture.photoID.uuidString) else { continue }
         for size in WidgetPicture.allCases where size == .cell || singles.contains(entry.dateString) {
           let name = size.name(for: drawing)
           let file = directory.appending(path: name)
           result.names.insert(name)
           if drawn < limit, !FileManager.default.fileExists(atPath: file.path), canContinue() {
             drawn += 1
-            if autoreleasepool(invoking: { write(picture, pixels: size.rawValue, to: file, in: context) }) {
+            if autoreleasepool(invoking: { write(picture, pixels: size.rawValue, to: file) }) {
               result.changed = true
             }
           }
@@ -58,14 +64,9 @@ struct WidgetPictureWriter {
     return !obsolete.isEmpty
   }
 
-  private func photoIDs(in context: ModelContext) throws -> Set<String> {
-    let kept = PhotoLink.Role.kept.rawValue
-    var descriptor = FetchDescriptor<DoodlePhoto>(predicate: #Predicate { $0.role == kept })
-    descriptor.propertiesToFetch = [\.photoID]
-    return Set(try context.fetch(descriptor).compactMap(\.photoID))
-  }
-
-  private func write(_ picture: PhotoDrawing, pixels: Int, to file: URL, in context: ModelContext) -> Bool {
+  private func write(_ picture: PhotoDrawing, pixels: Int, to file: URL) -> Bool {
+    // A context keeps every photo it has read in memory.
+    let context = ModelContext(container)
     let bytes = NSMutableData()
     guard let photo = try? DoodlePhoto.resolve(picture.drawing, in: context),
           let image = picture.render(jpeg: photo.imageData, pixels: pixels, cornerRadius: 0),

@@ -170,7 +170,7 @@ struct RandomJoodleProvider: TimelineProvider {
     let todayComponents = calendar.dateComponents([.year, .month, .day], from: today)
     let todayString = String(format: "%04d-%02d-%02d", todayComponents.year ?? 0, todayComponents.month ?? 1, todayComponents.day ?? 1)
 
-    // Later days join the pool at its end, which keeps the random selection stable
+    // The first 365 days, so that a new day never changes the order of the pool
     let days = WidgetPicture.randomDays(entries.filter(\.hasDrawing).map(\.dateString), today: todayString)
 
     guard !days.isEmpty else {

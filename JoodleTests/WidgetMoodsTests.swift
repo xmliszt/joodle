@@ -25,7 +25,7 @@ struct WidgetDataTests {
   }
 
   private func pictures(for drawings: URL) throws -> WidgetPictureWriter {
-    WidgetPictureWriter(container: try DoodlePhotoTests().store(), directory: drawings.appending(path: "pictures"))
+    try WidgetPictureWriter(container: DoodlePhotoTests().store(), directory: drawings.appending(path: "pictures"))
   }
 
   @Test func theMoodsAreSavedWhenADrawingFileCannotBeWritten() throws {
