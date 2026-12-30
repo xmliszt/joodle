@@ -52,6 +52,12 @@ struct PhotoFlap: UIViewRepresentable {
       }
       front.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
       back.maskedCorners = [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
+      let edge = CALayer()
+      edge.bounds = CGRect(x: 0, y: 0, width: page.width - 2 * front.cornerRadius, height: 1)
+      edge.position = CGPoint(x: page.midX, y: page.minY)
+      edge.backgroundColor = front.borderColor
+      edge.transform = CATransform3DMakeRotation(.pi / 2, 1, 0, 0)
+      hinge.addSublayer(edge)
       back.transform = CATransform3DMakeRotation(.pi, 1, 0, 0)
       for part in [front, top] { part.contentsRect = CGRect(x: 0, y: 0, width: 1, height: 0.5) }
       for part in [back, bottom] { part.contentsRect = CGRect(x: 0, y: 0.5, width: 1, height: 0.5) }

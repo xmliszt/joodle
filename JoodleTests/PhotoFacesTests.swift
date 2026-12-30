@@ -5,6 +5,20 @@ import Testing
 
 struct PhotoFacesTests {
   @MainActor
+  @Test func thePaperStillHasThicknessWhenBothFacesAreEdgeOn() throws {
+    let view = PhotoFlap.PageView()
+    let faces = try #require(input(x: nil).render())
+    let hinge = try #require(view.layer.sublayers?.first { $0 is CATransformLayer })
+    let edge = try #require(hinge.sublayers?.first { $0.backgroundColor != nil })
+    for progress: CGFloat in [0.5, 1.5] {
+      view.show(faces, progress: progress, blend: nil)
+      let projection = CATransform3DConcat(edge.transform, hinge.transform)
+      #expect(abs(projection.m22) * edge.bounds.height >= 1)
+      #expect(edge.position.y == 0 && edge.isDoubleSided)
+    }
+  }
+
+  @MainActor
   @Test func aSlowTurnKeepsThePageAboveBothShadowsAndTheCastContinuous() throws {
     let view = PhotoFlap.PageView()
     let faces = try #require(input(x: nil).render())
