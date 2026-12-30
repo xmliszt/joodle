@@ -262,7 +262,7 @@ final class CloudSyncManager {
 
     // Extract the event from notification
     guard let userInfo = notification.userInfo,
-          let event = userInfo["event"] as? NSPersistentCloudKitContainer.Event else {
+          let event = userInfo[NSPersistentCloudKitContainer.eventNotificationUserInfoKey] as? NSPersistentCloudKitContainer.Event else {
       return
     }
 
@@ -299,6 +299,8 @@ final class CloudSyncManager {
     switch event.type {
     case .import:
       // Data came down from CloudKit
+      let store = ModelContainerManager.shared
+      try? store.tracedPhotos.deleteLateArrivals(in: store.container)
       lastObservedImport = event.endDate
       WidgetHelper.shared.markWidgetDataOutdated()
       isObservingSyncActivity = false

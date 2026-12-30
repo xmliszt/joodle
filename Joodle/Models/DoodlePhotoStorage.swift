@@ -9,7 +9,8 @@ extension DayEntry.DrawingSlot {
   /// Save all strokes and the first stroke's photo in one transaction.
   func save(
     paths: [PathData], photo placement: PhotoLink?, newImage: DoodlePhotoJPEG? = nil,
-    in container: ModelContainer, commit: (ModelContext) throws -> Void = { try $0.save() }
+    in container: ModelContainer, traces: TracedPhotoDeletion? = nil,
+    commit: (ModelContext) throws -> Void = { try $0.save() }
   ) throws -> Self? {
     let writer = ModelContext(container)
     writer.autosaveEnabled = false
@@ -27,7 +28,8 @@ extension DayEntry.DrawingSlot {
       }
       if let pixels {
         link.photoID = UUID()
-        writer.insert(DoodlePhoto(photoID: link.photoID, imageData: pixels, createdAt: .now, role: link.role.rawValue))
+        let createdAt = link.role == .traced ? (traces ?? UserPreferences.shared.tracedPhotos()).creationDate() : Date.now
+        writer.insert(DoodlePhoto(photoID: link.photoID, imageData: pixels, createdAt: createdAt, role: link.role.rawValue))
       }
       strokes[0].photo = link
     }
