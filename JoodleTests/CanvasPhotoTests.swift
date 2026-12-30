@@ -129,8 +129,8 @@ struct CanvasPhotoTests {
     let photo = result(.tracing)
     store.save(lines: slot.data, photo: photo, to: slot) { _ in slot }
     #expect(try store.writer(for: slot, expecting: nil, in: context) == nil)
-    let writer = try #require(store.writer(for: slot, expecting: photo, in: context))
-    let pending = try #require(slot.moveSource(in: writer))
+    let writer = try #require(try store.writer(for: slot, expecting: photo, in: context))
+    let pending = try #require(try slot.moveSource(in: writer))
     pending.drawingData = Data([2])
     #expect(!context.hasChanges && entry.drawingData == Data([1]))
     entry.drawingData = Data([3])
