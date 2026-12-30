@@ -2202,7 +2202,7 @@ struct BackupRestoreSettingsView: View {
       } catch BackupManager.BackupError.ubiquityUnavailable {
         iCloudSaveMessage = "iCloud Drive is not available. Make sure you're signed into iCloud and iCloud Drive is enabled."
       } catch {
-        iCloudSaveMessage = "Failed to save backup: \(error.localizedDescription)"
+        iCloudSaveMessage = String(localized: "Failed to save backup: \(error.localizedDescription)")
       }
       showICloudSaveAlert = true
     }

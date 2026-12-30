@@ -117,7 +117,7 @@ struct ICloudBackupListView: View {
       messages.append(String(localized: "\(plan.cloudPhotoCount) photos are still in iCloud. Check your connection and try again."))
     }
     if plan.missingPhotoCount > 0 {
-      messages.append(String(localized: "\(plan.missingPhotoCount) photos are missing. Their doodles will be restored as lines. The backup from \(date) will permanently replace all current entries."))
+      messages.append(String(localized: "\(plan.missingPhotoCount) photos are missing. Their doodles will be restored as lines. The backup from \(date) will permanently replace all current entries. This cannot be undone."))
     }
     if messages.isEmpty {
       return String(localized: "This will permanently replace all current entries with the backup from \(date). This cannot be undone.")

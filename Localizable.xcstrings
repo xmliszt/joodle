@@ -1559,7 +1559,7 @@
         }
       }
     },
-    "%lld photos are missing. Their doodles will be restored as lines. The backup from %@ will permanently replace all current entries." : {
+    "%lld photos are missing. Their doodles will be restored as lines. The backup from %@ will permanently replace all current entries. This cannot be undone." : {
       "localizations" : {
         "en" : {
           "variations" : {
@@ -1567,13 +1567,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld photo is missing. Doodles using this photo will be restored as lines. The backup from %@ will permanently replace all current entries."
+                  "value" : "%lld photo is missing. Doodles using this photo will be restored as lines. The backup from %@ will permanently replace all current entries. This cannot be undone."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld photos are missing. Their doodles will be restored as lines. The backup from %@ will permanently replace all current entries."
+                  "value" : "%lld photos are missing. Their doodles will be restored as lines. The backup from %@ will permanently replace all current entries. This cannot be undone."
                 }
               }
             }
@@ -1585,13 +1585,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Il manque %lld photo. Seuls les traits des doodles concernés seront restaurés. La sauvegarde du %@ remplacera définitivement toutes les entrées actuelles."
+                  "value" : "Il manque %lld photo. Seuls les traits des doodles concernés seront restaurés. La sauvegarde du %@ remplacera définitivement toutes les entrées actuelles. Cette action est irréversible."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Il manque %lld photos. Seuls les traits des doodles concernés seront restaurés. La sauvegarde du %@ remplacera définitivement toutes les entrées actuelles."
+                  "value" : "Il manque %lld photos. Seuls les traits des doodles concernés seront restaurés. La sauvegarde du %@ remplacera définitivement toutes les entrées actuelles. Cette action est irréversible."
                 }
               }
             }
@@ -1603,7 +1603,7 @@
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "写真が%lld枚見つかりません。該当する落書きは線のみ復元されます。現在のすべての記録は%@のバックアップで置き換えられます。この操作は取り消せません。"
+                  "value" : "写真が%lld枚見つかりません。該当する落書きは線のみ復元されます。現在のすべてのエントリーが%@のバックアップで完全に置き換えられます。この操作は元に戻せません。"
                 }
               }
             }
@@ -1615,7 +1615,7 @@
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "사진 %lld장을 찾을 수 없어요. 해당 낙서는 선만 복원돼요. 현재 모든 기록이 %@ 백업으로 대체되며 되돌릴 수 없어요."
+                  "value" : "사진 %lld장을 찾을 수 없습니다. 해당 낙서는 선만 복원됩니다. 현재의 모든 항목이 %@의 백업으로 영구적으로 대체됩니다. 이 작업은 되돌릴 수 없습니다."
                 }
               }
             }
@@ -1627,7 +1627,7 @@
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld fotoğraf eksik. İlgili karalamalar yalnızca çizgileriyle geri yüklenecek. %@ tarihli yedek, mevcut tüm kayıtların kalıcı olarak yerini alacak."
+                  "value" : "%lld fotoğraf eksik. İlgili karalamalar yalnızca çizgileriyle geri yüklenecek. %@ tarihli yedek, mevcut tüm kayıtların kalıcı olarak yerini alacak. Bu işlem geri alınamaz."
                 }
               }
             }
@@ -1639,7 +1639,7 @@
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "缺少 %lld 张照片。对应的涂鸦将只恢复线条。%@ 的备份将覆盖当前所有记录，此操作无法撤销。"
+                  "value" : "缺少 %lld 张照片。对应的涂鸦将只恢复线条。这将用 %@ 的备份永久替换所有当前条目。此操作无法撤销。"
                 }
               }
             }
@@ -11630,6 +11630,52 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "回復購買失敗：%@"
+          }
+        }
+      }
+    },
+    "Failed to save backup: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Failed to save backup: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Échec de l’enregistrement de la sauvegarde : %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "バックアップを保存できませんでした：%@"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "백업을 저장하지 못했습니다. %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yedek kaydedilemedi: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未能保存备份：%@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法儲存備份：%@"
           }
         }
       }
