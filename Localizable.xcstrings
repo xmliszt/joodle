@@ -32760,6 +32760,86 @@
         }
       }
     },
+    "Your drawing is still on the canvas. Free up some storage on this device and try saving again." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre dessin est toujours sur la toile. Libérez de l’espace sur cet appareil et réessayez de l’enregistrer."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "描いた内容はキャンバスに残っています。このデバイスの空き容量を増やしてから、もう一度保存してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "그림은 캔버스에 그대로 있어요. 이 기기의 저장 공간을 확보한 후 다시 저장해 주세요."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çiziminiz hâlâ tuvalde. Bu cihazda biraz yer açıp kaydetmeyi tekrar deneyin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的画还在画布上。请在这台设备上腾出一些存储空间，然后重新保存。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的畫還在畫布上。請在這部裝置上騰出一些儲存空間，然後重新儲存。"
+          }
+        }
+      }
+    },
+    "Your drawing is still on the canvas. Try saving again." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre dessin est toujours sur la toile. Réessayez de l’enregistrer."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "描いた内容はキャンバスに残っています。もう一度保存してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "그림은 캔버스에 그대로 있어요. 다시 저장해 주세요."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çiziminiz hâlâ tuvalde. Kaydetmeyi tekrar deneyin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的画还在画布上。请重新保存。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的畫還在畫布上。請重新儲存。"
+          }
+        }
+      }
+    },
     "Your free trial has ended" : {
       "localizations" : {
         "fr" : {

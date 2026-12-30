@@ -46,7 +46,7 @@ struct DrawingCanvasView: View {
   @State private var presenter = UUID()
   @State private var canvasTrace: TrialTraceRequest?
   @State private var preparedTrace: TrialTraceTarget?
-  @State private var traceSaveFailed = false
+  @State private var saveFailure: CanvasDrawingSave.Failure?
   let onDismiss: () -> Void
   /// We need this external state as DrawingCanvasView is rendered when an entry is selected
   /// But that doesn't make it visible yet as controlled by DynamicIslandExpandedView
@@ -742,16 +742,23 @@ struct DrawingCanvasView: View {
         .environment(\.trialTraceTarget, emptyCanvasTarget)
         .environment(\.trialTraceRequest, $canvasTrace)
     }
-    .alert("Couldn’t Save Doodle", isPresented: $traceSaveFailed) {
+    .alert("Couldn’t Save Doodle", isPresented: Binding(
+      get: { saveFailure != nil }, set: { if !$0 { saveFailure = nil } }
+    ), presenting: saveFailure) { _ in
       Button("Keep Editing", role: .cancel) {}
       Button("Discard Drawing", role: .destructive) {
         didSaveOnDismiss = true
         clearInMemoryDrawingState()
         onDismiss()
       }
-    } message: {
-      if !cameraContext.strip.active && drawingSlot?.photo == nil {
+    } message: { failure in
+      switch failure {
+      case .outOfSpace:
+        Text("Your drawing is still on the canvas. Free up some storage on this device and try saving again.")
+      case .dayFull:
         Text("Your drawing is still on the canvas. Check that this day has space and try saving again.")
+      case .other:
+        Text("Your drawing is still on the canvas. Try saving again.")
       }
     }
     .alert("Camera Access Needed", isPresented: cameraPermissionAlertBinding) {
@@ -1522,7 +1529,7 @@ struct DrawingCanvasView: View {
         // Persist drawing data now (masked by the saving state); hold the
         // thumbnail write until after the collapse so it can't stutter it.
         saveDrawingToStore(thumbnailSaveDelay: 0.5, onSaved: onDoodleSaved)
-        if traceSaveFailed {
+        if saveFailure != nil {
           cameraContext.strip.cancelSave()
           didSaveOnDismiss = false
           isSaving = false
@@ -1646,7 +1653,7 @@ struct DrawingCanvasView: View {
                          premium: subscriptionManager.hasPremiumAccess)
         }
         guard let saved else {
-          traceSaveFailed = true
+          saveFailure = try .init(rejected: slot, in: modelContext)
           return
         }
         preparedTrace = nil
@@ -1659,7 +1666,7 @@ struct DrawingCanvasView: View {
           WidgetHelper.shared.scheduleWidgetDataUpdate(in: modelContext)
         }
       } catch {
-        traceSaveFailed = true
+        saveFailure = .init(error)
         NSLog("Failed to save drawing: %@", error.localizedDescription)
         return
       }
