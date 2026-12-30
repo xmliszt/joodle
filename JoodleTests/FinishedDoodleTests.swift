@@ -154,3 +154,56 @@ extension DoodlePhotoTests {
     #expect(CFEqual(settled, moving))
   }
 }
+
+private final class SavedPicture {
+  var show: ((Data?) -> Void)?
+  var lineAppearances = 0
+}
+
+private struct SavedDay: View {
+  @Environment(\.showSavedPicture) private var showSavedPicture
+  @Query private var entries: [DayEntry]
+  let picture: SavedPicture
+
+  var body: some View {
+    HStack(spacing: 0) {
+      if let data = entries.first?.drawingData {
+        FinishedDoodle(drawing: data, side: 160, size: .card(480)) { fallback }
+        FinishedDoodle(drawing: data, side: 44, size: .calendar) { fallback }
+      }
+    }
+    .frame(width: 204, height: 160)
+    .onAppear { picture.show = showSavedPicture }
+  }
+
+  private var fallback: some View {
+    Color.red.onAppear { picture.lineAppearances += 1 }
+  }
+}
+
+extension DoodlePhotoTests {
+  @MainActor @Test func savingShowsThePictureBeforeEitherViewCanShowTheLinesAlone() async throws {
+    let store = try store()
+    let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let picture = SavedPicture()
+    let view = SavedDay(picture: picture)
+      .modifier(PhotoSourcesReader(cache: PhotoThumbnailCache(directory: folder)))
+      .modelContainer(store)
+    let host = try HostedView(view, size: CGSize(width: 204, height: 160))
+    defer { host.close() }
+    try await Task.sleep(for: .milliseconds(150))
+    let show = try #require(picture.show)
+    let slot = try first(store, photo: PhotoLink(role: .kept, ink: .black))
+    show(slot.data)
+    for _ in 0..<60 {
+      try await Task.sleep(for: .milliseconds(30))
+      let image = try host.image()
+      if try image.pixel(atX: 80, y: 40)[0] < 15, try image.pixel(atX: 182, y: 69)[0] < 15 {
+        #expect(picture.lineAppearances == 0)
+        return
+      }
+    }
+    Issue.record("The day and calendar did not show the saved picture")
+  }
+}

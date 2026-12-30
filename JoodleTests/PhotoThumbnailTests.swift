@@ -158,8 +158,12 @@ import Testing
     #expect(try await cache.prepare(in: store, pixels: 120) == warm)
     let jpeg = try #require(try DoodlePhoto.resolve(bytes, in: context)?.imageData)
     context.insert(DoodlePhoto(photoID: link.photoID, imageData: jpeg, createdAt: .now, role: "traced"))
+    context.insert(DoodlePhoto(photoID: UUID(), imageData: jpeg, createdAt: .now, role: "kept"))
     try context.save()
     #expect(try await cache.prepare(in: store, pixels: 120) == warm)
+    let picture = try #require(PhotoDrawing(bytes))
+    let preview = try #require(try await cache.prepareSaved(picture, in: store, pixels: 120))
+    #expect(warm[preview.key] == preview.source)
     context.insert(DoodlePhoto(photoID: link.photoID, imageData: jpeg, createdAt: .now, role: "kept"))
     try context.save()
     let copies = try await cache.prepare(in: store, pixels: 120)
@@ -202,5 +206,28 @@ import Testing
     }
     try context.save()
     #expect(try await cache.prepare(in: store, pixels: 120).isEmpty)
+  }
+
+  @Test func aSavedPreviewMatchesTheFollowingScanButNeverAnotherDrawing() async throws {
+    let store = try store()
+    let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let slot = try first(store)
+    let data = try #require(slot.data)
+    let picture = try #require(PhotoDrawing(data))
+    let cache = PhotoThumbnailCache(directory: folder)
+    let preview = try #require(try await cache.prepareSaved(picture, in: store, pixels: 120))
+    let repeated = try await cache.prepareSaved(picture, in: store, pixels: 120)
+    #expect(repeated?.image === preview.image)
+    let sources = try await cache.prepare(in: store, pixels: 120)
+    let request = try #require(PhotoThumbnail(data, sources: sources, size: .card(480)))
+    #expect(preview.image(for: request) === preview.image)
+    let edited = try #require(try slot.save(paths: [line, line], photo: slot.photo, in: store))
+    let changed = try #require(edited.data)
+    let next = try await cache.prepare(in: store, pixels: 120)
+    let other = try #require(PhotoThumbnail(changed, sources: next, size: .calendar))
+    #expect(preview.image(for: other) == nil)
+    try edited.deleteDoodle(in: store)
+    #expect(try await cache.prepareSaved(picture, in: store, pixels: 120) == nil)
   }
 }

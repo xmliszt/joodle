@@ -58,7 +58,44 @@ actor PhotoThumbnailCache {
     memory.totalCostLimit = 40 * 1024 * 1024
   }
 
+  struct Preview {
+    let key: SHA256.Digest
+    let source: String
+    let image: CGImage
+
+    func image(for request: PhotoThumbnail) -> CGImage? {
+      request.source == source ? image : nil
+    }
+  }
+
   private typealias Pictures = [SHA256.Digest: (picture: PhotoDrawing, name: String)]
+
+  private static func name(
+    for picture: PhotoDrawing, key: SHA256.Digest, copies: [PersistentIdentifier], pixels: Int
+  ) throws -> String {
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = .sortedKeys
+    // Restoring a backup can reuse a photo ID and the same lines in a new row.
+    var hash = SHA256()
+    hash.update(data: try encoder.encode(copies.sorted()))
+    hash.update(data: Data(key))
+    let version = hash.finalize().map { String(format: "%02x", $0) }.joined()
+    return "\(picture.photoID)-\(version)-\(pixels).png"
+  }
+
+  func prepareSaved(_ picture: PhotoDrawing, in container: ModelContainer, pixels: Int) throws -> Preview? {
+    let id = picture.photoID.uuidString
+    let kept = PhotoLink.Role.kept.rawValue
+    let descriptor = FetchDescriptor<DoodlePhoto>(predicate: #Predicate {
+      $0.photoID == id && $0.role == kept && $0.imageData != nil
+    })
+    let copies = try ModelContext(container).fetchIdentifiers(descriptor)
+    let key = SHA256.hash(data: picture.drawing)
+    let source = try Self.name(for: picture, key: key, copies: copies, pixels: pixels)
+    let hit = memory.object(forKey: source as NSString)
+    guard let image = hit ?? makeCalendarImage(picture, name: source, pixels: pixels, in: container) else { return nil }
+    return Preview(key: key, source: source, image: image)
+  }
 
   @concurrent
   private static func pictures(in container: ModelContainer, pixels: Int) async throws -> Pictures {
@@ -68,11 +105,9 @@ actor PhotoThumbnailCache {
     descriptor.propertiesToFetch = [\.photoID]
     let rows = try context.fetch(descriptor)
     let photos = Dictionary(grouping: rows, by: { $0.photoID ?? "" })
-      .mapValues { $0.map(\.persistentModelID).sorted() }
+      .mapValues { $0.map(\.persistentModelID) }
     guard !photos.isEmpty else { return [:] }
 
-    let encoder = JSONEncoder()
-    encoder.outputFormatting = .sortedKeys
     var pictures = Pictures()
     var days = FetchDescriptor<DayEntry>()
     days.propertiesToFetch = [\.drawingData, \.extraDoodlesData]
@@ -81,12 +116,8 @@ actor PhotoThumbnailCache {
       for drawing in day.drawingBytes {
         guard let picture = PhotoDrawing(drawing), let copies = photos[picture.photoID.uuidString] else { continue }
         let digest = SHA256.hash(data: drawing)
-        // Restoring a backup can reuse a photo ID and the same lines in a new row.
-        var hash = SHA256()
-        hash.update(data: try encoder.encode(copies))
-        hash.update(data: Data(digest))
-        let key = hash.finalize().map { String(format: "%02x", $0) }.joined()
-        pictures[digest] = (picture, "\(picture.photoID)-\(key)-\(pixels).png")
+        let name = try Self.name(for: picture, key: digest, copies: copies, pixels: pixels)
+        pictures[digest] = (picture, name)
       }
     }
     return pictures
@@ -115,7 +146,7 @@ actor PhotoThumbnailCache {
       try Task.checkCancellation()
       let (picture, name) = item.value
       let ready = autoreleasepool {
-        makeCalendarImage(picture, name: name, pixels: pixels, in: container)
+        makeCalendarImage(picture, name: name, pixels: pixels, in: container) != nil
       }
       if ready { sources[item.key] = name }
       if let publish, index.isMultiple(of: 24) { await publish(sources) }
@@ -123,21 +154,21 @@ actor PhotoThumbnailCache {
     return sources
   }
 
-  private func makeCalendarImage(_ picture: PhotoDrawing, name: String, pixels: Int, in container: ModelContainer) -> Bool {
+  private func makeCalendarImage(_ picture: PhotoDrawing, name: String, pixels: Int, in container: ModelContainer) -> CGImage? {
     let data = NSMutableData()
     guard let image = render(picture, pixels: pixels, radius: CGFloat(pixels) / 5, in: container),
           let destination = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil)
-    else { return false }
+    else { return nil }
     CGImageDestinationAddImage(destination, image, nil)
-    guard CGImageDestinationFinalize(destination) else { return false }
+    guard CGImageDestinationFinalize(destination) else { return nil }
     do {
       try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
       try (data as Data).write(to: directory.appending(path: name), options: .atomic)
     } catch {
-      return false
+      return nil
     }
     store(image, name: name)
-    return true
+    return image
   }
 
   func image(for request: PhotoThumbnail, in container: ModelContainer) -> CGImage? {

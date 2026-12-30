@@ -7,10 +7,16 @@ private struct PhotoSources {
   let cache: PhotoThumbnailCache
   let names: PhotoThumbnail.Sources
   let retry: (PhotoThumbnail) -> Void
+  let pending: Data?
+  let preview: PhotoThumbnailCache.Preview?
 }
 
 private extension EnvironmentValues {
   @Entry var photoSources: PhotoSources?
+}
+
+extension EnvironmentValues {
+  @Entry var showSavedPicture: (Data?) -> Void = { _ in }
 }
 
 struct PhotoSourcesReader: ViewModifier {
@@ -19,19 +25,37 @@ struct PhotoSourcesReader: ViewModifier {
   @Environment(\.cloudSyncManager) private var sync
   @State private var sources = PhotoThumbnail.Sources()
   @State private var revision = 0
+  @State private var pending: PhotoDrawing?
+  @State private var preview: PhotoThumbnailCache.Preview?
 
   func body(content: Content) -> some View {
     content
-      .environment(\.photoSources, PhotoSources(cache: cache, names: sources, retry: retry))
+      .environment(\.photoSources, PhotoSources(
+        cache: cache, names: sources, retry: retry, pending: pending?.drawing, preview: preview
+      ))
+      .environment(\.showSavedPicture) { data in
+        pending = data.flatMap(PhotoDrawing.init)
+        revision += 1
+      }
       .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave).receive(on: RunLoop.main)) { save in
         if PhotoThumbnail.drawingsChanged(save, in: context.container) { revision += 1 }
       }
       .onChange(of: sync.lastObservedImport) { revision += 1 }
       .task(id: revision) {
-        let updated = try? await cache.prepare(in: context.container, pixels: Int(DrawingThumbnailCache.maxSide)) {
+        let pixels = Int(DrawingThumbnailCache.maxSide)
+        if let pending {
+          let saved = try? await cache.prepareSaved(pending, in: context.container, pixels: pixels)
+          guard !Task.isCancelled else { return }
+          if let saved { sources[saved.key] = saved.source }
+          preview = saved
+          self.pending = nil
+        }
+        let updated = try? await cache.prepare(in: context.container, pixels: pixels) {
           if !Task.isCancelled { sources = $0 }
         }
-        if !Task.isCancelled { sources = updated ?? [:] }
+        guard !Task.isCancelled else { return }
+        sources = updated ?? [:]
+        if let preview, sources[preview.key] != preview.source { self.preview = nil }
       }
   }
 
@@ -58,7 +82,7 @@ struct FinishedDoodle<Lines: View>: View {
     if let drawing, let sources, !sources.names.isEmpty,
        let request = PhotoThumbnail(drawing, sources: sources.names, size: size) {
       Group {
-        if let image = loaded?.image(for: request) {
+        if let image = loaded?.image(for: request) ?? sources.preview?.image(for: request) {
           Image(image, scale: 1, label: Text("Doodle on a photo"))
             .resizable()
             .padding(moving ? 3 : 0)
@@ -79,6 +103,8 @@ struct FinishedDoodle<Lines: View>: View {
         loaded = image.map { PhotoThumbnail.Result(request: request, image: $0) }
         if image == nil, size == .calendar { sources.retry(request) }
       }
+    } else if let drawing, sources?.pending == drawing {
+      Color.clear.frame(width: side, height: side)
     } else {
       fallback
     }

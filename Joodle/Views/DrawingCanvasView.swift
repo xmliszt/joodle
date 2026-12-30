@@ -23,6 +23,7 @@ enum JoodleAccessState {
 
 struct DrawingCanvasView: View {
   @Environment(\.modelContext) private var modelContext
+  @Environment(\.showSavedPicture) private var showSavedPicture
   @Environment(\.scenePhase) private var scenePhase
   @StateObject private var subscriptionManager = SubscriptionManager.shared
 
@@ -1543,6 +1544,7 @@ struct DrawingCanvasView: View {
           }
           return try slot.save(paths: pathsData, photo: slot.photo, in: modelContext.container)
         }) else { return }
+        showSavedPicture(saved.data)
         slot = saved
         drawingSlot = saved
         savedPaths = paths
