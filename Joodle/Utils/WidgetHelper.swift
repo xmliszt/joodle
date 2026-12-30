@@ -359,12 +359,8 @@ class WidgetHelper {
   ///   - modelContext: The SwiftData model context to fetch entries and moods from
   ///   - reload: When to reload all widget timelines.
   @MainActor func updateWidgetData(in modelContext: ModelContext, reload: Reload = .always) {
-    let descriptor = FetchDescriptor<DayEntry>(
-      sortBy: [SortDescriptor(\.dateString)]
-    )
-
     do {
-      let entries = try modelContext.fetch(descriptor)
+      let entries = try modelContext.fetch(FetchDescriptor<DayEntry>())
       let moods = try modelContext.fetch(FetchDescriptor<DayMood>())
       updateWidgetData(with: entries, moods: moods, reload: reload)
     } catch {

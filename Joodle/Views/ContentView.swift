@@ -22,7 +22,6 @@ struct ContentView: View {
 
   @Query private var entries: [DayEntry]
   @Query private var moods: [DayMood]
-  @Query(SubscriptionManager.drawnDays) private var drawnDays: [DayEntry]
   @StateObject private var subscriptionManager = SubscriptionManager.shared
 
   /// Data provider for the grid (abstracts data source for shared JoodleGridInteractionView)
@@ -1098,9 +1097,7 @@ struct ContentView: View {
       guard !Task.isCancelled else { return }
       subscriptionChecked = true
     }
-    .onChange(of: drawnDays.count, initial: true) { _, count in
-      trialOfferManager.updateDoodleCount(count)
-    }
+    .background { DrawnDayCounter(entries: entries) }
     .task(id: readyTrace?.id) { await openPendingTrace() }
     .task(id: calendarAction) { await scheduleCalendarAction() }
     .task(id: readyMoodDay) { await openRequestedMoodPicker() }
@@ -1638,6 +1635,17 @@ extension AppDataProvider {
     guard navigation == nil, !canvasOpen, selectedDateItem == nil else { return nil }
     selectDate(date)
     return selectedDateItem
+  }
+}
+
+/// Counts in its own body, because the calendar's body runs again with every scrub step.
+private struct DrawnDayCounter: View {
+  let entries: [DayEntry]
+
+  var body: some View {
+    Color.clear.onChange(of: SubscriptionManager.shared.totalJoodleCount(from: entries), initial: true) { _, count in
+      TrialOfferManager.shared.updateDoodleCount(count)
+    }
   }
 }
 
