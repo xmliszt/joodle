@@ -283,9 +283,11 @@ struct DrawingCanvasView: View {
       return
     }
     strip.install(stop: restore?.stop ?? .tracing, layout: PhotoStripLayout(), reduced: reduceMotion,
-                  animated: true)
+                  animated: true, ink: restore?.ink)
     strip.visible = keepPhotos
-    if keepPhotos { strip.hint.begin(count: &hintDrawings, now: Date()) }
+    if keepPhotos, restore == nil {
+      strip.hint.begin(count: &hintDrawings, now: Date().addingTimeInterval(strip.entryDuration))
+    }
     strip.hasLines = !paths.isEmpty
     strip.promptOpen = currentPrompt != nil
   }
@@ -362,26 +364,27 @@ struct DrawingCanvasView: View {
             Button(action: enterCamera) {
               Label("Take a photo as reference", systemImage: "camera.fill")
             }
-            .disabled(isShutterCycling)
+            .disabled(isShutterCycling || isDismissing || !canEditOrCreate)
             .tint(.primary)
           }
 
           Button(action: rollInspirationPrompt) {
             Label("Inspiration", systemImage: "lightbulb.max.fill")
           }
+          .disabled(isDismissing || !canEditOrCreate)
           .tint(.primary)
 
           if !undoStack.isEmpty || !redoStack.isEmpty || undoHistoryPending {
             Button(action: undoLastStroke) {
               Label("Undo", systemImage: "arrow.uturn.backward")
             }
-            .disabled(undoStack.isEmpty)
+            .disabled(undoStack.isEmpty || isDismissing || !canEditOrCreate)
             .tint(.primary)
 
             Button(action: redoLastStroke) {
               Label("Redo", systemImage: "arrow.uturn.forward")
             }
-            .disabled(redoStack.isEmpty)
+            .disabled(redoStack.isEmpty || isDismissing || !canEditOrCreate)
             .tint(.primary)
           }
 
@@ -389,6 +392,7 @@ struct DrawingCanvasView: View {
             Button(action: toggleEraser) {
               Label("Eraser", systemImage: "eraser")
             }
+            .disabled(isDismissing || !canEditOrCreate)
             .tint(isEraserActive ? .appAccent : .primary)
             .accessibilityAddTraits(isEraserActive ? .isSelected : [])
 
@@ -397,6 +401,7 @@ struct DrawingCanvasView: View {
             } label: {
               Label("Clear drawing", systemImage: "trash")
             }
+            .disabled(isDismissing || !canEditOrCreate)
             .tint(.red)
           }
         }
@@ -610,9 +615,7 @@ struct DrawingCanvasView: View {
           if isCameraFeatureActive { cameraContext.reset() }
         }
 
-        // The normal dismiss route (`runSaveFlow`) owns persistence: it defers
-        // the save + in-memory clear until after the collapse so the main
-        // thread stays free for the animation. Skip both here in that case.
+        // The normal dismiss route writes before collapse and clears the canvas afterward.
         guard !didSaveOnDismiss else { return }
 
         // Out-of-band dismiss (e.g. selection cleared while showing) that
@@ -636,8 +639,21 @@ struct DrawingCanvasView: View {
         }
       }
     }
+    .onChange(of: canEditOrCreate) { _, allowed in
+      guard isShowing, !isMockMode else { return }
+      if allowed {
+        restoreBackdrop()
+      } else {
+        cameraContext.reset()
+        isDismissing = false
+      }
+    }
     .onChange(of: cameraBackdropImage, initial: true) { _, image in
-      guard !isMockMode, let image else { return }
+      guard !isMockMode else { return }
+      guard let image else {
+        cameraContext.strip.reset()
+        return
+      }
       installPhoto(image)
     }
     .onChange(of: reduceMotion) { _, reduced in cameraContext.strip.reduced = reduced }
@@ -658,6 +674,7 @@ struct DrawingCanvasView: View {
     .onChange(of: saveDismissTrigger.wrappedValue) { _, requested in
       // Parent (e.g. tap-outside) asked us to save and dismiss.
       if requested {
+        saveDismissTrigger.wrappedValue = false
         runSaveFlow()
       }
     }
@@ -736,7 +753,7 @@ struct DrawingCanvasView: View {
       Text("Joodle couldn't find clear shapes in this photo. Try moving closer, adding light, or picking a subject that stands out from its background.")
     }
     .onChange(of: cameraContext.autoTraceResult) { _, result in
-      guard isCameraFeatureActive, let result else { return }
+      guard isCameraFeatureActive, !isDismissing, isShowing, let result else { return }
       applyAutoTrace(result)
       if !isMockMode && isShowing && !result.strokes.isEmpty {
         trialOfferManager.recordCompletedTrace()
@@ -1261,6 +1278,15 @@ struct DrawingCanvasView: View {
 
   }
 
+  private func restoreBackdrop() {
+    guard let photo = restoredPhoto, keepPhotos || photo.stop == .kept,
+          cameraContext.backdropImage == nil, cameraContext.mode == .idle else { return }
+    cameraContext.backdropZoom = photo.position.zoom
+    cameraContext.backdropRotation = photo.position.rotation
+    cameraContext.backdropOffset = photo.position.offset
+    cameraContext.backdropImage = photo.image
+  }
+
   private func loadExistingDrawing() {
     cameraContext.strip.hint = PhotoHint()
     // Reset inspiration prompt for new session
@@ -1281,12 +1307,7 @@ struct DrawingCanvasView: View {
     let slot = DayEntry.DrawingSlot(date: .from(date), entry: entry, index: doodleIndex)
     drawingSlot = slot
     restoredPhoto = photos.load(slot)
-    if let photo = restoredPhoto, keepPhotos || photo.stop == .kept {
-      cameraContext.backdropZoom = photo.position.zoom
-      cameraContext.backdropRotation = photo.position.rotation
-      cameraContext.backdropOffset = photo.position.offset
-      cameraContext.backdropImage = photo.image
-    }
+    if canEditOrCreate { restoreBackdrop() }
     savedPaths = []
     needsThumbnails = false
     drawingStateLoaded = false
@@ -1429,6 +1450,7 @@ struct DrawingCanvasView: View {
     guard !isDismissing else { return }
     guard !isDrawing else { return }
     isDismissing = true
+    if isCameraFeatureActive { cameraContext.cancelAutoTrace() }
     if !isMockMode, cameraContext.strip.active {
       let generation = saveFlowGeneration
       cameraContext.strip.prepareSave {
@@ -1451,9 +1473,6 @@ struct DrawingCanvasView: View {
         isSaving = true
       }
     }
-
-    // Reset the parent trigger immediately so a future dismiss can re-fire it.
-    saveDismissTrigger.wrappedValue = false
 
     // We own persistence — keep the onChange(isShowing)/onDisappear safety-net
     // saves from also firing (which would run synchronously during collapse).
@@ -1576,7 +1595,7 @@ struct DrawingCanvasView: View {
     thumbnailSaveDelay: TimeInterval = 0,
     onSaved: (() -> Void)? = nil
   ) {
-    guard drawingStateLoaded, var slot = drawingSlot else { return }
+    guard canEditOrCreate, drawingStateLoaded, var slot = drawingSlot else { return }
     let original = slot
     if paths != savedPaths {
       do {

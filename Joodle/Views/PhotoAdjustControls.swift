@@ -90,6 +90,7 @@ struct PhotoRotationDial: View {
   /// Corner radius of the rect the band wraps, so the band stays concentric with it.
   var innerCornerRadius: CGFloat
   var bandWidth: CGFloat = PhotoRotationDial.defaultBandWidth
+  var photoStrip: PhotoStrip?
 
   static let defaultBandWidth: CGFloat = 24
   /// Target spacing between creases along the band's mid contour (points).
@@ -166,6 +167,7 @@ struct PhotoRotationDial: View {
     )
     .contentShape(band, eoFill: true)
     .gesture(dialDrag)
+    .onChange(of: lastAngle != nil) { _, held in photoStrip?.adjustmentChanged(held) }
   }
 
   private func drawDial(_ context: GraphicsContext, size: CGSize, glow: CGFloat) {

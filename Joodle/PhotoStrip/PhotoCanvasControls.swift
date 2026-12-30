@@ -26,7 +26,8 @@ struct PhotoCanvasControls: View {
           onRotationChange: { camera.setBackdropRotation($0) },
           onReset: { camera.levelAndRecenterBackdrop() },
           innerSize: geometry.size,
-          innerCornerRadius: radius, bandWidth: band
+          innerCornerRadius: radius, bandWidth: band,
+          photoStrip: strip
         )
         .featureTip(FeatureTipDefinitions.AnchorID.photoRotationBelt, resolution: .touch)
         .position(x: geometry.size.width / 2, y: geometry.size.height / 2)

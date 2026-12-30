@@ -122,7 +122,7 @@ struct SharedCanvasView<TrailingHeader: View>: View {
   /// theme is painted in that month's color as the finger moves.
   var strokeColor: Color = .appAccent
 
-  /// Optional tracing-reference image rendered as a 30% backdrop inside the canvas.
+  /// Optional reference for tracing or inclusion in the finished drawing.
   var backdropImage: UIImage? = nil
   var photoStrip: PhotoStrip?
   @Environment(\.displayScale) private var pixelScale
@@ -595,9 +595,7 @@ struct SharedCanvasView<TrailingHeader: View>: View {
           Rectangle()
             .fill(isCameraLive ? Color.black : Color.backgroundColor)
 
-          // Tracing-reference backdrop: photo at 30% opacity over a fixed white
-          // base so its appearance is identical in light/dark themes (opacity
-          // would otherwise blend with the theme-dependent canvas background).
+          // A white base keeps the tracing photo identical across appearances.
           if !isCameraLive, let backdrop = backdropImage, photoStrip?.settled != .paper {
             ZStack {
               Color.white
@@ -660,10 +658,11 @@ struct SharedCanvasView<TrailingHeader: View>: View {
         .id(placeholderID)
         // Hidden in camera mode.
         .opacity(isCameraLive ? 0 : 1)
-        .allowsHitTesting(!isCameraLive && photoStrip?.moving != true)
+        .allowsHitTesting(!isCameraLive && photoStrip?.held != true)
         .gesture(
           DragGesture(minimumDistance: 0)
             .onChanged { value in
+              photoStrip?.settleForDrawing()
               if let claimedDragStart {
                 if value.startLocation == claimedDragStart { return }
                 self.claimedDragStart = nil

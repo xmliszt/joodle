@@ -40,8 +40,14 @@ final class PhotoStrip {
   private(set) var blend: SIMD3<Double>?
   private(set) var feed: CGFloat = 1
   private(set) var saving = false
-  var reduced = false
+  var reduced = false {
+    didSet {
+      fade = nil
+      blend = reduced ? weights(settled) : nil
+    }
+  }
   var drawing = false
+  private(set) var adjusting = false
   var promptOpen = false
   var hasLines = false
   var hint = PhotoHint()
@@ -56,18 +62,23 @@ final class PhotoStrip {
   var band: CGFloat { 24 * min(1, max(0, (distance - 24) / layout.pitch)) }
   var distance: CGFloat { (24 + travel) * feed }
   var exposed: CGFloat { distance - band }
-  var showAdjustments: Bool { !active || selected != .paper }
+  var showAdjustments: Bool { !active || band > 0 }
+  var saveStop: PhotoStop { held ? selected : pull.stop }
   private(set) var moving = false
+  private(set) var held = false
 
-  func install(stop: PhotoStop, layout: PhotoStripLayout, reduced: Bool, animated: Bool) {
+  var entryDuration: TimeInterval { reduced ? 0.15 : 0.4 }
+
+  func install(stop: PhotoStop, layout: PhotoStripLayout, reduced: Bool, animated: Bool, ink: PhotoInk? = nil) {
     reset()
     active = true
     self.layout = layout
-    self.reduced = reduced
     pull = PhotoPull(pitch: layout.pitch, stop: stop)
     pull.outward = layout.outward
     selected = stop
     settled = stop
+    self.reduced = reduced
+    cache.select(stop, ink: ink)
     travel = pull.position
     progress = CGFloat(stop.rawValue)
     if animated {
@@ -80,7 +91,9 @@ final class PhotoStrip {
   func reset() {
     active = false
     moving = false
+    held = false
     drawing = false
+    adjusting = false
     link?.invalidate()
     link = nil
     completion = nil
@@ -98,8 +111,15 @@ final class PhotoStrip {
     if pull.hold != nil { sample(CACurrentMediaTime()) }
   }
 
+  func adjustmentChanged(_ active: Bool) {
+    guard self.active, adjusting != active else { return }
+    adjusting = active
+    hint.pause(now: Date())
+  }
+
   func drag(_ point: CGFloat) {
     guard !drawing, !saving, feed == 1 else { return }
+    held = true
     if !hint.used { hint.pause(now: Date(), touched: true) }
     let time = CACurrentMediaTime()
     if pull.hold == nil { pull.press(point, rim: rim, time: time) }
@@ -109,6 +129,7 @@ final class PhotoStrip {
 
   func release(_ point: CGFloat) {
     guard pull.hold != nil else { return }
+    held = false
     pull.release(point, rim: rim, time: CACurrentMediaTime(), reduced: reduced)
     moving = true
     run()
@@ -117,6 +138,21 @@ final class PhotoStrip {
   func cancel() {
     guard pull.hold != nil else { return }
     glide(to: settled)
+  }
+
+  func settleForDrawing() {
+    guard moving, !held, !saving else { return }
+    link?.invalidate()
+    link = nil
+    fade = nil
+    pull.finish(at: .infinity)
+    moving = false
+    selected = pull.stop
+    settled = pull.stop
+    cache.select(settled)
+    blend = reduced ? weights(settled) : nil
+    travel = pull.position
+    progress = CGFloat(settled.rawValue)
   }
 
   func adjust(by delta: Int) {
@@ -155,6 +191,7 @@ final class PhotoStrip {
   }
 
   func glide(to stop: PhotoStop, duration: Double? = nil, completion: (() -> Void)? = nil) {
+    held = false
     self.completion = completion
     pull.glide(to: stop, rim: rim, time: CACurrentMediaTime(), duration: reduced ? 0.15 : duration)
     moving = true
@@ -169,18 +206,27 @@ final class PhotoStrip {
   }
 
   @objc private func tick(_ display: CADisplayLink) {
-    sample(display.targetTimestamp)
+    advance(to: display.targetTimestamp)
+  }
+
+  func advance(to time: TimeInterval) {
+    sample(time)
     if let closing {
-      let elapsed = display.targetTimestamp - closing
+      let elapsed = time - closing
       feed = 1 - PhotoPull.smooth(elapsed / 0.15)
       if elapsed < (reduced ? 0.15 : 0.105) { return }
       self.closing = nil
     }
     guard pull.flight == nil, fade == nil, landing == nil else { return }
+    if pull.stop == .kept, cache.preparing, settled != .kept {
+      moving = true
+      return
+    }
     link?.invalidate()
     link = nil
     guard pull.hold == nil else { return }
     settled = pull.stop
+    cache.select(settled)
     let done = completion
     completion = nil
     done?()
@@ -188,7 +234,7 @@ final class PhotoStrip {
 
   private func sample(_ time: Double) {
     if let landing {
-      feed = PhotoPull.smooth((time - landing) / (reduced ? 0.15 : 0.4))
+      feed = PhotoPull.smooth((time - landing) / entryDuration)
       if feed == 1 { self.landing = nil }
     }
     pull.finish(at: time)

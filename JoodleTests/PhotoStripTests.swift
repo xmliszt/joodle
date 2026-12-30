@@ -1,0 +1,89 @@
+import SwiftUI
+import Testing
+
+@testable import Joodle
+
+@MainActor
+struct PhotoStripTests {
+  private func strip(_ stop: PhotoStop = .tracing, reduced: Bool = false) -> PhotoStrip {
+    let strip = PhotoStrip()
+    strip.install(stop: stop, layout: .init(), reduced: reduced, animated: false)
+    return strip
+  }
+
+  @Test func savesTheClosestFaceOnlyAfterThePullFinishes() {
+    let strip = strip()
+    strip.drag(20)
+    strip.drag(82)
+    var stops = [PhotoStop]()
+    strip.prepareSave { stops.append(strip.settled) }
+    strip.drag(5)
+    #expect(stops.isEmpty)
+    #expect(!strip.held)
+    strip.advance(to: CACurrentMediaTime() + 1)
+    #expect(stops == [.kept])
+    strip.advance(to: CACurrentMediaTime() + 2)
+    #expect(stops.count == 1)
+  }
+
+  @Test func foldsTracingToPaperAndFinishesDespiteChangingReduceMotion() {
+    let strip = strip(reduced: true)
+    #expect(strip.blend == SIMD3(0, 1, 0))
+    strip.drag(5)
+    #expect(strip.blend == SIMD3(0, 1, 0))
+    var saved = false
+    strip.prepareSave { saved = true }
+    strip.advance(to: CACurrentMediaTime() + 1)
+    #expect(!saved)
+    strip.advance(to: CACurrentMediaTime() + 1)
+    strip.reduced = false
+    strip.advance(to: CACurrentMediaTime() + 2)
+    #expect(strip.settled == .paper)
+    #expect(strip.blend == nil)
+    #expect(saved)
+  }
+
+  @Test func penDownInterruptsTheSpringButCannotOverrideAHeldStripOrASave() {
+    let strip = strip(.paper, reduced: true)
+    strip.drag(2)
+    strip.settleForDrawing()
+    #expect(strip.held)
+    strip.release(2)
+    strip.settleForDrawing()
+    #expect(!strip.moving)
+    #expect(strip.settled == .tracing)
+    #expect(strip.blend == SIMD3(0, 1, 0))
+    strip.prepareSave {}
+    strip.settleForDrawing()
+    #expect(strip.moving)
+    strip.reset()
+  }
+
+  @Test func adjustmentReleaseDelaysTheHintAndDraggingRetiresIt() {
+    let strip = strip()
+    var count = 0
+    strip.hint.begin(count: &count, now: .distantPast)
+    strip.adjustmentChanged(true)
+    #expect(strip.adjusting)
+    let start = Date()
+    strip.adjustmentChanged(false)
+    #expect(!strip.adjusting && strip.hint.ready.timeIntervalSince(start) >= 3)
+    strip.drawing = true
+    strip.drag(20)
+    #expect(!strip.held && strip.hint.arrow)
+    strip.drawing = false
+    strip.drag(20)
+    #expect(!strip.hint.light)
+    strip.reset()
+  }
+
+  @Test func saveUsesTheFlightDestinationAndTheNearestHeldStop() {
+    let strip = strip()
+    strip.adjust(by: 1)
+    #expect(strip.saveStop == .kept)
+    strip.drag(30)
+    strip.drag(-110)
+    #expect(strip.saveStop == .paper)
+    strip.reset()
+  }
+}

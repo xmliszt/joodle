@@ -229,6 +229,7 @@ struct CameraZoomSlider: View {
   /// temporary edge-pull ruler drives it from the drag so the panel grows out of
   /// the edge under the finger. See `EdgeMorphGeometry`.
   var reveal: CGFloat = 1
+  var photoStrip: PhotoStrip?
   var onChange: (CGFloat) -> Void
 
   /// Rest width of the panel — one full `reveal`. Exposed so the edge-pull drag
@@ -308,6 +309,7 @@ struct CameraZoomSlider: View {
     .compositingGroup()
     .contentShape(tabShape)
     .gesture(dragGesture)
+    .onChange(of: dragAnchorLog != nil) { _, held in photoStrip?.adjustmentChanged(held) }
     .onAppear { lastTickIndex = tickIndex(for: currentLog) }
   }
 

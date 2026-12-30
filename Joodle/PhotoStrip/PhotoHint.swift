@@ -28,7 +28,7 @@ struct PhotoHintView: View {
 
   var body: some View {
     let hint = strip.hint
-    let paused = strip.drawing || strip.saving || !hint.light || strip.settled == .kept
+    let paused = strip.drawing || strip.adjusting || strip.saving || !hint.light || strip.settled == .kept
     let deadline = paused ? nil : hint.ready
     ZStack {
       if let start, !paused {

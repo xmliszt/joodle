@@ -138,6 +138,6 @@ extension PhotoStop {
 extension PhotoStrip {
   var saveLabel: Text {
     guard hasLines else { return Text("Nothing to save") }
-    return selected == .kept ? Text("Save photo and lines") : Text("Save lines only")
+    return saveStop == .kept ? Text("Save photo and lines") : Text("Save lines only")
   }
 }

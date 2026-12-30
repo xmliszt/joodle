@@ -281,6 +281,7 @@ struct ContentView: View {
     onChange: @escaping (CGFloat) -> Void
   ) -> some View {
     let isShowing = context != .inactive
+    let strip = context == .referencePhoto ? cameraContext.strip : nil
     let tempEdge: HorizontalEdge = defaultEdge == .trailing ? .leading : .trailing
     // Inward drag distance (points) for the ruler to fully emerge.
     let pullDistance: CGFloat = 120
@@ -304,6 +305,7 @@ struct ContentView: View {
             keyFactors: keyFactors,
             edge: .leading,
             reveal: tempZoomReveal,
+            photoStrip: strip,
             onChange: onChange
           )
         }
@@ -315,6 +317,7 @@ struct ContentView: View {
             keyFactors: keyFactors,
             edge: .trailing,
             reveal: tempZoomReveal,
+            photoStrip: strip,
             onChange: onChange
           )
         }
@@ -342,6 +345,7 @@ struct ContentView: View {
       ScreenEdgePanCatcher(
         edge: tempEdge,
         onChanged: { inward in
+          strip?.adjustmentChanged(true)
           // Elastic past full emergence: the panel keeps stretching inward under
           // the finger with `UIScrollView`'s resistance curve, so pulling harder
           // gives progressively less and never runs away.
@@ -351,6 +355,7 @@ struct ContentView: View {
             panelWidth: CameraZoomSlider.panelWidth)
         },
         onEnded: { inward in
+          strip?.adjustmentChanged(false)
           let reveal = EdgeDragReveal.revealFraction(
             inwardTranslation: inward, pullDistance: pullDistance)
           let commit = EdgeDragReveal.shouldCommit(reveal: reveal)
@@ -793,15 +798,15 @@ struct ContentView: View {
       // the reference-photo scale once a tracing photo is in the canvas (these
       // two are mutually exclusive). Extracted into its own builder so
       // ContentView.body stays within the SwiftUI type-checker's complexity budget.
-      let showPhotoZoom = cameraContext.backdropImage != nil
-        && cameraContext.strip.showAdjustments
+      let hasReference = cameraContext.backdropImage != nil
         && !cameraContext.strip.saving
         && showDrawingCanvas
         && !hideDynamicIslandView
         && cameraContext.mode != .live
+      let showPhotoAdjust = hasReference && cameraContext.strip.showAdjustments
       let tempZoomContext: TempZoomContext = showZoomSlider
         ? .liveCamera
-        : (showPhotoZoom ? .referencePhoto : .inactive)
+        : (hasReference ? .referencePhoto : .inactive)
       temporaryZoomSliderOverlay(
         context: tempZoomContext,
         defaultEdge: zoomSliderEdge,
@@ -822,6 +827,8 @@ struct ContentView: View {
           }
         }
       )
+      .opacity(tempZoomContext == .referencePhoto && !showPhotoAdjust ? 0 : 1)
+      .allowsHitTesting(tempZoomContext != .referencePhoto || showPhotoAdjust)
 
       // Reference-photo adjustment controls — shown once a tracing photo has
       // been captured/imported (idle mode with a backdrop). They let the user
@@ -829,12 +836,6 @@ struct ContentView: View {
       // and rotate (arc) the reference to line it up for tracing. Grouped so the
       // two overlays count as a single child of the root ZStack.
       Group {
-      let showPhotoAdjust = cameraContext.backdropImage != nil
-        && cameraContext.strip.showAdjustments
-        && !cameraContext.strip.saving
-        && showDrawingCanvas
-        && !hideDynamicIslandView
-        && cameraContext.mode != .live
 
       // Photo-zoom slider — reuses the camera zoom ruler at the handedness edge,
       // driving the reference-photo scale instead of the live optical zoom.
@@ -846,6 +847,7 @@ struct ContentView: View {
             keyFactors: CameraReferenceContext.photoZoomKeyFactors,
             edge: .leading,
             reveal: showPhotoAdjust ? 1 : 0,
+            photoStrip: cameraContext.strip,
             onChange: { cameraContext.setBackdropZoom($0) }
           )
           // Step 1 of the photo-adjust tip sequence.
@@ -861,6 +863,7 @@ struct ContentView: View {
             keyFactors: CameraReferenceContext.photoZoomKeyFactors,
             edge: .trailing,
             reveal: showPhotoAdjust ? 1 : 0,
+            photoStrip: cameraContext.strip,
             onChange: { cameraContext.setBackdropZoom($0) }
           )
           .featureTip(
