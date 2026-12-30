@@ -36,9 +36,7 @@ enum ReferencePhotoImporter {
   /// Synchronous decode. Stateless and CPU-only, so it can run on any queue —
   /// call it OFF the main thread.
   ///
-  /// ImageIO subsamples straight from the source at the reduced size and applies
-  /// the orientation transform in the same pass, so no full-resolution bitmap is
-  /// ever materialised; the crop is then a free `CGImage` window over it.
+  /// ImageIO subsamples and applies the orientation transform in the same pass.
   private static func decodeSquare(from data: Data, keepPhotos: Bool) -> UIImage? {
     guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
     var limit = maxPixelDimension
@@ -50,7 +48,7 @@ enum ReferencePhotoImporter {
       // ImageIO limits the long edge, while the square uses the short one.
       let long = max(width, height)
       let scale = min(1, Double(keptSide) / Double(min(width, height)))
-      limit = Int(ceil(Double(long) * scale))
+      limit = Int(ceil(min(Double(keptSide * 2), Double(long) * scale)))
     }
     let options: [CFString: Any] = [
       // Always resample the full image: an embedded EXIF thumbnail would be
@@ -71,6 +69,16 @@ enum ReferencePhotoImporter {
       height: side
     )
     guard let cropped = scaled.cropping(to: cropRect) else { return nil }
+    if keepPhotos, scaled.width != scaled.height {
+      guard let context = CGContext(
+        data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0,
+        space: CGColorSpace(name: CGColorSpace.sRGB)!,
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+      else { return nil }
+      context.draw(cropped, in: CGRect(x: 0, y: 0, width: side, height: side))
+      guard let square = context.makeImage() else { return nil }
+      return UIImage(cgImage: square)
+    }
     // Already upright thanks to `kCGImageSourceCreateThumbnailWithTransform`,
     // and in pixels, so the backdrop's `scaledToFill` sees the square as-is.
     return UIImage(cgImage: cropped, scale: 1, orientation: .up)
