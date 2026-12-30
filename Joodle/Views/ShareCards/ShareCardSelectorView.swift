@@ -81,6 +81,10 @@ struct ShareCardSelectorView: View {
   @State private var selectedMonth: Int = Calendar.current.component(.month, from: Date())
   @State private var monthEntries: [DayEntry] = []
 
+  // Pictures for the previews of the selected scope, and the day's photo for its video previews
+  @State private var finishedPictures: ShareCardPictures = [:]
+  @State private var replayPictures: ShareCardPictures = [:]
+
   // Every day's mood, for the mood cards
   @State private var moodsByDate: [String: Mood] = [:]
 
@@ -310,6 +314,10 @@ struct ShareCardSelectorView: View {
       }
       .tracksEarliestYear($earliestYear)
       .onMoodsChange { loadMoods() }
+      .modifier(ShareCardPictureLoader(
+        drawings: photoDrawings(for: scope.pictureStyle), style: scope.pictureStyle, pictures: $finishedPictures))
+      .modifier(ShareCardPictureLoader(
+        drawings: photoDrawings(for: .animatedMinimalVideo), style: .animatedMinimalVideo, pictures: $replayPictures))
       .onChange(of: colorScheme) { _, newScheme in
         // Only sync with system when user preference is set to follow system
         guard UserPreferences.shared.preferredColorScheme == nil else { return }
@@ -568,6 +576,17 @@ struct ShareCardSelectorView: View {
     moodsByDate = ShareCardRenderer.shared.loadMoods(from: modelContext)
   }
 
+  private func photoDrawings(for style: ShareCardStyle) -> [Data] {
+    style.photoEntries(day: day?.entry, week: weekEntries, month: monthEntries).compactMap(\.drawingData)
+  }
+
+  /// Start rendering the pictures for the file of a card.
+  private func loadPictures(for style: ShareCardStyle) -> Task<ShareCardPictures, Never> {
+    let drawings = photoDrawings(for: style)
+    let container = modelContext.container
+    return Task { await ShareCardPicture.load(drawings, for: style, in: container) }
+  }
+
   private func loadYearData(for year: Int) {
     yearPercentage = ShareCardRenderer.shared.calculateYearProgress(for: year)
     yearEntries = ShareCardRenderer.shared.loadEntriesForYear(year, from: modelContext)
@@ -794,6 +813,7 @@ struct ShareCardSelectorView: View {
         staticCardPreview(style: style)
       }
     }
+    .environment(\.shareCardPictures, style.isVideoStyle ? replayPictures : finishedPictures)
     .scaleEffect(scale)
     .frame(width: width, height: style.previewSize.height * scale)
   }
@@ -1003,53 +1023,6 @@ struct ShareCardSelectorView: View {
     return selectedStyle.forcesWiggle ? t : 1 - pow(1 - t, 2)
   }
 
-  private func renderCardToImage(style: ShareCardStyle, watermarkSetting: Bool) -> UIImage? {
-    switch mode {
-    case .entry(let entry, let date):
-      return ShareCardRenderer.shared.renderCard(
-        style: style,
-        entry: entry,
-        date: date,
-        moods: style.moods(from: moodsByDate),
-        colorScheme: previewColorScheme,
-        showWatermark: watermarkSetting
-      )
-    case .yearGrid:
-      if style.isWeekStyle {
-        return ShareCardRenderer.shared.renderWeekGridCard(
-          style: style,
-          year: selectedYear,
-          weekStartDate: selectedWeekStart,
-          startOfWeek: UserPreferences.shared.startOfWeek,
-          entries: weekEntries,
-          moods: style.moods(from: moodsByDate),
-          colorScheme: previewColorScheme,
-          showWatermark: watermarkSetting
-        )
-      } else if style.isMonthStyle {
-        return ShareCardRenderer.shared.renderMonthGridCard(
-          style: style,
-          year: selectedYear,
-          month: selectedMonth,
-          startOfWeek: UserPreferences.shared.startOfWeek,
-          entries: monthEntries,
-          moods: style.moods(from: moodsByDate),
-          colorScheme: previewColorScheme,
-          showWatermark: watermarkSetting
-        )
-      }
-      return ShareCardRenderer.shared.renderYearGridCard(
-        style: style,
-        year: selectedYear,
-        percentage: displayPercentage,
-        entries: yearEntries,
-        moods: style.moods(from: moodsByDate),
-        colorScheme: previewColorScheme,
-        showWatermark: watermarkSetting
-      )
-    }
-  }
-
   static func includesWatermark(premium: Bool, enabled: Bool) -> Bool {
     !premium || enabled
   }
@@ -1138,6 +1111,7 @@ struct ShareCardSelectorView: View {
     let capturedMonthEntries = monthEntries
     let capturedStartOfWeek = UserPreferences.shared.startOfWeek
     let capturedMoods = selectedStyle.moods(from: moodsByDate)
+    let loading = loadPictures(for: selectedStyle)
 
     Task.detached { [mode, yearEntries, displayPercentage] in
       // Render on background thread
@@ -1154,7 +1128,8 @@ struct ShareCardSelectorView: View {
         selectedMonth: capturedMonth,
         monthEntries: capturedMonthEntries,
         startOfWeek: capturedStartOfWeek,
-        moods: capturedMoods
+        moods: capturedMoods,
+        pictures: await loading.value
       )
 
       await MainActor.run {
@@ -1181,7 +1156,8 @@ struct ShareCardSelectorView: View {
     selectedMonth: Int = 1,
     monthEntries: [DayEntry] = [],
     startOfWeek: String = "sunday",
-    moods: WidgetMoods? = nil
+    moods: WidgetMoods? = nil,
+    pictures: ShareCardPictures
   ) -> UIImage? {
     switch mode {
     case .entry(let entry, let date):
@@ -1190,6 +1166,7 @@ struct ShareCardSelectorView: View {
         entry: entry,
         date: date,
         moods: moods,
+        pictures: pictures,
         colorScheme: colorScheme,
         showWatermark: watermarkSetting
       )
@@ -1202,6 +1179,7 @@ struct ShareCardSelectorView: View {
           startOfWeek: startOfWeek,
           entries: weekEntries,
           moods: moods,
+          pictures: pictures,
           colorScheme: colorScheme,
           showWatermark: watermarkSetting
         )
@@ -1213,6 +1191,7 @@ struct ShareCardSelectorView: View {
           startOfWeek: startOfWeek,
           entries: monthEntries,
           moods: moods,
+          pictures: pictures,
           colorScheme: colorScheme,
           showWatermark: watermarkSetting
         )
@@ -1255,6 +1234,7 @@ struct ShareCardSelectorView: View {
     let capturedMonthEntries = monthEntries
     let capturedStartOfWeek = UserPreferences.shared.startOfWeek
     let capturedMoods = selectedStyle.moods(from: moodsByDate)
+    let loading = loadPictures(for: selectedStyle)
 
     Task.detached { [mode, yearEntries, displayPercentage] in
       let image = await Self.renderCardToImageBackground(
@@ -1270,7 +1250,8 @@ struct ShareCardSelectorView: View {
         selectedMonth: capturedMonth,
         monthEntries: capturedMonthEntries,
         startOfWeek: capturedStartOfWeek,
-        moods: capturedMoods
+        moods: capturedMoods,
+        pictures: await loading.value
       )
 
       await MainActor.run {
@@ -1301,6 +1282,7 @@ struct ShareCardSelectorView: View {
 
     let style = selectedStyle
     let colorScheme = previewColorScheme
+    let loading = loadPictures(for: style)
 
     Task.detached {
       do {
@@ -1310,6 +1292,7 @@ struct ShareCardSelectorView: View {
           date: date,
           colorScheme: colorScheme,
           showWatermark: watermarkSetting,
+          pictures: await loading.value,
           progressCallback: { progress in
             Task { @MainActor in
               self.exportProgress = progress
@@ -1350,7 +1333,8 @@ struct ShareCardSelectorView: View {
     // Capture values for background rendering
     let style = selectedStyle
     let colorScheme = previewColorScheme
-    
+    let loading = loadPictures(for: style)
+
     Task.detached {
       do {
         let fileURL: URL?
@@ -1362,9 +1346,8 @@ struct ShareCardSelectorView: View {
             date: date,
             colorScheme: colorScheme,
             showWatermark: watermarkSetting,
+            pictures: await loading.value,
             progressCallback: { progress in
-              // Throttle at source - only create Task if enough time has passed
-              // Note: progressThrottle is accessed from background thread, but just for time check
               Task { @MainActor in
                 self.exportProgress = progress
               }
@@ -1432,6 +1415,11 @@ extension ShareCardScope {
     case .month: return ShareCardStyle.monthGridStyles
     case .year: return ShareCardStyle.yearGridStyles
     }
+  }
+
+  /// The style whose pictures the still previews of this scope share.
+  var pictureStyle: ShareCardStyle {
+    gridStyles.first ?? .minimal
   }
 
   var title: LocalizedStringKey {

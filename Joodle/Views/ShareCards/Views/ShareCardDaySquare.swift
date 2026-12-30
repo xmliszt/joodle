@@ -19,7 +19,8 @@ struct ShareCardDaySquare: View {
     Group {
       if let moods {
         ShareCardMoodCell(
-          moods: moods, date: date, entry: entry, highResDrawing: highResDrawing, size: size, scale: scale
+          moods: moods, date: date, entry: entry, highResDrawing: highResDrawing, size: size, scale: scale,
+          border: .day
         )
         .frame(width: size * scale, height: size * scale)
       } else {

@@ -50,7 +50,7 @@ struct ShareCardMoodTests {
   }
 
   @Test func aDoodleOnAFutureDayIsGray() throws {
-    #expect(try pixelCount(of: [0x84, 0x88, 0x8F], in: card(.dayMoodDoodle, today: "2026-03-08")) > 400)
+    #expect(try card(.dayMoodDoodle, today: "2026-03-08").pixelCount(of: [0x84, 0x88, 0x8F]) > 400)
   }
 
   @Test func aPreviewDoodleTakesItsDaysMoodColor() async throws {
@@ -101,13 +101,14 @@ struct ShareCardMoodTests {
     let card = if style.isWeekStyle {
       renderer.renderWeekGridCard(
         style: style, year: 2026, weekStartDate: day.displayDate, startOfWeek: "monday", entries: entries,
-        moods: moods, colorScheme: colorScheme)
+        moods: moods, pictures: [:], colorScheme: colorScheme)
     } else if style.isMonthStyle {
       renderer.renderMonthGridCard(
         style: style, year: 2026, month: 3, startOfWeek: "monday", entries: entries, moods: moods,
-        colorScheme: colorScheme)
+        pictures: [:], colorScheme: colorScheme)
     } else if !style.isYearGridStyle {
-      renderer.renderCard(style: style, entry: entries.first, date: day.displayDate, moods: moods, colorScheme: colorScheme)
+      renderer.renderCard(
+        style: style, entry: entries.first, date: day.displayDate, moods: moods, pictures: [:], colorScheme: colorScheme)
     } else {
       renderer.renderYearGridCard(
         style: style, year: 2026, percentage: nil, entries: entries.map(ShareCardDayEntry.init(from:)), moods: moods,
@@ -133,24 +134,10 @@ struct ShareCardMoodTests {
   }
 
   private func awfulPixelCount(in image: CGImage, colorScheme: ColorScheme = .light) throws -> Int {
-    try pixelCount(of: colorScheme == .dark ? [0xF0, 0x5E, 0x6F] : [0xB0, 0x12, 0x3F], in: image)
+    try image.pixelCount(of: colorScheme == .dark ? [0xF0, 0x5E, 0x6F] : [0xB0, 0x12, 0x3F])
   }
 
   private func isBlank(_ image: CGImage) throws -> Bool {
-    try pixelCount(of: [0xFF, 0xFF, 0xFF], in: image) == image.width * image.height
-  }
-
-  /// Count the pixels that match `rgb` within 3 levels a channel.
-  private func pixelCount(of rgb: [Int], in image: CGImage) throws -> Int {
-    let colorSpace = try #require(CGColorSpace(name: CGColorSpace.sRGB))
-    let context = try #require(CGContext(
-      data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4,
-      space: colorSpace,
-      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-    context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
-    let bytes = try #require(context.data).assumingMemoryBound(to: UInt8.self)
-    return (0..<image.width * image.height).count { pixel in
-      (0..<3).allSatisfy { abs(Int(bytes[pixel * 4 + $0]) - rgb[$0]) <= 3 }
-    }
+    try image.pixelCount(of: [0xFF, 0xFF, 0xFF]) == image.width * image.height
   }
 }

@@ -1,0 +1,447 @@
+//
+//  ShareCardPhotoTests.swift
+//  JoodleTests
+//
+
+import AVFoundation
+import SwiftData
+import SwiftUI
+import Testing
+
+@testable import Joodle
+
+/// Pure blue and pure red are on no card and in no ink.
+private let blue: [Int] = [0, 0, 255]
+private let red: [Int] = [255, 0, 0]
+
+extension DoodlePhotoTests {
+  // MARK: - Which drawings have a picture
+
+  @Test(arguments: [.minimal, .animatedMinimalVideo] as [ShareCardStyle])
+  func onlyAKeptPhotoOnTheDeviceMakesAPicture(style: ShareCardStyle) async throws {
+    let store = try store()
+    let here = try savedDrawing(.kept, color: blue, in: store)
+    let missing = try savedDrawing(.kept, color: nil, in: store)
+    let traced = try savedDrawing(.traced, color: red, in: store)
+    let pictures = await ShareCardPicture.load([here, missing, traced], for: style, in: store)
+    #expect(Set(pictures.keys) == [here])
+  }
+
+  @Test func aCancelledLoadRendersNothing() async throws {
+    let store = try store()
+    let drawing = try savedDrawing(.kept, color: blue, in: store)
+    let pictures = await Task {
+      withUnsafeCurrentTask { $0?.cancel() }
+      return await ShareCardPicture.load([drawing], for: .minimal, in: store)
+    }.value
+    #expect(pictures.isEmpty)
+  }
+
+  @Test(arguments: [
+    (.minimal, "day"), (.weekGrid, "week"), (.monthGrid, "month"), (.weekMoodDoodles, "week"),
+    (.dayMoodFace, ""), (.weekMoodFaces, ""), (.monthMoodFaces, ""), (.yearGridJoodles, ""),
+  ] as [(ShareCardStyle, String)])
+  func aCardLoadsThePhotosOfTheDaysItShows(style: ShareCardStyle, expected: String) {
+    #expect(photoDays(of: style) == expected)
+  }
+
+  @Test(arguments: [(.day, "day"), (.week, "week"), (.month, "month"), (.year, "")] as [(ShareCardScope, String)])
+  func aScopeLoadsThePhotosOfItsPreviews(scope: ShareCardScope, expected: String) {
+    #expect(photoDays(of: scope.pictureStyle) == expected)
+  }
+
+  private func photoDays(of style: ShareCardStyle) -> String {
+    let entries = ["day", "week", "month"].map { DayEntry(body: $0, calendarDate: day, drawingData: nil) }
+    return style.photoEntries(day: entries[0], week: [entries[1]], month: [entries[2]]).map(\.body).joined()
+  }
+
+  // MARK: - Cards
+
+  private static let photoStyles: [ShareCardStyle] = [
+    .minimal, .excerpt, .detailed, .anniversary, .dayMoodDoodle, .weekGrid, .monthGrid, .monthMoodDoodles,
+  ]
+
+  @MainActor @Test(arguments: photoStyles)
+  func aCardShowsAKeptPhoto(style: ShareCardStyle) async throws {
+    let store = try store()
+    let image = try await card(style, drawing: savedDrawing(.kept, color: blue, in: store), in: store)
+    #expect(try image.pixelCount(of: blue) > 5_000)
+  }
+
+  @MainActor @Test(arguments: photoStyles, [.kept, .traced] as [PhotoLink.Role])
+  func aCardShowsTheLinesAloneWhenAKeptPhotoIsMissingOrThePhotoIsTraced(
+    style: ShareCardStyle, role: PhotoLink.Role
+  ) async throws {
+    let store = try store()
+    let drawing = try savedDrawing(role, color: role == .traced ? red : nil, in: store)
+    let image = try await card(style, drawing: drawing, in: store)
+    let plain = try await card(style, drawing: savedDrawing(nil, color: nil, in: store), in: store)
+    #expect(try difference(image, plain) < 0.01)
+  }
+
+  @MainActor @Test func aDayCardShowsTheOpenDoodleAndAWeekTheFirst() async throws {
+    let store = try store()
+    let entry = DayEntry(body: "", calendarDate: day, drawingData: try savedDrawing(.kept, color: red, in: store))
+    entry.appendDoodle(
+      drawingData: try savedDrawing(.kept, color: blue, in: store), thumbnail20: nil, thumbnail200: nil)
+    let anniversary = try await card(.anniversary, entry: entry.entryForSharingDoodle(at: 1), in: store)
+    #expect(try anniversary.pixelCount(of: blue) > 5_000)
+    #expect(try anniversary.pixelCount(of: red) == 0)
+    let week = try await card(.weekGrid, entry: entry, in: store)
+    #expect(try week.pixelCount(of: red) > 5_000)
+    #expect(try week.pixelCount(of: blue) == 0)
+  }
+
+  // MARK: - Mood border
+
+  // The left edge of the photo's square in the file and the border's width on that card,
+  // then the mood and the color of its border.
+  @MainActor @Test(
+    arguments: [(.dayMoodDoodle, 200, 13.6), (.weekMoodDoodles, 140, 6.8), (.monthMoodDoodles, 120, 6.8)] as [(ShareCardStyle, Int, Double)],
+    [(.good, .light, [0x1E, 0x9A, 0x78]), (nil, .light, [0x84, 0x88, 0x8F]), (.good, .dark, [0x61, 0xEB, 0xCA])] as [(Mood?, ColorScheme, [Int])])
+  func aMoodCardPutsABorderAndAGapAroundThePhoto(
+    place: (style: ShareCardStyle, x: Int, width: Double), look: (mood: Mood?, scheme: ColorScheme, border: [Int])
+  ) async throws {
+    let store = try store()
+    let image = try await card(
+      place.style, drawing: savedDrawing(.kept, color: blue, in: store), mood: look.mood, on: "2026-03-09",
+      in: store, colorScheme: look.scheme)
+    let edge = try (0..<image.height).filter { try near(look.border, image.pixel(atX: place.x + 3, y: $0)) }
+    let y = try #require(edge.isEmpty ? nil : edge[edge.count / 2])
+    #expect(try near(look.border, image.pixel(atX: place.x + Int(place.width) - 1, y: y)))
+    #expect(try near(look.scheme == .dark ? [0, 0, 0] : [255, 255, 255], image.pixel(atX: place.x + Int(place.width) + 2, y: y)))
+    #expect(try near(blue, image.pixel(atX: place.x + Int(place.width) + 6, y: y)))
+  }
+
+  @MainActor @Test func aCardWithoutMoodsHasNoBorder() async throws {
+    let store = try store()
+    let image = try await card(.weekGrid, drawing: savedDrawing(.kept, color: blue, in: store), on: "2026-03-09", in: store)
+    #expect(try (0..<image.height).contains { try near(blue, image.pixel(atX: 141, y: $0)) })
+  }
+
+  // MARK: - Preview
+
+  // The square of the photo on the card, without a mood border.
+  @MainActor @Test(arguments: [
+    (.minimal, CGRect(x: 160, y: 160, width: 760, height: 760)),
+    (.weekGrid, CGRect(x: 94, y: 295, width: 92, height: 92)),
+    (.weekMoodDoodles, CGRect(x: 94, y: 295, width: 92, height: 92)),
+    (.monthGrid, CGRect(x: 74, y: 503, width: 98, height: 98)),
+  ] as [(ShareCardStyle, CGRect)])
+  func thePreviewShowsTheSameCropAsTheFile(style: ShareCardStyle, square: CGRect) async throws {
+    let store = try store()
+    let entry = DayEntry(body: "", calendarDate: "2026-03-09", drawingData: try gradientDrawing(in: store))
+    let drawing = try #require(entry.drawingData)
+    let pictures = await ShareCardPicture.load([drawing], for: style, in: store)
+    let moods = style.moods(from: ["2026-03-09": .good], today: "2026-03-09")
+    let date = entry.displayDate
+    let view = Group {
+      if style.isWeekStyle {
+        WeekGridView(year: 2026, weekStartDate: date, startOfWeek: "monday", entries: [entry], showWatermark: false, moods: moods)
+      } else if style.isMonthStyle {
+        MonthGridView(year: 2026, month: 3, startOfWeek: "monday", entries: [entry], showWatermark: false, moods: moods)
+      } else {
+        MinimalView(entry: entry, date: date, highResDrawing: nil, showWatermark: false, moods: moods)
+      }
+    }
+    .frame(width: style.cardSize.width / 3, height: style.cardSize.height / 3)
+    .environment(\.shareCardPictures, pictures)
+    .environment(\.colorScheme, .light)
+    let renderer = ImageRenderer(content: view)
+    renderer.scale = 3
+    let preview = try #require(renderer.cgImage)
+    let file = try await card(style, entry: entry, mood: .good, in: store, showWatermark: false)
+    let inner = try #require(file.cropping(to: CGRect(origin: CGPoint(x: 60, y: 60), size: style.cardSize)))
+    let photo = try #require(inner.cropping(to: square))
+    #expect(try photo.pixelCount(of: [255, 255, 255]) < photo.width * photo.height / 3)
+    // The preview starts between other pixels, which is up to 3 levels on these small squares.
+    #expect(try difference(#require(preview.cropping(to: square)), photo) < 3)
+  }
+
+  @MainActor @Test func aPhotoThatArrivesWhileTheCardIsOpenIsLoaded() async throws {
+    let store = try store()
+    let link = PhotoLink(role: .kept, ink: .black)
+    let entry = DayEntry(body: "", calendarDate: day, drawingData: try drawing(link))
+    let shown = Shown(drawings: [try #require(entry.drawingData)])
+    let host = try HostedView(OpenCard(shown: shown).modelContainer(store), size: CGSize(width: 10, height: 10))
+    defer { host.close() }
+    try await Task.sleep(for: .milliseconds(300))
+    #expect(shown.pictures.isEmpty)
+    let context = ModelContext(store)
+    context.insert(DoodlePhoto(photoID: link.photoID, imageData: try jpeg(blue), createdAt: .now, role: "kept"))
+    try context.save()
+    let previous = CloudSyncManager.shared.lastObservedImport
+    defer { CloudSyncManager.shared.lastObservedImport = previous }
+    CloudSyncManager.shared.lastObservedImport = .now
+    for _ in 0..<40 where shown.pictures.isEmpty { try await Task.sleep(for: .milliseconds(50)) }
+    #expect(shown.pictures.count == 1)
+  }
+
+  @MainActor @Test func anotherWeekLoadsItsPhotosAndIgnoresTheOneBefore() async throws {
+    let store = try store()
+    let slow = try gradientDrawing(side: 2048, in: store)
+    let quick = try savedDrawing(.kept, color: blue, in: store)
+    let shown = Shown(drawings: [slow])
+    let host = try HostedView(OpenCard(shown: shown).modelContainer(store), size: CGSize(width: 10, height: 10))
+    defer { host.close() }
+    try await Task.sleep(for: .milliseconds(5))
+    shown.drawings = [quick]
+    for _ in 0..<40 where shown.pictures[quick] == nil { try await Task.sleep(for: .milliseconds(50)) }
+    try await Task.sleep(for: .milliseconds(300))
+    #expect(Set(shown.pictures.keys) == [quick])
+  }
+
+  @MainActor @Test func theSamePhotoIsLoadedAgainForACardOfAnotherSize() async throws {
+    let store = try store()
+    let drawing = try savedDrawing(.kept, color: blue, in: store)
+    let shown = Shown(drawings: [drawing])
+    let host = try HostedView(OpenCard(shown: shown).modelContainer(store), size: CGSize(width: 10, height: 10))
+    defer { host.close() }
+    for style in [ShareCardStyle.weekGrid, .minimal] {
+      shown.style = style
+      var width: Int?
+      for _ in 0..<40 where width != style.drawingPixels {
+        try await Task.sleep(for: .milliseconds(50))
+        if case .finished(let image) = shown.pictures[drawing] { width = image.width }
+      }
+      #expect(width == style.drawingPixels)
+    }
+  }
+
+  @MainActor @Test func theSheetShowsThePhotoOfItsDay() async throws {
+    let store = try store()
+    let entry = DayEntry(body: "", calendarDate: day, drawingData: try savedDrawing(.kept, color: blue, in: store))
+    let view = ShareCardSelectorView(entry: entry, date: day.displayDate).modelContainer(store)
+    let host = try HostedView(view, size: CGSize(width: 402, height: 780))
+    defer { host.close() }
+    var seen = 0
+    for _ in 0..<40 where seen < 5_000 {
+      try await Task.sleep(for: .milliseconds(100))
+      seen = try host.image().pixelCount(of: blue)
+    }
+    #expect(seen > 5_000)
+  }
+
+  @MainActor @Test(arguments: [true, false])
+  func aVideoPreviewReplaysTheLinesOnTheStillPhotoOrShowsThemAll(replays: Bool) async throws {
+    let host = try await videoPreview(replays: replays, wiggles: false)
+    defer { host.close() }
+    var last = [Bool]()
+    for _ in 0..<30 {
+      try await Task.sleep(for: .milliseconds(100))
+      let image = try host.image()
+      #expect(try near(blue, image.pixel(atX: 10, y: 170)))
+      last.append(try near([0, 0, 0], image.pixel(atX: 170, y: 300)))
+    }
+    #expect(last.contains(true))
+    #expect(last.contains(false) == replays)
+  }
+
+  @MainActor @Test(arguments: [true, false])
+  func aWigglyVideoPreviewMovesTheFinishedLines(wiggles: Bool) async throws {
+    let host = try await videoPreview(replays: false, wiggles: wiggles)
+    defer { host.close() }
+    try await Task.sleep(for: .milliseconds(300))
+    let first = try host.image()
+    var moved = false
+    for _ in 0..<10 {
+      try await Task.sleep(for: .milliseconds(100))
+      moved = try moved || difference(first, host.image()) > 0
+    }
+    #expect(moved == wiggles)
+  }
+
+  @MainActor private func videoPreview(replays: Bool, wiggles: Bool) async throws -> HostedView {
+    let store = try store()
+    let drawing = try savedDrawing(.kept, color: blue, in: store)
+    let pictures = await ShareCardPicture.load([drawing], for: .animatedMinimalVideo, in: store)
+    let view = DrawingPreviewView(
+      entry: DayEntry(body: "", calendarDate: day, drawingData: drawing), highResDrawing: nil, size: 342, scale: 1,
+      animateDrawing: replays, looping: replays)
+      .environment(\.shareCardPictures, pictures)
+      .environment(\.forcesWiggleAnimation, wiggles)
+    return try HostedView(view, size: CGSize(width: 342, height: 342))
+  }
+
+  // MARK: - Video
+
+  @MainActor @Test(arguments: [(.animatedMinimalVideo, .minimal), (.animatedExcerptVideo, .excerpt)] as [(ShareCardStyle, ShareCardStyle)])
+  func aVideoStartsWithThePhotoAloneAndEndsWithThePictureOfTheCard(style: ShareCardStyle, still: ShareCardStyle) async throws {
+    let store = try store()
+    let drawing = try savedDrawing(.kept, color: blue, in: store)
+    let entry = DayEntry(body: "A note", calendarDate: day, drawingData: drawing)
+    let frames = try #require(await frames(style, entry: entry, in: store))
+    let first = try #require(frames.image(0)?.cgImage)
+    let last = try #require(frames.image(frames.count - 1)?.cgImage)
+    let side = style.drawingPixels
+    let square = CGRect(x: (1080 - side) / 2, y: style.includesExcerpt ? 160 : 140, width: side, height: side)
+      .insetBy(dx: 60, dy: 60)
+    let start = try #require(first.cropping(to: square))
+    #expect(try start.pixelCount(of: blue) == start.width * start.height)
+    let finished = await ShareCardPicture.load([drawing], for: still, in: store)
+    guard case .finished(let picture) = finished[drawing] else { throw CocoaError(.featureUnsupported) }
+    let expected = try #require(picture.cropping(to: CGRect(x: 60, y: 60, width: side - 120, height: side - 120)))
+    #expect(try difference(#require(last.cropping(to: square)), expected) < 0.5)
+    // 5.2 canvas points beside the center of the dot, whose ink and edge end at 3.75.
+    let unit = CGFloat(side) / 342
+    let beside = CGPoint(x: CGFloat(1080 - side) / 2 + 175.2 * unit, y: (style.includesExcerpt ? 160 : 140) + 170 * unit)
+    #expect(try near(blue, last.pixel(atX: Int(beside.x), y: Int(beside.y))))
+  }
+
+  @MainActor @Test func aWigglyVideoMovesTheLinesButNotThePhoto() async throws {
+    let store = try store()
+    let entry = DayEntry(body: "", calendarDate: day, drawingData: try gradientDrawing(in: store))
+    let frames = try #require(await frames(.animatedWigglyMinimalVideo, entry: entry, in: store))
+    // The boil has seven states a second, so frame 0 and 5 are two of them.
+    let one = try #require(frames.image(0)?.cgImage)
+    let two = try #require(frames.image(5)?.cgImage)
+    let photo = CGRect(x: 200, y: 700, width: 600, height: 200)
+    let lines = CGRect(x: 160, y: 200, width: 700, height: 80)
+    #expect(try difference(#require(one.cropping(to: photo)), #require(two.cropping(to: photo))) == 0)
+    #expect(try difference(#require(one.cropping(to: lines)), #require(two.cropping(to: lines))) > 1)
+  }
+
+  @MainActor @Test func aVideoFileHoldsEveryFrameAndNothingElse() async throws {
+    let store = try store()
+    let drawing = try savedDrawing(.kept, color: blue, in: store)
+    let entry = DayEntry(body: "", calendarDate: day, drawingData: drawing)
+    let pictures = await ShareCardPicture.load([drawing], for: .animatedMinimalVideo, in: store)
+    var progress = [Double]()
+    let url = try #require(try await ShareCardRenderer.shared.renderAnimatedVideo(
+      style: .animatedMinimalVideo, entry: entry, date: day.displayDate, colorScheme: .light, pictures: pictures,
+      progressCallback: { progress.append($0) }))
+    defer { try? FileManager.default.removeItem(at: url) }
+    let asset = AVURLAsset(url: url)
+    let frames = try #require(await frames(.animatedMinimalVideo, entry: entry, in: store))
+    #expect(try await asset.load(.duration).seconds == Double(frames.count) / Double(ShareCardStyle.animatedMinimalVideo.animationConfig.frameRate))
+    #expect(progress == progress.sorted() && progress.count == frames.count + 1)
+    #expect(try await asset.load(.metadata).isEmpty)
+    let tracks = try await asset.load(.tracks)
+    #expect(tracks.map(\.mediaType) == [.video])
+  }
+
+  // MARK: - Fixtures
+
+  /// Lines at the top and bottom with a dot between, on a photo of one color when there is one.
+  private func savedDrawing(_ role: PhotoLink.Role?, color: [Int]?, in store: ModelContainer) throws -> Data {
+    let strokes = [
+      PathData(points: [CGPoint(x: 10, y: 40), CGPoint(x: 330, y: 40)]),
+      PathData(points: [CGPoint(x: 170, y: 170)], isDot: true),
+      PathData(points: [CGPoint(x: 10, y: 300), CGPoint(x: 330, y: 300)]),
+    ]
+    guard let role else { return try JSONEncoder().encode(strokes) }
+    let link = PhotoLink(role: role, ink: role == .kept ? .black : nil)
+    let context = ModelContext(store)
+    context.insert(DoodlePhoto(
+      photoID: link.photoID, imageData: try color.map(jpeg), createdAt: .now, role: role.rawValue))
+    try context.save()
+    return try drawing(link, lines: strokes)
+  }
+
+  /// A photo that is different everywhere, moved and turned as a person would.
+  private func gradientDrawing(side: Int = 600, in store: ModelContainer) throws -> Data {
+    let link = PhotoLink(role: .kept, zoom: 1.4, radians: 0.4, dx: 20, dy: -12, ink: .white)
+    let context = ModelContext(store)
+    context.insert(DoodlePhoto(
+      photoID: link.photoID, imageData: try DoodlePhotoJPEG(square: gradient(side: side)).data, createdAt: .now, role: "kept"))
+    try context.save()
+    let points = stride(from: 10, through: 330, by: 8).map { CGPoint(x: $0, y: 40) }
+    return try drawing(link, lines: [PathData(points: points)])
+  }
+
+  private func gradient(side: Int) throws -> CGImage {
+    let space = CGColorSpaceCreateDeviceRGB()
+    let context = try #require(CGContext(
+      data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0, space: space,
+      bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+    let colors = [CGColor(red: 1, green: 0.2, blue: 0, alpha: 1), CGColor(red: 0, green: 0.3, blue: 1, alpha: 1)]
+    let gradient = try #require(CGGradient(colorsSpace: space, colors: colors as CFArray, locations: nil))
+    context.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: side, y: side), options: [])
+    return try #require(context.makeImage())
+  }
+
+  private func jpeg(_ color: [Int]) throws -> Data {
+    let space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+    let context = try #require(CGContext(
+      data: nil, width: 64, height: 64, bitsPerComponent: 8, bytesPerRow: 0, space: space,
+      bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+    context.setFillColor(red: CGFloat(color[0]) / 255, green: CGFloat(color[1]) / 255, blue: CGFloat(color[2]) / 255, alpha: 1)
+    context.fill(CGRect(x: 0, y: 0, width: 64, height: 64))
+    let square = try #require(context.makeImage())
+    return try DoodlePhotoJPEG(square: square).data
+  }
+
+  @MainActor private func card(
+    _ style: ShareCardStyle, drawing: Data, mood: Mood? = .good, on date: CalendarDate? = nil, in store: ModelContainer,
+    colorScheme: ColorScheme = .light
+  ) async throws -> CGImage {
+    let entry = DayEntry(body: "", calendarDate: date ?? day, drawingData: drawing)
+    return try await card(style, entry: entry, mood: mood, in: store, colorScheme: colorScheme)
+  }
+
+  /// Render the file as the share button does.
+  @MainActor private func card(
+    _ style: ShareCardStyle, entry: DayEntry, mood: Mood? = .good, in store: ModelContainer, colorScheme: ColorScheme = .light,
+    showWatermark: Bool = true
+  ) async throws -> CGImage {
+    let date = try #require(entry.calendarDate)
+    let drawing = try #require(entry.drawingData)
+    let pictures = await ShareCardPicture.load([drawing], for: style, in: store)
+    let moods = style.moods(from: mood.map { [entry.dateString: $0] } ?? [:], today: entry.dateString)
+    let renderer = ShareCardRenderer.shared
+    let image = if style.isWeekStyle {
+      renderer.renderWeekGridCard(
+        style: style, year: date.year, weekStartDate: date.displayDate, startOfWeek: "monday", entries: [entry],
+        moods: moods, pictures: pictures, colorScheme: colorScheme, showWatermark: showWatermark)
+    } else if style.isMonthStyle {
+      renderer.renderMonthGridCard(
+        style: style, year: date.year, month: date.month, startOfWeek: "monday", entries: [entry], moods: moods,
+        pictures: pictures, colorScheme: colorScheme, showWatermark: showWatermark)
+    } else {
+      renderer.renderCard(
+        style: style, entry: entry, date: date.displayDate, moods: moods, pictures: pictures, colorScheme: colorScheme,
+        showWatermark: showWatermark)
+    }
+    return try #require(image?.cgImage)
+  }
+
+  @MainActor private func frames(
+    _ style: ShareCardStyle, entry: DayEntry, in store: ModelContainer
+  ) async throws -> AnimatedDrawingRenderer.CardFrames? {
+    let drawing = try #require(entry.drawingData)
+    let pictures = await ShareCardPicture.load([drawing], for: style, in: store)
+    return AnimatedDrawingRenderer().cardFrames(
+      entry: entry, date: entry.displayDate, style: style, colorScheme: .light, showWatermark: false, pictures: pictures)
+  }
+
+  // MARK: - Pixels
+
+  private func near(_ rgb: [Int], _ pixel: [UInt8]) -> Bool {
+    zip(rgb, pixel).allSatisfy { abs($0 - Int($1)) <= 6 }
+  }
+
+  /// Return the mean difference of two images per channel, in levels of 255.
+  private func difference(_ one: CGImage, _ two: CGImage) throws -> Double {
+    try #require(one.width == two.width && one.height == two.height)
+    let total = zip(try one.bytes(), try two.bytes()).reduce(0) { $0 + abs(Int($1.0) - Int($1.1)) }
+    return Double(total) / Double(one.width * one.height * 4)
+  }
+}
+
+/// What an open card shows, and which pictures it has loaded for that.
+@Observable private final class Shown {
+  var drawings: [Data]
+  var style = ShareCardStyle.weekGrid
+  var pictures = ShareCardPictures()
+
+  init(drawings: [Data]) { self.drawings = drawings }
+}
+
+private struct OpenCard: View {
+  @Bindable var shown: Shown
+
+  var body: some View {
+    Color.white
+      .modifier(ShareCardPictureLoader(drawings: shown.drawings, style: shown.style, pictures: $shown.pictures))
+  }
+}

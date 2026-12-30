@@ -8,9 +8,13 @@ struct DrawingPreviewView: View {
   var animateDrawing: Bool = false
   var looping: Bool = false
   var strokeMultiplier: CGFloat = 1.0
-  /// Replaces the theme color when set.
+  /// Replaces the theme color of the lines when set, and puts a border in this color around a picture.
   var tint: Color?
-  
+  var moodBorder = ShareCardMoodBorder.cell
+
+  @Environment(\.shareCardPictures) private var pictures
+  @Environment(\.colorScheme) private var colorScheme
+
   var actualSize: CGFloat {
     size * scale
   }
@@ -22,6 +26,14 @@ struct DrawingPreviewView: View {
         .resizable()
         .scaledToFit()
         .frame(width: actualSize, height: actualSize)
+    } else if let picture = entry?.drawingData.flatMap({ pictures[$0] }) {
+      switch picture {
+      case .finished(let image):
+        finished(image)
+      case .replay(let drawing, let photo):
+        PhotoReplayView(drawing: drawing, photo: photo, replays: animateDrawing)
+          .frame(width: actualSize, height: actualSize)
+      }
     } else if let entry = entry, let drawingData = entry.drawingData, !drawingData.isEmpty {
       // Fallback to live Canvas rendering (for previews)
       DrawingDisplayView(
@@ -43,5 +55,23 @@ struct DrawingPreviewView: View {
       Color.clear
         .frame(width: actualSize, height: actualSize)
     }
+  }
+
+  private func finished(_ image: CGImage) -> some View {
+    let inset = tint == nil ? 0 : (moodBorder.width + moodBorder.gap) * scale
+    let radius = tint == nil ? 0 : moodBorder.cornerRadius * scale
+    return Image(decorative: image, scale: 1)
+      .resizable()
+      .interpolation(.high)
+      .clipShape(RoundedRectangle(cornerRadius: radius - inset, style: .continuous))
+      .padding(inset)
+      .background(colorScheme == .dark ? Color.black : Color.white)
+      .overlay {
+        if let tint {
+          RoundedRectangle(cornerRadius: radius, style: .continuous)
+            .strokeBorder(tint, lineWidth: moodBorder.width * scale)
+        }
+      }
+      .frame(width: actualSize, height: actualSize)
   }
 }
