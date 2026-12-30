@@ -3,14 +3,10 @@ import Testing
 @testable import Joodle
 
 @MainActor
-struct ICloudBackupListTests {
-  @Test func aRestoreShowsProgressAndClosesEveryWayBackUntilItEnds() async throws {
+struct BackupSettingsTests {
+  @Test func aRestoreShowsProgressAndHidesTheWayBackUntilItEnds() async throws {
     let restore = Restore()
-    let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-    let window = UIWindow(windowScene: scene)
-    let host = UIHostingController(rootView: Page(restore: restore))
-    window.rootViewController = host
-    window.isHidden = false
+    let (window, host) = try show(BackupListPage(restore: restore))
     defer { window.isHidden = true }
 
     for isRunning in [false, true, false] {
@@ -21,6 +17,34 @@ struct ICloudBackupListTests {
       let swipe = try #require(stack.interactivePopGestureRecognizer)
       #expect(swipe.delegate?.gestureRecognizerShouldBegin?(swipe) == !isRunning)
     }
+  }
+
+  @Test func aManualBackupKeepsItsSpinnerAndItsResultWhenItsPageIsOpenedAgain() async throws {
+    let backup = ManualBackup.shared
+    backup.isRunning = true
+    let (window, host) = try show(NavigationStack { BackupRestoreSettingsView() })
+    defer {
+      window.isHidden = true
+      backup.isRunning = false
+      backup.message = nil
+    }
+    try await wait { shows(UIActivityIndicatorView.self, in: host.view) }
+    backup.isRunning = false
+    try await wait { !shows(UIActivityIndicatorView.self, in: host.view) }
+    window.isHidden = true
+
+    backup.message = "Saved while the page was closed"
+    let (reopened, page) = try show(NavigationStack { BackupRestoreSettingsView() })
+    defer { reopened.isHidden = true }
+    try await wait { (page.presentedViewController as? UIAlertController)?.message == backup.message }
+  }
+
+  private func show(_ content: some View) throws -> (UIWindow, UIViewController) {
+    let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+    let window = UIWindow(windowScene: scene)
+    window.rootViewController = UIHostingController(rootView: content)
+    window.isHidden = false
+    return (window, try #require(window.rootViewController))
   }
 
   /// Wait up to ten seconds for `condition`, then record an issue if it is still `false`.
@@ -44,7 +68,7 @@ private final class Restore {
 }
 
 /// The backup list where Settings opens it, one page above a page with the swipe back gesture.
-private struct Page: View {
+private struct BackupListPage: View {
   @Bindable var restore: Restore
 
   var body: some View {

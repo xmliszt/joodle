@@ -2026,13 +2026,21 @@ extension EnvironmentValues {
   @Entry var splitViewRestore: Binding<Bool>? = nil
 }
 
+/// The manual backup, which goes on when its page is closed.
+@MainActor @Observable
+final class ManualBackup {
+  static let shared = ManualBackup()
+  var isRunning = false
+  var message: String?
+
+  private init() {}
+}
+
 struct BackupRestoreSettingsView: View {
   @Environment(\.splitViewRestore) private var splitViewRestore
   @State private var isRestoring = false
-  @State private var isSaving = false
+  private let manualBackup = ManualBackup.shared
   @Environment(\.modelContext) private var modelContext
-  @State private var showICloudSaveAlert = false
-  @State private var iCloudSaveMessage = ""
   @AppStorage(BackupScheduler.autoBackupEnabledKey) private var autoBackupEnabled = true
   @AppStorage(BackupScheduler.lastAutoBackupAtKey) private var lastAutoBackupAt: Double = 0
   @State private var iCloudAvailable = true
@@ -2086,7 +2094,7 @@ struct BackupRestoreSettingsView: View {
             Text("Save Backup to iCloud Drive Now")
               .foregroundColor(.primary)
             Spacer()
-            if isSaving {
+            if manualBackup.isRunning {
               ProgressView()
             } else {
               Image(systemName: "chevron.right")
@@ -2096,7 +2104,7 @@ struct BackupRestoreSettingsView: View {
           }
           .opacity(iCloudAvailable ? 1.0 : 0.4)
         }
-        .disabled(!iCloudAvailable || isSaving)
+        .disabled(!iCloudAvailable || manualBackup.isRunning)
 
         NavigationLink {
           ICloudBackupListView(isRestoring: splitViewRestore ?? $isRestoring)
@@ -2122,10 +2130,13 @@ struct BackupRestoreSettingsView: View {
     .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name.NSUbiquityIdentityDidChange)) { _ in
       refreshICloudAvailability()
     }
-    .alert("iCloud Backup", isPresented: $showICloudSaveAlert) {
+    .alert("iCloud Backup", isPresented: Binding(
+      get: { manualBackup.message != nil },
+      set: { if !$0 { manualBackup.message = nil } }
+    ), presenting: manualBackup.message) { _ in
       Button("OK", role: .cancel) { }
-    } message: {
-      Text(iCloudSaveMessage)
+    } message: { message in
+      Text(message)
     }
   }
   
@@ -2180,14 +2191,13 @@ struct BackupRestoreSettingsView: View {
   private func saveToICloudDrive() {
     // Avoid running while CloudKit is actively syncing
     if CloudSyncManager.shared.isSyncing {
-      iCloudSaveMessage = "iCloud sync is active. Please try again later."
-      showICloudSaveAlert = true
+      manualBackup.message = "iCloud sync is active. Please try again later."
       return
     }
-    isSaving = true
+    manualBackup.isRunning = true
     let container = modelContext.container
     Task {
-      defer { isSaving = false }
+      defer { manualBackup.isRunning = false }
       do {
         let (backup, entryCount) = try await Task.detached(priority: .userInitiated) {
           let context = ModelContext(container)
@@ -2196,17 +2206,16 @@ struct BackupRestoreSettingsView: View {
           return (try BackupManager.shared.writeBackupToICloudDrive(entries, moods: moods), entries.count)
         }.value
         guard let backup else { return }
-        lastAutoBackupAt = Date().timeIntervalSince1970
-        iCloudSaveMessage = backup.missingPhotoCount > 0
+        UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: BackupScheduler.lastAutoBackupAtKey)
+        manualBackup.message = backup.missingPhotoCount > 0
           ? String(localized: "Backup saved without \(backup.missingPhotoCount) photos that aren't on this device.")
           : String(localized: "Backup saved", comment: "Confirmation shown after a manual iCloud backup completes successfully.")
         AnalyticsManager.shared.trackDataExported(entryCount: entryCount)
       } catch BackupManager.BackupError.ubiquityUnavailable {
-        iCloudSaveMessage = "iCloud Drive is not available. Make sure you're signed into iCloud and iCloud Drive is enabled."
+        manualBackup.message = "iCloud Drive is not available. Make sure you're signed into iCloud and iCloud Drive is enabled."
       } catch {
-        iCloudSaveMessage = String(localized: "Failed to save backup: \(error.localizedDescription)")
+        manualBackup.message = String(localized: "Failed to save backup: \(error.localizedDescription)")
       }
-      showICloudSaveAlert = true
     }
   }
 }
