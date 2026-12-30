@@ -42,6 +42,7 @@ struct YearGridView: View {
   let isInMoveMode: Bool
   /// The source date string for the drawing being moved
   let moveSourceDateString: String?
+  var moveSource: DayEntry.DrawingSlot?
   /// The moods behind mood view, `nil` where only doodle view exists.
   var calendarMoods: CalendarMoods?
 
@@ -71,6 +72,7 @@ struct YearGridView: View {
   // MARK: View
   var body: some View {
     let entriesByDateKey = DayEntry.entriesByDate(entries)
+    let moveTargets = isInMoveMode ? Dictionary(grouping: entries, by: \.dateString) : [:]
     let today = Calendar.current.startOfDay(for: Date())
     let todayDate = CalendarDate.from(today)
 
@@ -110,8 +112,10 @@ struct YearGridView: View {
         )
         let hashValue = item.id.hashValue.magnitude
         let animationDelay = Double(hashValue % 500) / 1000.0
-        let isSourceDate = isInMoveMode && moveSourceDateString == dateString
-        let isAvailableForMove = isInMoveMode && !isSourceDate && (entry?.canAddDoodle ?? true)
+        let isSourceDate = isInMoveMode && (moveSource?.date == calendarDate || moveSourceDateString == dateString)
+        let source = isSourceDate ? moveSource?.doodle(in: entry) : nil
+        let isAvailableForMove = isInMoveMode && !isSourceDate
+          && DayEntry.canMerge(moveTargets[dateString] ?? [], reserving: 1)
         let month = calendarDate.month
         let moodStyle = moodsByDate.map {
           MoodDayStyle(date: calendarDate, today: todayDate, moodsByDate: $0)
@@ -134,7 +138,10 @@ struct YearGridView: View {
           month: month,
           daySide: daySide,
           showsTodayLine: dotStyle == .present && !isRaised,
-          moodStyle: moodStyle
+          moodStyle: moodStyle,
+          isRaised: isRaised,
+          pitch: CalendarGridHelper.dotSize + dotsSpacing,
+          pinnedDoodle: source
         )
         .equatable()
         .id(item.id)
@@ -307,6 +314,9 @@ struct YearGridDotCell: View, Equatable {
   let showsTodayLine: Bool
   /// How mood view draws the day, `nil` in doodle view.
   let moodStyle: MoodDayStyle?
+  var isRaised = false
+  var pitch = CalendarGridHelper.drawingSize
+  var pinnedDoodle: Doodle?
 
   nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
     lhs.entryID == rhs.entryID &&
@@ -323,6 +333,9 @@ struct YearGridDotCell: View, Equatable {
     lhs.month == rhs.month &&
     lhs.daySide == rhs.daySide &&
     lhs.showsTodayLine == rhs.showsTodayLine &&
+    lhs.isRaised == rhs.isRaised &&
+    lhs.pitch == rhs.pitch &&
+    lhs.pinnedDoodle == rhs.pinnedDoodle &&
     lhs.moodStyle == rhs.moodStyle
   }
 
@@ -333,6 +346,10 @@ struct YearGridDotCell: View, Equatable {
     guard showsTodayLine else { return CalendarGridHelper.drawingSize }
     // The line and a gap as high, on both sides to keep the doodle centered.
     return min(daySide - 4 * TodayLine.height, CalendarGridHelper.drawingSize)
+  }
+
+  var photoSide: CGFloat {
+    isRaised ? CalendarGridHelper.drawingSize : min(44, pitch - 1, doodleSide)
   }
 
   var body: some View {
@@ -351,14 +368,16 @@ struct YearGridDotCell: View, Equatable {
       // through their doodles; single-doodle days render one static drawing.
       DoodleCarouselCell(
         entry: entry,
-        doodles: entry?.doodles ?? [],
+        doodles: pinnedDoodle.map { [$0] } ?? entry?.doodles ?? [],
         displaySize: CalendarGridHelper.drawingSize,
         dotStyle: isInMoveMode && !isSourceDate ? .past : dotStyle,
         accent: false,
         highlighted: isMarked && isInMoveMode,
         scale: scale * doodleSide / CalendarGridHelper.drawingSize,
         skipAppearAnimation: hasAnimated,
-        tint: moodStyle?.color
+        tint: moodStyle?.color,
+        photoSide: photoSide,
+        moving: isSourceDate
       )
       .frame(width: CalendarGridHelper.dotSize, height: CalendarGridHelper.dotSize)
       // Jelly bounce animation from bottom for drawings

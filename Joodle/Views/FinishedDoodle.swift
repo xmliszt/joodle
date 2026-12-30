@@ -1,0 +1,149 @@
+import Combine
+import CryptoKit
+import SwiftData
+import SwiftUI
+
+private struct PhotoSources {
+  let cache: PhotoThumbnailCache
+  let names: PhotoThumbnail.Sources
+  let retry: (PhotoThumbnail) -> Void
+  let pending: Data?
+  let preview: PhotoThumbnailCache.Preview?
+}
+
+private extension EnvironmentValues {
+  @Entry var photoSources: PhotoSources?
+}
+
+extension EnvironmentValues {
+  @Entry var showSavedPicture: (Data?) -> Void = { _ in }
+}
+
+struct PhotoSourcesReader: ViewModifier {
+  var cache = PhotoThumbnailCache.shared
+  @Environment(\.modelContext) private var context
+  @Environment(\.cloudSyncManager) private var sync
+  @State private var sources = PhotoThumbnail.Sources()
+  @State private var revision = 0
+  @State private var pending: PhotoDrawing?
+  @State private var preview: PhotoThumbnailCache.Preview?
+
+  func body(content: Content) -> some View {
+    content
+      .environment(\.photoSources, PhotoSources(
+        cache: cache, names: sources, retry: retry, pending: pending?.drawing, preview: preview
+      ))
+      .environment(\.showSavedPicture) { data in
+        pending = data.flatMap(PhotoDrawing.init)
+        revision += 1
+      }
+      .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave).receive(on: RunLoop.main)) { save in
+        if PhotoThumbnail.drawingsChanged(save, in: context.container) { revision += 1 }
+      }
+      .onChange(of: sync.lastObservedImport) { revision += 1 }
+      .task(id: revision) {
+        let pixels = Int(DrawingThumbnailCache.maxSide)
+        if let pending {
+          let saved = try? await cache.prepareSaved(pending, in: context.container, pixels: pixels)
+          guard !Task.isCancelled else { return }
+          if let saved { sources[saved.key] = saved.source }
+          preview = saved
+          self.pending = nil
+        }
+        let updated = try? await cache.prepare(in: context.container, pixels: pixels) {
+          if !Task.isCancelled { sources = $0 }
+        }
+        guard !Task.isCancelled else { return }
+        sources = updated ?? [:]
+        if let preview, sources[preview.key] != preview.source { self.preview = nil }
+      }
+  }
+
+  private func retry(_ request: PhotoThumbnail) {
+    let key = SHA256.hash(data: request.drawing)
+    guard sources[key] == request.source else { return }
+    sources.removeValue(forKey: key)
+    revision += 1
+  }
+}
+
+enum DoodlePicture {
+  case lines
+  case pending
+  case photo(CGImage)
+}
+
+struct DoodlePictureReader<Content: View>: View {
+  let drawing: Data?
+  let size: PhotoThumbnail.Size
+  @ViewBuilder let content: (DoodlePicture) -> Content
+
+  @Environment(\.photoSources) private var sources
+  @Environment(\.modelContext) private var context
+  @State private var loaded: PhotoThumbnail.Result?
+
+  var body: some View {
+    if let drawing, let sources, !sources.names.isEmpty,
+       let request = PhotoThumbnail(drawing, sources: sources.names, size: size) {
+      let image = loaded?.image(for: request) ?? sources.preview?.image(for: request)
+      content(image.map(DoodlePicture.photo) ?? .lines)
+        .task(id: request) {
+          let image = await sources.cache.image(for: request, in: context.container)
+          guard !Task.isCancelled else { return }
+          loaded = image.map { PhotoThumbnail.Result(request: request, image: $0) }
+          if image == nil, size == .calendar { sources.retry(request) }
+        }
+    } else if let drawing, sources?.pending == drawing {
+      content(.pending)
+    } else {
+      content(.lines)
+    }
+  }
+}
+
+struct FinishedDoodle<Lines: View>: View {
+  let drawing: Data?
+  let side: CGFloat
+  let size: PhotoThumbnail.Size
+  var moving = false
+  var tint: Color?
+  @ViewBuilder let lines: Lines
+
+  var body: some View {
+    DoodlePictureReader(drawing: drawing, size: size) { display in
+      switch display {
+      case .photo(let image): picture(image)
+      case .pending: Color.clear.frame(width: side, height: side)
+      case .lines: fallback
+      }
+    }
+  }
+
+  private func picture(_ image: CGImage) -> some View {
+    let border = moving ? Color.appAccent : tint
+    let width: CGFloat = size == .calendar ? 2 : 3
+    let radius: CGFloat = size == .calendar ? 9 : 20
+    let inset = border == nil ? 0 : width + 1
+    let photo = Image(image, scale: 1, label: Text("Doodle on a photo")).resizable()
+    return Group {
+      if size == .calendar {
+        photo
+      } else {
+        photo.clipShape(RoundedRectangle(cornerRadius: 16))
+      }
+    }
+    .padding(inset)
+    .frame(width: side, height: side)
+    .overlay {
+      RoundedRectangle(cornerRadius: radius).strokeBorder(border ?? .clear, lineWidth: width)
+    }
+    .transition(.identity)
+  }
+
+  private var fallback: some View {
+    lines
+      .id(drawing)
+      .accessibilityElement(children: .ignore)
+      .accessibilityLabel("Doodle")
+  }
+}

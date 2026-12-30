@@ -32,6 +32,7 @@ struct DrawingCanvasView: View {
   @Environment(\.userPreferences) private var userPreferences
   private var keepPhotos: Bool { userPreferences.keepPhotos }
   @AppStorage("photo_strip_hint_drawings") private var hintDrawings = 0
+  @Environment(\.showSavedPicture) private var showSavedPicture
   @Environment(\.scenePhase) private var scenePhase
   @StateObject private var subscriptionManager = SubscriptionManager.shared
 
@@ -1666,6 +1667,7 @@ struct DrawingCanvasView: View {
           return
         }
         preparedTrace = nil
+        showSavedPicture(saved.data)
         slot = saved
         drawingSlot = saved
         restoredPhoto = photo
