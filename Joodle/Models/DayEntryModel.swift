@@ -616,6 +616,7 @@ extension DayEntry {
       return source
     }
 
+    @MainActor
     func save(
       _ bytes: Data?, in context: ModelContext, requireEmptySlot: Bool = false,
       commit: (ModelContext) throws -> Void = { try $0.save() }

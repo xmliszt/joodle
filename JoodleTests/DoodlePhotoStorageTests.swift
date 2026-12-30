@@ -1,6 +1,7 @@
 import Foundation
 import SwiftData
 import Testing
+import os
 @testable import Joodle
 
 @MainActor extension DoodlePhotoTests {
@@ -87,6 +88,48 @@ import Testing
       try context.save()
     }
     #expect(try photos(store).map(\.photoID) == [slot.photo?.photoID.uuidString])
+  }
+
+  @Test func aDeletionHoldsBackgroundTimeUntilItIsDone() throws {
+    let store = try store()
+    let drawing = try unlinkedDrawing(store)
+    let calls = OSAllocatedUnfairLock(initialState: [String]())
+    try holdingDeletion {
+      DoodlePhoto.deleteUnlinkedInBackground(drawing, keeping: nil, in: store) { _ in
+        calls.withLock { $0.append("begin") }
+        return { calls.withLock { $0.append("end") } }
+      }
+      let waiting = try storedPhotoCount(store)
+      #expect(waiting == 1 && calls.withLock { $0 } == ["begin"])
+    }
+    #expect(try photos(store).isEmpty)
+    #expect(calls.withLock { $0 } == ["begin", "end"])
+  }
+
+  @Test func aDeletionWithoutBackgroundTimeLeavesThePhoto() throws {
+    let store = try store()
+    let drawing = try unlinkedDrawing(store)
+    DoodlePhoto.deleteUnlinkedInBackground(drawing, keeping: nil, in: store) { _ in nil }
+    #expect(try photos(store).count == 1)
+  }
+
+  @Test func aDeletionWhoseBackgroundTimeEndsLeavesThePhoto() throws {
+    let store = try store()
+    let drawing = try unlinkedDrawing(store)
+    DoodlePhoto.deleteUnlinkedInBackground(drawing, keeping: nil, in: store) { expired in
+      expired()
+      return {}
+    }
+    #expect(try photos(store).count == 1)
+  }
+
+  /// Store a photo that no day links and return the drawing that linked it.
+  private func unlinkedDrawing(_ store: ModelContainer) throws -> Data {
+    let drawing = try #require(try first(store).data)
+    let context = ModelContext(store)
+    try context.delete(model: DayEntry.self)
+    try context.save()
+    return drawing
   }
 
   @Test func deletingADayDeletesItsPhotosAtOnce() throws {
