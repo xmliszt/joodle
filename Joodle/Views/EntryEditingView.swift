@@ -1108,13 +1108,15 @@ private struct DoodleCardView: View {
         }
         .frame(width: size, height: size)
       } else {
-        DrawingDisplayView(
-          entry: entry,
-          doodle: doodle,
-          displaySize: size,
-          animateDrawing: true,
-          tint: tint
-        )
+        FinishedDoodle(drawing: doodle?.drawingData, side: size, size: .card(Int(CANVAS_SIZE * 3))) {
+          DrawingDisplayView(
+            entry: entry,
+            doodle: doodle,
+            displaySize: size,
+            animateDrawing: true,
+            tint: tint
+          )
+        }
         .frame(width: size, height: size)
       }
     }
