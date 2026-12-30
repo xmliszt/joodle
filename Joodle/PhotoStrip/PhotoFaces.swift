@@ -126,6 +126,12 @@ extension PhotoFaces.Input {
                       miniature: .init(sketch: sketchImage, kept: thumbnail), ink: ink)
   }
 
+  func automaticInk() -> PhotoInk {
+    chooseInk(under: lines.enumerated().map { index, line in
+      line.strokePoints(isDot: index < dots.count && dots[index])
+    })
+  }
+
   private func chooseInk(under lines: [[CGPoint]]) -> PhotoInk {
     let side = 96
     let scale = CGFloat(side) / CANVAS_SIZE

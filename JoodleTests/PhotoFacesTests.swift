@@ -72,6 +72,18 @@ struct PhotoFacesTests {
   }
 
   @MainActor
+  @Test func resolvesInkEvenWhenBackgroundingBeforeTheFirstRenderedFrame() {
+    let cache = PhotoFaceCache()
+    cache.prepare(input(x: 20))
+    cache.select(.kept)
+    #expect(cache.inkForSave(at: .tracing) == .black)
+    #expect(cache.inkForSave(at: .kept) == .white)
+    cache.select(.kept, ink: .black)
+    #expect(cache.inkForSave(at: .kept) == .black)
+    cache.prepare(nil)
+  }
+
+  @MainActor
   @Test func interruptingATurnBeforeRenderingLocksTheNewInkAfterItArrives() async {
     let cache = PhotoFaceCache()
     cache.prepare(input(x: 20))

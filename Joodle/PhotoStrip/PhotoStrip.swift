@@ -161,7 +161,6 @@ final class PhotoStrip {
   }
 
   func settleForBackground() {
-    guard active, !saving else { return }
     if held { glide(to: saveStop) }
     settleForDrawing()
   }
