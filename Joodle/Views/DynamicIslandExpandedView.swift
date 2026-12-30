@@ -532,8 +532,16 @@ struct DynamicIslandExpandedView<Content: View>: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { containerHeight = $0 }
 
         .background {
-          if let photoContext, isExpanded, photoContext.backdropImage != nil, photoContext.mode != .live {
+          if let photoContext, isExpanded, photoContext.backdropImage != nil,
+             photoContext.mode != .live, !photoContext.strip.active {
             PhotoCanvasControls(camera: photoContext, radius: containerCornerRadii.maxRadius)
+          }
+        }
+        .overlay {
+          if let photoContext, isExpanded, photoContext.backdropImage != nil,
+             photoContext.mode != .live, photoContext.strip.active {
+            PhotoCanvasControls(camera: photoContext, radius: containerCornerRadii.maxRadius)
+              .transition(.identity)
           }
         }
 

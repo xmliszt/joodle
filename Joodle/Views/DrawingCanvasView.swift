@@ -619,10 +619,9 @@ struct DrawingCanvasView: View {
         resetCanvasReveal()
         canvasTrace = nil
 
-        // Tear down camera state so the LED turns off and the transient
-        // tracing photo doesn't leak into the next entry.
+        // The finished photo stays inside the glass until the collapse ends.
         defer {
-          if isCameraFeatureActive { cameraContext.reset() }
+          if isCameraFeatureActive, !cameraContext.strip.saving { cameraContext.reset() }
         }
 
         // The normal dismiss route writes before collapse and clears the canvas afterward.
@@ -1312,6 +1311,7 @@ struct DrawingCanvasView: View {
   }
 
   private func loadExistingDrawing() {
+    if !isMockMode, cameraContext.strip.saving { cameraContext.reset() }
     cameraContext.strip.hint = PhotoHint()
     // Reset inspiration prompt for new session
     currentPrompt = nil
@@ -1545,6 +1545,7 @@ struct DrawingCanvasView: View {
       // Clear in-memory state once the collapse has settled.
       DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
         guard saveFlowGeneration == token else { return }
+        if cameraContext.strip.saving { cameraContext.reset() }
         clearInMemoryDrawingState()
       }
     }

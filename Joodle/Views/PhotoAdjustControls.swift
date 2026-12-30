@@ -159,7 +159,9 @@ struct PhotoRotationDial: View {
       }
     }
     .frame(width: outerSize.width, height: outerSize.height)
-    .background(band.fill(Color.black, style: FillStyle(eoFill: true)))
+    .background {
+      if photoStrip?.active != true { band.fill(Color.black, style: FillStyle(eoFill: true)) }
+    }
     .clipShape(band, style: FillStyle(eoFill: true))
     .overlay(
       RoundedRectangle(cornerRadius: outerCornerRadius, style: .continuous)
@@ -324,7 +326,7 @@ struct PhotoRotationDial: View {
 
 /// The ring between a rounded rect inset by `bandWidth` and its outer edge;
 /// fill it with the even-odd rule.
-private struct RotationBand: Shape {
+struct RotationBand: Shape {
   var bandWidth: CGFloat
   var innerCornerRadius: CGFloat
 

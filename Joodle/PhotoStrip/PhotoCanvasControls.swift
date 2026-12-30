@@ -5,9 +5,9 @@ struct PhotoCanvasControls: View {
   let radius: CGFloat
 
   var body: some View {
+    let strip = camera.strip
+    let band = strip.active ? strip.band : PhotoRotationDial.defaultBandWidth
     GeometryReader { geometry in
-      let strip = camera.strip
-      let band = strip.active ? strip.band : PhotoRotationDial.defaultBandWidth
       if strip.active, strip.visible {
         let frame = geometry.frame(in: .global)
         let center = CGPoint(x: geometry.size.width / 2, y: geometry.size.height / 2)
@@ -32,6 +32,14 @@ struct PhotoCanvasControls: View {
         .featureTip(FeatureTipDefinitions.AnchorID.photoRotationBelt, resolution: .touch)
         .position(x: geometry.size.width / 2, y: geometry.size.height / 2)
         .allowsHitTesting(!strip.saving)
+      }
+    }
+    .background {
+      if strip.active {
+        RotationBand(bandWidth: band, innerCornerRadius: radius)
+          .fill(.black, style: FillStyle(eoFill: true))
+          .padding(-band)
+          .allowsHitTesting(false)
       }
     }
   }
