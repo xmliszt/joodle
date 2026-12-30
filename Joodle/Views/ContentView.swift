@@ -56,6 +56,13 @@ struct ContentView: View {
   @State private var moveTargetDate: Date?
   /// Whether to show the move confirmation alert
   @State private var showMoveConfirmation = false
+  @State private var moveFailed = false
+
+  private var moveSourceChanged: Bool {
+    guard isMovingDrawing, let moveSource else { return false }
+    let entry = DayEntry.preferredEntry(for: moveSource.date.displayDate, in: entries)
+    return moveSource.doodle(in: entry) == nil
+  }
   // --- END MOVE DRAWING STATE ---
 
   @State private var yearGridViewSize: CGSize = .zero
@@ -209,7 +216,8 @@ struct ContentView: View {
           allowsHitTesting: true,
           overlayContent: nil,
           isInMoveMode: isMovingDrawing,
-          moveSourceDateString: isMovingDrawing ? moveSourceDateString : nil,
+          moveSource: isMovingDrawing ? moveSource : nil,
+          selectedDoodleIndex: displayedDoodleIndex,
           calendarMoods: calendarMoods
         )
       }
@@ -482,9 +490,7 @@ struct ContentView: View {
                     noteEditingSaveHandler = nil
                     isNoteEditing = false
                   },
-                  onMoveDrawingRequested: { index in
-                    enterMoveDrawingMode(doodleIndex: index)
-                  },
+                  onMoveDrawingRequested: enterMoveDrawingMode,
                   onDisplayedDoodleChange: { displayedDoodleIndex = $0 },
                   onMoodRequested: { moodSheetDay = dataProvider.selectedDateItem.map { .from($0.date) } },
                   moodStyle: MoodDayStyle(day: dataProvider.selectedDateItem?.date, moodsByDate: moodsByDate),
@@ -1058,6 +1064,15 @@ struct ContentView: View {
 
   var body: some View {
     calendarWithOffers
+    .onChange(of: moveSourceChanged) { _, changed in
+      if changed {
+        showMoveConfirmation = false
+        exitMoveDrawingMode()
+      }
+    }
+    .alert("Couldn’t Save", isPresented: $moveFailed) {
+      Button("OK", role: .cancel) {}
+    }
     .alert(String(localized: "Move Doodle"), isPresented: $showMoveConfirmation) {
       Button(String(localized: "Move"), role: .none) {
         executeMoveDrawing()
@@ -1431,13 +1446,9 @@ struct ContentView: View {
   // MARK: - Move Drawing Mode
 
   /// Enter move drawing mode — store source entry and collapse bottom panel
-  private func enterMoveDrawingMode(doodleIndex: Int) {
-    guard let entry = selectedEntry,
-          entry.doodles.indices.contains(doodleIndex),
-          let date = dataProvider.selectedDateItem?.date
-    else { return }
-
-    moveSource = DayEntry.DrawingSlot(date: .from(date), entry: entry, index: doodleIndex)
+  private func enterMoveDrawingMode(_ slot: DayEntry.DrawingSlot?) {
+    guard let slot, slot.doodle(in: selectedEntry) != nil else { return }
+    moveSource = slot
 
     // Collapse bottom panel by clearing selection
     dataProvider.clearSelection()
@@ -1472,10 +1483,7 @@ struct ContentView: View {
 
   /// Handle a tap in move drawing mode — check if target is valid and show confirmation
   private func handleMoveModeTap(item: DateItem) {
-    // A day can receive the moved doodle as long as it isn't already at the
-    // per-day doodle cap.
-    let targetEntry = DayEntry.preferredEntry(for: item.date, in: entries)
-    if let targetEntry, !targetEntry.canAddDoodle { return }
+    guard DayEntry.canMerge(DayEntry.entries(for: item.date, in: entries), reserving: 1) else { return }
 
     // Ignore taps on the source date itself
     if let sourceDate = moveSourceDate,
@@ -1491,49 +1499,21 @@ struct ContentView: View {
 
   /// Execute the drawing move from source to target date
   private func executeMoveDrawing() {
-    guard let targetDate = moveTargetDate,
-          let sourceDate = moveSourceDate
-    else { return }
-
-    guard let moveSource, let freshSourceEntry = try? moveSource.moveSource(in: modelContext) else {
+    guard let targetDate = moveTargetDate, let moveSource else { return }
+    do {
+      try moveSource.move(to: .from(targetDate), in: modelContext)
+    } catch {
       exitMoveDrawingMode()
-      return
-    }
-    let sourceIndex = moveSource.index
-    let sourceDoodle = freshSourceEntry.doodles[sourceIndex]
-
-    // 1. Get or create the target entry
-    let targetEntry = DayEntry.findOrCreate(for: targetDate, in: modelContext)
-    guard targetEntry.appendDoodle(
-      drawingData: sourceDoodle.drawingData,
-      thumbnail20: sourceDoodle.thumbnail20,
-      thumbnail200: sourceDoodle.thumbnail200
-    ) else {
-      exitMoveDrawingMode()
+      moveFailed = true
       return
     }
 
-    // 3. Remove the doodle from the source
-    freshSourceEntry.removeDoodle(at: sourceIndex)
-
-    // 4. If source entry is now empty (no doodles, no text), delete it
-    if freshSourceEntry.isEmpty {
-      modelContext.delete(freshSourceEntry)
-    }
-
-    // 5. Save
-    try? modelContext.save()
-
-    // 6. Sync widgets
     WidgetHelper.shared.scheduleWidgetDataUpdate(in: modelContext)
-
-    // 7. Track analytics
     AnalyticsManager.shared.trackDrawingMoved(
-      fromDate: CalendarDate.from(sourceDate).dateString,
+      fromDate: moveSource.date.dateString,
       toDate: CalendarDate.from(targetDate).dateString
     )
 
-    // 8. Haptic feedback
     Haptic.play(with: .medium)
 
     exitMoveDrawingMode(movedTo: targetDate)
@@ -1545,12 +1525,6 @@ struct ContentView: View {
       guard let data = entry.drawingData, !data.isEmpty else { return nil }
       return entry.dateString
     })
-  }
-
-  /// Source date string for the drawing being moved
-  private var moveSourceDateString: String? {
-    guard let date = moveSourceDate else { return nil }
-    return CalendarDate.from(date).dateString
   }
 
   // MARK: Layout Calculations

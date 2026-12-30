@@ -2,9 +2,7 @@
 //  DoodleCarouselCell.swift
 //  Joodle
 //
-//  Renders a day's doodles. For the common single-doodle day it's a plain
-//  `DrawingDisplayView` with no timer; a multi-doodle day owns a self-driving
-//  `TimelineView` clock that cross-fades through its doodles.
+//  Only multi-doodle days need a clock to cross-fade between pages.
 //
 
 import SwiftUI
@@ -20,6 +18,8 @@ struct DoodleCarouselCell: View {
   var strokeMultiplier: CGFloat = 1.0
   var skipAppearAnimation = false
   var tint: Color?
+  var photoSide: CGFloat?
+  var moving = false
 
   /// Seconds each doodle stays fully visible before cross-fading to the next.
   private static let cycleInterval: TimeInterval = 2.5
@@ -31,9 +31,36 @@ struct DoodleCarouselCell: View {
   var body: some View {
     if doodles.count <= 1 {
       // Overwhelmingly common case: keep it as cheap as a single static view.
+      picture(doodles.first)
+    } else {
+      // The clock lives inside this view and derives its index purely from the
+      // timeline date, so it keeps advancing even while an Equatable parent gate
+      // skips re-rendering the surrounding cell. The schedule is anchored to this
+      // cell's own phase so redraws land on its staggered boundaries — not the
+      // global grid every other cell would share with a `.now` anchor.
+      let fade: Animation? = doodles.containsKeptPhoto ? nil : .springFkingSatifying
+      TimelineView(.periodic(from: Self.scheduleAnchor(for: phaseKey), by: Self.cycleInterval)) { timeline in
+        let index = currentIndex(at: timeline.date)
+        ZStack {
+          ForEach(Array(doodles.enumerated()), id: \.element.id) { offset, doodle in
+            picture(doodle)
+              .opacity(offset == index ? 1 : 0)
+              .accessibilityHidden(offset != index)
+          }
+        }
+        .animation(fade, value: index)
+      }
+    }
+  }
+
+  private func picture(_ doodle: Doodle?) -> some View {
+    FinishedDoodle(
+      drawing: doodle?.drawingData, side: photoSide ?? displaySize,
+      size: .calendar, moving: moving
+    ) {
       DrawingDisplayView(
         entry: entry,
-        doodle: doodles.first,
+        doodle: doodle,
         displaySize: displaySize,
         dotStyle: dotStyle,
         accent: accent,
@@ -44,34 +71,6 @@ struct DoodleCarouselCell: View {
         skipAppearAnimation: skipAppearAnimation,
         tint: tint
       )
-    } else {
-      // The clock lives inside this view and derives its index purely from the
-      // timeline date, so it keeps advancing even while an Equatable parent gate
-      // skips re-rendering the surrounding cell. The schedule is anchored to this
-      // cell's own phase so redraws land on its staggered boundaries — not the
-      // global grid every other cell would share with a `.now` anchor.
-      TimelineView(.periodic(from: Self.scheduleAnchor(for: phaseKey), by: Self.cycleInterval)) { timeline in
-        let index = currentIndex(at: timeline.date)
-        ZStack {
-          ForEach(Array(doodles.enumerated()), id: \.element.id) { offset, doodle in
-            DrawingDisplayView(
-              entry: entry,
-              doodle: doodle,
-              displaySize: displaySize,
-              dotStyle: dotStyle,
-              accent: accent,
-              highlighted: highlighted,
-              scale: scale,
-              useThumbnail: true,
-              strokeMultiplier: strokeMultiplier,
-              skipAppearAnimation: skipAppearAnimation,
-              tint: tint
-            )
-            .opacity(offset == index ? 1 : 0)
-          }
-        }
-        .animation(.springFkingSatifying, value: index)
-      }
     }
   }
 

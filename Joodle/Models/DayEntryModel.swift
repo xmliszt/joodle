@@ -213,6 +213,18 @@ final class DayEntry {
     return result
   }
 
+  /// Keep the raised photo day on its open page while other days keep cycling.
+  func raisedDoodle(at index: Int) -> Doodle? {
+    let pages = doodles
+    guard pages.count > 1, pages.containsKeptPhoto else { return nil }
+    return pages.indices.contains(index) ? pages[index] : pages.first
+  }
+
+  /// Return the drawing bytes without faulting the primary thumbnails.
+  var drawingBytes: [Data] {
+    [drawingData].compactMap { $0 } + (decodedExtras ?? []).map(\.drawingData)
+  }
+
   private var decodedExtras: [Doodle]? {
     guard let data = extraDoodlesData, !data.isEmpty else { return [] }
     return try? JSONDecoder().decode([Doodle].self, from: data)
@@ -410,7 +422,9 @@ final class DayEntry {
   ///   - entries: Array of entries to merge (must have same dateString)
   ///   - modelContext: The SwiftData model context
   /// - Returns: The merged primary entry
-  private static func mergeAndCleanup(entries: [DayEntry], in modelContext: ModelContext) -> DayEntry {
+  static func mergeAndCleanup(
+    entries: [DayEntry], in modelContext: ModelContext, save: Bool = true
+  ) -> DayEntry {
     // Sort by content priority: drawing > text > empty
     let sortedEntries = entries.sorted(by: prefers)
 
@@ -439,7 +453,7 @@ final class DayEntry {
       modelContext.delete(duplicate)
     }
 
-    if !duplicates.isEmpty {
+    if save && !duplicates.isEmpty {
       try? modelContext.save()
       print("DayEntry.mergeAndCleanup: Merged \(duplicates.count) duplicate(s) for \(primaryEntry.dateString)")
     }
@@ -479,7 +493,7 @@ final class DayEntry {
     Self.entries(for: date, in: entries).min(by: prefers)
   }
 
-  static func canMerge(_ entries: [DayEntry]) -> Bool {
+  static func canMerge(_ entries: [DayEntry], reserving slots: Int = 0) -> Bool {
     var drawings = Set<Data>()
     for entry in entries {
       guard entry.canEditDoodles else { return false }
@@ -487,7 +501,7 @@ final class DayEntry {
     }
     let existing = entries.min(by: prefers)?.doodles ?? []
     drawings.subtract(existing.map(\.drawingData))
-    return existing.count + drawings.count <= maxDoodlesPerDay
+    return existing.count + drawings.count + slots <= maxDoodlesPerDay
   }
 
   @discardableResult
@@ -592,6 +606,11 @@ extension DayEntry {
       let doodles = entry.doodles
       if data == nil { return index == doodles.count && index < DayEntry.maxDoodlesPerDay }
       return doodles.indices.contains(index) && doodles[index].id == doodleID && doodles[index].drawingData == data
+    }
+
+    func doodle(in entry: DayEntry?) -> Doodle? {
+      guard let entry, data != nil, matches(entry) else { return nil }
+      return entry.doodles[index]
     }
 
     func moveSource(in context: ModelContext) throws -> DayEntry? {

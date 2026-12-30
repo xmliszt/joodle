@@ -128,6 +128,25 @@ struct MoodDayStyleTests {
     #expect(today <= CalendarGridHelper.drawingSize)
   }
 
+  @MainActor @Test func theRaisedPhotoFillsItsSquareAndTracksTheSelectedPage() {
+    let day = cell()
+    #expect(day.photoSide == 44)
+    var raised = day
+    raised.isRaised = true
+    #expect(raised != day)
+    #expect(raised.photoSide * DayRise.magnification == 60)
+    var next = raised
+    next.pinnedDoodle = Doodle(drawingData: Data([1]))
+    #expect(next != raised)
+    let narrow = cell(dotStyle: .present, daySide: 40, showsTodayLine: true)
+    #expect(narrow.photoSide == narrow.doodleSide)
+    var split = day
+    split.pitch = CalendarGridHelper.dotSize + CalendarGridHelper.calculateSpacing(
+      containerWidth: 320, horizontalPadding: 40, columns: CalendarGridHelper.columns)
+    #expect(split != day)
+    #expect(split.photoSide + 1 == split.pitch)
+  }
+
   @MainActor @Test func aDayRisesByGrowingAndFadesInFullSizeWithReducedMotion() async throws {
     func outline(at side: CGFloat, reduceMotion: Bool) async throws -> Int {
       let day = Color.clear.modifier(DayRise(rise: 0.5, reduceMotion: reduceMotion, offset: .zero))
