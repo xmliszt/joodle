@@ -217,7 +217,7 @@ struct ContentView: View {
           overlayContent: nil,
           isInMoveMode: isMovingDrawing,
           moveSource: isMovingDrawing ? moveSource : nil,
-          selectedDoodle: displayedDoodle,
+          selectedDoodleIndex: displayedDoodleIndex,
           calendarMoods: calendarMoods
         )
       }

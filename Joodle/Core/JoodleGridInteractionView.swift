@@ -76,7 +76,7 @@ struct JoodleGridInteractionView<DataProvider: JoodleDataProvider>: View {
   /// The source date string being moved (to highlight it differently)
   let moveSourceDateString: String?
   let moveSource: DayEntry.DrawingSlot?
-  let selectedDoodle: Doodle?
+  let selectedDoodleIndex: Int
 
   /// The moods behind mood view, `nil` where only doodle view exists.
   let calendarMoods: CalendarMoods?
@@ -96,7 +96,7 @@ struct JoodleGridInteractionView<DataProvider: JoodleDataProvider>: View {
     isInMoveMode: Bool = false,
     moveSourceDateString: String? = nil,
     moveSource: DayEntry.DrawingSlot? = nil,
-    selectedDoodle: Doodle? = nil,
+    selectedDoodleIndex: Int = 0,
     calendarMoods: CalendarMoods? = nil
   ) {
     self.dataProvider = dataProvider
@@ -111,7 +111,7 @@ struct JoodleGridInteractionView<DataProvider: JoodleDataProvider>: View {
     self.isInMoveMode = isInMoveMode
     self.moveSourceDateString = moveSourceDateString
     self.moveSource = moveSource
-    self.selectedDoodle = selectedDoodle
+    self.selectedDoodleIndex = selectedDoodleIndex
     self.calendarMoods = calendarMoods
   }
 
@@ -156,7 +156,7 @@ struct JoodleGridInteractionView<DataProvider: JoodleDataProvider>: View {
       isInMoveMode: isInMoveMode,
       moveSourceDateString: moveSourceDateString,
       moveSource: moveSource,
-      selectedDoodle: selectedDoodle,
+      selectedDoodleIndex: selectedDoodleIndex,
       calendarMoods: calendarMoods
     )
     .overlay(

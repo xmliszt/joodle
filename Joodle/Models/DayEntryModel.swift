@@ -213,6 +213,13 @@ final class DayEntry {
     return result
   }
 
+  /// Keep the raised photo day on its open page while other days keep cycling.
+  func raisedDoodle(at index: Int) -> Doodle? {
+    let pages = doodles
+    guard pages.count > 1, pages.contains(where: { PhotoDrawing($0.drawingData) != nil }) else { return nil }
+    return pages.indices.contains(index) ? pages[index] : pages.first
+  }
+
   /// Return the drawing bytes without faulting the primary thumbnails.
   var drawingBytes: [Data] {
     [drawingData].compactMap { $0 } + (decodedExtras ?? []).map(\.drawingData)
