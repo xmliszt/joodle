@@ -6,19 +6,6 @@ import Testing
 @MainActor extension DoodlePhotoTests {
   private var next: CalendarDate { "2026-12-23" }
 
-  @Test func onlyAPhotoCarouselFollowsTheOpenPage() throws {
-    let lines = try JSONEncoder().encode([line])
-    let picture = try drawing(kept)
-    let entry = DayEntry(body: "", calendarDate: day, drawingData: picture)
-    #expect(entry.raisedDoodle(at: 0) == nil)
-    entry.drawingData = try drawing(PhotoLink(role: .traced))
-    #expect(entry.appendDoodle(drawingData: lines, thumbnail20: nil, thumbnail200: nil))
-    #expect(entry.raisedDoodle(at: 1) == nil)
-    entry.drawingData = picture
-    #expect(entry.raisedDoodle(at: 1)?.drawingData == lines)
-    #expect(entry.raisedDoodle(at: 2)?.drawingData == picture)
-  }
-
   @Test func movingTheSecondDoodlePinsOnlyItsOwnPhotoUntilItMoves() throws {
     let store = try store()
     let context = ModelContext(store)

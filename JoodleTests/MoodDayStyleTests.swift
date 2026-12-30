@@ -128,7 +128,7 @@ struct MoodDayStyleTests {
     #expect(today <= CalendarGridHelper.drawingSize)
   }
 
-  @MainActor @Test func theRaisedPhotoFillsItsSquareAndTracksTheSelectedPage() {
+  @MainActor @Test func theRaisedPhotoFillsItsSquareAndTheDayFollowsTheMovedDoodle() {
     let day = cell()
     #expect(day.photoSide == 44)
     var raised = day
