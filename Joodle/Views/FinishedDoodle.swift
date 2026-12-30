@@ -44,11 +44,12 @@ struct FinishedDoodle<Lines: View>: View {
         if let image = loaded?.image(for: request) {
           Image(image, scale: 1, label: Text("Doodle on a photo"))
             .resizable()
-            .padding(moving ? 3 : 0)
             .frame(width: side, height: side)
             .overlay {
               if moving {
-                RoundedRectangle(cornerRadius: 9).strokeBorder(.appAccent, lineWidth: 2)
+                RoundedRectangle(cornerRadius: 12)
+                  .strokeBorder(.appAccent, lineWidth: 2)
+                  .padding(-3)
               }
             }
             .transition(.identity)

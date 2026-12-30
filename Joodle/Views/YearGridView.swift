@@ -112,8 +112,8 @@ struct YearGridView: View {
         )
         let hashValue = item.id.hashValue.magnitude
         let animationDelay = Double(hashValue % 500) / 1000.0
-        let source = moveSource?.date == calendarDate ? moveSource?.doodle(in: entry) : nil
-        let isSourceDate = isInMoveMode && (source != nil || moveSourceDateString == dateString)
+        let isSourceDate = isInMoveMode && (moveSource?.date == calendarDate || moveSourceDateString == dateString)
+        let source = isSourceDate ? moveSource?.doodle(in: entry) : nil
         let isAvailableForMove = isInMoveMode && !isSourceDate && (entry?.canAddDoodle ?? true)
         let month = calendarDate.month
         let moodStyle = moodsByDate.map {

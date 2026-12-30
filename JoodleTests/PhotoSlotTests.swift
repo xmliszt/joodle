@@ -4,35 +4,74 @@ import Testing
 @testable import Joodle
 
 extension DoodlePhotoTests {
+  private var next: CalendarDate { "2026-12-23" }
+
   @Test func movingTheSecondDoodlePinsOnlyItsOwnPhotoUntilItMoves() throws {
     let store = try store()
     let context = ModelContext(store)
     let first = try drawing(kept)
     let second = try drawing(PhotoLink(role: .kept, ink: .white))
-    let entry = DayEntry(body: "note", calendarDate: day, drawingData: first)
-    let next = CalendarDate(year: 2026, month: 12, day: 23)
+    let entry = DayEntry(body: "", calendarDate: day, drawingData: first)
     let target = DayEntry(body: "", calendarDate: next, drawingData: first)
     context.insert(entry)
     context.insert(target)
-    #expect(entry.appendDoodle(drawingData: second, thumbnail20: nil, thumbnail200: nil))
+    #expect(entry.appendDoodle(drawingData: second, thumbnail20: Data([1]), thumbnail200: Data([2])))
     try context.save()
 
+    entry.body = "note"
     let moving = Slot(date: day, entry: entry, index: 1)
     let empty = Slot(date: day, entry: entry, index: 2)
     #expect(empty.doodle(in: entry) == nil)
     #expect(moving.doodle(in: nil) == nil)
-    let chosen = try #require(moving.doodle(in: entry))
-    #expect(chosen.drawingData == second)
-    #expect(target.appendDoodle(drawingData: chosen.drawingData, thumbnail20: nil, thumbnail200: nil))
-    entry.removeDoodle(at: moving.index)
-    #expect(moving.doodle(in: entry) == nil)
-    #expect(moving.doodle(in: target) == nil)
-    #expect(entry.drawingData == first && entry.body == "note")
-    let previous = Slot(date: next, entry: target, index: 0)
-    target.removeDoodle(at: 0)
-    let promoted = Slot(date: next, entry: target, index: 0)
+    #expect(moving.doodle(in: entry)?.drawingData == second)
+    try moving.move(to: next, in: context)
+
+    let reader = ModelContext(store)
+    let source = try #require(try DayEntry.records(on: day, in: reader).first)
+    let moved = try #require(try DayEntry.records(on: next, in: reader).first)
+    #expect(moving.doodle(in: source) == nil)
+    #expect(moving.doodle(in: moved) == nil)
+    #expect(source.drawingData == first && source.body == "note")
+    #expect(moved.doodles.map(\.drawingData) == [first, second])
+    #expect(moved.doodles.last?.thumbnail20 == Data([1]))
+    #expect(moved.doodles.last?.thumbnail200 == Data([2]))
+    let previous = Slot(date: next, entry: moved, index: 0)
+    moved.removeDoodle(at: 0)
+    let promoted = Slot(date: next, entry: moved, index: 0)
     #expect(previous.doodleID == promoted.doodleID)
-    #expect(previous.doodle(in: target) == nil)
-    #expect(promoted.doodle(in: target)?.drawingData == second)
+    #expect(previous.doodle(in: moved) == nil)
+    #expect(promoted.doodle(in: moved)?.drawingData == second)
+  }
+
+  @Test func movingTheOnlyDoodleRemovesTheEmptyDayAndKeepsItsPhoto() throws {
+    let store = try store()
+    let slot = try first(store)
+    let context = ModelContext(store)
+    #expect(throws: Slot.PhotoError.self) { try slot.move(to: day, in: context) }
+    #expect(throws: CocoaError.self) {
+      try slot.move(to: next, in: context) { _ in throw CocoaError(.fileWriteUnknown) }
+    }
+    #expect(!context.hasChanges)
+    #expect(try DayEntry.records(on: next, in: ModelContext(store)).isEmpty)
+    try slot.move(to: next, in: context)
+    let reader = ModelContext(store)
+    #expect(try DayEntry.records(on: day, in: reader).isEmpty)
+    #expect(try DayEntry.records(on: next, in: reader).first?.drawingData == slot.data)
+    #expect(try photos(store).map(\.photoID) == [slot.photo?.photoID.uuidString])
+    #expect(throws: Slot.PhotoError.self) { try slot.move(to: next, in: context) }
+  }
+
+  @Test func aFullTargetPreservesTheSource() throws {
+    let store = try store()
+    let slot = try first(store)
+    let context = ModelContext(store)
+    let target = DayEntry(body: "", calendarDate: next)
+    context.insert(target)
+    for _ in 0..<DayEntry.maxDoodlesPerDay {
+      #expect(target.appendDoodle(drawingData: Data([1]), thumbnail20: nil, thumbnail200: nil))
+    }
+    try context.save()
+    #expect(throws: Slot.PhotoError.self) { try slot.move(to: next, in: context) }
+    #expect(try DayEntry.records(on: day, in: ModelContext(store)).first?.drawingData == slot.data)
   }
 }
