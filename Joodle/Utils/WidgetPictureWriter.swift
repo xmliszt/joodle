@@ -9,32 +9,39 @@ struct WidgetPictureWriter {
   let directory: URL
 
   struct Result {
-    /// The pictures of the current doodles.
+    /// The pictures of the current doodles, also those still to be written.
     var names = Set<String>()
     var changed = false
   }
 
-  /// Write the missing pictures. The widgets show the lines of a photo that cannot be drawn.
+  /// Write the missing pictures, the latest days first. The widgets show the lines of a photo that cannot be drawn.
+  /// - Parameters:
+  ///   - limit: How many pictures to draw at most.
+  ///   - canContinue: Asked before each picture.
   /// - Returns: `nil` when the photos cannot be looked up.
-  func write(_ entries: [WidgetHelper.EntrySnapshot], today: String) -> Result? {
+  func write(
+    _ entries: [WidgetHelper.EntrySnapshot], today: String, limit: Int = .max, while canContinue: () -> Bool = { true }
+  ) -> Result? {
     var result = Result()
     let context = ModelContext(container)
     guard let photos = try? photoIDs(in: context) else { return nil }
 
     try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     let singles = WidgetPicture.singleDays(entries.filter(\.hasDrawing).map(\.dateString), today: today)
-    for entry in entries {
+    var drawn = 0
+    for entry in entries.sorted(by: { $0.dateString > $1.dateString }) {
       for drawing in entry.drawings {
         guard let picture = PhotoDrawing(drawing), photos.contains(picture.photoID.uuidString) else { continue }
         for size in WidgetPicture.allCases where size == .cell || singles.contains(entry.dateString) {
           let name = size.name(for: drawing)
           let file = directory.appending(path: name)
-          if !FileManager.default.fileExists(atPath: file.path) {
-            guard autoreleasepool(invoking: { write(picture, pixels: size.rawValue, to: file, in: context) })
-            else { continue }
-            result.changed = true
-          }
           result.names.insert(name)
+          if drawn < limit, !FileManager.default.fileExists(atPath: file.path), canContinue() {
+            drawn += 1
+            if autoreleasepool(invoking: { write(picture, pixels: size.rawValue, to: file, in: context) }) {
+              result.changed = true
+            }
+          }
         }
       }
     }

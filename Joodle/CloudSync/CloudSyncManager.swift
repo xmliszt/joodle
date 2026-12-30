@@ -303,6 +303,7 @@ final class CloudSyncManager {
       store.tracedPhotos.cleanupAfterImport(in: store.container)
       lastObservedImport = event.endDate
       WidgetHelper.shared.markWidgetDataOutdated()
+      WidgetHelper.shared.scheduleWidgetDataUpdate(in: store.container.mainContext, reload: .ifChanged)
       isObservingSyncActivity = false
       isSyncing = false
       syncProgress = String(localized: "Import complete")

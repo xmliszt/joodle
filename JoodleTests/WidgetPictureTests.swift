@@ -143,6 +143,49 @@ extension DoodlePhotoTests {
     #expect(String(decoding: list, as: UTF8.self).contains("Sunny"))
   }
 
+  @Test func picturesAreDrawnFromTheLatestDayUpToTheLimit() throws {
+    let files = try WidgetFiles(store: try store())
+    let drawings = try (0..<2).map { _ in try savedDrawing(.kept, color: blue, in: files.store) }
+    let entries = zip(["2026-12-21", "2026-12-22"] as [CalendarDate], drawings).map {
+      WidgetHelper.EntrySnapshot(DayEntry(body: "", calendarDate: $0, drawingData: $1))
+    }
+    let writer = WidgetPictureWriter(container: files.store, directory: files.pictures)
+    let first = try #require(writer.write(entries, today: day.dateString, limit: 2))
+    #expect(first.names.count == 4)
+    #expect(files.has(.single, for: drawings[1]))
+    #expect(!files.has(.cell, for: drawings[0]))
+    #expect(writer.write(entries, today: day.dateString, while: { false })?.changed == false)
+    #expect(!files.has(.cell, for: drawings[0]))
+  }
+
+  @MainActor @Test func theNewestNoteAndEveryPictureReachTheWidgets() async throws {
+    let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let config = ModelConfiguration(url: folder.appending(path: "journal.store"), cloudKitDatabase: .none)
+    let files = try WidgetFiles(store: try ModelContainer(
+      for: DayEntry.self, DoodlePhoto.self, DayMood.self, configurations: config))
+    let context = files.store.mainContext
+    context.autosaveEnabled = false
+    // One more than an update draws before it writes the list.
+    let drawings = try (0..<7).map { _ in try savedDrawing(.kept, color: blue, in: files.store) }
+    for (index, drawing) in drawings.enumerated() {
+      context.insert(DayEntry(body: "", calendarDate: CalendarDate(year: 2026, month: 3, day: index + 1), drawingData: drawing))
+    }
+    try context.save()
+    let note = DayEntry(body: "Sunny", calendarDate: day)
+    context.insert(note)
+
+    let helper = WidgetHelper { [defaults = files.defaults, group = files.group] in .init(defaults: defaults, group: group) }
+    helper.updateWidgetData(in: context)
+    for _ in 0..<500 where !drawings.allSatisfy({ files.has(.cell, for: $0) }) {
+      try await Task.sleep(for: .milliseconds(20))
+    }
+    #expect(drawings.allSatisfy { files.has(.cell, for: $0) && files.has(.single, for: $0) })
+    let list = try #require(files.defaults.data(forKey: "widgetEntries"))
+    #expect(String(decoding: list, as: UTF8.self).contains("Sunny"))
+  }
+
   @Test func onlyDaysASinglePictureWidgetCanShowGetALargePicture() throws {
     let files = try WidgetFiles(store: try store())
     let today: CalendarDate = "2026-12-31"

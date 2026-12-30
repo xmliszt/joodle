@@ -9,6 +9,7 @@ import Foundation
 import SwiftUI
 import WidgetKit
 import SwiftData
+import os
 
 // NOTE: WidgetSubscriptionStatus is defined in Shared/WidgetSubscriptionStatus.swift
 // and compiled into both the main app and widget extension targets.
@@ -37,7 +38,17 @@ class WidgetHelper {
   /// If `true`, the store may have changed since the widget data was written.
   @MainActor private var isWidgetDataOutdated = false
 
-  private let entryWriteQueue = DispatchQueue(label: "dev.liyuxuan.joodle.widget-entries", qos: .utility)
+  private let writeQueue = DispatchQueue(label: "dev.liyuxuan.joodle.widget-entries", qos: .utility)
+  /// Counts the updates, so a running one knows when a newer one waits.
+  private let latestUpdate = OSAllocatedUnfairLock(initialState: 0)
+
+  /// Where the widgets read their data.
+  struct Store {
+    let defaults: UserDefaults
+    let group: URL
+  }
+
+  private let store: @Sendable () -> Store?
 
   struct EntrySnapshot: Encodable, Sendable {
     let dateString: String
@@ -132,7 +143,17 @@ class WidgetHelper {
   /// Cancelled and replaced on every new call so only the last update fires.
   private var debounceTask: Task<Void, Never>?
 
-  private init() {}
+  init(store: @escaping @Sendable () -> Store? = WidgetHelper.sharedStore) {
+    self.store = store
+  }
+
+  @Sendable private static func sharedStore() -> Store? {
+    let id = "group.dev.liyuxuan.joodle"
+    guard let defaults = UserDefaults(suiteName: id),
+      let group = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: id)
+    else { return nil }
+    return Store(defaults: defaults, group: group)
+  }
 
   // MARK: - Targeted Reload Helpers
 
@@ -290,34 +311,65 @@ class WidgetHelper {
   /// When to reload the widget timelines after writing the widget data.
   enum Reload { case ifChanged, always }
 
-  @MainActor private func updateWidgetData(
-    with entries: [DayEntry], moods: [DayMood], in container: ModelContainer, reload: Reload
-  ) {
+  /// Write what the widgets show and reload them. Only the unsaved changes of
+  /// `modelContext` are handled on the main thread; the rest runs in `writeQueue`.
+  @MainActor func updateWidgetData(in modelContext: ModelContext, reload: Reload = .always) {
     isWidgetDataOutdated = false
-    let moodsByDate = DayMood.moodsByDate(moods)
-    let entriesByDate = DayEntry.entriesByDate(entries)
-    let snapshots = entriesByDate.values.map(EntrySnapshot.init)
-    let write: @Sendable () -> Void = { [appGroupIdentifier] in
-      guard let sharedDefaults = UserDefaults(suiteName: appGroupIdentifier),
-        let group = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupIdentifier)
-      else { return }
-
-      let changed = Self.saveWidgetData(
-        entries: snapshots, moodsByDate: moodsByDate, to: sharedDefaults,
-        drawingsIn: group.appendingPathComponent("drawings", isDirectory: true),
-        pictures: WidgetPictureWriter(container: container, directory: WidgetPicture.directory(in: group)))
-      if reload == .always || (reload == .ifChanged && changed) {
-        for kind in Self.allWidgetKinds {
-          WidgetCenter.shared.reloadTimelines(ofKind: kind)
-        }
+    // The journal is read in another context, which only sees what is saved.
+    if modelContext.hasChanges {
+      do {
+        try modelContext.save()
+      } catch {
+        NSLog("Widget update could not save the latest changes: %@", error.localizedDescription)
       }
     }
 
-    if UIApplication.shared.applicationState == .background {
-      entryWriteQueue.sync(execute: write)
-    } else {
-      entryWriteQueue.async(execute: write)
+    let update = latestUpdate.withLock { $0 += 1; return $0 }
+    writeQueue.async { [store, latestUpdate, container = modelContext.container] in
+      guard let store = store() else { return }
+      Self.writeWidgetData(from: container, to: store, reload: reload) { latestUpdate.withLock { $0 } == update }
     }
+    if UIApplication.shared.applicationState == .background {
+      // Ask iOS to suspend the app only after the update.
+      ProcessInfo.processInfo.performExpiringActivity(withReason: "Widgets") { [writeQueue] expired in
+        if !expired { writeQueue.sync {} }
+      }
+    }
+  }
+
+  private static func writeWidgetData(
+    from container: ModelContainer, to store: Store, reload: Reload, isLatest: () -> Bool
+  ) {
+    func reloadWidgets() {
+      for kind in allWidgetKinds {
+        WidgetCenter.shared.reloadTimelines(ofKind: kind)
+      }
+    }
+
+    do {
+      let journal = try autoreleasepool { try readJournal(in: container) }
+      let pictures = WidgetPictureWriter(container: container, directory: WidgetPicture.directory(in: store.group))
+      let changed = saveWidgetData(
+        entries: journal.entries, moodsByDate: journal.moodsByDate, to: store.defaults,
+        drawingsIn: store.group.appendingPathComponent("drawings", isDirectory: true), pictures: pictures)
+      if reload == .always || changed { reloadWidgets() }
+      // Many pictures are missing after a restore. A newer update must not wait for them.
+      let rest = pictures.write(journal.entries, today: CalendarDate.today().dateString, while: isLatest)
+      if rest?.changed == true { reloadWidgets() }
+    } catch {
+      NSLog("Failed to read the journal for the widgets: %@", error.localizedDescription)
+    }
+  }
+
+  /// Read every saved day and mood.
+  static func readJournal(
+    in container: ModelContainer
+  ) throws -> (entries: [EntrySnapshot], moodsByDate: [String: Mood]) {
+    let context = ModelContext(container)
+    let entries = DayEntry.entriesByDate(try context.fetch(FetchDescriptor<DayEntry>()))
+    return (
+      entries.values.map(EntrySnapshot.init), DayMood.moodsByDate(try context.fetch(FetchDescriptor<DayMood>()))
+    )
   }
 
   /// Save what the widgets show. The moods are saved even when a drawing file
@@ -334,7 +386,7 @@ class WidgetHelper {
       let encoder = JSONEncoder()
       encoder.outputFormatting = .sortedKeys
       let data = try encoder.encode(entries.sorted { $0.dateString < $1.dateString })
-      let written = pictures.write(entries, today: today)
+      let written = pictures.write(entries, today: today, limit: 12)
       if written?.changed == true { changed = true }
       if try syncDrawingFiles(entries, in: directory) { changed = true }
       if defaults.data(forKey: entriesKey) != data {
@@ -361,25 +413,6 @@ class WidgetHelper {
     updateWidgetData(in: ModelContext(container), reload: .ifChanged)
   }
 
-  /// Update widget data by fetching entries and moods from the provided ModelContext
-  /// This avoids the need to pass them from the view
-  /// - Parameters:
-  ///   - modelContext: The SwiftData model context to fetch entries and moods from
-  ///   - reload: When to reload all widget timelines.
-  @MainActor func updateWidgetData(in modelContext: ModelContext, reload: Reload = .always) {
-    let descriptor = FetchDescriptor<DayEntry>(
-      sortBy: [SortDescriptor(\.dateString)]
-    )
-
-    do {
-      let entries = try modelContext.fetch(descriptor)
-      let moods = try modelContext.fetch(FetchDescriptor<DayMood>())
-      updateWidgetData(with: entries, moods: moods, in: modelContext.container, reload: reload)
-    } catch {
-      print("Failed to fetch entries for widget update: \(error)")
-    }
-  }
-
   // MARK: - Debounced Widget Update
 
   /// Schedule a debounced widget data update.
@@ -389,16 +422,19 @@ class WidgetHelper {
   /// of inactivity, preventing excessive `WidgetCenter.reloadTimelines` calls.
   ///
   /// - Parameters:
-  ///   - modelContext: The SwiftData model context to fetch entries and moods from
+  ///   - modelContext: The SwiftData model context that holds the latest changes
+  ///   - reload: When to reload all widget timelines
   ///   - debounceInterval: Seconds to wait after the last call before firing (default 2s)
-  @MainActor func scheduleWidgetDataUpdate(in modelContext: ModelContext, debounceInterval: TimeInterval = 2.0) {
+  @MainActor func scheduleWidgetDataUpdate(
+    in modelContext: ModelContext, reload: Reload = .always, debounceInterval: TimeInterval = 2.0
+  ) {
     // Cancel any pending update
     debounceTask?.cancel()
 
     debounceTask = Task { @MainActor in
       try? await Task.sleep(nanoseconds: UInt64(debounceInterval * 1_000_000_000))
       guard !Task.isCancelled else { return }
-      updateWidgetData(in: modelContext)
+      updateWidgetData(in: modelContext, reload: reload)
     }
   }
 }
