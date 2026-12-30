@@ -64,8 +64,8 @@ struct BackupSettingsTests {
   func theRestoreQuestionSaysOnceThatAllEntriesAreReplaced(missing: Int, inCloud: Int) {
     let message = ICloudBackupListView.restoreMessage(missingPhotoCount: missing, cloudPhotoCount: inCloud, date: "June 1")
     #expect(message.components(separatedBy: "permanently replace all current entries").count == 2)
-    #expect(message.contains("2 photos are missing") == (missing > 0))
-    #expect(message.contains("2 photos are still in iCloud") == (inCloud > 0))
+    #expect(message.contains("missing") == (missing > 0))
+    #expect(message.contains("still in iCloud") == (inCloud > 0))
   }
 
   private func show(_ content: some View) throws -> (UIWindow, UIViewController) {

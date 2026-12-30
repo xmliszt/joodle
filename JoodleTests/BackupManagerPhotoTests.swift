@@ -799,10 +799,11 @@ final class BackupManagerPhotoTests {
     #expect(evicted.missingPhotoCount == 0)
   }
 
-  @Test func anotherStartDuringBackupReturnsWithoutWritingACopy() throws {
+  @Test func anotherStartDuringBackupReturnsWithoutReadingEntriesOrWritingACopy() throws {
+    func unreadable() throws -> [DayEntry] { throw CocoaError(.featureUnsupported) }
     let outer = try manager.withBackup(in: directory) {
       for _ in 0..<2 {
-        let result = try manager.writeBackup([], moods: [], to: directory)
+        let result = try manager.writeBackup(unreadable(), moods: [], to: directory)
         #expect(result == nil)
       }
       return try manager.listBackups(in: directory).count
