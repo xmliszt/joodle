@@ -152,16 +152,19 @@ struct PhotoFacesTests {
   }
 
   @MainActor
-  @Test func interruptingATurnBeforeRenderingLocksTheNewInkAfterItArrives() async {
+  @Test func interruptingATurnBeforeRenderingLocksTheNewInkAfterItArrives() async throws {
     let cache = PhotoFaceCache()
     cache.prepare(input(x: 20))
     cache.select(.kept)
     cache.prepare(input(x: 24))
     while cache.preparing { await Task.yield() }
     #expect(cache.ink == .white)
+    let previous = try #require(cache.miniature)
     cache.prepare(input(x: 300))
-    #expect(cache.miniature == nil)
+    #expect(cache.miniature?.sketch === previous.sketch)
+    #expect(cache.miniature?.kept === previous.kept)
     while cache.preparing { await Task.yield() }
+    #expect(cache.miniature?.kept !== previous.kept)
     #expect(cache.ink == .white)
     cache.select(.paper)
     cache.prepare(input(x: 300))

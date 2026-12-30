@@ -42,8 +42,8 @@ final class PhotoFaceCache {
     discardFaces()
     pending = input
     wiggle = input?.wiggle
-    miniature = nil
     guard let input else {
+      miniature = nil
       ink = .black
       keepsInk = false
       lockedInk = nil
