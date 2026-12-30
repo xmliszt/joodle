@@ -15525,7 +15525,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Joodle bu fotoğrafta belirgin şekiller bulamadı. Daha yakından çekmeyi, ışığı artırmayı ya da arka plandan ayrışan bir özne seçmeyi deneyin."
+            "value" : "Joodle bu fotoğrafta belirgin şekiller bulamadı. Daha yakından çekmeyi, ışığı artırmayı ya da arka plandan ayrışan bir özne seçmeyi dene."
           }
         },
         "zh-Hans" : {
@@ -19028,7 +19028,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "네트워크 오류입니다. 인터넷 연결을 확인한 후 다시 시도하세요."
+            "value" : "네트워크 오류입니다. 인터넷 연결을 확인한 후 다시 시도해 주세요."
           }
         },
         "tr" : {
