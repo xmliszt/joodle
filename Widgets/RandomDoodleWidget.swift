@@ -413,13 +413,16 @@ struct JoodleView: View {
       let offsetX = (size.width - DOODLE_CANVAS_SIZE * scale) / 2
       let offsetY = (size.height - DOODLE_CANVAS_SIZE * scale) / 2
 
+      // At least 1 pt, so that the lines stay visible in the round Lock Screen widget
+      let lineWidth: CGFloat = max(5.0 * scale, 1)
+
       for pathData in paths {
         var scaledPath = Path()
 
         if pathData.isDot && pathData.points.count >= 1 {
           // Draw dot
           let center = pathData.points[0]
-          let dotRadius = 2.5 * scale  // DRAWING_LINE_WIDTH / 2 * scale
+          let dotRadius = lineWidth / 2
           scaledPath.addEllipse(
             in: CGRect(
               x: center.x * scale + offsetX - dotRadius,
@@ -446,7 +449,7 @@ struct JoodleView: View {
             scaledPath,
             with: .color(themeColor),
             style: StrokeStyle(
-              lineWidth: 5.0 * scale,
+              lineWidth: lineWidth,
               lineCap: .round,
               lineJoin: .round
             )

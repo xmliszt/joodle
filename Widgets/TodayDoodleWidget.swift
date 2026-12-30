@@ -384,7 +384,8 @@ struct TodayDoodleJoodleView: View {
 
       // Use consistent line width (5.0) that scales proportionally
       // This ensures the doodle looks "normal" regardless of widget size
-      let lineWidth: CGFloat = 5.0 * scale
+      // At least 1 pt, so that the lines stay visible in the round Lock Screen widget
+      let lineWidth: CGFloat = max(5.0 * scale, 1)
 
       for pathData in paths {
         var scaledPath = Path()
