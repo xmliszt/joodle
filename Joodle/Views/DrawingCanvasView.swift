@@ -1616,6 +1616,12 @@ struct DrawingCanvasView: View {
           lines = pathsData.isEmpty ? nil : try JSONEncoder().encode(pathsData)
         }
         let removal = lines == nil ? entry.flatMap { CanvasPhotoRemoval($0, index: slot.index) } : nil
+        let hasPhoto = photo != nil || restoredPhoto != nil
+        let writer = hasPhoto ? try photos.writer(for: slot, expecting: restoredPhoto, in: modelContext) : modelContext
+        guard let writer else {
+          traceSaveFailed = true
+          return
+        }
         let saved = try Self.persistDrawing(review: .shared, onSaved: onSaved) {
           try photos.save(lines: lines, photo: photo, to: slot) { bytes in
             if let target = preparedTrace, let bytes {
@@ -1623,7 +1629,7 @@ struct DrawingCanvasView: View {
               return try target.save(bytes, slot: slot, current: currentTraceTarget(), in: modelContext)
             }
             if bytes == slot.data { return slot }
-            return try slot.save(bytes, in: modelContext)
+            return try slot.save(bytes, in: writer, requireEmptySlot: hasPhoto && slot.data == nil)
           }
         }
         guard let saved else {

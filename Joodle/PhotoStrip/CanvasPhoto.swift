@@ -36,7 +36,7 @@ struct CanvasPhotoRemoval {
 
   init?(_ source: DayEntry, index: Int) {
     let doodles = source.doodles
-    guard doodles.indices.contains(index) else { return nil }
+    guard source.canEditDoodles, doodles.indices.contains(index) else { return nil }
     entry = source.persistentModelID
     doodle = doodles[index].id
     promoted = index == 0 ? doodles.dropFirst().first?.id : nil
@@ -47,12 +47,24 @@ struct CanvasPhotoRemoval {
 protocol CanvasPhotoStore: AnyObject {
   func load(_ slot: DayEntry.DrawingSlot) -> CanvasPhoto?
   func didRemove(_ removal: CanvasPhotoRemoval, movedTo destination: DayEntry.DrawingSlot?)
+  func didDeleteEntries(_ ids: Set<PersistentIdentifier>)
   func save(
     lines: Data?, photo: CanvasPhoto?, to slot: DayEntry.DrawingSlot,
     write: (Data?) throws -> DayEntry.DrawingSlot?
   ) throws -> DayEntry.DrawingSlot?
   var hasTracingPhotos: Bool { get }
   func deleteTracingPhotos() throws
+}
+
+extension CanvasPhotoStore {
+  func writer(
+    for slot: DayEntry.DrawingSlot, expecting original: CanvasPhoto?, in context: ModelContext
+  ) throws -> ModelContext? {
+    guard load(slot) == original else { return nil }
+    let writer = ModelContext(context.container)
+    if slot.data != nil, try slot.moveSource(in: writer) == nil { return nil }
+    return writer
+  }
 }
 
 final class MemoryCanvasPhotoStore: CanvasPhotoStore {
@@ -103,6 +115,10 @@ final class MemoryCanvasPhotoStore: CanvasPhotoStore {
   }
 
   var hasTracingPhotos: Bool { photos.values.contains { $0.photo.stop == .paper } }
+
+  func didDeleteEntries(_ ids: Set<PersistentIdentifier>) {
+    photos = photos.filter { !ids.contains($0.key.entry) }
+  }
 
   func deleteTracingPhotos() {
     photos = photos.filter { $0.value.photo.stop == .kept }

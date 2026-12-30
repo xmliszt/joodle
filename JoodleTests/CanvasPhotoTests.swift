@@ -1,3 +1,4 @@
+import SwiftData
 import SwiftUI
 import Testing
 
@@ -114,5 +115,41 @@ struct CanvasPhotoTests {
     store.didRemove(removal, movedTo: destination)
     #expect(store.load(.init(date: date, entry: entry, index: 0)) == nil)
     #expect(store.load(destination)?.stop == .kept)
+  }
+
+  @Test func rejectsChangedPhotosAndLinesBeforeEditingInAnIsolatedContext() throws {
+    let config = ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none)
+    let context = ModelContext(try ModelContainer(for: DayEntry.self, configurations: config))
+    let store = MemoryCanvasPhotoStore()
+    let date = CalendarDate(year: 2026, month: 12, day: 30)
+    let entry = DayEntry(body: "", calendarDate: date, drawingData: Data([1]))
+    context.insert(entry)
+    try context.save()
+    let slot = DayEntry.DrawingSlot(date: date, entry: entry, index: 0)
+    let photo = result(.tracing)
+    store.save(lines: slot.data, photo: photo, to: slot) { _ in slot }
+    #expect(try store.writer(for: slot, expecting: nil, in: context) == nil)
+    let writer = try #require(store.writer(for: slot, expecting: photo, in: context))
+    let pending = try #require(slot.moveSource(in: writer))
+    pending.drawingData = Data([2])
+    #expect(!context.hasChanges && entry.drawingData == Data([1]))
+    entry.drawingData = Data([3])
+    try context.save()
+    #expect(try store.writer(for: slot, expecting: photo, in: context) == nil)
+  }
+
+  @Test func deletesAllDuplicateRowsWithoutMovingPhotosOnRejectedEdits() {
+    let store = MemoryCanvasPhotoStore()
+    let date = CalendarDate(year: 2026, month: 12, day: 30)
+    let entries = (0...1).map { _ in DayEntry(body: "", calendarDate: date, drawingData: Data([1])) }
+    for entry in entries {
+      let slot = DayEntry.DrawingSlot(date: date, entry: entry, index: 0)
+      store.save(lines: slot.data, photo: result(.tracing), to: slot) { _ in slot }
+      entry.extraDoodlesData = Data([255])
+      #expect(CanvasPhotoRemoval(entry, index: 0) == nil)
+      #expect(store.load(slot)?.stop == .paper)
+    }
+    store.didDeleteEntries(Set(entries.map(\.persistentModelID)))
+    #expect(!store.hasTracingPhotos)
   }
 }
