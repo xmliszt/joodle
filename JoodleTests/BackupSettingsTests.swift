@@ -60,6 +60,14 @@ struct BackupSettingsTests {
     }
   }
 
+  @Test(arguments: [(0.0, "now"), (-90, "now"), (180, "3 minutes ago")])
+  func theLastBackupIsNeverInTheFuture(elapsedSeconds: TimeInterval, expected: String) {
+    let now = Date(timeIntervalSince1970: 1_800_000_000)
+    let subtitle = BackupRestoreSettingsView.autoBackupSubtitle(
+      lastBackupAt: now.timeIntervalSince1970 - elapsedSeconds, now: now)
+    #expect(subtitle == "Last backup: \(expected)")
+  }
+
   @Test(arguments: [0, 2], [0, 2])
   func theRestoreQuestionSaysOnceThatAllEntriesAreReplaced(missing: Int, inCloud: Int) {
     let message = ICloudBackupListView.restoreMessage(missingPhotoCount: missing, cloudPhotoCount: inCloud, date: "June 1")
