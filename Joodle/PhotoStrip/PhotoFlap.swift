@@ -35,6 +35,7 @@ struct PhotoFlap: UIViewRepresentable {
       hinge.frame = page
       // Keep the pivot in front of the shadows when Core Animation sorts by depth.
       hinge.zPosition = 0.1
+      let border = UIColor(white: 0.9, alpha: 0.9)
       for side in [front, back] {
         hinge.addSublayer(side)
         side.frame = page
@@ -42,7 +43,7 @@ struct PhotoFlap: UIViewRepresentable {
         side.masksToBounds = true
         side.cornerRadius = 38
         side.cornerCurve = .continuous
-        side.borderColor = UIColor(white: 0.9, alpha: 0.9).cgColor
+        side.borderColor = border.cgColor
         let shade = CAGradientLayer()
         shade.frame = page
         shade.locations = [0, 0.2, 0.84, 1]
@@ -52,10 +53,15 @@ struct PhotoFlap: UIViewRepresentable {
       }
       front.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
       back.maskedCorners = [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
-      let edge = CALayer()
+      let edge = CAGradientLayer()
       edge.bounds = CGRect(x: 0, y: 0, width: page.width - 2 * front.cornerRadius, height: 1)
       edge.position = CGPoint(x: page.midX, y: page.minY)
-      edge.backgroundColor = front.borderColor
+      edge.startPoint = CGPoint(x: 0, y: 0.5)
+      edge.endPoint = CGPoint(x: 1, y: 0.5)
+      let clear = border.withAlphaComponent(0).cgColor
+      edge.colors = [clear, border.cgColor, border.cgColor, clear]
+      let fade = 50 / Double(edge.bounds.width)
+      edge.locations = [0, NSNumber(value: fade), NSNumber(value: 1 - fade), 1]
       edge.transform = CATransform3DMakeRotation(.pi / 2, 1, 0, 0)
       hinge.addSublayer(edge)
       back.transform = CATransform3DMakeRotation(.pi, 1, 0, 0)

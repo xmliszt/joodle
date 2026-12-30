@@ -9,7 +9,11 @@ struct PhotoFacesTests {
     let view = PhotoFlap.PageView()
     let faces = try #require(input(x: nil).render())
     let hinge = try #require(view.layer.sublayers?.first { $0 is CATransformLayer })
-    let edge = try #require(hinge.sublayers?.first { $0.backgroundColor != nil })
+    let edge = try #require(hinge.sublayers?.compactMap { $0 as? CAGradientLayer }.first)
+    let colors = try #require(edge.colors as? [CGColor])
+    #expect(colors.first?.alpha == 0 && colors.last?.alpha == 0)
+    #expect(colors.contains { $0.alpha > 0.85 })
+    #expect(edge.startPoint == CGPoint(x: 0, y: 0.5) && edge.endPoint == CGPoint(x: 1, y: 0.5))
     for progress: CGFloat in [0.5, 1.5] {
       view.show(faces, progress: progress, blend: nil)
       let projection = CATransform3DConcat(edge.transform, hinge.transform)
