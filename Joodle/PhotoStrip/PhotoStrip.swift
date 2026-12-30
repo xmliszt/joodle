@@ -33,12 +33,16 @@ final class PhotoStrip {
   let cache = PhotoFaceCache()
   private(set) var layout = PhotoStripLayout()
   @ObservationIgnored private(set) var pull = PhotoPull(pitch: 84)
-  private(set) var travel: CGFloat = 84
+  private(set) var travel: CGFloat = 84 {
+    didSet { updateBand() }
+  }
   private(set) var progress: CGFloat = 1
   private(set) var selected: PhotoStop = .tracing
   private(set) var settled: PhotoStop = .tracing
   private(set) var blend: SIMD3<Double>?
-  private(set) var feed: CGFloat = 1
+  private(set) var feed: CGFloat = 1 {
+    didSet { updateBand() }
+  }
   private(set) var saving = false
   var reduced = false {
     didSet {
@@ -61,15 +65,21 @@ final class PhotoStrip {
   private var completion: (() -> Void)?
   private var saveTarget: PhotoStop?
 
-  var band: CGFloat { 24 * min(1, max(0, (distance - 24) / layout.pitch)) }
+  private(set) var band: CGFloat = 24
+  private(set) var showAdjustments = true
   var distance: CGFloat { (24 + travel) * feed }
   var exposed: CGFloat { distance - band }
-  var showAdjustments: Bool { !active || band > 0 }
   var saveStop: PhotoStop { held ? selected : pull.stop }
   private(set) var moving = false
   private(set) var held = false
 
   var entryDuration: TimeInterval { reduced ? 0.15 : 0.4 }
+
+  private func updateBand() {
+    let width = 24 * min(1, max(0, (distance - 24) / layout.pitch))
+    if band == 0, !held, pull.stop == .paper { return }
+    if width != band { band = width }
+  }
 
   func install(stop: PhotoStop, layout: PhotoStripLayout, reduced: Bool, animated: Bool, ink: PhotoInk? = nil) {
     reset()
@@ -79,6 +89,7 @@ final class PhotoStrip {
     pull.outward = layout.outward
     selected = stop
     settled = stop
+    showAdjustments = stop != .paper
     self.reduced = reduced
     cache.select(stop, ink: ink)
     travel = pull.position
@@ -105,6 +116,7 @@ final class PhotoStrip {
     landing = nil
     closing = nil
     feed = 1
+    showAdjustments = true
     blend = nil
     saving = false
     cache.prepare(nil)
@@ -135,6 +147,7 @@ final class PhotoStrip {
     guard pull.hold != nil else { return }
     held = false
     pull.release(point, rim: rim, time: CACurrentMediaTime(), reduced: reduced)
+    showAdjustments = pull.stop != .paper
     moving = true
     run()
   }
@@ -154,6 +167,7 @@ final class PhotoStrip {
     moving = false
     selected = pull.stop
     settled = pull.stop
+    showAdjustments = settled != .paper
     cache.select(settled)
     blend = reduced ? weights(settled) : nil
     travel = pull.position
@@ -217,6 +231,7 @@ final class PhotoStrip {
     held = false
     self.completion = completion
     pull.glide(to: stop, rim: rim, time: CACurrentMediaTime(), duration: reduced ? 0.15 : duration)
+    showAdjustments = stop != .paper
     moving = true
     run()
   }
@@ -270,6 +285,7 @@ final class PhotoStrip {
       for _ in 0..<abs(next.rawValue - selected.rawValue) { Haptic.playTick(major: false) }
       selected = next
     }
+    if held, showAdjustments != (next != .paper) { showAdjustments = next != .paper }
     progress = pull.progress(travel: travel)
     if cold, cache.preparing {
       moving = true

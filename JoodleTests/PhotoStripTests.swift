@@ -87,6 +87,25 @@ struct PhotoStripTests {
     strip.reset()
   }
 
+  @Test func closingTheRingKeepsItClosedThroughSpringReboundAndAllowsANewPull() {
+    let strip = strip()
+    strip.adjust(by: -1)
+    #expect(!strip.showAdjustments)
+    let start = CACurrentMediaTime()
+    strip.advance(to: start + 0.25)
+    #expect(strip.band == 0)
+    strip.advance(to: start + 0.52)
+    #expect(strip.travel > 0 && strip.band == 0 && !strip.showAdjustments)
+    strip.advance(to: start + 1)
+    strip.drag(12)
+    strip.drag(66)
+    #expect(strip.showAdjustments && strip.band > 0)
+    strip.drag(20)
+    #expect(!strip.showAdjustments && strip.band > 0)
+    strip.reset()
+    #expect(strip.showAdjustments)
+  }
+
   @Test func aLateRenderHoldsTheLiveFaceUntilTheImagesArrive() {
     let strip = strip()
     strip.cache.prepare(.init(
