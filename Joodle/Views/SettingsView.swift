@@ -2174,12 +2174,14 @@ struct BackupRestoreSettingsView: View {
         let descriptor = FetchDescriptor<DayEntry>()
         let entries = try context.fetch(descriptor)
         let moods = try context.fetch(FetchDescriptor<DayMood>())
-        try BackupManager.shared.writeBackupToICloudDrive(entries, moods: moods)
+        let result = try BackupManager.shared.writeBackupToICloudDrive(entries, moods: moods)
         UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: BackupScheduler.lastAutoBackupAtKey)
         let entryCount = entries.count
 
         await MainActor.run {
-          iCloudSaveMessage = String(localized: "Backup saved", comment: "Confirmation shown after a manual iCloud backup completes successfully.")
+          iCloudSaveMessage = result.missingPhotoCount > 0
+            ? String(localized: "Backup saved without \(result.missingPhotoCount) photos that aren't on this device.")
+            : String(localized: "Backup saved", comment: "Confirmation shown after a manual iCloud backup completes successfully.")
           showICloudSaveAlert = true
           AnalyticsManager.shared.trackDataExported(entryCount: entryCount)
         }

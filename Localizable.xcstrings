@@ -5629,6 +5629,106 @@
         }
       }
     },
+    "Backup saved without %lld photos that aren't on this device." : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Backup saved without %lld photo that isn't on this device."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Backup saved without %lld photos that aren't on this device."
+                }
+              }
+            }
+          }
+        },
+        "fr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Sauvegarde effectuée sans %lld photo absente de cet appareil."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Sauvegarde effectuée sans %lld photos absentes de cet appareil."
+                }
+              }
+            }
+          }
+        },
+        "ja" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "このデバイスにない写真%lld枚を除いてバックアップを保存しました。"
+                }
+              }
+            }
+          }
+        },
+        "ko" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "이 기기에 없는 사진 %lld장을 제외하고 백업을 저장했습니다."
+                }
+              }
+            }
+          }
+        },
+        "tr" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Bu aygıtta bulunmayan %lld fotoğraf hariç yedek kaydedildi."
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "已保存备份，未包含此设备上没有的 %lld 张照片。"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hant" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "已儲存備份，未包含此裝置上沒有的 %lld 張照片。"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "Backup saved" : {
       "comment" : "Confirmation shown after a manual iCloud backup completes successfully.",
       "localizations" : {

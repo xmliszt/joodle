@@ -82,18 +82,13 @@ final class BackupManagerPhotoTests {
     default: addPhoto(kept, role: reason)
     }
     try context.save()
-    #expect(throws: CocoaError.self) { try files.write([kept.photoID], from: context.container) }
+    #expect(try files.write([kept.photoID], from: context.container) == 1)
     #expect(!FileManager.default.fileExists(atPath: files.url(for: kept.photoID).path))
   }
 
   @Test func aDirectoryCannotStandInForAJPEG() throws {
     try FileManager.default.createDirectory(at: files.url(for: kept.photoID), withIntermediateDirectories: true)
-    do {
-      try files.write([kept.photoID], from: nil)
-      Issue.record("Accepted a directory as a photo")
-    } catch let error as CocoaError {
-      #expect(error.code == .fileWriteFileExists)
-    }
+    #expect(try files.write([kept.photoID], from: nil) == 1)
   }
 
   private func backUp(_ links: [PhotoLink], now: Date = .now) throws -> URL {
@@ -103,7 +98,7 @@ final class BackupManagerPhotoTests {
     }
     context.insert(entry)
     try context.save()
-    return try manager.writeBackup([entry], moods: [], to: directory, now: now)
+    return try manager.writeBackup([entry], moods: [], to: directory, now: now).url
   }
 
   @Test func onlyKeptPhotosAppearOnDiskAndOncePerID() throws {
@@ -122,18 +117,44 @@ final class BackupManagerPhotoTests {
     #expect(try manager.listBackups(in: directory).map(\.url.lastPathComponent) == [url.lastPathComponent])
   }
 
-  @Test func aFailedPhotoWriteCannotReplaceTheLastGoodBackupOrPublishAnother() throws {
-    let good = try backUp([], now: Date(timeIntervalSince1970: 123))
-    let data = try Data(contentsOf: good)
+  @Test func aPhotoFolderThatCannotBeWrittenDoesNotBlockTheJournal() throws {
     addPhoto(kept)
     try Data([0]).write(to: files.url(for: kept.photoID).deletingLastPathComponent())
-    for second in [123, 124] {
-      #expect(throws: CocoaError.self) {
-        try backUp([kept], now: Date(timeIntervalSince1970: TimeInterval(second)))
-      }
+    let url = try backUp([kept])
+    let rows = try JSONDecoder().decode([DayEntryDTO].self, from: Data(contentsOf: url))
+    #expect(rows.first?.drawingData.flatMap(PhotoLink.read) == kept)
+  }
+
+  @Test func partialBackupsKeepLinksAndRetryEachMissingPhotoOnce() throws {
+    let second = PhotoLink(role: .kept, ink: .white)
+    let third = PhotoLink(role: .kept, ink: .black)
+    addPhoto(kept)
+    let empty = DoodlePhoto(photoID: second.photoID, imageData: nil, createdAt: .now, role: "kept")
+    context.insert(empty)
+    let entry = DayEntry(body: "note", calendarDate: day, drawingData: try drawing(kept))
+    for link in [second, third] {
+      entry.appendDoodle(drawingData: try drawing(link), thumbnail20: nil, thumbnail200: nil)
     }
-    #expect(try manager.listBackups(in: directory).map(\.url.lastPathComponent) == [good.lastPathComponent])
-    #expect(try Data(contentsOf: good) == data)
+    let other = DayEntry(body: "other", calendarDate: "2026-12-29", drawingData: try drawing(third))
+    other.extraDoodlesData = Data([7])
+    context.insert(entry)
+    context.insert(other)
+    try context.save()
+    let result = try manager.writeBackup([entry, other], moods: [], to: directory)
+    #expect(result.missingPhotoCount == 2)
+    let rows = try JSONDecoder().decode([DayEntryDTO].self, from: Data(contentsOf: result.url))
+    #expect(rows.map(\.body) == ["note", "other"])
+    #expect(rows.first?.extraDoodlesData == entry.extraDoodlesData)
+    #expect(rows.last?.extraDoodlesData == other.extraDoodlesData)
+    #expect(try Data(contentsOf: files.url(for: kept.photoID)) == jpeg)
+    #expect(try manager.prepareRestore(from: result.url, into: journal()).missingPhotoCount == 2)
+
+    addPhoto(second)
+    addPhoto(third)
+    try context.save()
+    let next = try manager.writeBackup([entry, other], moods: [], to: directory, now: .now.addingTimeInterval(2))
+    #expect(next.missingPhotoCount == 0)
+    #expect(try manager.prepareRestore(from: result.url, into: journal()).missingPhotoCount == 0)
   }
 
   @Test func anOldPhotoStaysWhileAnExtraStillNamesItAndALatePhotoHasThirtyDays() throws {
@@ -258,7 +279,7 @@ final class BackupManagerPhotoTests {
     addPhoto(traced, role: "traced")
     _ = try backUp([kept, traced])
     let mood = DayMood(calendarDate: day, moodRawValue: "good", updatedAt: .now)
-    let url = try manager.writeBackup([], moods: [mood], to: directory)
+    let url = try manager.writeBackup([], moods: [mood], to: directory).url
     let result = try manager.restoreBackup(from: url, into: context.container)
     let reader = ModelContext(context.container)
     #expect(result.hasOnlyMoods)
@@ -391,7 +412,7 @@ final class BackupManagerPhotoTests {
     let file = files.url(for: kept.photoID)
     try jpeg.dropLast(2).write(to: file)
     #expect(try manager.prepareRestore(from: url, into: journal()).missingPhotoCount == 1)
-    #expect(throws: CocoaError.self) { try files.write([kept.photoID], from: nil) }
+    #expect(try files.write([kept.photoID], from: nil) == 1)
     _ = try backUp([kept], now: .now.addingTimeInterval(1))
     #expect(try Data(contentsOf: file) == jpeg)
     #expect(try manager.prepareRestore(from: url, into: journal()).missingPhotoCount == 0)

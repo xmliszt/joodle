@@ -24,6 +24,11 @@ final class BackupManager {
     var id: URL { url }
   }
 
+  struct WriteResult {
+    let url: URL
+    let missingPhotoCount: Int
+  }
+
   struct RestoreResult: Equatable {
     let entryCount: Int
     /// If `true`, the backup has moods but no doodles and no notes.
@@ -88,27 +93,27 @@ final class BackupManager {
   }
 
   /// Writes a backup to iCloud Drive and prunes older backups of its kind beyond
-  /// `maxRetainedBackups`. Returns the new file URL.
+  /// `maxRetainedBackups`.
   @discardableResult
-  func writeBackupToICloudDrive(_ entries: [DayEntry], moods: [DayMood]) throws -> URL {
+  func writeBackupToICloudDrive(_ entries: [DayEntry], moods: [DayMood]) throws -> WriteResult {
     try writeBackup(entries, moods: moods, to: iCloudBackupsDirectory())
   }
 
   func writeBackup(
     _ entries: [DayEntry], moods: [DayMood], to directory: URL, now: Date = Date()
-  ) throws -> URL {
+  ) throws -> WriteResult {
     let drawings = try backupDrawings(entries, moods: moods)
     let photos = BackupPhotoFiles(directory: directory)
     let data = try JSONEncoder().encode(drawings.rows)
     let prefix = entries.allSatisfy(\.isEmpty) ? Self.moodsOnlyBackupFilePrefix : Self.backupFilePrefix
     let dest = directory.appendingPathComponent("\(prefix)\(Int(now.timeIntervalSince1970)).json")
-    try publishing.withLock {
-      try photos.write(drawings.photoIDs, from: entries.first?.modelContext?.container, now: now)
+    return try publishing.withLock {
+      let missing = try photos.write(drawings.photoIDs, from: entries.first?.modelContext?.container, now: now)
       try Task.checkCancellation()
       try data.write(to: dest, options: .atomic)
       try? photos.prune(prefix: prefix, now: now)
+      return WriteResult(url: dest, missingPhotoCount: missing)
     }
-    return dest
   }
 
   /// Lists existing iCloud Drive backups, newest first.

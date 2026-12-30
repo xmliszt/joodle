@@ -130,7 +130,7 @@ struct BackupManagerMoodTests {
     let backup = try BackupManager.shared.writeBackup(
       entries, moods: [makeMood("good", on: otherDay, updatedAtSeconds: 100)], to: directory)
     #expect(try namesOfferedWithoutMoods(in: directory).isEmpty == isHidden)
-    #expect(try BackupManager.shared.listBackups(in: directory).map(\.url.lastPathComponent) == [backup.lastPathComponent])
+    #expect(try BackupManager.shared.listBackups(in: directory).map(\.url.lastPathComponent) == [backup.url.lastPathComponent])
   }
 
   @Test func backupsWithoutContentRemoveOnlyOlderOnesOfTheirKind() throws {
@@ -138,7 +138,7 @@ struct BackupManagerMoodTests {
     defer { try? FileManager.default.removeItem(at: directory) }
     func write(_ entries: [DayEntry], atSeconds seconds: Int) throws {
       let now = Date(timeIntervalSince1970: TimeInterval(seconds))
-      let url = try BackupManager.shared.writeBackup(entries, moods: [], to: directory, now: now)
+      let url = try BackupManager.shared.writeBackup(entries, moods: [], to: directory, now: now).url
       try FileManager.default.setAttributes([.modificationDate: now], ofItemAtPath: url.path)
     }
     try write([DayEntry(body: "note", calendarDate: day)], atSeconds: 1)

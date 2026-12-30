@@ -8,10 +8,13 @@ private extension Data {
 }
 
 extension DayEntryDTO {
-  mutating func updateDrawings(_ transform: (Data) throws -> Data) throws {
+  mutating func updateDrawings(keepUnreadableExtras: Bool = false, _ transform: (Data) throws -> Data) throws {
     drawingData = try drawingData.map(transform)
     guard let extraDoodlesData, !extraDoodlesData.isEmpty else { return }
-    var extras = try JSONDecoder().decode([Doodle].self, from: extraDoodlesData)
+    guard var extras = try? JSONDecoder().decode([Doodle].self, from: extraDoodlesData) else {
+      if keepUnreadableExtras { return }
+      throw CocoaError(.fileReadCorruptFile)
+    }
     var changed = false
     for index in extras.indices {
       let bytes = try transform(extras[index].drawingData)
@@ -32,7 +35,7 @@ struct BackupDrawings {
     var ids = Set<UUID>()
     var rows = entries
     for index in rows.indices {
-      try rows[index].updateDrawings { bytes in
+      try rows[index].updateDrawings(keepUnreadableExtras: true) { bytes in
         guard bytes.mayContainPhoto else { return bytes }
         let paths = try JSONDecoder().decode([PathData].self, from: bytes)
         guard paths.contains(where: { !$0.points.isEmpty }) else { throw CocoaError(.fileReadCorruptFile) }
@@ -68,31 +71,38 @@ struct BackupPhotoFiles {
     folder.appendingPathComponent(id.uuidString + ".jpg")
   }
 
-  func write(_ ids: Set<UUID>, from container: ModelContainer?, now: Date = .now) throws {
-    let fm = FileManager.default
-    guard !ids.isEmpty else { return }
-    try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+  @discardableResult
+  func write(_ ids: Set<UUID>, from container: ModelContainer?, now: Date = .now) throws -> Int {
+    var missing = 0
     for id in ids {
       try Task.checkCancellation()
-      try autoreleasepool {
-        let file = url(for: id)
-        if fm.fileExists(atPath: file.path) {
-          let info = try file.resourceValues(forKeys: [.isRegularFileKey, .contentModificationDateKey])
-          guard info.isRegularFile == true else { throw CocoaError(.fileWriteFileExists) }
-          if try DoodlePhotoJPEG.isImage(Self.read(file)) {
-            if let date = info.contentModificationDate, date < now.addingTimeInterval(-Self.gracePeriod) {
-              try fm.setAttributes([.modificationDate: now], ofItemAtPath: file.path)
-            }
-            return
-          }
-        }
-        guard let container else { throw CocoaError(.fileReadNoSuchFile) }
-        let context = ModelContext(container)
-        let rows = try DoodlePhoto.rows(for: id, in: context)
-        guard let bytes = DoodlePhoto.image(in: rows, role: .kept)?.data else { throw CocoaError(.fileReadCorruptFile) }
-        try bytes.write(to: file, options: .atomic)
+      do {
+        try autoreleasepool { try writePhoto(id, from: container, now: now) }
+      } catch {
+        missing += 1
       }
     }
+    return missing
+  }
+
+  private func writePhoto(_ id: UUID, from container: ModelContainer?, now: Date) throws {
+    let fm = FileManager.default
+    let file = url(for: id)
+    if fm.fileExists(atPath: file.path) {
+      let info = try file.resourceValues(forKeys: [.isRegularFileKey, .contentModificationDateKey])
+      guard info.isRegularFile == true else { throw CocoaError(.fileWriteFileExists) }
+      if try DoodlePhotoJPEG.isImage(Self.read(file)) {
+        if let date = info.contentModificationDate, date < now.addingTimeInterval(-Self.gracePeriod) {
+          try fm.setAttributes([.modificationDate: now], ofItemAtPath: file.path)
+        }
+        return
+      }
+    }
+    guard let container else { throw CocoaError(.fileReadNoSuchFile) }
+    let rows = try DoodlePhoto.rows(for: id, in: ModelContext(container))
+    guard let bytes = DoodlePhoto.image(in: rows, role: .kept)?.data else { throw CocoaError(.fileReadCorruptFile) }
+    try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+    try bytes.write(to: file, options: .atomic)
   }
 
   private static func downloadStatus(_ url: URL) throws -> URLUbiquitousItemDownloadingStatus? {
