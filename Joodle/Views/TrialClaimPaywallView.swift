@@ -55,6 +55,7 @@ struct TrialTraceTarget: Equatable {
     doodles = entry?.doodles.map(\.id) ?? []
   }
 
+  @MainActor
   func save(_ bytes: Data, slot: DayEntry.DrawingSlot, current: Self?, in context: ModelContext) throws -> DayEntry.DrawingSlot? {
     guard self == current, matches(slot) else { return nil }
     if context.hasChanges { try context.save() }

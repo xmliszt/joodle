@@ -30,7 +30,10 @@ import Testing
     }
     try context.save()
     #expect(try deletion.needsConfirmation(in: context))
-    try deletion.deleteAll(in: store)
+    try fixture.holdingDeletion {
+      try deletion.deleteAll(in: store)
+      #expect(try fixture.storedPhotoCount(store) == 2)
+    }
     #expect(try fixture.photos(store).compactMap(\.role).sorted() == ["future", "kept"])
     let reader = ModelContext(store)
     #expect(try DoodlePhoto.resolve(#require(finished.data), in: reader) != nil)

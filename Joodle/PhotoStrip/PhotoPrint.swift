@@ -2,7 +2,6 @@ import SwiftUI
 
 struct PhotoPrint: View {
   let strip: PhotoStrip
-  let stock: LinearGradient
 
   var body: some View {
     if strip.hasLines, let faces = strip.cache.miniature {
@@ -20,7 +19,7 @@ struct PhotoPrint: View {
         Color.clear
           .frame(width: layout.printSide + 2, height: layout.printSide + 21)
           .background(alignment: .bottom) {
-            stock.frame(width: 108, height: 224).offset(y: 27)
+            StripPaper().frame(width: 108, height: 224).offset(y: 27)
           }
           .clipShape(RoundedRectangle(cornerRadius: 2))
           .overlay(alignment: .top) {

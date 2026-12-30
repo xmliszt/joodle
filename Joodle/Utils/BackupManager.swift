@@ -184,6 +184,7 @@ final class BackupManager {
     photoStatus: (URL) throws -> URLUbiquitousItemDownloadingStatus? = BackupPhotoFiles.downloadStatus,
     download: (URL) throws -> Void = FileManager.default.startDownloadingUbiquitousItem(at:)
   ) throws -> RestorePlan {
+    DoodlePhoto.finishDeletions()
     let data = try BackupPhotoFiles.read(url)
     let rows = try JSONDecoder().decode([DayEntryDTO].self, from: data)
     let photos = BackupPhotoFiles(directory: url.deletingLastPathComponent())
@@ -214,6 +215,7 @@ final class BackupManager {
     let journal = ObjectIdentifier(container)
     guard activityLock.withLock({ restoring.insert(journal).inserted }) else { throw CocoaError(.fileLocking) }
     defer { _ = activityLock.withLock { restoring.remove(journal) } }
+    DoodlePhoto.finishDeletions()
     var stagedBytes = plan.rowBytes
     try DoodlePhoto.requireSpace(for: stagedBytes, in: container, freeSpace: freeSpace)
     let dtos = plan.drawings.rows

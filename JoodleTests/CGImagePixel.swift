@@ -4,6 +4,7 @@
 //
 
 import CoreGraphics
+import Foundation
 import Testing
 
 extension CGImage {
@@ -36,5 +37,14 @@ extension CGImage {
     return (0..<width * height).count { pixel in
       (0..<3).allSatisfy { abs(Int(bytes[pixel * 4 + $0]) - rgb[$0]) <= 3 }
     }
+  }
+
+  /// Return the brightness of each pixel in `area`.
+  func brightness(in area: CGRect) throws -> [UInt8] {
+    let context = try #require(CGContext(
+      data: nil, width: Int(area.width), height: Int(area.height), bitsPerComponent: 8, bytesPerRow: Int(area.width),
+      space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue))
+    context.draw(try #require(cropping(to: area)), in: CGRect(origin: .zero, size: area.size))
+    return Array(try Data(bytes: #require(context.data), count: Int(area.width * area.height)))
   }
 }
