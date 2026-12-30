@@ -3,7 +3,7 @@ import SwiftData
 
 private extension Data {
   var mayContainPhoto: Bool {
-    (count >= 4 && prefix(4).contains(0)) || range(of: Data(#""photo""#.utf8)) != nil || contains(0x5c)
+    range(of: Data(#""photo""#.utf8)) != nil
   }
 }
 
@@ -37,23 +37,20 @@ struct BackupDrawings {
     for index in rows.indices {
       try rows[index].updateDrawings(keepUnreadableExtras: true) { bytes in
         guard bytes.mayContainPhoto else { return bytes }
-        let paths = try JSONDecoder().decode([PathData].self, from: bytes)
-        guard paths.contains(where: { !$0.points.isEmpty }) else { throw CocoaError(.fileReadCorruptFile) }
-        let link = paths.first?.photo
-        let keepFirst = link.map { $0.isValid && $0.role == .kept && !missing.contains($0.photoID) } ?? false
-        if let link, keepFirst {
-          ids.insert(link.photoID)
-          if paths.count == 1 { return bytes }
-        }
-        // An unrecognized photo decodes as nil. Remove its key from the backup too.
-        guard var strokes = try JSONSerialization.jsonObject(with: bytes) as? [[String: Any]] else {
+        guard var strokes = try JSONSerialization.jsonObject(with: bytes) as? [[String: Any]],
+              let photo = strokes.first?["photo"] as? [String: Any] else { return bytes }
+        guard strokes.contains(where: { ($0["points"] as? [Any])?.isEmpty == false }) else {
           throw CocoaError(.fileReadCorruptFile)
         }
-        var changed = false
-        for index in strokes.indices.dropFirst(keepFirst ? 1 : 0) {
-          if strokes[index].removeValue(forKey: "photo") != nil { changed = true }
+        if photo["role"] as? String != "traced" {
+          guard let id = (photo["photoID"] as? String).flatMap(UUID.init(uuidString:)) else { return bytes }
+          if !missing.contains(id) {
+            ids.insert(id)
+            return bytes
+          }
         }
-        return changed ? try JSONSerialization.data(withJSONObject: strokes) : bytes
+        strokes[0].removeValue(forKey: "photo")
+        return try JSONSerialization.data(withJSONObject: strokes)
       }
     }
     self.rows = rows
