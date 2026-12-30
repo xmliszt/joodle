@@ -93,6 +93,7 @@ class ShareCardRenderer {
   /// - Returns: A UIImage representation of the view
   func render<Content: View>(view: Content, size: CGSize) -> UIImage? {
     let controller = UIHostingController(rootView: view)
+    controller.safeAreaRegions = []  // The status bar would push the card down
     controller.view.bounds = CGRect(origin: .zero, size: size)
     controller.view.backgroundColor = .clear
 
