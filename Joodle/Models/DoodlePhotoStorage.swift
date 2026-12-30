@@ -104,9 +104,10 @@ extension DoodlePhoto {
     let ids = Set(links.map(\.photoID))
     var remaining = Set<UUID>()
     for entry in try context.fetch(FetchDescriptor<DayEntry>()) where !entry.isDeleted {
-      guard entry.canEditDoodles else { return }
-      for doodle in entry.doodles {
-        if let link = try? Reference.read(doodle.drawingData, searchingFor: ids) {
+      guard let extras = entry.editableExtras else { return }
+      let drawings = [entry.drawingData].compactMap { $0 } + extras.map(\.drawingData)
+      for drawing in drawings {
+        if let link = try? Reference.read(drawing, searchingFor: ids) {
           remaining.insert(link.photoID)
         }
       }
