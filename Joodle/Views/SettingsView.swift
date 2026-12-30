@@ -2169,7 +2169,7 @@ struct BackupRestoreSettingsView: View {
   private func saveToICloudDrive() {
     // Avoid running while CloudKit is actively syncing
     if CloudSyncManager.shared.isSyncing {
-      activity.backupMessage = "iCloud sync is active. Please try again later."
+      activity.backupMessage = String(localized: "iCloud sync is active. Please try again later.")
       return
     }
     activity.isBackingUp = true
@@ -2187,7 +2187,7 @@ struct BackupRestoreSettingsView: View {
           : String(localized: "Backup saved", comment: "Confirmation shown after a manual iCloud backup completes successfully.")
         AnalyticsManager.shared.trackDataExported(entryCount: backup.entryCount)
       } catch BackupManager.BackupError.ubiquityUnavailable {
-        activity.backupMessage = "iCloud Drive is not available. Make sure you're signed into iCloud and iCloud Drive is enabled."
+        activity.backupMessage = String(localized: "iCloud Drive is not available. Make sure you're signed into iCloud and iCloud Drive is enabled.")
       } catch {
         activity.backupMessage = String(localized: "Failed to save backup: \(error.localizedDescription)")
       }
