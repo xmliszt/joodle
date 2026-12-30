@@ -16,6 +16,19 @@ extension DoodlePhotoTests {
   }
 
   @MainActor
+  @Test func undoAfterBackgroundingTheCameraPreservesTheSavedPhoto() throws {
+    let store = try canvas()
+    let slot = try first(store.container)
+    let restored = try #require(try store.load(slot, enabled: true))
+    let result = CanvasPhoto.result(hasLines: true, image: nil, position: pose, stop: .tracing,
+                                    ink: .white, enabled: true, existing: restored)
+    #expect(result == restored)
+    let save = CanvasDrawingSave(slot: slot, photo: result, original: restored, encoded: nil)
+    #expect(try save.write(nil, via: store, in: store.container.mainContext) == nil)
+    #expect(try photos(store.container).first?.photoID == slot.photo?.photoID.uuidString)
+  }
+
+  @MainActor
   @Test(arguments: PhotoStop.allCases)
   func restoresTheExactTransformAndRoleAtEachStop(stop: PhotoStop) throws {
     var store = try canvas()

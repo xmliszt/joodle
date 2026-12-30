@@ -27,7 +27,7 @@ struct CanvasPhoto: Equatable {
       guard let existing, existing.stop == .kept else { return nil }
       guard existing.image === image, stop == .kept else { return existing }
     }
-    guard let image else { return nil }
+    guard let image else { return existing }
     return CanvasPhoto(image: image, position: position, role: stop == .kept ? .kept(ink) : .traced)
   }
 }

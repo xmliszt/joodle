@@ -46,7 +46,7 @@ struct CanvasPhotoTests {
     #expect(CanvasPhoto.result(hasLines: true, image: nil, position: position, stop: .paper,
                                ink: .black, enabled: false, existing: kept) == kept)
     #expect(CanvasPhoto.result(hasLines: true, image: nil, position: position, stop: .paper,
-                               ink: .black, enabled: true, existing: kept) == nil)
+                               ink: .black, enabled: true, existing: kept) == kept)
     #expect(result(.kept, enabled: false, existing: result(.tracing)) == nil)
     #expect(result(.tracing, enabled: false, existing: result(.paper)) == nil)
   }

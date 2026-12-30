@@ -808,6 +808,7 @@ struct DrawingCanvasView: View {
         // dialog) — otherwise `suppressPreview` would stay stuck `true` and the
         // next live session would come up black.
         cameraContext.suppressPreview = false
+        if isShowing, canEditOrCreate, !isDismissing { restoreBackdrop() }
       case .background:
         // Real background transition: tear the camera all the way down.
         if cameraContext.mode == .live {
