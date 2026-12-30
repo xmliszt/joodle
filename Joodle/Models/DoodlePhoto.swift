@@ -18,8 +18,14 @@ final class DoodlePhoto {
   static func resolve(_ drawing: Data, in context: ModelContext, editing: Bool = false) throws
     -> (link: PhotoLink, imageData: Data)? {
     guard let link = PhotoLink.read(drawing), editing || link.role == .kept else { return nil }
-    for row in try rows(for: link.photoID, in: context) where row.role == link.role.rawValue {
-      if let data = row.imageData, !data.isEmpty { return (link, data) }
+    let rows = try rows(for: link.photoID, in: context)
+    guard let image = Self.image(in: rows, role: link.role) else { return nil }
+    return (link, image.data)
+  }
+
+  static func image(in rows: [DoodlePhoto], role: PhotoLink.Role) -> (id: PersistentIdentifier, data: Data)? {
+    for row in rows where row.role == role.rawValue {
+      if let data = row.imageData, DoodlePhotoJPEG.isImage(data) { return (row.persistentModelID, data) }
     }
     return nil
   }
