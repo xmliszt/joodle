@@ -594,6 +594,11 @@ extension DayEntry {
       return doodles.indices.contains(index) && doodles[index].id == doodleID && doodles[index].drawingData == data
     }
 
+    func doodle(in entry: DayEntry?) -> Doodle? {
+      guard let entry, data != nil, matches(entry) else { return nil }
+      return entry.doodles[index]
+    }
+
     func moveSource(in context: ModelContext) throws -> DayEntry? {
       guard data != nil, let source = try DayEntry.records(on: date, in: context).min(by: DayEntry.prefers),
         matches(source)

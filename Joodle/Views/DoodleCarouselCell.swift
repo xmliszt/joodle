@@ -20,6 +20,8 @@ struct DoodleCarouselCell: View {
   var strokeMultiplier: CGFloat = 1.0
   var skipAppearAnimation = false
   var tint: Color?
+  var photoSide: CGFloat?
+  var moving = false
 
   /// Seconds each doodle stays fully visible before cross-fading to the next.
   private static let cycleInterval: TimeInterval = 2.5
@@ -31,19 +33,7 @@ struct DoodleCarouselCell: View {
   var body: some View {
     if doodles.count <= 1 {
       // Overwhelmingly common case: keep it as cheap as a single static view.
-      DrawingDisplayView(
-        entry: entry,
-        doodle: doodles.first,
-        displaySize: displaySize,
-        dotStyle: dotStyle,
-        accent: accent,
-        highlighted: highlighted,
-        scale: scale,
-        useThumbnail: true,
-        strokeMultiplier: strokeMultiplier,
-        skipAppearAnimation: skipAppearAnimation,
-        tint: tint
-      )
+      picture(doodles.first)
     } else {
       // The clock lives inside this view and derives its index purely from the
       // timeline date, so it keeps advancing even while an Equatable parent gate
@@ -54,24 +44,34 @@ struct DoodleCarouselCell: View {
         let index = currentIndex(at: timeline.date)
         ZStack {
           ForEach(Array(doodles.enumerated()), id: \.element.id) { offset, doodle in
-            DrawingDisplayView(
-              entry: entry,
-              doodle: doodle,
-              displaySize: displaySize,
-              dotStyle: dotStyle,
-              accent: accent,
-              highlighted: highlighted,
-              scale: scale,
-              useThumbnail: true,
-              strokeMultiplier: strokeMultiplier,
-              skipAppearAnimation: skipAppearAnimation,
-              tint: tint
-            )
-            .opacity(offset == index ? 1 : 0)
+            picture(doodle)
+              .opacity(offset == index ? 1 : 0)
+              .accessibilityHidden(offset != index)
           }
         }
         .animation(.springFkingSatifying, value: index)
       }
+    }
+  }
+
+  private func picture(_ doodle: Doodle?) -> some View {
+    FinishedDoodle(
+      drawing: doodle?.drawingData, side: photoSide ?? displaySize,
+      size: .calendar(Int(DrawingThumbnailCache.maxSide)), moving: moving
+    ) {
+      DrawingDisplayView(
+        entry: entry,
+        doodle: doodle,
+        displaySize: displaySize,
+        dotStyle: dotStyle,
+        accent: accent,
+        highlighted: highlighted,
+        scale: scale,
+        useThumbnail: true,
+        strokeMultiplier: strokeMultiplier,
+        skipAppearAnimation: skipAppearAnimation,
+        tint: tint
+      )
     }
   }
 

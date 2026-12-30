@@ -72,6 +72,8 @@ struct HeaderView: View {
                     tint: moodStyle?.doodleColor
                   )
                   .frame(width: drawingSize, height: drawingSize)
+                  .id(entry.dateString)
+                  .transition(.identity)
                   .animation(.interactiveSpring, value: highlightedEntry)
                 )
             } else if !entry.body.isEmpty {

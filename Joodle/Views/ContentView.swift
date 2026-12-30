@@ -209,7 +209,8 @@ struct ContentView: View {
           allowsHitTesting: true,
           overlayContent: nil,
           isInMoveMode: isMovingDrawing,
-          moveSourceDateString: isMovingDrawing ? moveSourceDateString : nil,
+          moveSource: isMovingDrawing ? moveSource : nil,
+          selectedDoodle: displayedDoodle,
           calendarMoods: calendarMoods
         )
       }
@@ -1558,12 +1559,6 @@ struct ContentView: View {
       guard let data = entry.drawingData, !data.isEmpty else { return nil }
       return entry.dateString
     })
-  }
-
-  /// Source date string for the drawing being moved
-  private var moveSourceDateString: String? {
-    guard let date = moveSourceDate else { return nil }
-    return CalendarDate.from(date).dateString
   }
 
   // MARK: Layout Calculations
