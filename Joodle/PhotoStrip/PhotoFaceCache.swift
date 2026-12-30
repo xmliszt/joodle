@@ -20,7 +20,7 @@ final class PhotoFaceCache {
   func select(_ stop: PhotoStop, ink savedInk: PhotoInk? = nil) {
     keepsInk = stop == .kept
     if let savedInk { ink = savedInk }
-    lockedInk = keepsInk ? savedInk ?? (preparing ? nil : ink) : nil
+    lockedInk = keepsInk ? savedInk ?? (pending == nil ? ink : nil) : nil
   }
 
   func discardFaces() {

@@ -72,9 +72,11 @@ struct PhotoFacesTests {
   }
 
   @MainActor
-  @Test func resolvesInkEvenWhenBackgroundingBeforeTheFirstRenderedFrame() {
+  @Test(arguments: [true, false])
+  func resolvesInkEvenWhenBackgroundingBeforeTheFirstRenderedFrame(discard: Bool) {
     let cache = PhotoFaceCache()
     cache.prepare(input(x: 20))
+    if discard { cache.discardFaces() }
     cache.select(.kept)
     #expect(cache.inkForSave(at: .tracing) == .black)
     #expect(cache.inkForSave(at: .kept) == .white)

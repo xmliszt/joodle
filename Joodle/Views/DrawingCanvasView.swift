@@ -667,6 +667,10 @@ struct DrawingCanvasView: View {
       if restoredPhoto?.image !== image || !cameraContext.strip.active { installPhoto(image) }
     }
     .onChange(of: reduceMotion) { _, reduced in cameraContext.strip.reduced = reduced }
+    .onChange(of: keepPhotos) { _, _ in
+      guard !isMockMode, isShowing, !isDismissing, let image = cameraBackdropImage else { return }
+      installPhoto(image)
+    }
     .onChange(of: isDrawing) { _, drawing in
       cameraContext.strip.drawing = drawing
       cameraContext.strip.hint.pause(now: Date())
