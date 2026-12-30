@@ -58,6 +58,61 @@ extension DoodlePhotoTests {
   }
 
   @MainActor
+  @Test(arguments: ["note", "sibling", "empty"])
+  func drawingAgainAfterABackgroundClearUsesTheSurvivingDay(_ remainder: String) throws {
+    let store = try canvas()
+    let context = ModelContext(store.container)
+    let slot = try first(store.container)
+    let entry = try #require(try slot.moveSource(in: context))
+    let sibling = try JSONEncoder().encode([line, line])
+    if remainder == "note" { entry.body = "note" }
+    if remainder == "sibling" {
+      #expect(entry.appendDoodle(drawingData: sibling, thumbnail20: nil, thumbnail200: nil))
+    }
+    try context.save()
+    let original = try #require(try store.load(slot, enabled: true))
+    let clear = CanvasDrawingSave(slot: slot, photo: nil, original: original, encoded: nil)
+    let cleared = try #require(try clear.write([], via: store, in: context))
+    #expect(cleared.entryID == (remainder == "empty" ? nil : slot.entryID))
+    let restored = try #require(try photoSave(cleared).write([line], via: store, in: context))
+    let rows = try DayEntry.records(on: day, in: ModelContext(store.container))
+    #expect(rows.count == 1)
+    #expect(rows.first?.body == (remainder == "note" ? "note" : ""))
+    #expect(restored.index == (remainder == "sibling" ? 1 : 0))
+    if remainder == "sibling" { #expect(rows.first?.drawingData == sibling) }
+    #expect(restored.photo?.ink == .white)
+  }
+
+  @MainActor
+  @Test func linesOnlyCanSaveAndClearWithNoPhotoOrTrial() throws {
+    let store = try canvas()
+    let context = ModelContext(store.container)
+    let empty = Slot(date: day, entry: nil, index: 0)
+    let save = CanvasDrawingSave(slot: empty, photo: nil, original: nil, encoded: nil)
+    let saved = try #require(try save.write([line], via: store, in: context))
+    #expect(saved.photo == nil)
+    let edit = CanvasDrawingSave(slot: saved, photo: nil, original: nil, encoded: nil)
+    #expect(try edit.write(nil, via: store, in: context) == nil)
+    #expect(try saved.moveSource(in: context) != nil)
+    let cleared = try #require(try edit.write([], via: store, in: context))
+    #expect(cleared.data == nil)
+    #expect(try DayEntry.records(on: day, in: context).isEmpty)
+  }
+
+  @MainActor
+  @Test func linesOnlyTrialRejectsLostAccessOrAChangedTarget() throws {
+    let store = try canvas()
+    let context = ModelContext(store.container)
+    let slot = Slot(date: day, entry: nil, index: 0)
+    let save = CanvasDrawingSave(slot: slot, photo: nil, original: nil, encoded: nil)
+    let target = try #require(TrialTraceTarget(scene: UUID(), date: day, year: day.year, entry: nil))
+    #expect(try save.write([line], via: store, in: context, trial: target, current: target, premium: false) == nil)
+    #expect(try save.write([line], via: store, in: context, trial: target, current: nil, premium: true) == nil)
+    let saved = try save.write([line], via: store, in: context, trial: target, current: target, premium: true)
+    #expect(saved?.data != nil)
+  }
+
+  @MainActor
   @Test func trialPhotoRequiresPremiumAndTheOriginalOpenSlotInTheCurrentScene() throws {
     let store = try canvas()
     let context = ModelContext(store.container)

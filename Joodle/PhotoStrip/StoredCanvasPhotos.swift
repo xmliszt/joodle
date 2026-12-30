@@ -70,6 +70,7 @@ struct StoredCanvasPhotos: CanvasPhotoStoring {
         }
       }
     }
-    return try slot.save(paths: strokes, photo: link, newImage: pixels, in: container, traces: traces)
+    return try slot.save(paths: strokes, photo: link, newImage: pixels, in: container,
+                         traces: traces, requireEmptySlot: slot.data == nil)
   }
 }

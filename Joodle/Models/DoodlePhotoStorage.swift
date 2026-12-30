@@ -10,6 +10,7 @@ extension DayEntry.DrawingSlot {
   func save(
     paths: [PathData], photo placement: PhotoLink?, newImage: DoodlePhotoJPEG? = nil,
     in container: ModelContainer, traces: TracedPhotoDeletion? = nil,
+    requireEmptySlot: Bool = false,
     commit: (ModelContext) throws -> Void = { try $0.save() }
   ) throws -> Self? {
     let writer = ModelContext(container)
@@ -35,7 +36,7 @@ extension DayEntry.DrawingSlot {
       strokes[0].photo = link
     }
     let bytes = strokes.isEmpty ? nil : try JSONEncoder().encode(strokes)
-    return try save(bytes, in: writer, requireEmptySlot: data == nil && newImage != nil, commit: commit)
+    return try save(bytes, in: writer, requireEmptySlot: requireEmptySlot, commit: commit)
   }
 }
 
