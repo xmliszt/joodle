@@ -4,7 +4,8 @@
 //
 //  Unit tests for the tracing-reference photo transform geometry: the
 //  auto-cover zoom that keeps a rotated photo covering the square canvas, and
-//  the zoom/rotation-dependent translation bound.
+//  the zoom/rotation-dependent translation bound. Also which views follow a
+//  new position of the photo.
 //
 
 import Foundation
@@ -84,5 +85,33 @@ struct PhotoBackdropGeometryTests {
   @Test func rangeIsNeverNegative() {
     let range = PhotoBackdropGeometry.translationRange(zoom: 0.5, rotation: .degrees(45))
     #expect(range >= 0)
+  }
+
+  @MainActor @Test func movingThePhotoLeavesTheOtherViewsOfTheCameraAlone() {
+    let camera = CameraReferenceContext()
+    var updates = 0
+    let subscription = camera.objectWillChange.sink { updates += 1 }
+    camera.setBackdropZoom(2)
+    camera.setBackdropOffset(CGSize(width: 9, height: 4))
+    camera.setBackdropRotation(.degrees(20))
+    #expect(camera.backdropZoom == 2 && camera.backdropRotation == .degrees(20))
+    #expect(camera.backdropOffset == CGSize(width: 9, height: 4))
+    #expect(updates == 0)
+    subscription.cancel()
+  }
+
+  @MainActor @Test func aViewOfThePhotoFollowsItsPosition() {
+    let camera = CameraReferenceContext()
+    var changed = 0
+    for move in [
+      { camera.setBackdropZoom(2) }, { camera.setBackdropRotation(.degrees(20)) },
+      { camera.setBackdropOffset(CGSize(width: 9, height: 4)) }
+    ] {
+      withObservationTracking {
+        _ = (camera.backdropZoom, camera.backdropRotation, camera.backdropOffset)
+      } onChange: { changed += 1 }
+      move()
+    }
+    #expect(changed == 3)
   }
 }

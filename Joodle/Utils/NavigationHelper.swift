@@ -38,6 +38,8 @@ struct NavigationHelper {
   static func navigate(_ request: CalendarNavigation, selection: Binding<CalendarNavigation?>) {
     ShortcutActionState.pending = nil
     SceneDelegate.pendingShortcutItem = nil
+    // Leaving the restore would hide its result.
+    guard !BackupActivity.shared.isRestoring else { return }
     selection.wrappedValue = request
     Haptic.play()
     dismissAllPresentedViews(animated: true) {

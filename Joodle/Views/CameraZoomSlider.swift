@@ -214,9 +214,10 @@ struct ScreenEdgePanCatcher: UIViewRepresentable {
 /// `keyFactors`) fire a haptic as they cross center.
 ///
 /// Purely presentational: it renders the current `zoomFactor` and reports new
-/// values through `onChange`. The only mutable state is the in-flight drag.
+/// values through `onChange`.
 struct CameraZoomSlider: View {
-  var zoomFactor: CGFloat
+  /// A closure, so that a new zoom leaves the view around the ruler alone.
+  var zoomFactor: () -> CGFloat
   var range: ClosedRange<CGFloat>
   var keyFactors: [CGFloat]
   /// Which screen edge the slider hugs — drives the corner morph and which side
@@ -274,8 +275,10 @@ struct CameraZoomSlider: View {
   /// ruler's wavy feel). Held in a reference type so the per-frame `TimelineView`
   /// redraw can update it in place without invalidating the view.
   @State private var wave = WaveState()
+  /// If `true`, the magnification trail has faded and the ruler keeps its last frame.
+  @State private var settled = true
 
-  private var currentLog: CGFloat { dragLog ?? logZoom(zoomFactor) }
+  private var currentLog: CGFloat { dragLog ?? logZoom(zoomFactor()) }
   private var currentZoom: CGFloat { clampZoom(exp(currentLog)) }
 
   /// The slider sits on an always-black background, so the theme accent is pinned
@@ -314,6 +317,14 @@ struct CameraZoomSlider: View {
       if !tracking, dragAnchorLog != nil { endZoomDrag() }
     }
     .onAppear { lastTickIndex = tickIndex(for: currentLog) }
+    .onChange(of: currentLog) {
+      if settled { wave.lastTime = nil }
+      settled = false
+    }
+    .task(id: currentLog) {
+      try? await Task.sleep(for: .seconds(8 * waveReleaseSeconds))
+      if !Task.isCancelled { settled = true }
+    }
   }
 
   // MARK: - Container
@@ -384,10 +395,10 @@ struct CameraZoomSlider: View {
   /// draw call per frame. The magnify is baked into each tick's drawn size and
   /// the end-softness into its alpha, so both are free.
   private var ruler: some View {
-    // A continuous clock so each tick's charge keeps decaying between (and after)
-    // drag events, not only when the value changes — that's what lets the trail
-    // ease back on its own once the finger stops.
-    TimelineView(.animation) { timeline in
+    // The clock keeps running after a change until the trail has faded, so each
+    // tick's charge decays between (and after) drag events and the trail eases
+    // back on its own once the finger stops.
+    TimelineView(.animation(paused: settled)) { timeline in
       Canvas(opaque: false, rendersAsynchronously: false) { context, size in
         let now = timeline.date.timeIntervalSinceReferenceDate
         let dt = CGFloat(wave.lastTime.map { now - $0 } ?? 0)
@@ -517,7 +528,7 @@ struct CameraZoomSlider: View {
     DragGesture(minimumDistance: 0)
       .updating($trackingZoom) { _, tracking, _ in tracking = true }
       .onChanged { value in
-        let anchor = dragAnchorLog ?? logZoom(zoomFactor)
+        let anchor = dragAnchorLog ?? logZoom(zoomFactor())
         if dragAnchorLog == nil {
           dragAnchorLog = anchor
           photoStrip?.adjustmentChanged(true)
@@ -629,7 +640,7 @@ struct HandednessSliderPreview: View {
 
   private func slider(side: HorizontalEdge) -> some View {
     CameraZoomSlider(
-      zoomFactor: zoom,
+      zoomFactor: { zoom },
       range: 0.5...10,
       keyFactors: [0.5, 1, 2],
       edge: side,
@@ -871,7 +882,7 @@ private struct EdgeMorphTabOutline: Shape {
         )
         HStack {
           CameraZoomSlider(
-            zoomFactor: zoom,
+            zoomFactor: { zoom },
             range: 0.5...10,
             keyFactors: [0.5, 1, 2],
             edge: .leading,
@@ -880,7 +891,7 @@ private struct EdgeMorphTabOutline: Shape {
           )
           Spacer()
           CameraZoomSlider(
-            zoomFactor: zoom,
+            zoomFactor: { zoom },
             range: 0.5...10,
             keyFactors: [0.5, 1, 2],
             edge: .trailing,
@@ -919,7 +930,7 @@ private struct EdgeMorphTabOutline: Shape {
         )
         HStack {
           CameraZoomSlider(
-            zoomFactor: zoom,
+            zoomFactor: { zoom },
             range: 0.5...10,
             keyFactors: [0.5, 1, 2],
             edge: .leading,
@@ -927,7 +938,7 @@ private struct EdgeMorphTabOutline: Shape {
           )
           Spacer()
           CameraZoomSlider(
-            zoomFactor: zoom,
+            zoomFactor: { zoom },
             range: 0.5...10,
             keyFactors: [0.5, 1, 2],
             edge: .trailing,

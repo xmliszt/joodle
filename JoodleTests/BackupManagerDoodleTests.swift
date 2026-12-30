@@ -37,7 +37,8 @@ struct BackupManagerDoodleTests {
     defer { try? FileManager.default.removeItem(at: url) }
 
     let container = try makeInMemoryContainer()
-    _ = try BackupManager.shared.restoreBackup(from: url, into: container)
+    let plan = try BackupManager.shared.prepareRestore(from: url, into: container)
+    _ = try BackupManager.shared.restoreBackup(plan, into: container)
     let context = ModelContext(container)
     return try context.fetch(FetchDescriptor<DayEntry>())
   }
@@ -104,7 +105,8 @@ struct BackupManagerDoodleTests {
     defer { try? FileManager.default.removeItem(at: url) }
 
     let container = try makeInMemoryContainer()
-    let count = try BackupManager.shared.restoreBackup(from: url, into: container).entryCount
+    let plan = try BackupManager.shared.prepareRestore(from: url, into: container)
+    let count = try BackupManager.shared.restoreBackup(plan, into: container).entryCount
     #expect(count == 1)
 
     let context = ModelContext(container)

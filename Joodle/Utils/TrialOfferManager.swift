@@ -234,7 +234,7 @@ final class TrialOfferManager: ObservableObject {
   @Published private(set) var stateVersion = 0
 
   /// Doodle count last reported by the UI; feeds the new-install offer trigger.
-  private var lastKnownDoodleCount = 0
+  private(set) var lastKnownDoodleCount = 0
 
   private var foregroundObserver: AnyCancellable?
   private var windowExpiryTimer: Timer?

@@ -18,6 +18,7 @@ struct NavigationGestureEnabler: UIViewControllerRepresentable {
       if let navigationController = uiViewController.navigationController {
         navigationController.interactivePopGestureRecognizer?.isEnabled = isEnabled
         navigationController.interactivePopGestureRecognizer?.delegate = context.coordinator
+        context.coordinator.navigationController = navigationController
       }
     }
   }
@@ -27,8 +28,10 @@ struct NavigationGestureEnabler: UIViewControllerRepresentable {
   }
   
   class Coordinator: NSObject, UIGestureRecognizerDelegate {
+    weak var navigationController: UINavigationController?
+
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-      return true
+      return navigationController?.topViewController?.navigationItem.hidesBackButton != true
     }
     
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
@@ -200,6 +203,7 @@ struct SettingsSplitView: View {
       ContentUnavailableView("Settings", systemImage: "gearshape")
     }
     .navigationSplitViewStyle(.balanced)
+    .disabled(BackupActivity.shared.isRestoring)
   }
 }
 
@@ -2019,9 +2023,8 @@ struct InteractionsSettingsView: View {
 // MARK: - Backup & Restore Settings View
 
 struct BackupRestoreSettingsView: View {
+  private let activity = BackupActivity.shared
   @Environment(\.modelContext) private var modelContext
-  @State private var showICloudSaveAlert = false
-  @State private var iCloudSaveMessage = ""
   @AppStorage(BackupScheduler.autoBackupEnabledKey) private var autoBackupEnabled = true
   @AppStorage(BackupScheduler.lastAutoBackupAtKey) private var lastAutoBackupAt: Double = 0
   @State private var iCloudAvailable = true
@@ -2075,13 +2078,17 @@ struct BackupRestoreSettingsView: View {
             Text("Save Backup to iCloud Drive Now")
               .foregroundColor(.primary)
             Spacer()
-            Image(systemName: "chevron.right")
-              .font(.appCaption())
-              .foregroundColor(.secondary)
+            if activity.isBackingUp {
+              ProgressView()
+            } else {
+              Image(systemName: "chevron.right")
+                .font(.appCaption())
+                .foregroundColor(.secondary)
+            }
           }
           .opacity(iCloudAvailable ? 1.0 : 0.4)
         }
-        .disabled(!iCloudAvailable)
+        .disabled(!iCloudAvailable || activity.isBackingUp)
 
         NavigationLink {
           ICloudBackupListView()
@@ -2107,10 +2114,13 @@ struct BackupRestoreSettingsView: View {
     .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name.NSUbiquityIdentityDidChange)) { _ in
       refreshICloudAvailability()
     }
-    .alert("iCloud Backup", isPresented: $showICloudSaveAlert) {
+    .alert("iCloud Backup", isPresented: Binding(
+      get: { activity.backupMessage != nil },
+      set: { if !$0 { activity.backupMessage = nil } }
+    ), presenting: activity.backupMessage) { _ in
       Button("OK", role: .cancel) { }
-    } message: {
-      Text(iCloudSaveMessage)
+    } message: { message in
+      Text(message)
     }
   }
   
@@ -2165,36 +2175,27 @@ struct BackupRestoreSettingsView: View {
   private func saveToICloudDrive() {
     // Avoid running while CloudKit is actively syncing
     if CloudSyncManager.shared.isSyncing {
-      iCloudSaveMessage = "iCloud sync is active. Please try again later."
-      showICloudSaveAlert = true
+      activity.backupMessage = "iCloud sync is active. Please try again later."
       return
     }
+    activity.isBackingUp = true
     let container = modelContext.container
-    Task.detached {
+    Task {
+      defer { activity.isBackingUp = false }
       do {
-        let context = ModelContext(container)
-        let descriptor = FetchDescriptor<DayEntry>()
-        let entries = try context.fetch(descriptor)
-        let moods = try context.fetch(FetchDescriptor<DayMood>())
-        try BackupManager.shared.writeBackupToICloudDrive(entries, moods: moods)
+        let backup = try await Task.detached(priority: .userInitiated) {
+          let manager = BackupManager.shared
+          return try await manager.writeNextBackup(of: container, to: manager.iCloudBackupsDirectory())
+        }.value
         UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: BackupScheduler.lastAutoBackupAtKey)
-        let entryCount = entries.count
-
-        await MainActor.run {
-          iCloudSaveMessage = String(localized: "Backup saved", comment: "Confirmation shown after a manual iCloud backup completes successfully.")
-          showICloudSaveAlert = true
-          AnalyticsManager.shared.trackDataExported(entryCount: entryCount)
-        }
+        activity.backupMessage = backup.missingPhotoCount > 0
+          ? String(localized: "Backup saved without \(backup.missingPhotoCount) photos that aren't on this device.")
+          : String(localized: "Backup saved", comment: "Confirmation shown after a manual iCloud backup completes successfully.")
+        AnalyticsManager.shared.trackDataExported(entryCount: backup.entryCount)
       } catch BackupManager.BackupError.ubiquityUnavailable {
-        await MainActor.run {
-          iCloudSaveMessage = "iCloud Drive is not available. Make sure you're signed into iCloud and iCloud Drive is enabled."
-          showICloudSaveAlert = true
-        }
+        activity.backupMessage = "iCloud Drive is not available. Make sure you're signed into iCloud and iCloud Drive is enabled."
       } catch {
-        await MainActor.run {
-          iCloudSaveMessage = "Failed to save backup: \(error.localizedDescription)"
-          showICloudSaveAlert = true
-        }
+        activity.backupMessage = String(localized: "Failed to save backup: \(error.localizedDescription)")
       }
     }
   }
@@ -2206,13 +2207,13 @@ struct DayEntryDTO: Codable {
   let body: String
   let createdAt: Date
   let dateString: String?
-  let drawingData: Data?
+  var drawingData: Data?
   let drawingThumbnail20: Data?
   let drawingThumbnail200: Data?
   /// Doodles 2…N for a multi-doodle day, JSON-encoded `[Doodle]` — mirrors
   /// `DayEntry.extraDoodlesData`. Absent/nil for single-doodle days and for
   /// backups written before the multi-doodle feature (they decode as nil).
-  let extraDoodlesData: Data?
+  var extraDoodlesData: Data?
   /// `DayMood.moodRawValue` for this date. Nil when the day never had a mood and
   /// in backups written before moods existed.
   let mood: String?

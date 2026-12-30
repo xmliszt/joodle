@@ -22,7 +22,6 @@ struct ContentView: View {
 
   @Query private var entries: [DayEntry]
   @Query private var moods: [DayMood]
-  @Query(SubscriptionManager.drawnDays) private var drawnDays: [DayEntry]
   @StateObject private var subscriptionManager = SubscriptionManager.shared
 
   /// Data provider for the grid (abstracts data source for shared JoodleGridInteractionView)
@@ -282,7 +281,7 @@ struct ContentView: View {
   private func temporaryZoomSliderOverlay(
     context: TempZoomContext,
     defaultEdge: HorizontalEdge,
-    zoomFactor: CGFloat,
+    zoomFactor: @escaping () -> CGFloat,
     range: ClosedRange<CGFloat>,
     keyFactors: [CGFloat],
     onChange: @escaping (CGFloat) -> Void
@@ -754,7 +753,7 @@ struct ContentView: View {
       HStack(spacing: 0) {
         if zoomSliderEdge == .leading {
           CameraZoomSlider(
-            zoomFactor: cameraContext.displayZoomFactor,
+            zoomFactor: { cameraContext.displayZoomFactor },
             range: zoomCaps.minDisplayZoom...max(zoomCaps.minDisplayZoom, zoomCaps.maxDisplayZoom),
             keyFactors: zoomCaps.keyZoomFactors,
             edge: .leading,
@@ -771,7 +770,7 @@ struct ContentView: View {
         Spacer(minLength: 0)
         if zoomSliderEdge == .trailing {
           CameraZoomSlider(
-            zoomFactor: cameraContext.displayZoomFactor,
+            zoomFactor: { cameraContext.displayZoomFactor },
             range: zoomCaps.minDisplayZoom...max(zoomCaps.minDisplayZoom, zoomCaps.maxDisplayZoom),
             keyFactors: zoomCaps.keyZoomFactors,
             edge: .trailing,
@@ -815,9 +814,9 @@ struct ContentView: View {
       temporaryZoomSliderOverlay(
         context: tempZoomContext,
         defaultEdge: zoomSliderEdge,
-        zoomFactor: tempZoomContext == .referencePhoto
-          ? cameraContext.backdropZoom
-          : cameraContext.displayZoomFactor,
+        zoomFactor: {
+          tempZoomContext == .referencePhoto ? cameraContext.backdropZoom : cameraContext.displayZoomFactor
+        },
         range: tempZoomContext == .referencePhoto
           ? CameraReferenceContext.photoZoomRange
           : zoomCaps.minDisplayZoom...max(zoomCaps.minDisplayZoom, zoomCaps.maxDisplayZoom),
@@ -847,7 +846,7 @@ struct ContentView: View {
       HStack(spacing: 0) {
         if zoomSliderEdge == .leading {
           CameraZoomSlider(
-            zoomFactor: cameraContext.backdropZoom,
+            zoomFactor: { cameraContext.backdropZoom },
             range: CameraReferenceContext.photoZoomRange,
             keyFactors: CameraReferenceContext.photoZoomKeyFactors,
             edge: .leading,
@@ -863,7 +862,7 @@ struct ContentView: View {
         Spacer(minLength: 0)
         if zoomSliderEdge == .trailing {
           CameraZoomSlider(
-            zoomFactor: cameraContext.backdropZoom,
+            zoomFactor: { cameraContext.backdropZoom },
             range: CameraReferenceContext.photoZoomRange,
             keyFactors: CameraReferenceContext.photoZoomKeyFactors,
             edge: .trailing,
@@ -1097,9 +1096,7 @@ struct ContentView: View {
       guard !Task.isCancelled else { return }
       subscriptionChecked = true
     }
-    .onChange(of: drawnDays.count, initial: true) { _, count in
-      trialOfferManager.updateDoodleCount(count)
-    }
+    .background { DrawnDayCounter(entries: entries) }
     .task(id: readyTrace?.id) { await openPendingTrace() }
     .task(id: calendarAction) { await scheduleCalendarAction() }
     .task(id: readyMoodDay) { await openRequestedMoodPicker() }
@@ -1637,6 +1634,17 @@ extension AppDataProvider {
     guard navigation == nil, !canvasOpen, selectedDateItem == nil else { return nil }
     selectDate(date)
     return selectedDateItem
+  }
+}
+
+/// Counts in its own body, because the calendar's body runs again with every scrub step.
+struct DrawnDayCounter: View {
+  let entries: [DayEntry]
+
+  var body: some View {
+    Color.clear.onChange(of: SubscriptionManager.shared.totalJoodleCount(from: entries), initial: true) { _, count in
+      TrialOfferManager.shared.updateDoodleCount(count)
+    }
   }
 }
 
