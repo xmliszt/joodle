@@ -83,13 +83,23 @@ extension DoodlePhotoTests {
     let host = try HostedView(view, size: CGSize(width: 292, height: 160))
     defer { host.close() }
     try await Task.sleep(for: .seconds(1))
-    let image = try host.image()
-    #expect(try image.pixel(atX: 22, y: 1)[0] < 15)
-    #expect(try image.pixel(atX: 66, y: 1) == [132, 136, 143, 255])
+    let image = try host.image(scale: 3)
+    func sample(_ x: Int, _ y: Int) throws -> [UInt8] {
+      try image.pixel(atX: x * 3 + 1, y: y * 3 + 1)
+    }
+    let plain = try sample(22, 1)
+    let unrated = try sample(66, 1)
+    let corner = try sample(136, 4)
+    #expect(plain[0] < 15)
+    #expect(unrated == [132, 136, 143, 255])
+    #expect(corner == [255, 255, 255, 255])
     for (x, width) in [(110, 2), (212, 3)] {
-      #expect(try image.pixel(atX: x, y: width - 1) == [30, 154, 120, 255])
-      #expect(try image.pixel(atX: x, y: width) == [255, 255, 255, 255])
-      #expect(try image.pixel(atX: x, y: width + 1)[0] < 15)
+      let border = try sample(x, width - 1)
+      let gap = try sample(x, width)
+      let photo = try sample(x, width + 1)
+      #expect(border == [30, 154, 120, 255])
+      #expect(gap == [255, 255, 255, 255])
+      #expect(photo[0] < 15)
     }
   }
 }
