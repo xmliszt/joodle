@@ -44,7 +44,7 @@ private struct PopupFilm: View {
 }
 
 extension DoodlePhotoTests {
-  @MainActor @Test func windingTheFilmKeepsThePhotoStillAndOutOfTheMoodShader() async throws {
+  @MainActor @Test func windingTheFilmKeepsThePhotoStillAndTheDoodleOutOfTheMoodShader() async throws {
     let store = try store()
     let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: folder) }

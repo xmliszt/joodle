@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// The strip in its gate, with the doodle's lines behind the film or its photo in front of it. Drag, flick or tap a frame.
+/// The strip in its gate, with the doodle's lines behind the film or its photo in
+/// front of it. Drag, flick or tap a frame.
 struct MoodFilmStrip: View {
   let doodle: Doodle?
   let reel: FilmReel
