@@ -63,15 +63,12 @@ actor PhotoThumbnailCache {
   @concurrent
   private static func pictures(in container: ModelContainer, pixels: Int) async throws -> Pictures {
     let context = ModelContext(container)
-    var descriptor = FetchDescriptor<DoodlePhoto>()
-    descriptor.propertiesToFetch = [\.photoID, \.role]
+    let kept = PhotoLink.Role.kept.rawValue
+    var descriptor = FetchDescriptor<DoodlePhoto>(predicate: #Predicate { $0.role == kept && $0.imageData != nil })
+    descriptor.propertiesToFetch = [\.photoID]
     let rows = try context.fetch(descriptor)
-    let groups = Dictionary(grouping: rows, by: { $0.photoID ?? "" })
-    let photos = groups.compactMapValues { matches -> PersistentIdentifier? in
-      guard matches.count == 1, let row = matches.first, row.role == PhotoLink.Role.kept.rawValue
-      else { return nil }
-      return row.persistentModelID
-    }
+    let photos = Dictionary(grouping: rows, by: { $0.photoID ?? "" })
+      .mapValues { $0.map(\.persistentModelID).sorted() }
     guard !photos.isEmpty else { return [:] }
 
     let encoder = JSONEncoder()
@@ -82,11 +79,11 @@ actor PhotoThumbnailCache {
     try context.enumerate(days, batchSize: 32) { day in
       try Task.checkCancellation()
       for drawing in day.drawingBytes {
-        guard let picture = PhotoDrawing(drawing), let row = photos[picture.photoID.uuidString] else { continue }
+        guard let picture = PhotoDrawing(drawing), let copies = photos[picture.photoID.uuidString] else { continue }
         let digest = SHA256.hash(data: drawing)
         // Restoring a backup can reuse a photo ID and the same lines in a new row.
         var hash = SHA256()
-        hash.update(data: try encoder.encode(row))
+        hash.update(data: try encoder.encode(copies))
         hash.update(data: Data(digest))
         let key = hash.finalize().map { String(format: "%02x", $0) }.joined()
         pictures[digest] = (picture, "\(picture.photoID)-\(key)-\(pixels).png")

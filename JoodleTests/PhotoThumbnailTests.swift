@@ -150,13 +150,21 @@ import Testing
     let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: folder) }
     let cache = PhotoThumbnailCache(directory: folder)
-    #expect(try await cache.prepare(in: store, pixels: 120).count == 1)
+    let warm = try await cache.prepare(in: store, pixels: 120)
+    #expect(warm.count == 1)
     let context = ModelContext(store)
     context.insert(DoodlePhoto(photoID: link.photoID, imageData: nil, createdAt: .now, role: "kept"))
     try context.save()
-    let available = try DoodlePhoto.resolve(bytes, in: context) != nil
-    let sources = try await cache.prepare(in: store, pixels: 120)
-    #expect((PhotoThumbnail(bytes, sources: sources, size: .calendar) != nil) == available)
+    #expect(try await cache.prepare(in: store, pixels: 120) == warm)
+    let jpeg = try #require(try DoodlePhoto.resolve(bytes, in: context)?.imageData)
+    context.insert(DoodlePhoto(photoID: link.photoID, imageData: jpeg, createdAt: .now, role: "traced"))
+    try context.save()
+    #expect(try await cache.prepare(in: store, pixels: 120) == warm)
+    context.insert(DoodlePhoto(photoID: link.photoID, imageData: jpeg, createdAt: .now, role: "kept"))
+    try context.save()
+    let copies = try await cache.prepare(in: store, pixels: 120)
+    #expect(copies != warm)
+    #expect(PhotoThumbnail(bytes, sources: copies, size: .calendar) != nil)
   }
 
   @Test func theFirstCalendarPictureArrivesBeforeTheWholeBatch() async throws {
@@ -178,7 +186,7 @@ import Testing
     #expect(sources.count == 2)
   }
 
-  @Test(arguments: [["traced"], ["kept", "kept"], ["missing"], ["corrupt"]])
+  @Test(arguments: [["traced"], ["missing"], ["corrupt"]])
   func invalidRowsDoNotSupplyTheCalendar(roles: [String]) async throws {
     let store = try store()
     let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
