@@ -111,4 +111,26 @@ struct PhotoStripTests {
     strip.advance(to: ready + 0.2)
     #expect(strip.blend == nil && strip.settled == .kept && !strip.moving)
   }
+
+  @Test func backgroundingResolvesAHoldAndAFlightWithoutWaitingForTheDisplay() {
+    let strip = strip()
+    strip.drag(30)
+    strip.drag(103)
+    strip.settleForBackground()
+    #expect(strip.settled == .kept && !strip.held && !strip.moving)
+    strip.adjust(by: -1)
+    strip.settleForBackground()
+    #expect(strip.settled == .tracing && !strip.moving)
+  }
+
+  @Test func failedSaveRestoresTracingAndBackgroundingCannotCancelItsCompletion() {
+    let strip = strip()
+    var called = false
+    strip.prepareSave { called = true }
+    strip.settleForBackground()
+    strip.advance(to: CACurrentMediaTime() + 1)
+    #expect(called && strip.settled == .paper)
+    strip.cancelSave()
+    #expect(!strip.saving && !strip.moving && strip.settled == .tracing)
+  }
 }

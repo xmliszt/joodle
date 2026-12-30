@@ -24,7 +24,10 @@ enum JoodleAccessState {
 struct DrawingCanvasView: View {
   @Environment(\.modelContext) private var modelContext
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  @Environment(\.canvasPhotos) private var photos
+  private var photos: any CanvasPhotoStoring {
+    StoredCanvasPhotos(container: modelContext.container, traces: ModelContainerManager.shared.tracedPhotos)
+  }
+  @State private var encodedPhoto: EncodedCanvasPhoto?
   @State private var restoredPhoto: CanvasPhoto?
   @Environment(\.userPreferences) private var userPreferences
   private var keepPhotos: Bool { userPreferences.keepPhotos }
@@ -275,6 +278,13 @@ struct DrawingCanvasView: View {
   }
 
   private var cameraBackdropImage: UIImage? { isCameraFeatureActive ? cameraContext.backdropImage : nil }
+
+  private var photoToEncode: UIImage? {
+    guard !isMockMode, keepPhotos, let image = cameraBackdropImage,
+          restoredPhoto?.image !== image else { return nil }
+    return image
+  }
+
   private func installPhoto(_ image: UIImage) {
     let strip = cameraContext.strip
     let restore = restoredPhoto?.image === image ? restoredPhoto : nil
@@ -654,7 +664,7 @@ struct DrawingCanvasView: View {
         cameraContext.strip.reset()
         return
       }
-      installPhoto(image)
+      if restoredPhoto?.image !== image || !cameraContext.strip.active { installPhoto(image) }
     }
     .onChange(of: reduceMotion) { _, reduced in cameraContext.strip.reduced = reduced }
     .onChange(of: isDrawing) { _, drawing in
@@ -690,6 +700,7 @@ struct DrawingCanvasView: View {
       // re-save stale paths for an entry that was deleted in EntryEditingView.
       if newPhase == .active, !showTrialClaim { consumeTrialTrace() }
       if newPhase == .background, !isMockMode, isShowing, preparedTrace == nil {
+        cameraContext.strip.settleForBackground()
         beginBackgroundSaveTaskIfNeeded()
         saveDrawingToStore(generateThumbnails: false, scheduleWidgetSync: false)
         endBackgroundSaveTaskIfNeeded()
@@ -699,6 +710,12 @@ struct DrawingCanvasView: View {
 
   var body: some View {
     decoratedCanvas
+      .task(id: photoToEncode) {
+        encodedPhoto = nil
+        guard let image = photoToEncode else { return }
+        let encoded = await Task.detached(priority: .userInitiated) { try? EncodedCanvasPhoto(image) }.value
+        if !Task.isCancelled { encodedPhoto = encoded }
+      }
       .toolbar { sensorBarToolbarItems }
       .confirmationDialog("Clear Drawing", isPresented: $showClearConfirmation) {
       Button("Clear", role: .destructive, action: clearDrawing).circularGlassButton()
@@ -724,13 +741,17 @@ struct DrawingCanvasView: View {
     }
     .alert("Couldn’t Save Doodle", isPresented: $traceSaveFailed) {
       Button("Keep Editing", role: .cancel) {}
-      Button("Discard Drawing", role: .destructive) {
-        didSaveOnDismiss = true
-        clearInMemoryDrawingState()
-        onDismiss()
+      if !cameraContext.strip.active && drawingSlot?.photo == nil {
+        Button("Discard Drawing", role: .destructive) {
+          didSaveOnDismiss = true
+          clearInMemoryDrawingState()
+          onDismiss()
+        }
       }
     } message: {
-      Text("Your drawing is still on the canvas. Check that this day has space and try saving again.")
+      if !cameraContext.strip.active && drawingSlot?.photo == nil {
+        Text("Your drawing is still on the canvas. Check that this day has space and try saving again.")
+      }
     }
     .alert("Camera Access Needed", isPresented: cameraPermissionAlertBinding) {
       Button("Cancel", role: .cancel) {}
@@ -1284,6 +1305,7 @@ struct DrawingCanvasView: View {
     cameraContext.backdropZoom = photo.position.zoom
     cameraContext.backdropRotation = photo.position.rotation
     cameraContext.backdropOffset = photo.position.offset
+    installPhoto(photo.image)
     cameraContext.backdropImage = photo.image
   }
 
@@ -1306,8 +1328,7 @@ struct DrawingCanvasView: View {
     preparedTrace = nil
     let slot = DayEntry.DrawingSlot(date: .from(date), entry: entry, index: doodleIndex)
     drawingSlot = slot
-    restoredPhoto = photos.load(slot)
-    if canEditOrCreate { restoreBackdrop() }
+    restoredPhoto = nil
     savedPaths = []
     needsThumbnails = false
     drawingStateLoaded = false
@@ -1328,7 +1349,7 @@ struct DrawingCanvasView: View {
       return
     }
 
-    loadPathsFromData(bytes)
+    loadPathsFromData(bytes, photo: try? photos.load(slot, enabled: keepPhotos))
   }
 
   private func loadMockDrawing() {
@@ -1360,7 +1381,7 @@ struct DrawingCanvasView: View {
   /// the strokes are applied, so the existing save guards skip any save
   /// attempt during the in-flight window instead of clobbering the entry with
   /// an empty canvas.
-  private func loadPathsFromData(_ data: Data) {
+  private func loadPathsFromData(_ data: Data, photo: CanvasPhoto? = nil) {
     // Drop any leftover strokes from a previous session synchronously so the
     // decoded result never merges with them (e.g. reopening the same date
     // before its 0.45s-deferred post-dismiss clear has run).
@@ -1417,9 +1438,16 @@ struct DrawingCanvasView: View {
         return path
       }
       let loadedMetadata = decodedPaths.map { PathMetadata(isDot: $0.isDot) }
+      let prepared = photo.map {
+        CanvasPhoto(image: $0.image.preparingForDisplay() ?? $0.image, position: $0.position, role: $0.role)
+      }
 
       DispatchQueue.main.async {
         guard generation == loadGeneration else { return }
+        if let prepared, isShowing, !isDismissing {
+          restoredPhoto = prepared
+          if canEditOrCreate { restoreBackdrop() }
+        }
 
         // Hold the decoded strokes until the expansion settles instead of
         // applying them mid-animation — rendering a dense doodle's Canvas
@@ -1601,42 +1629,35 @@ struct DrawingCanvasView: View {
       hasLines: !paths.isEmpty, image: cameraBackdropImage,
       position: .init(zoom: cameraContext.backdropZoom, rotation: cameraContext.backdropRotation,
                       offset: cameraContext.backdropOffset),
-      stop: strip.active ? strip.settled : .tracing, ink: strip.cache.ink,
+      stop: strip.active ? strip.saveStop : .tracing, ink: strip.cache.ink,
       enabled: keepPhotos, existing: restoredPhoto)
     let changed = paths != savedPaths
     if changed || photo != restoredPhoto {
       do {
-        var lines = slot.data
-        if changed {
-          var pathsData = paths.enumerated().map { index, path in
-            let isDot = index < pathMetadata.count && pathMetadata[index].isDot
-            return PathData(points: path.extractPoints(), isDot: isDot)
-          }
-          if !pathsData.isEmpty { pathsData[0].photo = slot.photo }
-          lines = pathsData.isEmpty ? nil : try JSONEncoder().encode(pathsData)
-        }
-        let removal = lines == nil ? entry.flatMap { CanvasPhotoRemoval($0, index: slot.index) } : nil
-        let hasPhoto = photo != nil || restoredPhoto != nil
-        let writer = hasPhoto ? try photos.writer(for: slot, expecting: restoredPhoto, in: modelContext) : modelContext
-        guard let writer else {
-          traceSaveFailed = true
-          return
-        }
+        let strokes = changed ? paths.enumerated().map { index, path in
+          let isDot = index < pathMetadata.count && pathMetadata[index].isDot
+          return PathData(points: path.extractPoints(), isDot: isDot)
+        } : nil
         let saved = try Self.persistDrawing(review: .shared, onSaved: onSaved) {
-          try photos.save(lines: lines, photo: photo, to: slot) { bytes in
-            if let target = preparedTrace, let bytes {
-              guard subscriptionManager.hasPremiumAccess else { return nil }
-              return try target.save(bytes, slot: slot, current: currentTraceTarget(), in: modelContext)
+          if slot.photo != nil || photo != nil {
+            if let target = preparedTrace {
+              guard subscriptionManager.hasPremiumAccess, target == currentTraceTarget(),
+                    target.matches(slot), target.isAvailable(in: modelContext) else { return nil }
             }
-            if bytes == slot.data { return slot }
-            return try slot.save(bytes, in: writer, requireEmptySlot: hasPhoto && slot.data == nil)
+            return try photos.save(slot, paths: strokes, photo: photo, replacing: restoredPhoto, encoded: encodedPhoto)
           }
+          guard let strokes else { return nil }
+          let bytes = strokes.isEmpty ? nil : try JSONEncoder().encode(strokes)
+          if let target = preparedTrace, let bytes {
+            guard subscriptionManager.hasPremiumAccess else { return nil }
+            return try target.save(bytes, slot: slot, current: currentTraceTarget(), in: modelContext)
+          }
+          return try slot.save(bytes, in: modelContext)
         }
         guard let saved else {
           traceSaveFailed = true
           return
         }
-        if let removal { photos.didRemove(removal, movedTo: nil) }
         preparedTrace = nil
         slot = saved
         drawingSlot = saved
@@ -1647,7 +1668,7 @@ struct DrawingCanvasView: View {
           WidgetHelper.shared.scheduleWidgetDataUpdate(in: modelContext)
         }
       } catch {
-        if preparedTrace != nil || strip.active || restoredPhoto != nil || slot.photo != nil { traceSaveFailed = true }
+        traceSaveFailed = true
         NSLog("Failed to save drawing: %@", error.localizedDescription)
         return
       }

@@ -59,6 +59,7 @@ final class PhotoStrip {
   private var rim: CGFloat = 0
   private var link: CADisplayLink?
   private var completion: (() -> Void)?
+  private var saveTarget: PhotoStop?
 
   var band: CGFloat { 24 * min(1, max(0, (distance - 24) / layout.pitch)) }
   var distance: CGFloat { (24 + travel) * feed }
@@ -98,6 +99,7 @@ final class PhotoStrip {
     link?.invalidate()
     link = nil
     completion = nil
+    saveTarget = nil
     fade = nil
     cold = false
     landing = nil
@@ -158,6 +160,12 @@ final class PhotoStrip {
     progress = CGFloat(settled.rawValue)
   }
 
+  func settleForBackground() {
+    guard active, !saving else { return }
+    if held { glide(to: saveStop) }
+    settleForDrawing()
+  }
+
   func adjust(by delta: Int) {
     guard !saving, !drawing else { return }
     hint.pause(now: Date(), touched: true)
@@ -168,6 +176,7 @@ final class PhotoStrip {
   func prepareSave(_ save: @escaping () -> Void) {
     saving = true
     let target = pull.saveStop(rim: rim, time: CACurrentMediaTime())
+    saveTarget = target
     let fold = { [weak self] in
       guard let self else { return }
       if target == .tracing {
@@ -192,6 +201,11 @@ final class PhotoStrip {
 
   func cancelSave() {
     saving = false
+    if let saveTarget, saveTarget != settled {
+      glide(to: saveTarget)
+      settleForDrawing()
+    }
+    saveTarget = nil
   }
 
   func withdraw(_ close: @escaping () -> Void) {
