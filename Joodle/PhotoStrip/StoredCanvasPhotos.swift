@@ -63,7 +63,9 @@ struct StoredCanvasPhotos {
         photoID: photoID, role: photo.stop == .kept ? .kept : .traced,
         zoom: position.zoom, radians: position.rotation.radians,
         dx: position.offset.width, dy: position.offset.height, ink: photo.ink)
-      if try original?.image !== photo.image || DoodlePhoto.rows(for: photoID, in: ModelContext(container)).isEmpty {
+      // A traced photo that is gone was deleted on purpose, maybe on another device.
+      if try original?.image !== photo.image ||
+          (photo.stop == .kept && DoodlePhoto.rows(for: photoID, in: ModelContext(container)).isEmpty) {
         if let encoded, encoded.image === photo.image {
           pixels = encoded.jpeg
         } else {
