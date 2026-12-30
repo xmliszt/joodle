@@ -44,6 +44,7 @@ struct GridDoodleView: View {
     if let image = WidgetDataManager.shared.loadPicture(.cell, for: drawingData, pixels: WidgetPicture.cell.rawValue) {
       Image(decorative: image, scale: 1).photoStyle()
         .clipShape(RoundedRectangle(cornerRadius: moodSide == nil ? 0 : 1.5))
+        .inSystemTone()
         .padding(moodSide == nil ? 0 : 3)
         .overlay {
           if let moodSide {

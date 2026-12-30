@@ -271,50 +271,56 @@ struct MonthGridWidgetContentView: View {
           .padding(.horizontal, horizontalPadding)
 
           // Calendar grid
-          VStack(spacing: cellSpacing) {
-            ForEach(0..<numberOfRows, id: \.self) { rowIndex in
-              HStack(spacing: cellSpacing) {
-                ForEach(0..<7, id: \.self) { colIndex in
-                  let cellIndex = rowIndex * 7 + colIndex
-                  let dayNumber = cellIndex - leadingEmptyCells + 1
+          let height = cellSize * CGFloat(numberOfRows) + cellSpacing * CGFloat(numberOfRows - 1)
+          FullColorCalendar(
+            size: CGSize(width: availableWidth, height: height), hasMoodColors: moods?.display == .coloredDoodles
+          ) {
+            VStack(spacing: cellSpacing) {
+              ForEach(0..<numberOfRows, id: \.self) { rowIndex in
+                HStack(spacing: cellSpacing) {
+                  ForEach(0..<7, id: \.self) { colIndex in
+                    let cellIndex = rowIndex * 7 + colIndex
+                    let dayNumber = cellIndex - leadingEmptyCells + 1
 
-                  if dayNumber >= 1 && dayNumber <= daysInMonth {
-                    let dateString = String(format: "%04d-%02d-%02d", year, month, dayNumber)
-                    let dayEntry = lookup[dateString]
+                    if dayNumber >= 1 && dayNumber <= daysInMonth {
+                      let dateString = String(format: "%04d-%02d-%02d", year, month, dayNumber)
+                      let dayEntry = lookup[dateString]
 
-                    ZStack {
-                      RoundedRectangle(cornerRadius: 4)
-                        .fill(
-                          widgetRenderingMode == .fullColor
-                            ? Color(UIColor.secondarySystemBackground)
-                            : Color.white.opacity(0.1)
-                        )
+                      ZStack {
+                        RoundedRectangle(cornerRadius: 4)
+                          .fill(
+                            widgetRenderingMode == .fullColor
+                              ? Color(UIColor.secondarySystemBackground)
+                              : Color.white.opacity(0.1)
+                          )
+                          .inSystemTone()
 
-                      if let mark = moods?.mark(
-                        on: dateString, hasDrawing: dayEntry?.drawingData != nil,
-                        fullColor: widgetRenderingMode.keepsMoodColors
-                      ) {
-                        MoodDayView(
-                          mark: mark, date: date(ofDay: dayNumber), cellSize: cellSize, drawingData: dayEntry?.drawingData)
-                      } else if let dayEntry = dayEntry, dayEntry.hasDrawing,
-                         let drawingData = dayEntry.drawingData {
-                        GridDoodleView(
-                          drawingData: drawingData,
-                          color: WidgetDataManager.shared.doodleStrokeColor(forMonth: month)
-                        )
+                        if let mark = moods?.mark(
+                          on: dateString, hasDrawing: dayEntry?.drawingData != nil,
+                          fullColor: widgetRenderingMode.keepsMoodColors
+                        ) {
+                          MoodDayView(
+                            mark: mark, date: date(ofDay: dayNumber), cellSize: cellSize, drawingData: dayEntry?.drawingData)
+                        } else if let dayEntry = dayEntry, dayEntry.hasDrawing,
+                           let drawingData = dayEntry.drawingData {
+                          GridDoodleView(
+                            drawingData: drawingData,
+                            color: WidgetDataManager.shared.doodleStrokeColor(forMonth: month)
+                          )
+                        }
                       }
-                    }
-                    .frame(width: cellSize, height: cellSize)
-                    .clipShape(RoundedRectangle(cornerRadius: 4))
-                  } else {
-                    Color.clear
                       .frame(width: cellSize, height: cellSize)
+                      .clipShape(RoundedRectangle(cornerRadius: 4))
+                    } else {
+                      Color.clear
+                        .frame(width: cellSize, height: cellSize)
+                    }
                   }
                 }
               }
-              .padding(.horizontal, horizontalPadding)
             }
           }
+          .padding(.horizontal, horizontalPadding)
         }
       
         Spacer(minLength: 0)

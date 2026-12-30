@@ -42,9 +42,9 @@ struct MoodDayView<Doodle: View>: View {
     case .dot(let mood?):
       FullColorLayer(size: CGSize(width: dotSide, height: dotSide)) { dot(mood.color) }
     case .dot(nil):
-      dot(Mood.color(of: nil))
+      dot(Mood.color(of: nil)).inSystemTone()
     case .futureDot:
-      dot(Color.primary.opacity(DoodleDotStyle.future.opacity))
+      dot(Color.primary.opacity(DoodleDotStyle.future.opacity)).inSystemTone()
     }
   }
 
