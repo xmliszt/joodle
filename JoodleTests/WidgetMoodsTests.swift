@@ -23,22 +23,29 @@ struct WidgetDataTests {
     try check(defaults, directory)
   }
 
+  private func pictures(for drawings: URL) throws -> WidgetPictureWriter {
+    WidgetPictureWriter(container: try DoodlePhotoTests().store(), directory: drawings.appending(path: "pictures"))
+  }
+
   @Test func theMoodsAreSavedWhenADrawingFileCannotBeWritten() throws {
     try withStore { defaults, directory in
       // A file where the folder should be makes every write in it fail.
       try Data().write(to: directory)
       _ = WidgetHelper.saveWidgetData(
-        entries: [], moodsByDate: [day.dateString: .good], to: defaults, drawingsIn: directory)
+        entries: [], moodsByDate: [day.dateString: .good], to: defaults, drawingsIn: directory,
+        pictures: try pictures(for: directory))
       #expect(WidgetMoodStore.load(from: defaults) == [day.dateString: .good])
     }
   }
 
   @Test func onlyAChangeIsReported() throws {
     try withStore { defaults, directory in
+      let pictures = try pictures(for: directory)
       func changes(ink: String, note: String = "", mood: Mood) -> Bool {
         let entry = DayEntry(body: note, calendarDate: day, drawingData: Data(ink.utf8))
         return WidgetHelper.saveWidgetData(
-          entries: [.init(entry)], moodsByDate: [day.dateString: mood], to: defaults, drawingsIn: directory)
+          entries: [.init(entry)], moodsByDate: [day.dateString: mood], to: defaults, drawingsIn: directory,
+          pictures: pictures)
       }
       #expect(changes(ink: "a", mood: .good))
       #expect(!changes(ink: "a", mood: .good))

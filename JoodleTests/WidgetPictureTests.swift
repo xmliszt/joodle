@@ -1,0 +1,174 @@
+//
+//  WidgetPictureTests.swift
+//  JoodleTests
+//
+
+import Foundation
+import SwiftData
+import Testing
+
+@testable import Joodle
+
+private let blue: [Int] = [0, 0, 255]
+
+extension DoodlePhotoTests {
+  /// The widgets' files of one test.
+  private final class WidgetFiles {
+    let group = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    var store: ModelContainer
+    let suite = UUID().uuidString
+    let defaults: UserDefaults
+    var drawings: URL { group.appending(path: "drawings") }
+    var pictures: URL { WidgetPicture.directory(in: group) }
+
+    init(store: ModelContainer) throws {
+      self.store = store
+      defaults = try #require(UserDefaults(suiteName: suite))
+      try FileManager.default.createDirectory(at: group, withIntermediateDirectories: true)
+    }
+
+    deinit {
+      defaults.removePersistentDomain(forName: suite)
+      try? FileManager.default.removeItem(at: group)
+    }
+
+    @discardableResult
+    func save(_ entries: [DayEntry], today: CalendarDate) -> Bool {
+      WidgetHelper.saveWidgetData(
+        entries: entries.map(WidgetHelper.EntrySnapshot.init), moodsByDate: [:], to: defaults, drawingsIn: drawings,
+        pictures: WidgetPictureWriter(container: store, directory: pictures), today: today.dateString)
+    }
+
+    func has(_ size: WidgetPicture, for drawing: Data) -> Bool {
+      size.image(for: drawing, pixels: size.rawValue, in: pictures) != nil
+    }
+  }
+
+  @Test(arguments: WidgetPicture.allCases)
+  func theWidgetsGetAKeptPhotoWithItsLines(size: WidgetPicture) throws {
+    let files = try WidgetFiles(store: try store())
+    let drawing = try savedDrawing(.kept, color: blue, in: files.store)
+    files.save([DayEntry(body: "", calendarDate: day, drawingData: drawing)], today: day)
+    let picture = try #require(size.image(for: drawing, pixels: 100, in: files.pictures))
+    #expect(picture.width == 100)
+    let photo = try picture.pixel(atX: 50, y: 25)
+    #expect(photo[0] < 40 && photo[1] < 40 && photo[2] > 215)
+    let line = try picture.pixel(atX: 50, y: 11)
+    #expect(line[2] < 90)
+  }
+
+  @Test func theWidgetsGetNoPictureOfATracedPhoto() throws {
+    let files = try WidgetFiles(store: try store())
+    let traced = try savedDrawing(.traced, color: blue, in: files.store)
+    let kept = try savedDrawing(.kept, color: blue, in: files.store)
+    let days = [DayEntry(body: "", calendarDate: day, drawingData: traced)]
+    days[0].appendDoodle(drawingData: kept, thumbnail20: nil, thumbnail200: nil)
+    files.save(days, today: day)
+    let names = try FileManager.default.contentsOfDirectory(atPath: files.pictures.path)
+    #expect(Set(names) == [WidgetPicture.cell.name(for: kept), WidgetPicture.single.name(for: kept)])
+  }
+
+  @Test func aPhotoThatArrivesLateIsReportedAsAChange() throws {
+    let files = try WidgetFiles(store: try store())
+    let drawing = try drawing(kept, lines: [line])
+    let days = [DayEntry(body: "", calendarDate: day, drawingData: drawing)]
+    files.save(days, today: day)
+    #expect(!files.has(.cell, for: drawing))
+    #expect(!files.save(days, today: day))
+
+    let context = ModelContext(files.store)
+    context.insert(DoodlePhoto(
+      photoID: kept.photoID, imageData: try DoodlePhotoJPEG(square: square(64)).data, createdAt: .now, role: "kept"))
+    try context.save()
+    #expect(files.save(days, today: day))
+    #expect(files.has(.cell, for: drawing))
+    #expect(!files.save(days, today: day))
+  }
+
+  @Test func aChangedDoodleGetsANewPictureAndTheOldOneIsRemoved() throws {
+    let files = try WidgetFiles(store: try store())
+    let old = try savedDrawing(.kept, color: blue, in: files.store)
+    let link = try #require(PhotoLink.read(old))
+    let new = try drawing(link, lines: [line])
+    let entry = DayEntry(body: "", calendarDate: day, drawingData: old)
+    files.save([entry], today: day)
+    entry.drawingData = new
+    files.save([entry], today: day)
+    #expect(files.has(.single, for: new))
+    #expect(!files.has(.single, for: old))
+  }
+
+  @Test func aDeletedPhotoIsReportedAsAChange() throws {
+    let files = try WidgetFiles(store: try store())
+    let drawing = try savedDrawing(.kept, color: blue, in: files.store)
+    let entry = DayEntry(body: "", calendarDate: day, drawingData: drawing)
+    files.save([entry], today: day)
+    let context = ModelContext(files.store)
+    try context.delete(model: DoodlePhoto.self)
+    try context.save()
+    #expect(files.save([entry], today: day))
+    #expect(!files.has(.cell, for: drawing))
+  }
+
+  @Test func thePicturesStayWhenThePhotosCannotBeLookedUp() throws {
+    let files = try WidgetFiles(store: try store())
+    let drawing = try savedDrawing(.kept, color: blue, in: files.store)
+    let entry = DayEntry(body: "", calendarDate: day, drawingData: drawing)
+    files.save([entry], today: day)
+    files.store = try ModelContainer(
+      for: DayMood.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none))
+    #expect(!files.save([entry], today: day))
+    #expect(files.has(.cell, for: drawing))
+  }
+
+  @Test func newPicturesComeBeforeTheDrawingsAndOldOnesGoAfterThem() throws {
+    let files = try WidgetFiles(store: try store())
+    let old = try savedDrawing(.kept, color: blue, in: files.store)
+    let new = try savedDrawing(.kept, color: blue, in: files.store)
+    files.save([DayEntry(body: "", calendarDate: day, drawingData: old)], today: day)
+    // A file where the folder should be stops the update at the drawings.
+    try FileManager.default.removeItem(at: files.drawings)
+    try Data().write(to: files.drawings)
+    files.save([DayEntry(body: "", calendarDate: day, drawingData: new)], today: day)
+    #expect(files.has(.cell, for: new))
+    #expect(files.has(.cell, for: old))
+  }
+
+  @Test func aNoteReachesTheWidgetsWhenNoPictureCanBeWritten() throws {
+    let files = try WidgetFiles(store: try store())
+    let drawing = try savedDrawing(.kept, color: blue, in: files.store)
+    try Data().write(to: files.pictures)
+    files.save([DayEntry(body: "Sunny", calendarDate: day, drawingData: drawing)], today: day)
+    let list = try #require(files.defaults.data(forKey: "widgetEntries"))
+    #expect(String(decoding: list, as: UTF8.self).contains("Sunny"))
+  }
+
+  @Test func onlyDaysASinglePictureWidgetCanShowGetALargePicture() throws {
+    let files = try WidgetFiles(store: try store())
+    let today: CalendarDate = "2026-12-31"
+    let start = try #require(CalendarDate(dateString: "2025-12-01")?.displayDate)
+    let days = try (0..<366).map { offset in
+      CalendarDate.from(try #require(Calendar.current.date(byAdding: .day, value: offset, to: start)))
+    }
+    let drawings = try [0, 364, 365].reduce(into: [Int: Data]()) {
+      $0[$1] = try savedDrawing(.kept, color: blue, in: files.store)
+    }
+    let plain = try savedDrawing(nil, color: nil, in: files.store)
+    files.save(
+      days.indices.map { DayEntry(body: "", calendarDate: days[$0], drawingData: drawings[$0] ?? plain) }, today: today)
+    #expect(files.has(.single, for: try #require(drawings[0])))
+    #expect(files.has(.single, for: try #require(drawings[364])))
+    #expect(files.has(.cell, for: try #require(drawings[365])))
+    #expect(!files.has(.single, for: try #require(drawings[365])))
+  }
+
+  @Test(arguments: [("2026-03-13", false), ("2026-03-14", true), ("2026-03-15", true)])
+  func todayAndLaterDaysGetALargePictureWhenTheRandomDaysAreFull(date: String, isSingle: Bool) {
+    let earlier = (0..<365).map { String(format: "2025-%03d", $0) }
+    #expect(WidgetPicture.singleDays(earlier + [date], today: "2026-03-14").contains(date) == isSingle)
+  }
+
+  @Test func randomShowsNoLaterDay() {
+    #expect(WidgetPicture.randomDays(["2026-03-15", "2026-03-14", "2026-03-13"], today: "2026-03-14") == ["2026-03-13", "2026-03-14"])
+  }
+}

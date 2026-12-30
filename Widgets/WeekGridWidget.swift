@@ -300,9 +300,9 @@ struct WeekGridWidgetContentView: View {
                     mark: mark, date: dateFromString(dateString), cellSize: cellSize, drawingData: dayEntry?.drawingData)
                 } else if let dayEntry = dayEntry, dayEntry.hasDrawing,
                    let drawingData = dayEntry.drawingData {
-                  WidgetGridDoodleCanvas(
+                  GridDoodleView(
                     drawingData: drawingData,
-                    themeColor: WidgetDataManager.shared.doodleStrokeColor(
+                    color: WidgetDataManager.shared.doodleStrokeColor(
                       forMonth: WidgetDataManager.shared.month(fromDateString: dateString)
                     )
                   )

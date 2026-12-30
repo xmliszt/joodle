@@ -290,19 +290,22 @@ class WidgetHelper {
   /// When to reload the widget timelines after writing the widget data.
   enum Reload { case ifChanged, always }
 
-  @MainActor func updateWidgetData(with entries: [DayEntry], moods: [DayMood], reload: Reload = .always) {
+  @MainActor private func updateWidgetData(
+    with entries: [DayEntry], moods: [DayMood], in container: ModelContainer, reload: Reload
+  ) {
     isWidgetDataOutdated = false
     let moodsByDate = DayMood.moodsByDate(moods)
     let entriesByDate = DayEntry.entriesByDate(entries)
     let snapshots = entriesByDate.values.map(EntrySnapshot.init)
     let write: @Sendable () -> Void = { [appGroupIdentifier] in
       guard let sharedDefaults = UserDefaults(suiteName: appGroupIdentifier),
-        let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupIdentifier)
+        let group = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupIdentifier)
       else { return }
 
       let changed = Self.saveWidgetData(
         entries: snapshots, moodsByDate: moodsByDate, to: sharedDefaults,
-        drawingsIn: container.appendingPathComponent("drawings", isDirectory: true))
+        drawingsIn: group.appendingPathComponent("drawings", isDirectory: true),
+        pictures: WidgetPictureWriter(container: container, directory: WidgetPicture.directory(in: group)))
       if reload == .always || (reload == .ifChanged && changed) {
         for kind in Self.allWidgetKinds {
           WidgetCenter.shared.reloadTimelines(ofKind: kind)
@@ -318,10 +321,12 @@ class WidgetHelper {
   }
 
   /// Save what the widgets show. The moods are saved even when a drawing file
-  /// cannot be written.
+  /// cannot be written. New pictures come before the drawings that need them, and
+  /// old ones go last, so a widget that loads in between finds the picture of its drawing.
   /// - Returns: Whether anything the widgets show changed.
   static func saveWidgetData(
-    entries: [EntrySnapshot], moodsByDate: [String: Mood], to defaults: UserDefaults, drawingsIn directory: URL
+    entries: [EntrySnapshot], moodsByDate: [String: Mood], to defaults: UserDefaults, drawingsIn directory: URL,
+    pictures: WidgetPictureWriter, today: String = CalendarDate.today().dateString
   ) -> Bool {
     var changed = WidgetMoodStore.load(from: defaults) != moodsByDate
     WidgetMoodStore.save(moodsByDate, to: defaults)
@@ -329,11 +334,14 @@ class WidgetHelper {
       let encoder = JSONEncoder()
       encoder.outputFormatting = .sortedKeys
       let data = try encoder.encode(entries.sorted { $0.dateString < $1.dateString })
+      let written = pictures.write(entries, today: today)
+      if written?.changed == true { changed = true }
       if try syncDrawingFiles(entries, in: directory) { changed = true }
       if defaults.data(forKey: entriesKey) != data {
         defaults.set(data, forKey: entriesKey)
         changed = true
       }
+      if let written, try pictures.removeAll(except: written.names) { changed = true }
     } catch {
       NSLog("Widget entry refresh failed: %@", error.localizedDescription)
     }
@@ -366,7 +374,7 @@ class WidgetHelper {
     do {
       let entries = try modelContext.fetch(descriptor)
       let moods = try modelContext.fetch(FetchDescriptor<DayMood>())
-      updateWidgetData(with: entries, moods: moods, reload: reload)
+      updateWidgetData(with: entries, moods: moods, in: modelContext.container, reload: reload)
     } catch {
       print("Failed to fetch entries for widget update: \(error)")
     }

@@ -165,36 +165,30 @@ struct RandomJoodleProvider: TimelineProvider {
   private func getRandomJoodle(using generator: inout SeededRandomNumberGenerator, family: WidgetFamily) -> JoodleData? {
     let entries = WidgetDataManager.shared.loadAllEntries()
 
-    // Get entries with drawings, sorted by date, and take the first 365
-    // This ensures a stable pool size for consistent random selection
     let calendar = Calendar.current
     let today = calendar.startOfDay(for: Date())
     let todayComponents = calendar.dateComponents([.year, .month, .day], from: today)
     let todayString = String(format: "%04d-%02d-%02d", todayComponents.year ?? 0, todayComponents.month ?? 1, todayComponents.day ?? 1)
 
-    // Filter entries with drawings up to today, sort by date, take first 365
-    let entriesWithDrawings = entries.filter { entry in
-      entry.hasDrawing && entry.dateString <= todayString
-    }
-    let sortedEntries = entriesWithDrawings.sorted { $0.dateString < $1.dateString }
-    let JoodleEntries = Array(sortedEntries.prefix(365))
+    // The pool grows only at its end, which keeps the random selection stable
+    let days = WidgetPicture.randomDays(entries.filter(\.hasDrawing).map(\.dateString), today: todayString)
 
-    guard !JoodleEntries.isEmpty else {
+    guard !days.isEmpty else {
       return nil
     }
 
     // Select a random Joodle using the seeded generator
-    var randomIndex = Int.random(in: 0..<JoodleEntries.count, using: &generator)
+    var randomIndex = Int.random(in: 0..<days.count, using: &generator)
 
     // Ensure we don't pick the same doodle as yesterday (if there's more than one option)
-    if JoodleEntries.count > 1,
-       let previousIndex = getPreviousDaySelectedIndex(entriesCount: JoodleEntries.count, family: family),
+    if days.count > 1,
+       let previousIndex = getPreviousDaySelectedIndex(entriesCount: days.count, family: family),
        randomIndex == previousIndex {
       // Pick the next index to avoid repetition
-      randomIndex = (randomIndex + 1) % JoodleEntries.count
+      randomIndex = (randomIndex + 1) % days.count
     }
 
-    let selectedEntry = JoodleEntries[randomIndex]
+    guard let selectedEntry = entries.first(where: { $0.dateString == days[randomIndex] }) else { return nil }
 
     // The across-day pick above is seeded (stable per day). Within the chosen day,
     // additionally rotate the doodle slot on the same 2-hour cadence as the refresh,
@@ -406,6 +400,10 @@ struct JoodleView: View {
   let themeColor: Color
 
   var body: some View {
+    SinglePictureView(drawingData: drawingData) { lines }
+  }
+
+  private var lines: some View {
     Canvas { context, size in
       // Decode and draw the paths
       let paths = decodePaths(from: drawingData)

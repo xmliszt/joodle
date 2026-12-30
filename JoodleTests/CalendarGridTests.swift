@@ -527,7 +527,8 @@ extension CalendarGridTests {
     func check(_ first: [Data], _ second: [Data]) throws {
       let days = DayEntry.entriesByDate(calendar)
       let snapshots = days.values.map(WidgetHelper.EntrySnapshot.init)
-      _ = WidgetHelper.saveWidgetData(entries: snapshots, moodsByDate: [:], to: defaults, drawingsIn: folder)
+      _ = WidgetHelper.saveWidgetData(entries: snapshots, moodsByDate: [:], to: defaults, drawingsIn: folder,
+        pictures: WidgetPictureWriter(container: store, directory: folder.appending(path: "pictures")))
       let metadata = try #require(defaults.data(forKey: "widgetEntries"))
       let rows = try #require(try JSONSerialization.jsonObject(with: metadata) as? [[String: Any]])
       #expect(rows.compactMap { $0["drawingCount"] as? Int } == [first.count, second.count])

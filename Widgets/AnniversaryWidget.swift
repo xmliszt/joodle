@@ -603,6 +603,10 @@ struct AnniversaryJoodleView: View {
   }
 
   var body: some View {
+    SinglePictureView(drawingData: drawingData) { lines }
+  }
+
+  private var lines: some View {
     Canvas { context, size in
       let paths = decodePaths(from: drawingData)
 

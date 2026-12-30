@@ -298,9 +298,9 @@ struct MonthGridWidgetContentView: View {
                           mark: mark, date: date(ofDay: dayNumber), cellSize: cellSize, drawingData: dayEntry?.drawingData)
                       } else if let dayEntry = dayEntry, dayEntry.hasDrawing,
                          let drawingData = dayEntry.drawingData {
-                        WidgetGridDoodleCanvas(
+                        GridDoodleView(
                           drawingData: drawingData,
-                          themeColor: WidgetDataManager.shared.doodleStrokeColor(forMonth: month)
+                          color: WidgetDataManager.shared.doodleStrokeColor(forMonth: month)
                         )
                         .widgetAccentable()
                       }
