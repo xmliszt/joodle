@@ -1,3 +1,4 @@
+import ImageIO
 import Testing
 import UIKit
 
@@ -20,6 +21,20 @@ struct ReferencePhotoImporterTests {
     let result = await ReferencePhotoImporter.squareReference(from: data, keepPhotos: keep)
     let image = try #require(result?.cgImage)
     #expect(image.width == side && image.height == side)
+  }
+
+  @Test func importsAPictureWithoutReadableDimensionsAtTheTracingSize() async throws {
+    let page = CGRect(x: 0, y: 0, width: 4096, height: 2048)
+    let data = UIGraphicsPDFRenderer(bounds: page).pdfData {
+      $0.beginPage()
+      $0.fill(page)
+    }
+    let source = try #require(CGImageSourceCreateWithData(data as CFData, nil))
+    let info = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+    try #require(info?[kCGImagePropertyPixelWidth] == nil)
+    let image = try #require(await ReferencePhotoImporter.squareReference(from: data, keepPhotos: true)?.cgImage)
+    #expect(image.width == ReferencePhotoImporter.maxPixelDimension / 2)
+    #expect(image.height == image.width)
   }
 
   @MainActor
