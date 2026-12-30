@@ -1527,7 +1527,7 @@
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld fotoğraf hâlâ iCloud’da. Bağlantınızı kontrol edip tekrar deneyin."
+                  "value" : "%lld fotoğraf hâlâ iCloud’da. Bağlantını kontrol edip tekrar dene."
                 }
               }
             }
@@ -1651,7 +1651,7 @@
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "缺少 %lld 張照片。對應的塗鴉只會還原線條。%@ 的備份將覆蓋目前的所有記錄，此操作無法復原。"
+                  "value" : "缺少 %lld 張照片。對應的塗鴉只會還原線條。這將以 %@ 的備份永久取代所有目前的記錄。此操作無法復原。"
                 }
               }
             }
@@ -5755,13 +5755,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Sauvegarde effectuée sans %lld photo absente de cet appareil."
+                  "value" : "Sauvegarde enregistrée sans %lld photo absente de cet appareil."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Sauvegarde effectuée sans %lld photos absentes de cet appareil."
+                  "value" : "Sauvegarde enregistrée sans %lld photos absentes de cet appareil."
                 }
               }
             }
@@ -5797,7 +5797,7 @@
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Bu aygıtta bulunmayan %lld fotoğraf hariç yedek kaydedildi."
+                  "value" : "Bu cihazda bulunmayan %lld fotoğraf hariç yedek kaydedildi."
                 }
               }
             }
@@ -23255,7 +23255,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "복원하지 못했어요. %@"
+            "value" : "복원하지 못했습니다. %@"
           }
         },
         "tr" : {
@@ -23407,37 +23407,37 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Restaurer sans les photos manquantes"
+            "value" : "Restaurer sans ces photos"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "見つからない写真を除いて復元"
+            "value" : "これらの写真を除いて復元"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "누락된 사진 없이 복원"
+            "value" : "이 사진 없이 복원"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Eksik fotoğraflar olmadan geri yükle"
+            "value" : "Bu fotoğraflar olmadan geri yükle"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "跳过缺失的照片并恢复"
+            "value" : "恢复但不含这些照片"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "略過遺失的照片並還原"
+            "value" : "還原但不含這些照片"
           }
         }
       }
@@ -23486,7 +23486,7 @@
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "バックアップから%lld件の記録を復元しました。"
+                  "value" : "バックアップから%lld件のエントリーを復元しました。"
                 }
               }
             }
@@ -23498,7 +23498,7 @@
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "백업에서 기록 %lld개를 복원했어요."
+                  "value" : "백업에서 항목 %lld개를 복원했습니다."
                 }
               }
             }
@@ -23522,7 +23522,7 @@
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "已从备份中恢复 %lld 条记录。"
+                  "value" : "已从备份中恢复 %lld 个条目。"
                 }
               }
             }
