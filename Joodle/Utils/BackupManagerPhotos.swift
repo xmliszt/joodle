@@ -91,4 +91,56 @@ struct BackupPhotoFiles {
       }
     }
   }
+
+  /// Read all references before removing anything. An iCloud placeholder may name a photo.
+  func prune(prefix: String, now: Date) throws {
+    let fm = FileManager.default
+    let urls = try fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.contentModificationDateKey])
+    guard !urls.contains(where: { $0.lastPathComponent.hasSuffix(".json.icloud") }) else { return }
+    let backups = urls.filter { $0.pathExtension == "json" }
+    var byFile = [URL: Set<UUID>]()
+    for backup in backups {
+      byFile[backup] = try autoreleasepool { try references(in: backup) }
+    }
+
+    let dated = try backups.filter { $0.lastPathComponent.hasPrefix(prefix) }.map {
+      ($0, try $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate ?? .distantPast)
+    }
+    for (url, _) in dated.sorted(by: { $0.1 > $1.1 }).dropFirst(BackupManager.maxRetainedBackups) {
+      try fm.removeItem(at: url)
+      byFile.removeValue(forKey: url)
+    }
+
+    let referenced = Set(byFile.values.joined())
+    let cutoff = now.addingTimeInterval(-30 * 24 * 60 * 60)
+    let keys: Set<URLResourceKey> = [.isRegularFileKey, .contentModificationDateKey]
+    for file in try fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: Array(keys)) {
+      guard file.pathExtension == "jpg", let id = UUID(uuidString: file.deletingPathExtension().lastPathComponent),
+            !referenced.contains(id) else { continue }
+      let info = try file.resourceValues(forKeys: keys)
+      if info.isRegularFile == true, let date = info.contentModificationDate, date < cutoff {
+        try fm.removeItem(at: file)
+      }
+    }
+  }
+
+  private func references(in url: URL) throws -> Set<UUID> {
+    struct Reference: Decodable { let photoID: UUID }
+    struct Stroke: Decodable { let photo: Reference? }
+    let status = try url.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey])
+    guard status.ubiquitousItemDownloadingStatus != .notDownloaded else { throw CocoaError(.fileReadNoSuchFile) }
+    let decoder = JSONDecoder()
+    let entries = try decoder.decode([DayEntryDTO].self, from: Data(contentsOf: url, options: .mappedIfSafe))
+    var ids = Set<UUID>()
+    for var entry in entries {
+      try entry.updateDrawings { bytes in
+        if bytes.range(of: Data(#""photo""#.utf8)) != nil,
+           let id = try decoder.decode([Stroke].self, from: bytes).first?.photo?.photoID {
+          ids.insert(id)
+        }
+        return bytes
+      }
+    }
+    return ids
+  }
 }

@@ -95,4 +95,79 @@ final class BackupManagerPhotoTests {
     try FileManager.default.createDirectory(at: files.url(for: kept.photoID), withIntermediateDirectories: true)
     #expect(throws: CocoaError.self) { try files.write([kept.photoID], from: nil) }
   }
+
+  private func backUp(_ links: [PhotoLink], now: Date = .now) throws -> URL {
+    let entry = DayEntry(body: "from backup", calendarDate: day)
+    for link in links {
+      entry.appendDoodle(drawingData: try drawing(link), thumbnail20: nil, thumbnail200: nil)
+    }
+    context.insert(entry)
+    try context.save()
+    return try manager.writeBackup([entry], moods: [], to: directory, now: now)
+  }
+
+  @Test func onlyKeptPhotosAppearOnDiskAndOncePerID() throws {
+    addPhoto(kept)
+    addPhoto(traced, role: "traced")
+    let url = try backUp([traced, kept, kept])
+    let data = try Data(contentsOf: url)
+    let rows = try JSONDecoder().decode([DayEntryDTO].self, from: data)
+    let row = try #require(rows.first)
+    #expect(PhotoLink.read(try #require(row.drawingData)) == nil)
+    let extras = try JSONDecoder().decode([Doodle].self, from: #require(row.extraDoodlesData))
+    #expect(extras.compactMap { PhotoLink.read($0.drawingData) } == [kept, kept])
+    let file = files.url(for: kept.photoID)
+    #expect(try FileManager.default.contentsOfDirectory(atPath: file.deletingLastPathComponent().path) == [file.lastPathComponent])
+    #expect(try Data(contentsOf: file) == jpeg)
+    #expect(try manager.listBackups(in: directory).map(\.url.lastPathComponent) == [url.lastPathComponent])
+  }
+
+  @Test func aFailedPhotoWriteCannotReplaceTheLastGoodBackupOrPublishAnother() throws {
+    let good = try backUp([], now: Date(timeIntervalSince1970: 123))
+    let data = try Data(contentsOf: good)
+    addPhoto(kept)
+    try Data([0]).write(to: files.url(for: kept.photoID).deletingLastPathComponent())
+    for second in [123, 124] {
+      #expect(throws: CocoaError.self) {
+        try backUp([kept], now: Date(timeIntervalSince1970: TimeInterval(second)))
+      }
+    }
+    #expect(try manager.listBackups(in: directory).map(\.url.lastPathComponent) == [good.lastPathComponent])
+    #expect(try Data(contentsOf: good) == data)
+  }
+
+  @Test func anOldPhotoStaysWhileAnExtraStillNamesItAndALatePhotoHasThirtyDays() throws {
+    let now = Date(timeIntervalSince1970: 1700000000)
+    let original = try backUp([], now: now.addingTimeInterval(-1))
+    addPhoto(kept)
+    let linked = try backUp([traced, kept], now: now)
+    let old = files.url(for: kept.photoID)
+    let late = files.url(for: UUID())
+    let fm = FileManager.default
+    try fm.copyItem(at: old, to: late)
+    let boundary = now.addingTimeInterval(-30 * 86400)
+    try fm.setAttributes([.modificationDate: boundary.addingTimeInterval(-2)], ofItemAtPath: old.path)
+    try fm.setAttributes([.modificationDate: boundary], ofItemAtPath: late.path)
+    try files.prune(prefix: BackupManager.backupFilePrefix, now: now)
+    #expect(fm.fileExists(atPath: old.path))
+    #expect(fm.fileExists(atPath: late.path))
+    try manager.deleteBackup(at: linked)
+    try files.prune(prefix: BackupManager.backupFilePrefix, now: now.addingTimeInterval(1))
+    #expect(!fm.fileExists(atPath: old.path))
+    #expect(!fm.fileExists(atPath: late.path))
+    #expect(fm.fileExists(atPath: original.path))
+  }
+
+  @Test(arguments: ["broken.json", ".pending.json.icloud"])
+  func anUnreadableBackupStopsAllCleanup(name: String) throws {
+    addPhoto(kept)
+    let old = try backUp([kept])
+    try manager.deleteBackup(at: old)
+    let file = files.url(for: kept.photoID)
+    try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1)], ofItemAtPath: file.path)
+    try Data([1]).write(to: directory.appendingPathComponent(name))
+    for second in 1...8 { _ = try backUp([], now: Date.now.addingTimeInterval(TimeInterval(second))) }
+    #expect(FileManager.default.fileExists(atPath: file.path))
+    #expect(try manager.listBackups(in: directory).count == 8)
+  }
 }

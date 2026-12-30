@@ -85,7 +85,7 @@ final class BackupScheduler {
   private func handle(task: BGProcessingTask) {
     schedulePeriodicBackup()
 
-    let work = Task {
+    let work = Task.detached(priority: .utility) {
       let syncing = await MainActor.run { CloudSyncManager.shared.isSyncing }
       if syncing {
         task.setTaskCompleted(success: false)

@@ -39,6 +39,10 @@ final class BackupManager {
   /// only a mood becomes a row without content, because versions without moods
   /// can read only this array.
   func serializeEntries(_ entries: [DayEntry], moods: [DayMood]) throws -> Data {
+    try JSONEncoder().encode(backupDrawings(entries, moods: moods).rows)
+  }
+
+  private func backupDrawings(_ entries: [DayEntry], moods: [DayMood]) throws -> BackupDrawings {
     let moodsByDate = DayMood.newestByDate(moods)
     let entryDates = Set(entries.map { calendarDate(of: $0).dateString })
     let moodOnlyDays = moodsByDate.keys.sorted()
@@ -59,7 +63,7 @@ final class BackupManager {
         moodUpdatedAt: mood?.updatedAt
       )
     }
-    return try JSONEncoder().encode(dtos)
+    return try BackupDrawings(dtos)
   }
 
   private func calendarDate(of entry: DayEntry) -> CalendarDate {
@@ -89,11 +93,15 @@ final class BackupManager {
   func writeBackup(
     _ entries: [DayEntry], moods: [DayMood], to directory: URL, now: Date = Date()
   ) throws -> URL {
-    let data = try serializeEntries(entries, moods: moods)
+    let drawings = try backupDrawings(entries, moods: moods)
+    let photos = BackupPhotoFiles(directory: directory)
+    try photos.write(drawings.photoIDs, from: entries.first?.modelContext?.container)
+    try Task.checkCancellation()
+    let data = try JSONEncoder().encode(drawings.rows)
     let prefix = entries.allSatisfy(\.isEmpty) ? Self.moodsOnlyBackupFilePrefix : Self.backupFilePrefix
     let dest = directory.appendingPathComponent("\(prefix)\(Int(now.timeIntervalSince1970)).json")
     try data.write(to: dest, options: .atomic)
-    pruneOldBackups(in: directory, prefix: prefix)
+    try? photos.prune(prefix: prefix, now: now)
     return dest
   }
 
@@ -175,27 +183,5 @@ final class BackupManager {
 
   private func calendarDate(of dto: DayEntryDTO) -> CalendarDate {
     dto.dateString.flatMap { CalendarDate(dateString: $0) } ?? CalendarDate.from(dto.createdAt)
-  }
-
-  private func pruneOldBackups(in directory: URL, prefix: String) {
-    let fm = FileManager.default
-    guard let urls = try? fm.contentsOfDirectory(
-      at: directory,
-      includingPropertiesForKeys: [.contentModificationDateKey],
-      options: [.skipsHiddenFiles]
-    ) else { return }
-
-    let backups = urls
-      .filter { $0.lastPathComponent.hasPrefix(prefix) }
-      .map { url -> (URL, Date) in
-        let mtime = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
-        return (url, mtime)
-      }
-      .sorted { $0.1 > $1.1 }
-
-    guard backups.count > Self.maxRetainedBackups else { return }
-    for (url, _) in backups.dropFirst(Self.maxRetainedBackups) {
-      try? fm.removeItem(at: url)
-    }
   }
 }
