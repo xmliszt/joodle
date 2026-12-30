@@ -276,6 +276,7 @@ class ShareCardRenderer {
   ///   - date: The date for the entry
   ///   - colorScheme: The color scheme to use for rendering
   ///   - showWatermark: Whether to show the watermark
+  ///   - pictures: The kept photo of the drawing, when it has one
   ///   - progressCallback: Optional callback for progress updates (0.0 to 1.0)
   /// - Returns: URL to the temporary video file
   func renderAnimatedVideo(
@@ -284,6 +285,7 @@ class ShareCardRenderer {
     date: Date,
     colorScheme: ColorScheme,
     showWatermark: Bool = true,
+    pictures: ShareCardPictures,
     progressCallback: ((Double) -> Void)? = nil
   ) async throws -> URL? {
     guard let entry = entry, entry.drawingData != nil else {
@@ -299,7 +301,8 @@ class ShareCardRenderer {
       date: date,
       style: style,
       colorScheme: colorScheme,
-      showWatermark: showWatermark
+      showWatermark: showWatermark,
+      pictures: pictures
     ) else {
       return nil
     }

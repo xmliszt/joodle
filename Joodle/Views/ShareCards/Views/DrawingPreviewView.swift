@@ -28,7 +28,11 @@ struct DrawingPreviewView: View {
         .frame(width: actualSize, height: actualSize)
     } else if let picture = entry?.drawingData.flatMap({ pictures[$0] }) {
       switch picture {
-      case .finished(let image): finished(image)
+      case .finished(let image):
+        finished(image)
+      case .replay(let drawing, let photo):
+        PhotoReplayView(drawing: drawing, photo: photo, replays: animateDrawing)
+          .frame(width: actualSize, height: actualSize)
       }
     } else if let entry = entry, let drawingData = entry.drawingData, !drawingData.isEmpty {
       // Fallback to live Canvas rendering (for previews)

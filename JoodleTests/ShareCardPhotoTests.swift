@@ -3,6 +3,7 @@
 //  JoodleTests
 //
 
+import AVFoundation
 import SwiftData
 import SwiftUI
 import Testing
@@ -16,12 +17,13 @@ private let red: [Int] = [255, 0, 0]
 extension DoodlePhotoTests {
   // MARK: - Which drawings have a picture
 
-  @Test func onlyAKeptPhotoOnTheDeviceMakesAPicture() async throws {
+  @Test(arguments: [.minimal, .animatedMinimalVideo] as [ShareCardStyle])
+  func onlyAKeptPhotoOnTheDeviceMakesAPicture(style: ShareCardStyle) async throws {
     let store = try store()
     let here = try savedDrawing(.kept, color: blue, in: store)
     let missing = try savedDrawing(.kept, color: nil, in: store)
     let traced = try savedDrawing(.traced, color: red, in: store)
-    let pictures = await ShareCardPicture.load([here, missing, traced], for: .minimal, in: store)
+    let pictures = await ShareCardPicture.load([here, missing, traced], for: style, in: store)
     #expect(Set(pictures.keys) == [here])
   }
 
@@ -220,6 +222,104 @@ extension DoodlePhotoTests {
     #expect(seen > 5_000)
   }
 
+  @MainActor @Test(arguments: [true, false])
+  func aVideoPreviewReplaysTheLinesOnTheStillPhotoOrShowsThemAll(replays: Bool) async throws {
+    let host = try await videoPreview(replays: replays, wiggles: false)
+    defer { host.close() }
+    var last = [Bool]()
+    for _ in 0..<30 {
+      try await Task.sleep(for: .milliseconds(100))
+      let image = try host.image()
+      #expect(try near(blue, image.pixel(atX: 10, y: 170)))
+      last.append(try near([0, 0, 0], image.pixel(atX: 170, y: 300)))
+    }
+    #expect(last.contains(true))
+    #expect(last.contains(false) == replays)
+  }
+
+  @MainActor @Test(arguments: [true, false])
+  func aWigglyVideoPreviewMovesTheFinishedLines(wiggles: Bool) async throws {
+    let host = try await videoPreview(replays: false, wiggles: wiggles)
+    defer { host.close() }
+    try await Task.sleep(for: .milliseconds(300))
+    let first = try host.image()
+    var moved = false
+    for _ in 0..<10 {
+      try await Task.sleep(for: .milliseconds(100))
+      moved = try moved || difference(first, host.image()) > 0
+    }
+    #expect(moved == wiggles)
+  }
+
+  @MainActor private func videoPreview(replays: Bool, wiggles: Bool) async throws -> HostedView {
+    let store = try store()
+    let drawing = try savedDrawing(.kept, color: blue, in: store)
+    let pictures = await ShareCardPicture.load([drawing], for: .animatedMinimalVideo, in: store)
+    let view = DrawingPreviewView(
+      entry: DayEntry(body: "", calendarDate: day, drawingData: drawing), highResDrawing: nil, size: 342, scale: 1,
+      animateDrawing: replays, looping: replays)
+      .environment(\.shareCardPictures, pictures)
+      .environment(\.forcesWiggleAnimation, wiggles)
+    return try HostedView(view, size: CGSize(width: 342, height: 342))
+  }
+
+  // MARK: - Video
+
+  @MainActor @Test(arguments: [(.animatedMinimalVideo, .minimal), (.animatedExcerptVideo, .excerpt)] as [(ShareCardStyle, ShareCardStyle)])
+  func aVideoStartsWithThePhotoAloneAndEndsWithThePictureOfTheCard(style: ShareCardStyle, still: ShareCardStyle) async throws {
+    let store = try store()
+    let drawing = try savedDrawing(.kept, color: blue, in: store)
+    let entry = DayEntry(body: "A note", calendarDate: day, drawingData: drawing)
+    let frames = try #require(await frames(style, entry: entry, in: store))
+    let first = try #require(frames.image(0)?.cgImage)
+    let last = try #require(frames.image(frames.count - 1)?.cgImage)
+    let side = style.drawingPixels
+    let square = CGRect(x: (1080 - side) / 2, y: style.includesExcerpt ? 160 : 140, width: side, height: side)
+      .insetBy(dx: 60, dy: 60)
+    let start = try #require(first.cropping(to: square))
+    #expect(try start.pixelCount(of: blue) == start.width * start.height)
+    let finished = await ShareCardPicture.load([drawing], for: still, in: store)
+    guard case .finished(let picture) = finished[drawing] else { throw CocoaError(.featureUnsupported) }
+    let expected = try #require(picture.cropping(to: CGRect(x: 60, y: 60, width: side - 120, height: side - 120)))
+    #expect(try difference(#require(last.cropping(to: square)), expected) < 0.5)
+    // 5.2 canvas points beside the center of the dot, whose ink and edge end at 3.75.
+    let unit = CGFloat(side) / 342
+    let beside = CGPoint(x: CGFloat(1080 - side) / 2 + 175.2 * unit, y: (style.includesExcerpt ? 160 : 140) + 170 * unit)
+    #expect(try near(blue, last.pixel(atX: Int(beside.x), y: Int(beside.y))))
+  }
+
+  @MainActor @Test func aWigglyVideoMovesTheLinesButNotThePhoto() async throws {
+    let store = try store()
+    let entry = DayEntry(body: "", calendarDate: day, drawingData: try gradientDrawing(in: store))
+    let frames = try #require(await frames(.animatedWigglyMinimalVideo, entry: entry, in: store))
+    // The boil has seven states a second, so frame 0 and 5 are two of them.
+    let one = try #require(frames.image(0)?.cgImage)
+    let two = try #require(frames.image(5)?.cgImage)
+    let photo = CGRect(x: 200, y: 700, width: 600, height: 200)
+    let lines = CGRect(x: 160, y: 200, width: 700, height: 80)
+    #expect(try difference(#require(one.cropping(to: photo)), #require(two.cropping(to: photo))) == 0)
+    #expect(try difference(#require(one.cropping(to: lines)), #require(two.cropping(to: lines))) > 1)
+  }
+
+  @MainActor @Test func aVideoFileHoldsEveryFrameAndNothingElse() async throws {
+    let store = try store()
+    let drawing = try savedDrawing(.kept, color: blue, in: store)
+    let entry = DayEntry(body: "", calendarDate: day, drawingData: drawing)
+    let pictures = await ShareCardPicture.load([drawing], for: .animatedMinimalVideo, in: store)
+    var progress = [Double]()
+    let url = try #require(try await ShareCardRenderer.shared.renderAnimatedVideo(
+      style: .animatedMinimalVideo, entry: entry, date: day.displayDate, colorScheme: .light, pictures: pictures,
+      progressCallback: { progress.append($0) }))
+    defer { try? FileManager.default.removeItem(at: url) }
+    let asset = AVURLAsset(url: url)
+    let frames = try #require(await frames(.animatedMinimalVideo, entry: entry, in: store))
+    #expect(try await asset.load(.duration).seconds == Double(frames.count) / Double(ShareCardStyle.animatedMinimalVideo.animationConfig.frameRate))
+    #expect(progress == progress.sorted() && progress.count == frames.count + 1)
+    #expect(try await asset.load(.metadata).isEmpty)
+    let tracks = try await asset.load(.tracks)
+    #expect(tracks.map(\.mediaType) == [.video])
+  }
+
   // MARK: - Fixtures
 
   /// Lines at the top and bottom with a dot between, on a photo of one color when there is one.
@@ -303,6 +403,15 @@ extension DoodlePhotoTests {
         showWatermark: showWatermark)
     }
     return try #require(image?.cgImage)
+  }
+
+  @MainActor private func frames(
+    _ style: ShareCardStyle, entry: DayEntry, in store: ModelContainer
+  ) async throws -> AnimatedDrawingRenderer.CardFrames? {
+    let drawing = try #require(entry.drawingData)
+    let pictures = await ShareCardPicture.load([drawing], for: style, in: store)
+    return AnimatedDrawingRenderer().cardFrames(
+      entry: entry, date: entry.displayDate, style: style, colorScheme: .light, showWatermark: false, pictures: pictures)
   }
 
   // MARK: - Pixels

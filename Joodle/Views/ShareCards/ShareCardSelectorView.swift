@@ -81,8 +81,9 @@ struct ShareCardSelectorView: View {
   @State private var selectedMonth: Int = Calendar.current.component(.month, from: Date())
   @State private var monthEntries: [DayEntry] = []
 
-  // Pictures for the previews of the selected scope
+  // Pictures for the previews of the selected scope, and the day's photo for its video previews
   @State private var finishedPictures: ShareCardPictures = [:]
+  @State private var replayPictures: ShareCardPictures = [:]
 
   // Every day's mood, for the mood cards
   @State private var moodsByDate: [String: Mood] = [:]
@@ -315,6 +316,8 @@ struct ShareCardSelectorView: View {
       .onMoodsChange { loadMoods() }
       .modifier(ShareCardPictureLoader(
         drawings: photoDrawings(for: scope.pictureStyle), style: scope.pictureStyle, pictures: $finishedPictures))
+      .modifier(ShareCardPictureLoader(
+        drawings: photoDrawings(for: .animatedMinimalVideo), style: .animatedMinimalVideo, pictures: $replayPictures))
       .onChange(of: colorScheme) { _, newScheme in
         // Only sync with system when user preference is set to follow system
         guard UserPreferences.shared.preferredColorScheme == nil else { return }
@@ -810,7 +813,7 @@ struct ShareCardSelectorView: View {
         staticCardPreview(style: style)
       }
     }
-    .environment(\.shareCardPictures, style.isVideoStyle ? [:] : finishedPictures)
+    .environment(\.shareCardPictures, style.isVideoStyle ? replayPictures : finishedPictures)
     .scaleEffect(scale)
     .frame(width: width, height: style.previewSize.height * scale)
   }
@@ -1279,6 +1282,7 @@ struct ShareCardSelectorView: View {
 
     let style = selectedStyle
     let colorScheme = previewColorScheme
+    let loading = loadPictures(for: style)
 
     Task.detached {
       do {
@@ -1288,6 +1292,7 @@ struct ShareCardSelectorView: View {
           date: date,
           colorScheme: colorScheme,
           showWatermark: watermarkSetting,
+          pictures: await loading.value,
           progressCallback: { progress in
             Task { @MainActor in
               self.exportProgress = progress
@@ -1328,6 +1333,7 @@ struct ShareCardSelectorView: View {
     // Capture values for background rendering
     let style = selectedStyle
     let colorScheme = previewColorScheme
+    let loading = loadPictures(for: style)
 
     Task.detached {
       do {
@@ -1340,6 +1346,7 @@ struct ShareCardSelectorView: View {
             date: date,
             colorScheme: colorScheme,
             showWatermark: watermarkSetting,
+            pictures: await loading.value,
             progressCallback: { progress in
               Task { @MainActor in
                 self.exportProgress = progress

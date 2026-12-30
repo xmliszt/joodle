@@ -10,6 +10,42 @@ import UIKit
 
 /// Renders individual frames of an animated drawing for export
 class AnimatedDrawingRenderer {
+  typealias Stroke = (path: Path, isDot: Bool)
+
+  /// Return the strokes drawn at `progress`, the last one up to where the pen is.
+  /// - Parameter wiggleFrame: When non-nil, jitter every stroke for this boil frame so
+  ///   exported video matches the in-app wigglypaint effect. Pass nil to draw
+  ///   the strokes straight.
+  static func strokes(
+    of pathsWithMetadata: [PathWithMetadata], progress: CGFloat, config: DrawingAnimationConfig, wiggleFrame: Int?
+  ) -> [Stroke] {
+    let timingInfo = config.calculateStrokeTiming(for: pathsWithMetadata)
+    let currentElapsedTime = progress * CGFloat(timingInfo.totalDuration)
+
+    return pathsWithMetadata.enumerated().compactMap { index, pathWithMetadata in
+      let strokeStartTime: CGFloat = index == 0 ? 0 : CGFloat(timingInfo.cumulativeEndTimes[index - 1])
+      let strokeEndTime = CGFloat(timingInfo.cumulativeEndTimes[index])
+
+      // Skip paths that haven't started yet
+      guard currentElapsedTime > strokeStartTime else { return nil }
+
+      // How much of this stroke is drawn
+      let pathProgress = currentElapsedTime < strokeEndTime
+        ? min(1.0, max(0.0, (currentElapsedTime - strokeStartTime) / CGFloat(timingInfo.durations[index])))
+        : 1.0
+
+      // Jittered for this boil frame when wiggling, otherwise the cached path,
+      // in which a dot is an ellipse to fill.
+      let isDot = pathWithMetadata.metadata.isDot
+      let basePath: Path = wiggleFrame.map {
+        WigglyStroke.path(points: pathWithMetadata.path.strokePoints(isDot: isDot), isDot: isDot, frame: $0)
+      } ?? pathWithMetadata.path
+
+      // Dots appear when > 50%
+      if isDot { return pathProgress > 0.5 ? (basePath, true) : nil }
+      return (basePath.trimmedPath(from: 0, to: pathProgress), false)
+    }
+  }
 
   /// Render a single drawing frame at a specific progress value
   /// - Parameters:
@@ -18,9 +54,8 @@ class AnimatedDrawingRenderer {
   ///   - size: Output image size in pixels
   ///   - foregroundColor: Color for the strokes
   ///   - config: Animation configuration
-  ///   - wiggleFrame: When non-nil, jitter every stroke for this boil frame so
-  ///     exported video matches the in-app wigglypaint effect. Pass nil to draw
-  ///     the strokes straight.
+  ///   - wiggleFrame: The boil frame, or nil to draw the strokes straight
+  ///   - picture: A `.replay` photo to draw under the strokes, which then take its ink; a finished picture is ignored
   /// - Returns: Rendered frame as UIImage
   func renderDrawingFrame(
     pathsWithMetadata: [PathWithMetadata],
@@ -28,17 +63,12 @@ class AnimatedDrawingRenderer {
     size: CGSize,
     foregroundColor: UIColor,
     config: DrawingAnimationConfig,
-    wiggleFrame: Int? = nil
+    wiggleFrame: Int? = nil,
+    picture: ShareCardPicture? = nil
   ) -> UIImage? {
     guard !pathsWithMetadata.isEmpty else { return nil }
 
-    let timingInfo = config.calculateStrokeTiming(for: pathsWithMetadata)
-    let totalDuration = timingInfo.totalDuration
-    let cumulativeEndTimes = timingInfo.cumulativeEndTimes
-    let durations = timingInfo.durations
-
-    // Calculate current elapsed time based on progress
-    let currentElapsedTime = progress * CGFloat(totalDuration)
+    let strokes = Self.strokes(of: pathsWithMetadata, progress: progress, config: config, wiggleFrame: wiggleFrame)
 
     // Scale from CANVAS_SIZE (342x342) to output size
     let canvasScale = size.width / CANVAS_SIZE
@@ -52,6 +82,13 @@ class AnimatedDrawingRenderer {
     return renderer.image { context in
       let cgContext = context.cgContext
 
+      if case .replay(let drawing, let photo) = picture {
+        UIImage(cgImage: photo).draw(in: CGRect(origin: .zero, size: size))
+        cgContext.scaleBy(x: canvasScale, y: canvasScale)
+        drawing.stroke(strokes, in: cgContext)
+        return
+      }
+
       // Scale context
       cgContext.scaleBy(x: canvasScale, y: canvasScale)
 
@@ -62,45 +99,11 @@ class AnimatedDrawingRenderer {
       cgContext.setLineJoin(.round)
       cgContext.setLineWidth(DRAWING_LINE_WIDTH)
 
-      for (index, pathWithMetadata) in pathsWithMetadata.enumerated() {
-        // Determine start time for this stroke
-        let strokeStartTime: CGFloat = index == 0 ? 0 : CGFloat(cumulativeEndTimes[index - 1])
-        let strokeEndTime = CGFloat(cumulativeEndTimes[index])
-
-        // Skip paths that haven't started yet
-        guard currentElapsedTime > strokeStartTime else { continue }
-
-        // Calculate trim for the current path being drawn
-        let pathProgress: CGFloat
-        if currentElapsedTime < strokeEndTime {
-          // This stroke is currently being drawn
-          let strokeDuration = CGFloat(durations[index])
-          let timeIntoStroke = currentElapsedTime - strokeStartTime
-          pathProgress = min(1.0, max(0.0, timeIntoStroke / strokeDuration))
+      for stroke in strokes {
+        cgContext.addPath(stroke.path.cgPath)
+        if stroke.isDot {
+          cgContext.fillPath()
         } else {
-          // Stroke is complete
-          pathProgress = 1.0
-        }
-
-        // Resolve the path to draw — jittered for this boil frame when wiggling,
-        // otherwise the original cached path (a dot is a pre-built ellipse, so
-        // filling it matches the previous bounding-rect ellipse exactly).
-        let isDot = pathWithMetadata.metadata.isDot
-        let basePath: Path = wiggleFrame.map {
-          WigglyStroke.path(points: pathWithMetadata.path.strokePoints(isDot: isDot), isDot: isDot, frame: $0)
-        } ?? pathWithMetadata.path
-
-        // Render based on metadata
-        if isDot {
-          // For dots, fade in based on progress (appear when > 50%)
-          if pathProgress > 0.5 {
-            cgContext.addPath(basePath.cgPath)
-            cgContext.fillPath()
-          }
-        } else {
-          // For strokes, use trim effect
-          let trimmedPath = basePath.trimmedPath(from: 0, to: pathProgress)
-          cgContext.addPath(trimmedPath.cgPath)
           cgContext.strokePath()
         }
       }
@@ -213,6 +216,7 @@ class AnimatedDrawingRenderer {
   ///   - style: The share card style
   ///   - colorScheme: Color scheme for rendering
   ///   - showWatermark: Whether to show watermark
+  ///   - pictures: The kept photo of the drawing, when it has one
   /// - Returns: The frames, or nil when there is no drawing
   @MainActor
   func cardFrames(
@@ -220,7 +224,8 @@ class AnimatedDrawingRenderer {
     date: Date,
     style: ShareCardStyle,
     colorScheme: ColorScheme,
-    showWatermark: Bool
+    showWatermark: Bool,
+    pictures: ShareCardPictures
   ) -> CardFrames? {
     guard let drawingData = entry.drawingData, !drawingData.isEmpty else {
       return nil
@@ -243,8 +248,7 @@ class AnimatedDrawingRenderer {
     // entry's month so a rainbow-theme doodle exports in its month's color.
     let strokeColor = resolvedUIColor(for: .appDrawingColor(forMonth: entry.month), colorScheme: colorScheme)
 
-    // As large as ExcerptView and MinimalView draw it
-    let side: CGFloat = style.includesExcerpt ? 600 : 800
+    let side = CGFloat(style.drawingPixels)
 
     // Carry the wiggle into the exported video when enabled, so the animated
     // card boils just like the in-app drawing. The dedicated wiggly styles
@@ -273,7 +277,8 @@ class AnimatedDrawingRenderer {
           size: CGSize(width: side, height: side),
           foregroundColor: strokeColor,
           config: config,
-          wiggleFrame: wiggleFrame
+          wiggleFrame: wiggleFrame,
+          picture: pictures[drawingData]
         )
         .map {
           self.renderCardFrame(
@@ -294,5 +299,20 @@ class AnimatedDrawingRenderer {
     let uiColor = UIColor(color)
     let style: UIUserInterfaceStyle = colorScheme == .dark ? .dark : .light
     return uiColor.resolvedColor(with: UITraitCollection(userInterfaceStyle: style))
+  }
+}
+
+extension PhotoDrawing {
+  /// Draw the strokes of a video frame in the photo's ink.
+  func stroke(_ strokes: [AnimatedDrawingRenderer.Stroke], in context: CGContext) {
+    let path = CGMutablePath()
+    for stroke in strokes {
+      if stroke.isDot {
+        path.addDot(at: CGPoint(x: stroke.path.boundingRect.midX, y: stroke.path.boundingRect.midY))
+      } else {
+        path.addPath(stroke.path.cgPath)
+      }
+    }
+    self.stroke(path, in: context)
   }
 }
