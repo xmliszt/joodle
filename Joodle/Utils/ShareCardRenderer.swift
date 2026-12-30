@@ -93,6 +93,7 @@ class ShareCardRenderer {
   /// - Returns: A UIImage representation of the view
   func render<Content: View>(view: Content, size: CGSize) -> UIImage? {
     let controller = UIHostingController(rootView: view)
+    controller.safeAreaRegions = []  // The status bar would push the card down
     controller.view.bounds = CGRect(origin: .zero, size: size)
     controller.view.backgroundColor = .clear
 
@@ -118,6 +119,7 @@ class ShareCardRenderer {
   ///   - entry: The day entry containing the content
   ///   - date: The date for the entry
   ///   - moods: The moods to show, for the mood styles
+  ///   - pictures: The finished picture of the drawing, when it has a kept photo
   ///   - colorScheme: The color scheme to use for rendering
   ///   - showWatermark: Whether to show the watermark (default: true)
   /// - Returns: A UIImage representation of the card
@@ -127,12 +129,13 @@ class ShareCardRenderer {
     entry: DayEntry?,
     date: Date,
     moods: WidgetMoods? = nil,
+    pictures: ShareCardPictures,
     colorScheme: ColorScheme,
     showWatermark: Bool = true
   ) -> UIImage? {
     // Pre-render drawing at high resolution if present
     var highResDrawing: UIImage?
-    if let entry = entry, entry.drawingData != nil {
+    if let entry = entry, let drawing = entry.drawingData, pictures[drawing] == nil {
       // logicalDisplaySize only affects the stroke width threshold (displaySize <= 20).
       // The canvas scale calculation cancels it out, so 800 works universally.
       let highResPixelSize = CGSize(width: 2700, height: 2700)
@@ -169,6 +172,7 @@ class ShareCardRenderer {
       .shadow(color: .black.opacity(0.07), radius: 10, x: 0, y: 8)
     }
     .frame(width: paddedSize.width, height: paddedSize.height, alignment: .center)
+    .environment(\.shareCardPictures, pictures)
     .environment(\.colorScheme, colorScheme)
     .fixedSize()
 
@@ -272,6 +276,7 @@ class ShareCardRenderer {
   ///   - date: The date for the entry
   ///   - colorScheme: The color scheme to use for rendering
   ///   - showWatermark: Whether to show the watermark
+  ///   - pictures: The kept photo of the drawing, when it has one
   ///   - progressCallback: Optional callback for progress updates (0.0 to 1.0)
   /// - Returns: URL to the temporary video file
   func renderAnimatedVideo(
@@ -280,6 +285,7 @@ class ShareCardRenderer {
     date: Date,
     colorScheme: ColorScheme,
     showWatermark: Bool = true,
+    pictures: ShareCardPictures,
     progressCallback: ((Double) -> Void)? = nil
   ) async throws -> URL? {
     guard let entry = entry, entry.drawingData != nil else {
@@ -290,141 +296,27 @@ class ShareCardRenderer {
       return nil
     }
 
-    let frameRenderer = AnimatedDrawingRenderer()
-    let videoExporter = VideoExporter()
-    let config = style.animationConfig
-
-    // Generate card frames
-    let frames = await frameRenderer.generateCardFrames(
+    guard let frames = await AnimatedDrawingRenderer().cardFrames(
       entry: entry,
       date: date,
       style: style,
       colorScheme: colorScheme,
       showWatermark: showWatermark,
-      progressCallback: { progress in
-        progressCallback?(progress)
-      }
-    )
-
-    guard !frames.isEmpty else {
+      pictures: pictures
+    ) else {
       return nil
     }
 
-    // Export as video
-    let videoURL = try await videoExporter.createVideo(from: frames, config: config)
+    let videoURL = try await VideoExporter().createVideo(
+      frameCount: frames.count, size: style.cardSize, frameRate: style.animationConfig.frameRate
+    ) { index in
+      let frame = frames.image(index)
+      progressCallback?(Double(index + 1) / Double(frames.count))
+      return frame
+    }
     progressCallback?(1.0)
 
     return videoURL
-  }
-
-  /// Renders a single frame for animated preview at a specific progress
-  /// - Parameters:
-  ///   - style: The animated card style
-  ///   - entry: The day entry containing the drawing
-  ///   - date: The date for the entry
-  ///   - colorScheme: The color scheme to use for rendering
-  ///   - showWatermark: Whether to show the watermark
-  ///   - progress: Animation progress from 0.0 to 1.0
-  /// - Returns: A UIImage preview frame
-  func renderAnimatedFrame(
-    style: ShareCardStyle,
-    entry: DayEntry?,
-    date: Date,
-    colorScheme: ColorScheme,
-    showWatermark: Bool = true,
-    progress: CGFloat = 1.0
-  ) async -> UIImage? {
-    guard let entry = entry, entry.drawingData != nil else {
-      return nil
-    }
-
-    guard style.isAnimatedStyle else {
-      return nil
-    }
-
-    let frameRenderer = AnimatedDrawingRenderer()
-    let config = style.animationConfig
-
-    // Get the paths
-    guard let drawingData = entry.drawingData else { return nil }
-    let pathsWithMetadata = DrawingPathCache.shared.getPathsWithMetadata(for: drawingData)
-    guard !pathsWithMetadata.isEmpty else { return nil }
-
-    // Get stroke color — the entry's month color under the rainbow theme.
-    let strokeColor = UIColor(Color.appDrawingColor(forMonth: entry.month))
-
-    // Calculate drawing size based on style
-    let scale: CGFloat = 1.0
-    let drawingSize: CGFloat = style.includesExcerpt ? 600 * scale : 800 * scale
-
-    // Match the in-app wiggle when enabled; map progress onto the boil's clock
-    // so a scrubbed preview frame still shows a jittered line. The user-preference
-    // wiggle is gated behind Joodle Pro; the dedicated wiggly styles always boil.
-    let isPremium = await MainActor.run { SubscriptionManager.shared.hasPremiumAccess }
-    let wiggleFrame: Int? = (style.forcesWiggle || (UserPreferences.shared.enableWigglyStrokes && isPremium))
-      ? WigglyStroke.frameIndex(at: Double(progress) * config.maxDuration)
-      : nil
-
-    // Render drawing frame at current progress - dispatch to main thread
-    let drawingFrame = await MainActor.run {
-      frameRenderer.renderDrawingFrame(
-        pathsWithMetadata: pathsWithMetadata,
-        progress: progress,
-        size: CGSize(width: drawingSize, height: drawingSize),
-        foregroundColor: strokeColor,
-        config: config,
-        wiggleFrame: wiggleFrame
-      )
-    }
-    
-    guard let drawingFrame = drawingFrame else {
-      return nil
-    }
-
-    // Render complete card frame (UIHostingController dispatches to main thread internally)
-    return await frameRenderer.renderCardFrame(
-      drawingImage: drawingFrame,
-      entry: entry,
-      date: date,
-      style: style,
-      colorScheme: colorScheme,
-      showWatermark: showWatermark
-    )
-  }
-
-  /// Generate all frames for animated preview
-  /// - Parameters:
-  ///   - style: The animated card style
-  ///   - entry: The day entry containing the drawing
-  ///   - date: The date for the entry
-  ///   - colorScheme: The color scheme to use for rendering
-  ///   - showWatermark: Whether to show the watermark
-  /// - Returns: Array of UIImage frames for animation
-  func generateAnimatedPreviewFrames(
-    style: ShareCardStyle,
-    entry: DayEntry?,
-    date: Date,
-    colorScheme: ColorScheme,
-    showWatermark: Bool = true
-  ) async -> [UIImage] {
-    guard let entry = entry, entry.drawingData != nil else {
-      return []
-    }
-
-    guard style.isAnimatedStyle else {
-      return []
-    }
-
-    let frameRenderer = AnimatedDrawingRenderer()
-
-    return await frameRenderer.generateCardFrames(
-      entry: entry,
-      date: date,
-      style: style,
-      colorScheme: colorScheme,
-      showWatermark: showWatermark,
-      progressCallback: nil
-    )
   }
 
   /// Creates the appropriate year grid card view based on style
@@ -553,19 +445,18 @@ class ShareCardRenderer {
     startOfWeek: String,
     entries: [DayEntry],
     moods: WidgetMoods? = nil,
+    pictures: ShareCardPictures,
     colorScheme: ColorScheme,
     showWatermark: Bool = true
   ) -> UIImage? {
     guard style.isWeekStyle else { return nil }
 
-    // Calculate exact cell pixel size from card layout math
-    // Layout: horizontalPadding=80 on each side, cellSpacing=24 between 7 cells
-    let baseCellSize: CGFloat = (style.cardSize.width - 80 * 2 - 24 * 6) / 7
+    let baseCellSize = WeekGridView.baseCellSize
     // Render at 3× cell pixel size for crisp quality when exported
     let renderScale: CGFloat = 3.0
     let highResPixelSize = CGSize(width: baseCellSize * renderScale, height: baseCellSize * renderScale)
     let highResDrawings = renderHighResDrawings(
-      for: style.moodDisplay == .faces ? [] : entries,
+      for: style.moodDisplay == .faces ? [] : entries.filter { $0.drawingData.map { pictures[$0] == nil } ?? false },
       targetPixelSize: highResPixelSize,
       colorScheme: colorScheme,
       logicalDisplaySize: baseCellSize,
@@ -596,6 +487,7 @@ class ShareCardRenderer {
       .shadow(color: .black.opacity(0.07), radius: 10, x: 0, y: 8)
     }
     .frame(width: paddedSize.width, height: paddedSize.height, alignment: .center)
+    .environment(\.shareCardPictures, pictures)
     .environment(\.colorScheme, colorScheme)
     .fixedSize()
 
@@ -642,19 +534,18 @@ class ShareCardRenderer {
     startOfWeek: String,
     entries: [DayEntry],
     moods: WidgetMoods? = nil,
+    pictures: ShareCardPictures,
     colorScheme: ColorScheme,
     showWatermark: Bool = true
   ) -> UIImage? {
     guard style.isMonthStyle else { return nil }
 
-    // Calculate exact cell pixel size from card layout math
-    // Layout: horizontalPadding=60 on each side, cellSpacing=12 between 7 cells
-    let baseCellSize: CGFloat = (style.cardSize.width - 60 * 2 - 12 * 6) / 7
+    let baseCellSize = MonthGridView.baseCellSize
     // Render at 4× cell pixel size for crisp quality (month cells are smaller, need more oversampling)
     let renderScale: CGFloat = 3.0
     let highResPixelSize = CGSize(width: baseCellSize * renderScale, height: baseCellSize * renderScale)
     let highResDrawings = renderHighResDrawings(
-      for: style.moodDisplay == .faces ? [] : entries,
+      for: style.moodDisplay == .faces ? [] : entries.filter { $0.drawingData.map { pictures[$0] == nil } ?? false },
       targetPixelSize: highResPixelSize,
       colorScheme: colorScheme,
       logicalDisplaySize: baseCellSize,
@@ -685,6 +576,7 @@ class ShareCardRenderer {
       .shadow(color: .black.opacity(0.07), radius: 10, x: 0, y: 8)
     }
     .frame(width: paddedSize.width, height: paddedSize.height, alignment: .center)
+    .environment(\.shareCardPictures, pictures)
     .environment(\.colorScheme, colorScheme)
     .fixedSize()
 

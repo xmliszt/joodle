@@ -266,6 +266,29 @@ enum ShareCardStyle: String, CaseIterable, Identifiable {
     }
   }
 
+  /// The side of a drawing on this card, in pixels. Week and month cells start
+  /// between two pixels, so their drawings are about twice as large as the cell.
+  var drawingPixels: Int {
+    switch self {
+    case .excerpt, .anniversary, .animatedExcerptVideo, .animatedWigglyExcerptVideo:
+      return 600
+    case .detailed:
+      return 200
+    case .weekGrid, .weekMoodDoodles, .weekMoodFaces, .monthGrid, .monthMoodDoodles, .monthMoodFaces:
+      return 256
+    default:
+      return 800
+    }
+  }
+
+  /// Return the days whose photos this card shows. A year is too small for photos.
+  func photoEntries(day: DayEntry?, week: [DayEntry], month: [DayEntry]) -> [DayEntry] {
+    if moodDisplay == .faces || isYearGridStyle { return [] }
+    if isWeekStyle { return week }
+    if isMonthStyle { return month }
+    return [day].compactMap { $0 }
+  }
+
   /// Size for the preview in the carousel, this is the display size on device
   var previewSize: CGSize {
     switch self {

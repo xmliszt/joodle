@@ -13,6 +13,7 @@ struct ShareCardMoodCell: View {
   let highResDrawing: UIImage?
   let size: CGFloat
   let scale: CGFloat
+  var border = ShareCardMoodBorder.cell
 
   private var mark: WidgetMoods.Mark? {
     moods.mark(on: CalendarDate.from(date).dateString, hasDrawing: entry?.drawingData?.isEmpty == false, fullColor: true)
@@ -23,7 +24,7 @@ struct ShareCardMoodCell: View {
       MoodDayView(
         mark: mark, date: date, faceSide: size * scale * 0.8, dotSide: size * scale * 0.15, showEmptyDots: false
       ) { color in
-        DrawingPreviewView(entry: entry, highResDrawing: highResDrawing, size: size, scale: scale, tint: color)
+        DrawingPreviewView(entry: entry, highResDrawing: highResDrawing, size: size, scale: scale, tint: color, moodBorder: border)
       }
       .accessibilityHidden(true)
     }

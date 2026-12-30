@@ -9,7 +9,7 @@ import AVFoundation
 import UIKit
 import CoreMedia
 
-/// Exports an array of UIImages as an MP4 video
+/// Exports a sequence of UIImages as an MP4 video
 class VideoExporter {
 
   enum ExportError: Error, LocalizedError {
@@ -35,26 +35,24 @@ class VideoExporter {
     }
   }
 
-  /// Create an MP4 video from an array of frames
+  /// Create an MP4 video, asking for one frame at a time
   /// - Parameters:
-  ///   - frames: Array of UIImage frames
+  ///   - frameCount: Number of frames
+  ///   - size: Size of every frame in pixels
   ///   - frameRate: Frames per second
   ///   - outputURL: Optional output URL (will create temp file if nil)
+  ///   - frame: Returns the frame at an index, nil to skip it
   /// - Returns: URL to the video file
   func createVideo(
-    from frames: [UIImage],
+    frameCount: Int,
+    size: CGSize,
     frameRate: Int,
-    outputURL: URL? = nil
+    outputURL: URL? = nil,
+    frame: @MainActor (Int) -> UIImage?
   ) async throws -> URL {
-    guard !frames.isEmpty else {
+    guard frameCount > 0 else {
       throw ExportError.noFrames
     }
-
-    guard let firstFrame = frames.first, let cgImage = firstFrame.cgImage else {
-      throw ExportError.noFrames
-    }
-
-    let size = CGSize(width: cgImage.width, height: cgImage.height)
 
     // Create output URL if not provided
     let videoURL: URL
@@ -124,19 +122,16 @@ class VideoExporter {
     let frameDuration = CMTime(value: 1, timescale: CMTimeScale(frameRate))
 
     // Write frames
-    for (index, frame) in frames.enumerated() {
-      // Wait for input to be ready
-      while !writerInput.isReadyForMoreMediaData {
-        try await Task.sleep(nanoseconds: 10_000_000) // 10ms
-      }
+    for index in 0..<frameCount {
+      try await Self.waitUntilReady(writerInput, of: writer)
 
       // Check for cancellation
       try Task.checkCancellation()
 
       // Create pixel buffer from image
-      guard let pixelBuffer = createPixelBuffer(from: frame, size: size, adaptor: adaptor) else {
-        continue
-      }
+      guard let image = await frame(index),
+            let pixelBuffer = autoreleasepool(invoking: { createPixelBuffer(from: image, size: size, adaptor: adaptor) })
+      else { continue }
 
       let presentationTime = CMTimeMultiply(frameDuration, multiplier: Int32(index))
 
@@ -157,16 +152,13 @@ class VideoExporter {
     return videoURL
   }
 
-  /// Create an MP4 video with configuration-based settings
-  /// - Parameters:
-  ///   - frames: Array of UIImage frames
-  ///   - config: Animation configuration containing frame rate
-  /// - Returns: URL to the video file
-  func createVideo(
-    from frames: [UIImage],
-    config: DrawingAnimationConfig
-  ) async throws -> URL {
-    return try await createVideo(from: frames, frameRate: config.frameRate)
+  /// Wait until `input` takes the next frame.
+  /// It never does once `writer` has stopped, for example because iOS interrupted it.
+  static func waitUntilReady(_ input: AVAssetWriterInput, of writer: AVAssetWriter) async throws {
+    while !input.isReadyForMoreMediaData {
+      guard writer.status == .writing else { throw ExportError.writingFailed(writer.error) }
+      try await Task.sleep(nanoseconds: 10_000_000) // 10ms
+    }
   }
 
   /// Create a pixel buffer from a UIImage
