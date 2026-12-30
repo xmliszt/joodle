@@ -1,9 +1,9 @@
 import SwiftUI
 import UIKit
 
-enum PhotoInk: String {
-  case black, white
+typealias PhotoInk = PhotoLink.Ink
 
+extension PhotoLink.Ink {
   var color: UIColor { self == .black ? .black : .white }
   var edge: UIColor { self == .black ? .white : .black }
 }
