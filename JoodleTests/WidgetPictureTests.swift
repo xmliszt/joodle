@@ -3,6 +3,7 @@
 //  JoodleTests
 //
 
+import CoreGraphics
 import Foundation
 import SwiftData
 import Testing
@@ -132,6 +133,18 @@ extension DoodlePhotoTests {
     try context.save()
     #expect(try files.save([entry], today: day))
     #expect(!files.has(.cell, for: drawing))
+  }
+
+  @Test func aPictureIsDecodedOnceAndNotShownAfterItsFileIsRemoved() throws {
+    let files = try WidgetFiles(store: try store())
+    let drawing = try savedDrawing(.kept, color: blue, in: files.store)
+    try files.save([DayEntry(body: "", calendarDate: day, drawingData: drawing)], today: day)
+    let cache = NSCache<NSString, CGImage>()
+    func image() -> CGImage? { WidgetPicture.single.image(for: drawing, pixels: 100, in: files.pictures, cache: cache) }
+    let first = try #require(image())
+    #expect(image() === first)
+    try FileManager.default.removeItem(at: files.pictures)
+    #expect(image() == nil)
   }
 
   @Test func newPicturesComeBeforeTheDrawingsAndOldOnesGoAfterThem() throws {

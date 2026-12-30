@@ -20,14 +20,22 @@ enum WidgetPicture: Int, CaseIterable {
   }
 
   /// Read the picture of `drawing`, at most `pixels` wide.
-  func image(for drawing: Data, pixels: Int, in directory: URL) -> CGImage? {
+  /// - Parameter cache: Holds the decoded pictures. A removed file is not read from it.
+  func image(
+    for drawing: Data, pixels: Int, in directory: URL, cache: NSCache<NSString, CGImage>? = nil
+  ) -> CGImage? {
+    let name = name(for: drawing)
+    let file = directory.appending(path: name)
+    guard let source = CGImageSourceCreateWithURL(file as CFURL, nil) else { return nil }
+    let key = "\(name) \(pixels)" as NSString
+    if let image = cache?.object(forKey: key) { return image }
     let options = [
       kCGImageSourceCreateThumbnailFromImageAlways: true,
       kCGImageSourceThumbnailMaxPixelSize: pixels
     ] as CFDictionary
-    let file = directory.appending(path: name(for: drawing))
-    return CGImageSourceCreateWithURL(file as CFURL, nil)
-      .flatMap { CGImageSourceCreateThumbnailAtIndex($0, 0, options) }
+    guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options) else { return nil }
+    cache?.setObject(image, forKey: key, cost: image.bytesPerRow * image.height)
+    return image
   }
 
   /// Return the drawn days the Random widget picks from: the first 365 up to today.

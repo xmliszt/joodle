@@ -184,10 +184,18 @@ struct WidgetDataManager {
     return nil
   }
 
+  /// WidgetKit asks for the views of a widget several times, and each decoded copy counts toward its 30 MB.
+  /// The limit fits one large picture, or the days of a month.
+  private let pictures: NSCache<NSString, CGImage> = {
+    let cache = NSCache<NSString, CGImage>()
+    cache.totalCostLimit = 4 << 20
+    return cache
+  }()
+
   /// Load the picture of a drawing, or `nil` when the app has written none.
   func loadPicture(_ picture: WidgetPicture, for drawing: Data, pixels: Int) -> CGImage? {
     FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupIdentifier).flatMap {
-      picture.image(for: drawing, pixels: pixels, in: WidgetPicture.directory(in: $0))
+      picture.image(for: drawing, pixels: pixels, in: WidgetPicture.directory(in: $0), cache: pictures)
     }
   }
 
