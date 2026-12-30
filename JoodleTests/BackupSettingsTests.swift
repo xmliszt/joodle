@@ -2,19 +2,23 @@ import SwiftUI
 import Testing
 @testable import Joodle
 
-@MainActor
+@MainActor @Suite(.serialized)
 struct BackupSettingsTests {
   @Test func aRestoreShowsProgressAndHidesTheWayBackUntilItEnds() async throws {
-    let restore = Restore()
-    let (window, host) = try show(BackupListPage(restore: restore))
-    defer { window.isHidden = true }
+    let activity = BackupActivity.shared
+    let pages = Pages()
+    let (window, host) = try show(BackupListPage(pages: pages))
+    defer {
+      window.isHidden = true
+      activity.isRestoring = false
+    }
 
     try await wait { navigationController(in: host)?.interactivePopGestureRecognizer?.delegate is NavigationGestureEnabler.Coordinator }
     let stack = try #require(navigationController(in: host))
     let swipe = try #require(stack.interactivePopGestureRecognizer)
-    restore.path = [0]
+    pages.path = [0]
     for isRunning in [true, false, true, false] {
-      restore.isRunning = isRunning
+      activity.isRestoring = isRunning
       try await wait { shows(UIActivityIndicatorView.self, in: host.view) == isRunning }
       try await wait { stack.viewControllers.count == 2 && stack.topViewController?.navigationItem.hidesBackButton == isRunning }
       #expect(swipe.delegate?.gestureRecognizerShouldBegin?(swipe) == !isRunning)
@@ -22,23 +26,38 @@ struct BackupSettingsTests {
   }
 
   @Test func aManualBackupKeepsItsSpinnerAndItsResultWhenItsPageIsOpenedAgain() async throws {
-    let backup = ManualBackup.shared
-    backup.isRunning = true
+    let activity = BackupActivity.shared
+    activity.isBackingUp = true
     let (window, host) = try show(NavigationStack { BackupRestoreSettingsView() })
     defer {
       window.isHidden = true
-      backup.isRunning = false
-      backup.message = nil
+      activity.isBackingUp = false
+      activity.backupMessage = nil
     }
     try await wait { shows(UIActivityIndicatorView.self, in: host.view) }
-    backup.isRunning = false
+    activity.isBackingUp = false
     try await wait { !shows(UIActivityIndicatorView.self, in: host.view) }
     window.isHidden = true
 
-    backup.message = "Saved while the page was closed"
+    activity.backupMessage = "Saved while the page was closed"
     let (reopened, page) = try show(NavigationStack { BackupRestoreSettingsView() })
     defer { reopened.isHidden = true }
-    try await wait { (page.presentedViewController as? UIAlertController)?.message == backup.message }
+    try await wait { (page.presentedViewController as? UIAlertController)?.message == activity.backupMessage }
+  }
+
+  @Test func aLinkIsIgnoredOnlyWhileARestoreRuns() {
+    let activity = BackupActivity.shared
+    defer { activity.isRestoring = false }
+    var opened: CalendarNavigation?
+    let selection = Binding { opened } set: { opened = $0 }
+    let request = CalendarNavigation(date: .now)
+    for isRestoring in [true, false] {
+      activity.isRestoring = isRestoring
+      ShortcutActionState.pending = request
+      NavigationHelper.navigate(request, selection: selection)
+      #expect((opened == nil) == isRestoring)
+      #expect(ShortcutActionState.pending == nil)
+    }
   }
 
   @Test(arguments: [0, 2], [0, 2])
@@ -73,20 +92,19 @@ struct BackupSettingsTests {
 }
 
 @Observable
-private final class Restore {
-  var isRunning = false
+private final class Pages {
   var path: [Int] = []
 }
 
 /// The backup list where Settings opens it, one page above a page with the swipe back gesture.
 private struct BackupListPage: View {
-  @Bindable var restore: Restore
+  @Bindable var pages: Pages
 
   var body: some View {
-    NavigationStack(path: $restore.path) {
+    NavigationStack(path: $pages.path) {
       Color.clear
         .background(NavigationGestureEnabler())
-        .navigationDestination(for: Int.self) { _ in ICloudBackupListView(isRestoring: $restore.isRunning) }
+        .navigationDestination(for: Int.self) { _ in ICloudBackupListView() }
     }
   }
 }
