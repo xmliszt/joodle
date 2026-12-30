@@ -9,12 +9,14 @@ struct BackupSettingsTests {
     let (window, host) = try show(BackupListPage(restore: restore))
     defer { window.isHidden = true }
 
-    for isRunning in [false, true, false] {
+    try await wait { navigationController(in: host)?.interactivePopGestureRecognizer?.delegate is NavigationGestureEnabler.Coordinator }
+    let stack = try #require(navigationController(in: host))
+    let swipe = try #require(stack.interactivePopGestureRecognizer)
+    restore.path = [0]
+    for isRunning in [true, false, true, false] {
       restore.isRunning = isRunning
       try await wait { shows(UIActivityIndicatorView.self, in: host.view) == isRunning }
-      let stack = try #require(navigationController(in: host))
       try await wait { stack.viewControllers.count == 2 && stack.topViewController?.navigationItem.hidesBackButton == isRunning }
-      let swipe = try #require(stack.interactivePopGestureRecognizer)
       #expect(swipe.delegate?.gestureRecognizerShouldBegin?(swipe) == !isRunning)
     }
   }
@@ -48,9 +50,9 @@ struct BackupSettingsTests {
   }
 
   /// Wait up to ten seconds for `condition`, then record an issue if it is still `false`.
-  private func wait(for condition: () -> Bool) async throws {
+  private func wait(for condition: () -> Bool, sourceLocation: SourceLocation = #_sourceLocation) async throws {
     for _ in 0..<500 where !condition() { try await Task.sleep(for: .milliseconds(20)) }
-    try #require(condition())
+    try #require(condition(), sourceLocation: sourceLocation)
   }
 
   private func shows(_ type: UIView.Type, in view: UIView) -> Bool {
@@ -65,6 +67,7 @@ struct BackupSettingsTests {
 @Observable
 private final class Restore {
   var isRunning = false
+  var path: [Int] = []
 }
 
 /// The backup list where Settings opens it, one page above a page with the swipe back gesture.
@@ -72,7 +75,7 @@ private struct BackupListPage: View {
   @Bindable var restore: Restore
 
   var body: some View {
-    NavigationStack(path: .constant([0])) {
+    NavigationStack(path: $restore.path) {
       Color.clear
         .background(NavigationGestureEnabler())
         .navigationDestination(for: Int.self) { _ in ICloudBackupListView(isRestoring: $restore.isRunning) }
