@@ -2204,13 +2204,13 @@ struct DayEntryDTO: Codable {
   let body: String
   let createdAt: Date
   let dateString: String?
-  let drawingData: Data?
+  var drawingData: Data?
   let drawingThumbnail20: Data?
   let drawingThumbnail200: Data?
   /// Doodles 2…N for a multi-doodle day, JSON-encoded `[Doodle]` — mirrors
   /// `DayEntry.extraDoodlesData`. Absent/nil for single-doodle days and for
   /// backups written before the multi-doodle feature (they decode as nil).
-  let extraDoodlesData: Data?
+  var extraDoodlesData: Data?
   /// `DayMood.moodRawValue` for this date. Nil when the day never had a mood and
   /// in backups written before moods existed.
   let mood: String?
