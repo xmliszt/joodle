@@ -1,3 +1,4 @@
+import SwiftData
 import SwiftUI
 
 struct StickerTip {
@@ -139,6 +140,7 @@ struct StickerPreview: View {
   let source: StickerSource
 
   @Environment(\.dismiss) private var dismiss
+  @Environment(\.modelContext) private var modelContext
   @Environment(\.self) private var environment
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.dynamicTypeSize) private var typeSize
@@ -383,9 +385,14 @@ struct StickerPreview: View {
   }
 
   private func previewEdge(for option: StickerFinish) -> Color {
-    guard option == .original else { return .clear }
-    let backing = Self.foreground(for: Color(uiColor: source.ink).resolve(in: environment))
-    let dark = environment.colorScheme == .dark || (animation.enabled && showsLever)
+    guard option == .original, let previews else { return .clear }
+    return Self.edge(ink: Color(uiColor: source.ink).resolve(in: environment), holdsPhoto: previews.holdsPhoto,
+      dark: environment.colorScheme == .dark || (animation.enabled && showsLever))
+  }
+
+  static func edge(ink: Color.Resolved, holdsPhoto: Bool, dark: Bool) -> Color {
+    guard !holdsPhoto else { return .clear }
+    let backing = foreground(for: ink)
     return backing == (dark ? Color.white : Color.black) ? backing : .clear
   }
 
@@ -681,7 +688,8 @@ struct StickerPreview: View {
 
   private func prepare() async {
     do {
-      let result = try await StickerPreviews.render(source)
+      let photo = await source.photo(in: modelContext.container)
+      let result = try await StickerPreviews.render(source, photo: photo)
       try Task.checkCancellation()
       previews = result
     } catch {
@@ -771,22 +779,33 @@ struct StickerAnimationPreview {
 
 struct StickerPreviews {
   let strokeCount: Int
+  let holdsPhoto: Bool
   let animationDrawing: StickerRenderer.Drawing?
   let images: [StickerFinish: UIImage]
   let foil: UIImage
   let mask: UIImage
 
   @concurrent
-  static func render(_ source: StickerSource) async throws -> StickerPreviews {
-    let drawing = try StickerRenderer.Drawing(source)
-    let renderer = try StickerRenderer(drawing)
+  static func render(_ source: StickerSource, photo: Data? = nil) async throws -> StickerPreviews {
+    let drawing = try StickerRenderer.Drawing(source, photo: photo)
+    let image: (StickerFinish, CGFloat?) -> UIImage
+    let mask: UIImage
+    if let picture = drawing.picture {
+      image = { picture.image(for: $0, lines: drawing.paths, on: picture.backdrop(for: $0), reflection: $1) }
+      mask = StickerPicture.reflectionMask
+    } else {
+      let renderer = try StickerRenderer(drawing)
+      image = { renderer.image(for: $0, reflection: $1) }
+      mask = renderer.reflectionMask()
+    }
     var images: [StickerFinish: UIImage] = [:]
     for finish in StickerFinish.allCases {
       try Task.checkCancellation()
-      images[finish] = renderer.image(for: finish)
+      images[finish] = image(finish, 0)
     }
     try Task.checkCancellation()
-    return StickerPreviews(strokeCount: drawing.paths.count, animationDrawing: drawing.supportsAnimation ? drawing : nil,
-                           images: images, foil: renderer.image(for: .shiny, reflection: nil), mask: renderer.reflectionMask())
+    return StickerPreviews(strokeCount: drawing.paths.count, holdsPhoto: drawing.picture != nil,
+                           animationDrawing: drawing.supportsAnimation ? drawing : nil,
+                           images: images, foil: image(.shiny, nil), mask: mask)
   }
 }
