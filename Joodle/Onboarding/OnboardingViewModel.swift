@@ -270,7 +270,9 @@ class OnboardingViewModel: ObservableObject {
 
         let entry = records.min(by: DayEntry.prefers) ?? DayEntry(body: "", calendarDate: date)
         if entry.modelContext == nil { writer.insert(entry) }
+        let previous = entry.drawingData
         entry.drawingData = data
+        if let previous { try DoodlePhoto.deleteUnlinked([previous], in: writer) }
         entry.drawingThumbnail20 = nil
         entry.drawingThumbnail200 = nil
         if days.isEmpty && !revisit {

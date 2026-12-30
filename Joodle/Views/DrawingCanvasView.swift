@@ -1529,8 +1529,11 @@ struct DrawingCanvasView: View {
           let isDot = index < pathMetadata.count && pathMetadata[index].isDot
           return PathData(points: path.extractPoints(), isDot: isDot)
         }
-        let bytes = pathsData.isEmpty ? nil : try JSONEncoder().encode(pathsData)
         guard let saved = try Self.persistDrawing(review: .shared, onSaved: onSaved, write: {
+          if let photo = slot.photo {
+            return try slot.save(paths: pathsData, photo: photo, in: modelContext.container)
+          }
+          let bytes = pathsData.isEmpty ? nil : try JSONEncoder().encode(pathsData)
           if let target = preparedTrace, let bytes {
             guard subscriptionManager.hasPremiumAccess,
                   let result = try target.save(bytes, slot: slot, current: currentTraceTarget(), in: modelContext) else {
@@ -1550,7 +1553,7 @@ struct DrawingCanvasView: View {
           WidgetHelper.shared.scheduleWidgetDataUpdate(in: modelContext)
         }
       } catch {
-        if preparedTrace != nil { traceSaveFailed = true }
+        if preparedTrace != nil || slot.photo != nil { traceSaveFailed = true }
         NSLog("Failed to save drawing: %@", error.localizedDescription)
         return
       }

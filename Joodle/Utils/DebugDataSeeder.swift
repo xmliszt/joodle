@@ -68,25 +68,21 @@ final class DebugDataSeeder {
     ///   - drawingSize: The drawing data size preset to use
     ///   - container: The ModelContainer to use
     func seedEntries(for year: Int, count: Int, drawingSize: DrawingSize, container: ModelContainer) async {
-        let context = ModelContext(container)
         print("🌱 DebugDataSeeder: Seeding \(count) entries for \(year) with \(drawingSize.rawValue) drawings...")
 
         let dates = generateRandomDates(for: year, count: count)
         var seededCount = 0
 
-        for date in dates {
-            if await createEntryIfNeeded(for: date, drawingSize: drawingSize, in: context) {
+        do {
+            for date in dates {
+                let entry = await makeEntry(for: date, drawingSize: drawingSize)
+                let context = ModelContext(container)
+                let existing = try DayEntry.records(on: .from(date), in: context)
+                try DoodlePhoto.deleteEntries(existing, in: context)
+                context.insert(entry)
+                try context.save()
                 seededCount += 1
             }
-
-            // Save periodically to avoid memory buildup
-            if seededCount % 50 == 0 {
-                try? context.save()
-            }
-        }
-
-        do {
-            try context.save()
             print("🌱 DebugDataSeeder: Successfully seeded \(seededCount) entries for \(year)")
         } catch {
             print("🌱 DebugDataSeeder: Failed to save seeded entries - \(error)")
@@ -106,19 +102,12 @@ final class DebugDataSeeder {
         let descriptor = FetchDescriptor<DayEntry>()
 
         do {
-            let allEntries = try context.fetch(descriptor)
-            var deletedCount = 0
-
-            for entry in allEntries {
-                // Use dateString to determine entry year (timezone-agnostic)
-                let entryYear = Int(entry.dateString.prefix(4)) ?? 0
-                if entryYear == year, entry.body.hasPrefix("[DEBUG]") || entry.body.hasPrefix("[STRESS]") {
-                    context.delete(entry)
-                    deletedCount += 1
-                }
+            let entries = try context.fetch(descriptor).filter {
+                Int($0.dateString.prefix(4)) == year && ($0.body.hasPrefix("[DEBUG]") || $0.body.hasPrefix("[STRESS]"))
             }
-
+            let deletedCount = entries.count
             if deletedCount > 0 {
+                try DoodlePhoto.deleteEntries(entries, in: context)
                 try context.save()
                 print("🌱 DebugDataSeeder: Cleared \(deletedCount) seeded entries for \(year)")
             } else {
@@ -135,19 +124,12 @@ final class DebugDataSeeder {
         let descriptor = FetchDescriptor<DayEntry>()
 
         do {
-            let allEntries = try context.fetch(descriptor)
-            var deletedCount = 0
-            let calendar = Calendar.current
-
-            for entry in allEntries {
-                let year = calendar.component(.year, from: entry.createdAt)
-                if year <= 2024 {
-                    context.delete(entry)
-                    deletedCount += 1
-                }
+            let entries = try context.fetch(descriptor).filter {
+                Calendar.current.component(.year, from: $0.createdAt) <= 2024
             }
-
+            let deletedCount = entries.count
             if deletedCount > 0 {
+                try DoodlePhoto.deleteEntries(entries, in: context)
                 try context.save()
                 print("🌱 DebugDataSeeder: Cleared \(deletedCount) entries from 2024 and before")
             } else {
@@ -269,25 +251,7 @@ final class DebugDataSeeder {
         return Array(shuffledDates.prefix(limit))
     }
 
-    private func createEntryIfNeeded(for date: Date, drawingSize: DrawingSize, in context: ModelContext) async -> Bool {
-        // Use CalendarDate for timezone-agnostic date string
-        let dateString = CalendarDate.from(date).dateString
-
-        // Delete any existing entry for this date first
-        let predicate = #Predicate<DayEntry> { entry in
-            entry.dateString == dateString
-        }
-        let descriptor = FetchDescriptor<DayEntry>(predicate: predicate)
-
-        do {
-            let existingEntries = try context.fetch(descriptor)
-            for entry in existingEntries {
-                context.delete(entry)
-            }
-        } catch {
-            print("🌱 DebugDataSeeder: Failed to check existing entry for \(dateString) - \(error)")
-        }
-
+    private func makeEntry(for date: Date, drawingSize: DrawingSize) async -> DayEntry {
         // Create new entry with debug content
         let entry = DayEntry(body: generateDebugBody(for: date, drawingSize: drawingSize), createdAt: date)
 
@@ -306,8 +270,7 @@ final class DebugDataSeeder {
         entry.drawingThumbnail20 = thumbnails.0
         entry.drawingThumbnail200 = thumbnails.1
 
-        context.insert(entry)
-        return true
+        return entry
     }
 
     /// Generates realistic-looking drawing data of configurable size.

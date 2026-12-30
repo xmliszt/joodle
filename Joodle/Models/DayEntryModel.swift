@@ -507,29 +507,12 @@ final class DayEntry {
     try? context.save()
   }
 
-  /// Deletes this entry and ALL other entries for the same date
-  /// Use this when user explicitly wants to delete/clear a day's entry
-  /// - Parameter modelContext: The SwiftData model context
-  func deleteAllForSameDate(in modelContext: ModelContext) {
-    let targetDateString = self.dateString
-    let predicate = #Predicate<DayEntry> { entry in
-      entry.dateString == targetDateString
-    }
-    let descriptor = FetchDescriptor<DayEntry>(predicate: predicate)
-
-    do {
-      let allEntriesForDate = try modelContext.fetch(descriptor)
-      for entry in allEntriesForDate {
-        modelContext.delete(entry)
-      }
-      try modelContext.save()
-      print("DayEntry.deleteAllForSameDate: Deleted \(allEntriesForDate.count) entry(ies) for \(targetDateString)")
-    } catch {
-      print("DayEntry.deleteAllForSameDate: Failed to delete entries: \(error)")
-      // At minimum, delete this entry
-      modelContext.delete(self)
-      try? modelContext.save()
-    }
+  func deleteAllForSameDate(in container: ModelContainer) throws {
+    let writer = ModelContext(container)
+    let key = dateString
+    let matches = FetchDescriptor<DayEntry>(predicate: #Predicate { $0.dateString == key })
+    try DoodlePhoto.deleteEntries(writer.fetch(matches), in: writer)
+    try writer.save()
   }
 }
 
@@ -613,7 +596,10 @@ extension DayEntry {
       return source
     }
 
-    func save(_ bytes: Data?, in context: ModelContext, requireEmptySlot: Bool = false) throws -> DrawingSlot? {
+    func save(
+      _ bytes: Data?, in context: ModelContext, requireEmptySlot: Bool = false,
+      commit: (ModelContext) throws -> Void = { try $0.save() }
+    ) throws -> DrawingSlot? {
       guard bytes != data else { return nil }
       let records = try DayEntry.records(on: date, in: context)
       if requireEmptySlot {
@@ -631,13 +617,15 @@ extension DayEntry {
           current.removeDoodle(at: index)
           if current.isEmpty { context.delete(current) }
         }
+        if let data { try DoodlePhoto.deleteUnlinked([data], keeping: bytes, in: context) }
       } else {
+        guard photo == nil else { throw PhotoError.staleDrawing }
         guard let bytes else { return nil }
         target = DayEntry(body: "", calendarDate: date, drawingData: bytes)
         context.insert(target)
         savedIndex = 0
       }
-      try context.save()
+      try commit(context)
       if bytes == nil {
         return DrawingSlot(date: date, entry: nil, index: 0)
       }
