@@ -123,10 +123,7 @@ class VideoExporter {
 
     // Write frames
     for index in 0..<frameCount {
-      // Wait for input to be ready
-      while !writerInput.isReadyForMoreMediaData {
-        try await Task.sleep(nanoseconds: 10_000_000) // 10ms
-      }
+      try await Self.waitUntilReady(writerInput, of: writer)
 
       // Check for cancellation
       try Task.checkCancellation()
@@ -153,6 +150,15 @@ class VideoExporter {
     }
 
     return videoURL
+  }
+
+  /// Wait until `input` takes the next frame.
+  /// It never does once `writer` has stopped, for example because iOS interrupted it.
+  static func waitUntilReady(_ input: AVAssetWriterInput, of writer: AVAssetWriter) async throws {
+    while !input.isReadyForMoreMediaData {
+      guard writer.status == .writing else { throw ExportError.writingFailed(writer.error) }
+      try await Task.sleep(nanoseconds: 10_000_000) // 10ms
+    }
   }
 
   /// Create a pixel buffer from a UIImage
