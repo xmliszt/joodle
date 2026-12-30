@@ -6,15 +6,32 @@ struct PhotoCanvasControls: View {
 
   var body: some View {
     GeometryReader { geometry in
-      PhotoRotationDial(
-        rotation: camera.backdropRotation,
-        onRotationChange: { camera.setBackdropRotation($0) },
-        onReset: { camera.levelAndRecenterBackdrop() },
-        innerSize: geometry.size,
-        innerCornerRadius: radius
-      )
-      .featureTip(FeatureTipDefinitions.AnchorID.photoRotationBelt, resolution: .touch)
-      .position(x: geometry.size.width / 2, y: geometry.size.height / 2)
+      let strip = camera.strip
+      let band = strip.active ? strip.band : PhotoRotationDial.defaultBandWidth
+      if strip.active {
+        let frame = geometry.frame(in: .global)
+        let center = CGPoint(x: geometry.size.width / 2, y: geometry.size.height / 2)
+        let normal = CGVector(dx: -sin(strip.layout.angle.radians), dy: cos(strip.layout.angle.radians))
+        let radius = abs(normal.dy) < 0.5 ? center.x : center.y
+        let axis = strip.layout.coordinate(CGPoint(x: frame.midX, y: frame.midY)) + radius
+        PhotoStripCard(strip: strip)
+          .rotationEffect(strip.layout.angle)
+          .position(x: center.x + (radius + band + 145) * normal.dx,
+                    y: center.y + (radius + band + 145) * normal.dy)
+          .onChange(of: axis, initial: true) { _, rim in strip.setRim(rim) }
+      }
+      if band > 0 {
+        PhotoRotationDial(
+          rotation: camera.backdropRotation,
+          onRotationChange: { camera.setBackdropRotation($0) },
+          onReset: { camera.levelAndRecenterBackdrop() },
+          innerSize: geometry.size,
+          innerCornerRadius: radius, bandWidth: band
+        )
+        .featureTip(FeatureTipDefinitions.AnchorID.photoRotationBelt, resolution: .touch)
+        .position(x: geometry.size.width / 2, y: geometry.size.height / 2)
+        .allowsHitTesting(!strip.saving)
+      }
     }
   }
 }

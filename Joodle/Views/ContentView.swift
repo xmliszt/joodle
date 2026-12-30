@@ -794,6 +794,8 @@ struct ContentView: View {
       // two are mutually exclusive). Extracted into its own builder so
       // ContentView.body stays within the SwiftUI type-checker's complexity budget.
       let showPhotoZoom = cameraContext.backdropImage != nil
+        && cameraContext.strip.showAdjustments
+        && !cameraContext.strip.saving
         && showDrawingCanvas
         && !hideDynamicIslandView
         && cameraContext.mode != .live
@@ -828,6 +830,8 @@ struct ContentView: View {
       // two overlays count as a single child of the root ZStack.
       Group {
       let showPhotoAdjust = cameraContext.backdropImage != nil
+        && cameraContext.strip.showAdjustments
+        && !cameraContext.strip.saving
         && showDrawingCanvas
         && !hideDynamicIslandView
         && cameraContext.mode != .live
