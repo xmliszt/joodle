@@ -145,7 +145,7 @@ struct StickerPictureTests {
       context.insert(DoodlePhoto(photoID: link.photoID, imageData: photo, createdAt: .now, role: link.role.rawValue))
     }
     try context.save()
-    #expect(try await source(corner, photo: kept).photo(in: store) == photo)
+    #expect(try await StickerPreviews.render(source(corner, photo: kept), in: store).holdsPhoto)
     #expect(try await source(corner, photo: traced).photo(in: store) == nil)
     #expect(try await !StickerPreviews.render(source(corner, photo: traced), photo: photo).holdsPhoto)
   }
@@ -311,5 +311,12 @@ struct StickerPictureTests {
       #expect(corners == [140, 140, 140])
       #expect(centers.allSatisfy { $0 > 180 })
     }
+  }
+}
+
+extension StickerPreviews {
+  /// Draw all finishes of a doodle without a photo.
+  static func render(_ source: StickerSource) async throws -> StickerPreviews {
+    try await render(source, photo: nil)
   }
 }

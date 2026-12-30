@@ -688,8 +688,7 @@ struct StickerPreview: View {
 
   private func prepare() async {
     do {
-      let photo = await source.photo(in: modelContext.container)
-      let result = try await StickerPreviews.render(source, photo: photo)
+      let result = try await StickerPreviews.render(source, in: modelContext.container)
       try Task.checkCancellation()
       previews = result
     } catch {
@@ -785,8 +784,14 @@ struct StickerPreviews {
   let foil: UIImage
   let mask: UIImage
 
+  /// Draw all finishes, with the photo this doodle keeps.
   @concurrent
-  static func render(_ source: StickerSource, photo: Data? = nil) async throws -> StickerPreviews {
+  static func render(_ source: StickerSource, in container: ModelContainer) async throws -> StickerPreviews {
+    try await render(source, photo: source.photo(in: container))
+  }
+
+  @concurrent
+  static func render(_ source: StickerSource, photo: Data?) async throws -> StickerPreviews {
     let drawing = try StickerRenderer.Drawing(source, photo: photo)
     let image: (StickerFinish, CGFloat?) -> UIImage
     let mask: UIImage

@@ -7,7 +7,7 @@ struct StickerBookPreview: UIViewRepresentable {
   let shredder: StickerShredder
   var paused: Binding<Bool>?
   var reflectionMask: CGImage?
-  var holdsPhoto = false
+  let holdsPhoto: Bool
   var playing = true
 
   func makeUIView(context: Context) -> Tile {
