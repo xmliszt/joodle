@@ -8,6 +8,13 @@
 import AVFoundation
 import SwiftUI
 
+@MainActor
+func finishInterruptedStroke(drawing: Binding<Bool>, path: Path, commit: () -> Void) {
+  guard drawing.wrappedValue else { return }
+  drawing.wrappedValue = false
+  if !path.isEmpty { commit() }
+}
+
 /// Configuration for the canvas action buttons
 struct CanvasButtonsConfig {
   let onClear: () -> Void
@@ -209,6 +216,7 @@ struct SharedCanvasView<TrailingHeader: View>: View {
 
   /// Track the maximum distance from start point during a gesture to detect dots vs strokes
   @State private var maxDistanceFromStart: CGFloat = 0
+  private let tapThreshold: CGFloat = 3
   @State private var gestureStartPoint: CGPoint = .zero
 
   /// Current finger location during an erase drag, in canvas coordinates. Drives
@@ -228,6 +236,7 @@ struct SharedCanvasView<TrailingHeader: View>: View {
   /// Start of the one-finger drag a two-finger drag took over; its remaining
   /// events neither draw nor erase.
   @State private var claimedDragStart: CGPoint?
+  @GestureState private var trackingStroke = false
 
   /// Callback when a stroke is finished (finger lifted or moved out of bounds)
   var onCommitStroke: () -> Void
@@ -334,8 +343,7 @@ struct SharedCanvasView<TrailingHeader: View>: View {
   /// `true` if a reference photo is in and the canvas is not showing the live camera.
   private var adjustsBackdrop: Bool { backdropImage != nil && !isCameraLive }
 
-  /// Move the photo by a two-finger drag, abandoning the stroke or erase its
-  /// first finger had started.
+  /// Move the photo without turning the first finger of a pan into a dot.
   private func handleBackdropPan(_ translation: CGSize?) {
     guard let onBackdropPan else { return }
     photoStrip?.adjustmentChanged(translation != nil)
@@ -345,6 +353,9 @@ struct SharedCanvasView<TrailingHeader: View>: View {
     }
     if claimedDragStart == nil {
       claimedDragStart = lastDragStart
+      if maxDistanceFromStart >= tapThreshold {
+        finishInterruptedStroke(drawing: $isDrawing, path: currentPath, commit: onCommitStroke)
+      }
       currentPath = Path()
       currentPathIsDot = false
       isDrawing = false
@@ -666,6 +677,7 @@ struct SharedCanvasView<TrailingHeader: View>: View {
         .allowsHitTesting(!isCameraLive && photoStrip?.held != true)
         .gesture(
           DragGesture(minimumDistance: 0)
+            .updating($trackingStroke) { _, tracking, _ in tracking = true }
             .onChanged { value in
               photoStrip?.settleForDrawing()
               if let claimedDragStart {
@@ -731,7 +743,6 @@ struct SharedCanvasView<TrailingHeader: View>: View {
 
               // Use max distance traveled to determine if this was a tap (dot) or stroke
               // This correctly handles cases where user draws a path returning to start
-              let tapThreshold: CGFloat = 3.0
               let isTap = maxDistanceFromStart < tapThreshold
 
               // Check if this was a single tap (minimal movement throughout gesture)
@@ -761,6 +772,20 @@ struct SharedCanvasView<TrailingHeader: View>: View {
               maxDistanceFromStart = 0
             }
         )
+        .onChange(of: trackingStroke) { _, tracking in
+          guard !tracking else { return }
+          finishInterruptedStroke(drawing: $isDrawing, path: currentPath, commit: onCommitStroke)
+          claimedDragStart = nil
+          maxDistanceFromStart = 0
+          eraserTouchPoint = nil
+          eraseDidSnapshot = false
+          isErasingDrag = false
+        }
+        .onChange(of: photoStrip?.adjusting) { _, adjusting in
+          guard adjusting == true, isDrawing else { return }
+          claimedDragStart = lastDragStart
+          finishInterruptedStroke(drawing: $isDrawing, path: currentPath, commit: onCommitStroke)
+        }
 
         // Eraser touch indicator — a 12pt-radius accent circle at the finger so
         // the user sees exactly what the next move will erase.

@@ -26,6 +26,27 @@ struct PhotoStripTests {
     #expect(stops.count == 1)
   }
 
+  @Test(arguments: [true, false])
+  func anInterruptedStrokeEndsOnceAndAllowsTheStripToMove(hasLine: Bool) {
+    let strip = strip()
+    strip.drawing = true
+    let drawing = Binding(get: { strip.drawing }, set: { strip.drawing = $0 })
+    var path = Path()
+    if hasLine {
+      path.move(to: .zero)
+      path.addLine(to: CGPoint(x: 8, y: 12))
+    }
+    var saved = [Path]()
+    strip.adjustmentChanged(true)
+    finishInterruptedStroke(drawing: drawing, path: path) { saved.append(path) }
+    strip.adjustmentChanged(false)
+    finishInterruptedStroke(drawing: drawing, path: path) { saved.append(path) }
+    #expect(saved == (hasLine ? [path] : []))
+    strip.drag(20)
+    #expect(strip.held)
+    strip.reset()
+  }
+
   @Test(arguments: ["no tick", "late tick", "waiting for faces"])
   func aSuccessfulSaveDismissesExactlyOnceEvenIfCleanupRunsFirst(_ timing: String) {
     let strip = strip(.kept)

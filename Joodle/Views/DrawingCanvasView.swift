@@ -702,6 +702,9 @@ struct DrawingCanvasView: View {
       // Guard by isShowing so a hidden canvas (DI devices) doesn't accidentally
       // re-save stale paths for an entry that was deleted in EntryEditingView.
       if newPhase == .active, !showTrialClaim { consumeTrialTrace() }
+      if newPhase != .active, isShowing {
+        finishInterruptedStroke(drawing: $isDrawing, path: currentPath, commit: commitCurrentStroke)
+      }
       if newPhase == .background, !isMockMode, isShowing, preparedTrace == nil,
          drawingSlot?.canSaveInBackground(hasLines: paths.contains { !$0.isEmpty }) == true {
         cameraContext.strip.settleForBackground()
@@ -1487,7 +1490,7 @@ struct DrawingCanvasView: View {
   /// Used by both the Save button and the tap-outside trigger.
   private func runSaveFlow() {
     guard !isDismissing else { return }
-    guard !isDrawing else { return }
+    finishInterruptedStroke(drawing: $isDrawing, path: currentPath, commit: commitCurrentStroke)
     isDismissing = true
     if isCameraFeatureActive { cameraContext.cancelAutoTrace() }
     if !isMockMode, cameraContext.strip.active {
