@@ -88,6 +88,19 @@ extension DoodlePhotoTests {
   }
 
   @MainActor
+  @Test func aTraceDeletedWhileEditingStaysDeletedWhenOnlyLinesAreAdded() throws {
+    let store = try canvas()
+    let slot = try first(store.container, photo: PhotoLink(role: .traced))
+    let original = try #require(try store.load(slot, enabled: true))
+    let writer = ModelContext(store.container)
+    try writer.fetch(FetchDescriptor<DoodlePhoto>()).forEach(writer.delete)
+    try writer.save()
+    let saved = try #require(try store.save(slot, paths: [line, line], photo: original, replacing: original))
+    #expect(try JSONDecoder().decode([PathData].self, from: #require(saved.data)).count == 2)
+    #expect(try photos(store.container).isEmpty)
+  }
+
+  @MainActor
   @Test func replacementUsesOnlyTheNewImageAndClearingRetiresItsRow() throws {
     let store = try canvas()
     let slot = try first(store.container)
