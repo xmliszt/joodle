@@ -7,6 +7,9 @@ extension DoodlePhotoTests {
   @MainActor @Test func anOpenDayFollowsAPhotoSavedAndDeletedByAnotherContext() async throws {
     let store = try store()
     let bytes = try drawing(PhotoLink(photoID: kept.photoID, role: .kept, ink: .black))
+    let writer = ModelContext(store)
+    writer.insert(DayEntry(body: "", calendarDate: day, drawingData: bytes))
+    try writer.save()
     let view = FinishedDoodle(drawing: bytes, side: 80, size: .card(240)) {
       Color.red.frame(width: 80, height: 80)
     }

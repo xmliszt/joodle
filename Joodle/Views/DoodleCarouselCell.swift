@@ -57,7 +57,7 @@ struct DoodleCarouselCell: View {
   private func picture(_ doodle: Doodle?) -> some View {
     FinishedDoodle(
       drawing: doodle?.drawingData, side: photoSide ?? displaySize,
-      size: .calendar(Int(DrawingThumbnailCache.maxSide)), moving: moving
+      size: .calendar, moving: moving
     ) {
       DrawingDisplayView(
         entry: entry,

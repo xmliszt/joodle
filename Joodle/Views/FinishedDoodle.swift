@@ -20,7 +20,8 @@ struct PhotoSourcesReader: ViewModifier {
       }
       .onChange(of: sync.lastObservedImport) { revision += 1 }
       .task(id: revision) {
-        let updated = try? await PhotoThumbnailCache.shared.sources(in: context.container)
+        let updated = try? await PhotoThumbnailCache.shared.prepare(
+          in: context.container, pixels: Int(DrawingThumbnailCache.maxSide))
         if !Task.isCancelled { sources = updated ?? [:] }
       }
   }

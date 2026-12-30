@@ -5,7 +5,7 @@ import SwiftData
 import UniformTypeIdentifiers
 
 struct PhotoThumbnail: Equatable {
-  typealias Sources = [String: PersistentIdentifier]
+  typealias Sources = [SHA256.Digest: String]
 
   struct Result {
     let request: PhotoThumbnail
@@ -17,44 +17,26 @@ struct PhotoThumbnail: Equatable {
   }
 
   enum Size: Equatable {
-    case calendar(Int)
+    case calendar
     case card(Int)
-
-    var pixels: Int {
-      switch self {
-      case .calendar(let pixels), .card(let pixels): pixels
-      }
-    }
-
-    var radius: CGFloat {
-      switch self {
-      case .calendar(let pixels): CGFloat(pixels) / 5
-      case .card: 0
-      }
-    }
   }
 
-  let picture: PhotoDrawing
-  let source: PersistentIdentifier
+  let drawing: Data
+  let source: String
   let size: Size
 
   init?(_ drawing: Data, sources: Sources, size: Size) {
-    guard let picture = PhotoDrawing(drawing),
-          let source = sources[picture.photoID.uuidString] else { return nil }
-    self.picture = picture
+    guard let source = sources[SHA256.hash(data: drawing)] else { return nil }
+    self.drawing = drawing
     self.source = source
     self.size = size
   }
 
-  // Restoring a backup can reuse a photo ID and the same lines in a new row.
-  var fileName: String {
-    let encoder = JSONEncoder()
-    encoder.outputFormatting = .sortedKeys
-    var hash = SHA256()
-    hash.update(data: (try? encoder.encode(source)) ?? Data())
-    hash.update(data: picture.drawing)
-    let digest = hash.finalize().map { String(format: "%02x", $0) }.joined()
-    return "\(picture.photoID)-\(digest)-\(size.pixels)-\(size.radius).png"
+  var name: String {
+    switch size {
+    case .calendar: source
+    case .card(let pixels): "\(source)-card-\(pixels)"
+    }
   }
 }
 
@@ -69,51 +51,91 @@ actor PhotoThumbnailCache {
     memory.totalCostLimit = 40 * 1024 * 1024
   }
 
-  func sources(in container: ModelContainer) throws -> PhotoThumbnail.Sources {
+  /// Prepare the live calendar pictures at launch and after a save or import.
+  func prepare(in container: ModelContainer, pixels: Int) throws -> PhotoThumbnail.Sources {
+    let context = ModelContext(container)
     var descriptor = FetchDescriptor<DoodlePhoto>(predicate: #Predicate { $0.imageData != nil })
     descriptor.propertiesToFetch = [\.photoID, \.role]
-    let context = ModelContext(container)
     let rows = try context.fetch(descriptor)
     let groups = Dictionary(grouping: rows, by: { $0.photoID ?? "" })
-    let sources = groups.compactMapValues { matches -> PersistentIdentifier? in
+    let photos = groups.compactMapValues { matches -> PersistentIdentifier? in
       guard matches.count == 1, let row = matches.first, row.role == PhotoLink.Role.kept.rawValue
       else { return nil }
       return row.persistentModelID
     }
-    let files = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
-    for url in files ?? [] where sources[String(url.lastPathComponent.prefix(36))] == nil {
-      try? FileManager.default.removeItem(at: url)
+    let files = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+    var obsolete = Set(files)
+    var sources = PhotoThumbnail.Sources()
+    let marker = Data("\"photo\"".utf8)
+    var days = FetchDescriptor<DayEntry>()
+    days.propertiesToFetch = [\.drawingData, \.extraDoodlesData]
+    if !photos.isEmpty {
+      try context.enumerate(days, batchSize: 32) { day in
+        try Task.checkCancellation()
+        for drawing in day.drawingBytes where drawing.range(of: marker) != nil {
+          guard let picture = PhotoDrawing(drawing), let row = photos[picture.photoID.uuidString] else { continue }
+          let digest = SHA256.hash(data: drawing)
+          // Restoring a backup can reuse a photo ID and the same lines in a new row.
+          let encoder = JSONEncoder()
+          encoder.outputFormatting = .sortedKeys
+          var hash = SHA256()
+          hash.update(data: try encoder.encode(row))
+          hash.update(data: Data(digest))
+          let key = hash.finalize().map { String(format: "%02x", $0) }.joined()
+          let name = "\(picture.photoID)-\(key)-\(pixels).png"
+          if obsolete.remove(name) == nil && sources[digest] == nil {
+            autoreleasepool { makeCalendarImage(picture, name: name, pixels: pixels, in: container) }
+          }
+          sources[digest] = name
+        }
+      }
+    }
+    for name in obsolete {
+      memory.removeObject(forKey: name as NSString)
+      try? FileManager.default.removeItem(at: directory.appending(path: name))
     }
     return sources
   }
 
-  func image(for request: PhotoThumbnail, in container: ModelContainer) -> CGImage? {
-    guard !Task.isCancelled else { return nil }
-    let name = request.fileName
-    if let hit = memory.object(forKey: name as NSString) { return hit }
-    let url = directory.appending(path: name)
-    let image: CGImage
-    if let png = try? Data(contentsOf: url),
-       let source = CGImageSourceCreateWithData(png as CFData, nil),
-       let cached = CGImageSourceCreateImageAtIndex(source, 0,
-         [kCGImageSourceShouldCacheImmediately: true] as CFDictionary) {
-      image = cached
-    } else {
-      guard let resolved = try? DoodlePhoto.resolve(request.picture.drawing, in: ModelContext(container)),
-            let rendered = request.picture.render(jpeg: resolved.imageData, pixels: request.size.pixels,
-              cornerRadius: request.size.radius) else { return nil }
-      image = rendered
-      let data = NSMutableData()
-      if case .calendar = request.size,
-         let destination = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil) {
-        CGImageDestinationAddImage(destination, image, nil)
-        if CGImageDestinationFinalize(destination) {
-          try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-          try? (data as Data).write(to: url, options: .atomic)
-        }
+  private func makeCalendarImage(_ picture: PhotoDrawing, name: String, pixels: Int, in container: ModelContainer) {
+    guard let image = render(picture, pixels: pixels, radius: CGFloat(pixels) / 5, in: container) else { return }
+    store(image, name: name)
+    let data = NSMutableData()
+    if let destination = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil) {
+      CGImageDestinationAddImage(destination, image, nil)
+      if CGImageDestinationFinalize(destination) {
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try? (data as Data).write(to: directory.appending(path: name), options: .atomic)
       }
     }
-    memory.setObject(image, forKey: name as NSString, cost: image.bytesPerRow * image.height)
+  }
+
+  func image(for request: PhotoThumbnail, in container: ModelContainer) -> CGImage? {
+    guard !Task.isCancelled else { return nil }
+    if let hit = memory.object(forKey: request.name as NSString) { return hit }
+    let image: CGImage
+    switch request.size {
+    case .calendar:
+      guard let png = try? Data(contentsOf: directory.appending(path: request.name)),
+            let source = CGImageSourceCreateWithData(png as CFData, nil),
+            let cached = CGImageSourceCreateImageAtIndex(source, 0,
+              [kCGImageSourceShouldCacheImmediately: true] as CFDictionary) else { return nil }
+      image = cached
+    case .card(let pixels):
+      guard let picture = PhotoDrawing(request.drawing),
+            let rendered = render(picture, pixels: pixels, radius: 0, in: container) else { return nil }
+      image = rendered
+    }
+    store(image, name: request.name)
     return image
+  }
+
+  private func store(_ image: CGImage, name: String) {
+    memory.setObject(image, forKey: name as NSString, cost: image.bytesPerRow * image.height)
+  }
+
+  private func render(_ picture: PhotoDrawing, pixels: Int, radius: CGFloat, in container: ModelContainer) -> CGImage? {
+    guard let resolved = try? DoodlePhoto.resolve(picture.drawing, in: ModelContext(container)) else { return nil }
+    return picture.render(jpeg: resolved.imageData, pixels: pixels, cornerRadius: radius)
   }
 }

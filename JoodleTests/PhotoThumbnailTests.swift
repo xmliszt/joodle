@@ -13,23 +13,26 @@ extension DoodlePhotoTests {
     let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: folder) }
     let cache = PhotoThumbnailCache(directory: folder)
-    let rows = try await cache.sources(in: store)
-    let original = try #require(PhotoThumbnail(bytes, sources: rows, size: .calendar(120)))
-    let bigger = try #require(PhotoThumbnail(bytes, sources: rows, size: .card(180)))
-    let card = try #require(PhotoThumbnail(bytes, sources: rows, size: .card(120)))
-    let lines = try drawing(link, lines: [line, line])
-    let edit = try #require(PhotoThumbnail(lines, sources: rows, size: .calendar(120)))
+    func thumbnail(_ data: Data, pixels: Int = 120) async throws -> PhotoThumbnail {
+      let sources = try await cache.prepare(in: store, pixels: pixels)
+      return try #require(PhotoThumbnail(data, sources: sources, size: .calendar))
+    }
+    let bigger = try await thumbnail(bytes, pixels: 180)
+    let original = try await thumbnail(bytes)
+    let saved = try #require(try slot.save(paths: [line, line], photo: link, in: store))
+    let changed = try #require(saved.data)
+    let edit = try await thumbnail(changed)
     let late = PhotoThumbnail.Result(request: original, image: try square(12))
     #expect(late.image(for: original) === late.image)
     #expect(late.image(for: edit) == nil)
-    #expect(Set([original.fileName, bigger.fileName, card.fileName, edit.fileName]).count == 4)
+    #expect(Set([original.name, bigger.name, edit.name]).count == 3)
+    #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path) == [edit.name])
     let context = ModelContext(store)
     context.delete(try #require(context.fetch(FetchDescriptor<DoodlePhoto>()).first))
     context.insert(DoodlePhoto(photoID: link.photoID, imageData: Data([2]), createdAt: .now, role: "kept"))
     try context.save()
-    let restored = try await cache.sources(in: store)
-    let replacement = try #require(PhotoThumbnail(bytes, sources: restored, size: .calendar(120)))
-    #expect(replacement.fileName != original.fileName)
+    let replacement = try await thumbnail(changed)
+    #expect(replacement.name != edit.name)
   }
 
   @Test func aMissingPhotoAppearsAfterImportAndDisappearsAfterDeletion() async throws {
@@ -39,9 +42,13 @@ extension DoodlePhotoTests {
     defer { try? FileManager.default.removeItem(at: folder) }
     let cache = PhotoThumbnailCache(directory: folder)
     let context = ModelContext(store)
+    let entry = DayEntry(body: "", calendarDate: day, drawingData: try JSONEncoder().encode([line]))
+    #expect(entry.appendDoodle(drawingData: bytes, thumbnail20: nil, thumbnail200: nil))
+    context.insert(entry)
+    try context.save()
     func request() async throws -> PhotoThumbnail? {
-      let sources = try await cache.sources(in: store)
-      return PhotoThumbnail(bytes, sources: sources, size: .calendar(120))
+      let sources = try await cache.prepare(in: store, pixels: 120)
+      return PhotoThumbnail(bytes, sources: sources, size: .calendar)
     }
     #expect(try await request() == nil)
     let jpeg = try DoodlePhotoJPEG(square: square(32)).data
@@ -58,47 +65,55 @@ extension DoodlePhotoTests {
     #expect(first.width == 120)
     let again = await cache.image(for: arrived, in: store)
     #expect(first === again)
-    let path = folder.appending(path: arrived.fileName)
-    #expect(FileManager.default.fileExists(atPath: path.path))
+    let path = folder.appending(path: arrived.name)
     let savedAt = Date(timeIntervalSince1970: 1000)
     try FileManager.default.setAttributes([.modificationDate: savedAt], ofItemAtPath: path.path)
     let fresh = PhotoThumbnailCache(directory: folder)
-    #expect(try await fresh.sources(in: store)[kept.photoID.uuidString] == arrived.source)
+    let sources = try await fresh.prepare(in: store, pixels: 120)
     let disk = try #require(await fresh.image(for: arrived, in: store))
     #expect(disk.width == 120)
     #expect(try path.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate == savedAt)
     let before = try #require(first.dataProvider?.data) as Data
     #expect(before[3] == 0)
-    let card = try #require(PhotoThumbnail(bytes, sources: [kept.photoID.uuidString: arrived.source], size: .card(120)))
+    let card = try #require(PhotoThumbnail(bytes, sources: sources, size: .card(120)))
     let detail = try #require(await cache.image(for: card, in: store))
     let after = try #require(detail.dataProvider?.data) as Data
     #expect(after[3] == 255)
-    #expect(!FileManager.default.fileExists(atPath: folder.appending(path: card.fileName).path))
+    #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path) == [arrived.name])
     context.delete(photo)
     try context.save()
     #expect(try await request() == nil)
     #expect(!FileManager.default.fileExists(atPath: path.path))
   }
 
-  @Test func aPhotoWithoutItsPixelsDoesNotMatchTheDrawing() async throws {
+  @Test func aColdCalendarDoesNotReadTheOriginalWhenItsPNGWasPurged() async throws {
     let store = try store()
-    let context = ModelContext(store)
-    context.insert(DoodlePhoto(photoID: kept.photoID, imageData: nil, createdAt: .now, role: "kept"))
-    try context.save()
-    let cache = PhotoThumbnailCache(directory: URL.temporaryDirectory.appending(path: UUID().uuidString))
-    #expect(try await cache.sources(in: store).isEmpty)
+    let slot = try first(store)
+    let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let cache = PhotoThumbnailCache(directory: folder)
+    let sources = try await cache.prepare(in: store, pixels: 120)
+    let request = try #require(PhotoThumbnail(try #require(slot.data), sources: sources, size: .calendar))
+    try FileManager.default.removeItem(at: folder.appending(path: request.name))
+    let fresh = PhotoThumbnailCache(directory: folder)
+    #expect(await fresh.image(for: request, in: store) == nil)
+    _ = try await fresh.prepare(in: store, pixels: 120)
+    #expect(await fresh.image(for: request, in: store) != nil)
   }
 
-  @Test(arguments: [["traced"], ["kept", "kept"]])
-  func anAmbiguousOrTracedPhotoCannotSupplyACachedPicture(roles: [String]) async throws {
+  @Test(arguments: [["traced"], ["kept", "kept"], ["missing"]])
+  func invalidRowsDoNotSupplyTheCalendar(roles: [String]) async throws {
     let store = try store()
     let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
     let cache = PhotoThumbnailCache(directory: folder)
     let context = ModelContext(store)
+    context.insert(DayEntry(body: "", calendarDate: day, drawingData: try drawing(kept)))
     for role in roles {
-      context.insert(DoodlePhoto(photoID: kept.photoID, imageData: Data([2]), createdAt: .now, role: role))
+      context.insert(DoodlePhoto(photoID: kept.photoID, imageData: role == "missing" ? nil : Data([2]),
+                                 createdAt: .now, role: role == "missing" ? "kept" : role))
     }
     try context.save()
-    #expect(try await cache.sources(in: store).isEmpty)
+    #expect(try await cache.prepare(in: store, pixels: 120).isEmpty)
   }
 }

@@ -213,6 +213,11 @@ final class DayEntry {
     return result
   }
 
+  /// Return the drawing bytes without faulting the primary thumbnails.
+  var drawingBytes: [Data] {
+    [drawingData].compactMap { $0 } + (decodedExtras ?? []).map(\.drawingData)
+  }
+
   private var decodedExtras: [Doodle]? {
     guard let data = extraDoodlesData, !data.isEmpty else { return [] }
     return try? JSONDecoder().decode([Doodle].self, from: data)
