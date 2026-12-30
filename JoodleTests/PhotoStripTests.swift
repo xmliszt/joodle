@@ -26,6 +26,17 @@ struct PhotoStripTests {
     strip.reset()
   }
 
+  @Test func theCheckmarkSaysThatItDeletesASavedDoodleWithoutLines() {
+    let strip = strip(.kept)
+    #expect(strip.saveLabel == Text("Nothing to save"))
+    strip.editsDoodle = true
+    #expect(strip.saveLabel == Text("Delete Doodle"))
+    #expect(strip.saveHint == Text("Nothing to save"))
+    strip.hasLines = true
+    #expect(strip.saveLabel == Text("Save photo and lines"))
+    strip.reset()
+  }
+
   @Test func savesTheClosestFaceOnlyAfterThePullFinishes() {
     let strip = strip()
     strip.drag(20)

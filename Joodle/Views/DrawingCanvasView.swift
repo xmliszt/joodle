@@ -681,6 +681,9 @@ struct DrawingCanvasView: View {
       cameraContext.strip.hint.pause(now: Date())
     }
     .onChange(of: currentPrompt) { _, prompt in cameraContext.strip.promptOpen = prompt != nil }
+    .onChange(of: slotHasDoodle && drawingStateLoaded, initial: true) { _, edits in
+      cameraContext.strip.editsDoodle = edits
+    }
     .onChange(of: paths.isEmpty) { _, isEmpty in
       // The eraser pill is only present while strokes exist (same visibility as
       // the trash). Once the canvas empties — via erasing, undo, or clear — the
