@@ -63,10 +63,13 @@ import Testing
     let slot = try first(store)
     let context = ModelContext(store)
     #expect(throws: Slot.PhotoError.self) { try slot.move(to: day, in: context) }
+    let unrelated: CalendarDate = "2026-12-24"
+    context.insert(DayEntry(body: "note", calendarDate: unrelated))
     #expect(throws: CocoaError.self) {
       try slot.move(to: next, in: context) { _ in throw CocoaError(.fileWriteUnknown) }
     }
     #expect(!context.hasChanges)
+    #expect(try DayEntry.records(on: unrelated, in: ModelContext(store)).first?.body == "note")
     #expect(try DayEntry.records(on: next, in: ModelContext(store)).isEmpty)
     try slot.move(to: next, in: context)
     let reader = ModelContext(store)
