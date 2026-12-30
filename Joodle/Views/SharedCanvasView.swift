@@ -338,6 +338,7 @@ struct SharedCanvasView<TrailingHeader: View>: View {
   /// first finger had started.
   private func handleBackdropPan(_ translation: CGSize?) {
     guard let onBackdropPan else { return }
+    photoStrip?.adjustmentChanged(translation != nil)
     guard let translation else {
       onBackdropPan(nil)
       return

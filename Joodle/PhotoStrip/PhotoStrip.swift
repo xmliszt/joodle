@@ -176,7 +176,7 @@ final class PhotoStrip {
         save()
       }
     }
-    if moving || landing != nil {
+    if moving || landing != nil || cache.preparing {
       glide(to: target, duration: 0.12, completion: fold)
     } else {
       fold()
@@ -228,7 +228,7 @@ final class PhotoStrip {
       self.closing = nil
     }
     guard pull.flight == nil, fade == nil, landing == nil else { return }
-    if cold && cache.preparing { return }
+    if (cold || saving) && cache.preparing { return }
     if pull.stop == .kept, cache.preparing, settled != .kept {
       moving = true
       return

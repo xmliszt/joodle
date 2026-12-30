@@ -18,7 +18,12 @@ struct PhotoTurn: View {
       if previous == .kept { snapshot() }
     }
     .onChange(of: strip.moving) { _, moving in
-      guard moving, strip.cache.faces == nil else { return }
+      guard moving else { return }
+      if wiggle, strip.cache.wiggle != phase {
+        snapshot()
+        return
+      }
+      guard strip.cache.faces == nil else { return }
       strip.waitForFaces()
       if !strip.cache.preparing { snapshot() }
     }
@@ -29,8 +34,10 @@ struct PhotoTurn: View {
 
   private func snapshot() {
     var value = input
-    value.wiggle = wiggle ? WigglyStroke.frameIndex(at: Date.timeIntervalSinceReferenceDate) : nil
+    value.wiggle = wiggle ? phase : nil
     strip.cache.prepare(value)
     if strip.moving { strip.waitForFaces() }
   }
+
+  private var phase: Int { WigglyStroke.frameIndex(at: Date.timeIntervalSinceReferenceDate) }
 }

@@ -80,6 +80,7 @@ struct PhotoFacesTests {
     while cache.preparing { await Task.yield() }
     #expect(cache.ink == .white)
     cache.prepare(input(x: 300))
+    #expect(cache.miniature == nil)
     while cache.preparing { await Task.yield() }
     #expect(cache.ink == .white)
     cache.select(.paper)
