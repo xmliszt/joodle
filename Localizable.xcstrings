@@ -21779,7 +21779,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Veuillez verifier votre connexion internet et reessayer."
+            "value" : "Veuillez vérifier votre connexion internet et réessayer."
           }
         },
         "ja" : {
@@ -22124,7 +22124,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Confidentialite"
+            "value" : "Confidentialité"
           }
         },
         "ja" : {
@@ -22164,7 +22164,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Politique de confidentialite"
+            "value" : "Politique de confidentialité"
           }
         },
         "ja" : {
@@ -22776,7 +22776,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Echec de l'achat"
+            "value" : "Échec de l'achat"
           }
         },
         "ja" : {
@@ -30004,7 +30004,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Impossible de charger les offres d'abonnement. Veuillez reessayer plus tard."
+            "value" : "Impossible de charger les offres d'abonnement. Veuillez réessayer plus tard."
           }
         },
         "ja" : {
@@ -30376,7 +30376,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Joodles illimites"
+            "value" : "Joodles illimités"
           }
         },
         "ja" : {
