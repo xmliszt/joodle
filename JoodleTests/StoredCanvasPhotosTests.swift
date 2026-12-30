@@ -73,6 +73,21 @@ extension DoodlePhotoTests {
   }
 
   @MainActor
+  @Test func aTraceDeletedWhileEditingCanStillBeKeptFromMemory() throws {
+    let store = try canvas()
+    let slot = try first(store.container, photo: PhotoLink(role: .traced))
+    let original = try #require(try store.load(slot, enabled: true))
+    let writer = ModelContext(store.container)
+    try writer.fetch(FetchDescriptor<DoodlePhoto>()).forEach(writer.delete)
+    try writer.save()
+    let photo = CanvasPhoto(image: original.image, position: original.position, role: .kept(.white))
+    let saved = try #require(try store.save(slot, paths: nil, photo: photo, replacing: original))
+    #expect(saved.photo?.photoID != slot.photo?.photoID)
+    #expect(try photos(store.container).count == 1)
+    #expect(try store.load(saved, enabled: false)?.ink == .white)
+  }
+
+  @MainActor
   @Test func replacementUsesOnlyTheNewImageAndClearingRetiresItsRow() throws {
     let store = try canvas()
     let slot = try first(store.container)
