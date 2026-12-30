@@ -109,6 +109,7 @@ private let eraserRadius: CGFloat = 12
 struct CanvasLines: View, Equatable {
   let paths: [Path]
   let dots: [Bool]
+  /// The points of each path, which can be a line behind right after a new line.
   var sources: [[CGPoint]] = []
   var wiggleFrame: Int?
   var color: Color
@@ -119,7 +120,7 @@ struct CanvasLines: View, Equatable {
       for (index, path) in paths.enumerated() {
         let dot = index < dots.count && dots[index]
         let line = wiggleFrame.flatMap {
-          sources.isEmpty ? nil : WigglyStroke.path(points: sources[index], isDot: dot, frame: $0)
+          sources.count == paths.count ? WigglyStroke.path(points: sources[index], isDot: dot, frame: $0) : nil
         } ?? path
         if dot {
           let inset = (DRAWING_LINE_WIDTH - lineWidth) / 2
@@ -1006,7 +1007,7 @@ struct SharedCanvasView<TrailingHeader: View>: View {
     let color = ink.map { Color(uiColor: $0.color) } ?? strokeColor
     let committed = CanvasLines(
       paths: paths, dots: pathMetadata.map(\.isDot),
-      sources: wiggleSources.count == paths.count ? wiggleSources : [], wiggleFrame: wiggleFrame, color: color)
+      sources: wiggleSources, wiggleFrame: wiggleFrame, color: color)
     let current = CanvasLines(paths: currentPath.isEmpty ? [] : [currentPath], dots: [currentPathIsDot], color: color)
 
     ZStack {

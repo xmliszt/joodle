@@ -131,12 +131,17 @@ struct PhotoFacesTests {
   }
 
   @MainActor
-  @Test func aLineIsDrawnBeforeItsWigglePointsAreReady() throws {
-    let line = Path { $0.addLines([CGPoint(x: 20, y: 40), CGPoint(x: 80, y: 40)]) }
+  @Test func linesAreDrawnWhileTheWigglePointsOfTheLastOneAreMissing() throws {
+    let points = [20, 60].map { y in [CGPoint(x: 20, y: y), CGPoint(x: 80, y: y)] }
     let host = try HostedView(
-      CanvasLines(paths: [line], dots: [false], wiggleFrame: 0, color: .black), size: CGSize(width: 100, height: 80))
+      CanvasLines(
+        paths: points.map { line in Path { $0.addLines(line) } }, dots: [false, false],
+        sources: [points[0]], wiggleFrame: 0, color: .black),
+      size: CGSize(width: 100, height: 80))
     defer { host.close() }
-    #expect(try host.image().pixel(atX: 50, y: 40)[0] < 20)
+    let image = try host.image()
+    #expect(try image.pixel(atX: 50, y: 20)[0] < 20)
+    #expect(try image.pixel(atX: 50, y: 60)[0] < 20)
   }
 
   @MainActor
