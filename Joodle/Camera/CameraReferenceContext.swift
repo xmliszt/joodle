@@ -27,8 +27,7 @@ enum PhotoBackdropGeometry {
   /// Minimum scale at which a square photo rotated by `rotation` still fully
   /// covers the square canvas: `|cos θ| + |sin θ|` (1 at 0°/90°, √2 at 45°).
   static func coverZoom(rotation: Angle) -> CGFloat {
-    let theta = rotation.radians
-    return CGFloat(abs(cos(theta)) + abs(sin(theta)))
+    PhotoDrawingStyle.coverZoom(radians: rotation.radians)
   }
 
   /// Scale actually rendered: the user's zoom, boosted just enough that a
@@ -79,6 +78,7 @@ enum PhotoBackdropGeometry {
 
 @MainActor
 final class CameraReferenceContext: ObservableObject {
+  let strip = PhotoStrip()
   @Published var mode: CameraReferenceMode = .idle
   @Published var backdropImage: UIImage? = nil
   /// Zoom applied to the captured tracing-reference photo (`backdropImage`) — the
@@ -156,6 +156,8 @@ final class CameraReferenceContext: ObservableObject {
   /// been torn back down. Views show a spinner during this window, and both
   /// entry points treat it as a re-entrancy guard.
   @Published var isCapturing: Bool = false
+  private var captureGeneration = 0
+  private var closingCamera = false
 
   #if DEBUG
   /// Debug-only override: when true, the camera behaves as if the user denied
@@ -222,6 +224,7 @@ final class CameraReferenceContext: ObservableObject {
   }
 
   func enterLive() async {
+    closingCamera = false
     #if DEBUG
     // Debug switch to exercise the permission-denied path on demand. Checked
     // before the real flow so it works in either build.
@@ -294,6 +297,9 @@ final class CameraReferenceContext: ObservableObject {
   }
 
   func cancelLive() {
+    closingCamera = true
+    captureGeneration += 1
+    isCapturing = false
     shutter.cycle {
       // Await the stop before the mode flip unmounts the preview — a
       // fire-and-forget stop leaves the layer detaching from a running session,
@@ -478,8 +484,10 @@ final class CameraReferenceContext: ObservableObject {
     // `isCapturing` doubles as the re-entrancy guard: the on-screen shutter, the
     // volume buttons and the Camera Control click all land here, so without it a
     // double-fire could run two full-frame Core Image renders at once.
-    guard mode == .live, !isCapturing else { return }
+    guard mode == .live, !isCapturing, !closingCamera else { return }
+    let generation = captureGeneration
     let scene = tutorialScene()
+    let keepPhotos = scene == nil && UserPreferences.shared.keepPhotos
     let orientation = scene?.idiom == .pad ? scene?.orientation : nil
     captureFlashID = UUID()
     #if targetEnvironment(simulator)
@@ -487,7 +495,9 @@ final class CameraReferenceContext: ObservableObject {
     // the "trace over your reference" step is reachable on the simulator.
     isCapturing = true
     resetBackdropTransform()
-    let rendered = await controller.latestSquareFrame(maxPixelDimension: 1024, interfaceOrientation: orientation)
+    let rendered = await controller.latestSquareFrame(
+      maxPixelDimension: keepPhotos ? 2048 : 1024, interfaceOrientation: orientation)
+    guard generation == captureGeneration else { return }
     self.backdropImage = rendered?.backdrop ?? Self.makeSimulatorPlaceholderImage(zoom: displayZoomFactor)
     isCapturing = false
     withAnimation(.easeInOut(duration: 0.2)) { self.mode = .idle }
@@ -495,9 +505,7 @@ final class CameraReferenceContext: ObservableObject {
     // Render the latest live frame ONCE — off the main thread — into a square
     // image used for both the tracing backdrop and (optionally) the album copy,
     // so a full-resolution back-camera frame is never run through
-    // Core Image twice. When save-to-album is on we render at the album copy's
-    // 2048px (the backdrop happily uses the same image); otherwise the 1024px
-    // the backdrop needs on its own is enough. The frame buffer is grabbed
+    // Core Image twice. The frame buffer is grabbed
     // synchronously inside latestSquareFrame() (so it survives the stop()
     // below); awaiting the render keeps the shutter tap from blocking the UI —
     // this stall used to be on-main and was badly visible on the back camera.
@@ -506,7 +514,8 @@ final class CameraReferenceContext: ObservableObject {
     let shouldSave = UserPreferences.shared.saveCapturedPhotoToAlbum
     isCapturing = true
     let rendered = await controller.latestSquareFrame(
-      maxPixelDimension: shouldSave ? 2048 : 1024, interfaceOrientation: orientation)
+      maxPixelDimension: shouldSave || keepPhotos ? 2048 : 1024, interfaceOrientation: orientation)
+    guard generation == captureGeneration else { return }
     if let rendered {
       resetBackdropTransform()
       self.backdropImage = rendered.backdrop
@@ -518,6 +527,7 @@ final class CameraReferenceContext: ObservableObject {
     // frozen on the last camera frame for as long as the teardown took. The
     // spinner stays up across the wait rather than the UI just looking stuck.
     await controller.stopAndWait()
+    guard generation == captureGeneration else { return }
     isCapturing = false
     withAnimation(.easeInOut(duration: 0.2)) { self.mode = .idle }
     // Album copy goes last. It's a pure background job that must never gate the
@@ -550,10 +560,14 @@ final class CameraReferenceContext: ObservableObject {
   /// `capture()` from there: the transform resets so a fresh reference starts
   /// centred, and the shutter cycles back out of camera mode.
   func importReference(loadData: () async -> Data?) async {
-    guard !isCapturing else { return }
+    guard mode == .live, !isCapturing, !closingCamera else { return }
+    let generation = captureGeneration
     isCapturing = true
     let data = await loadData()
-    let reference = await ReferencePhotoImporter.squareReference(from: data)
+    guard generation == captureGeneration else { return }
+    let reference = await ReferencePhotoImporter.squareReference(
+      from: data, keepPhotos: tutorialScene() == nil && UserPreferences.shared.keepPhotos)
+    guard generation == captureGeneration else { return }
     isCapturing = false
     // Bail if we're no longer live — the exit-camera button stays enabled
     // throughout (blocking the only way out of a slow iCloud fetch would be
@@ -633,6 +647,9 @@ final class CameraReferenceContext: ObservableObject {
   /// suspended and resumed, buttons can end up rendered at an intermediate
   /// transition state).
   func reset() {
+    closingCamera = false
+    captureGeneration += 1
+    strip.reset()
     controller.stop()
     var tx = Transaction()
     tx.disablesAnimations = true
@@ -650,6 +667,11 @@ final class CameraReferenceContext: ObservableObject {
     }
     cancelAutoTrace()
     shutter.forceReset()
+  }
+
+  func lockEditing(save: () -> Bool) {
+    strip.settleForBackground()
+    if save() { reset() }
   }
 
   private func waitUntilSessionRunning() async {

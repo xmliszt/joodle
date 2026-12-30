@@ -256,16 +256,22 @@ import Testing
     #expect(try photos(store).isEmpty)
   }
 
-  @Test func anUnreadableExtraMayStillReferenceThePhoto() throws {
-    let store = try store()
-    let slot = try first(store)
-    let context = ModelContext(store)
-    let damaged = DayEntry(body: "", calendarDate: "2026-12-23")
-    damaged.extraDoodlesData = Data([1])
-    context.insert(damaged)
-    try context.save()
-    _ = try slot.save(paths: [], photo: nil, in: store)
-    #expect(try photos(store).count == 1)
+  @Test func unreadableOrExcessDoodlesPreventPhotoDeletion() throws {
+    let plain = try JSONEncoder().encode([line])
+    let extras = (0..<DayEntry.maxDoodlesPerDay).map { _ in Doodle(drawingData: plain) }
+    let overLimit = try JSONEncoder().encode(extras)
+    let atLimit = try JSONEncoder().encode(extras.dropLast())
+    for (data, remaining) in [(Data([1]), 1), (overLimit, 1), (atLimit, 0)] {
+      let store = try store()
+      let slot = try first(store)
+      let context = ModelContext(store)
+      let damaged = DayEntry(body: "", calendarDate: "2026-12-23", drawingData: plain)
+      damaged.extraDoodlesData = data
+      context.insert(damaged)
+      try context.save()
+      _ = try slot.save(paths: [], photo: nil, in: store)
+      #expect(try photos(store).count == remaining)
+    }
   }
 
   @Test func erasingBeforeBackgroundingKeepsThePhotoAvailableForUndo() throws {

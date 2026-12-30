@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// The strip, its gate and the doodle behind them. Drag, flick or tap a frame.
+/// The strip in its gate, with the doodle's lines behind the film or its photo in
+/// front of it. Drag, flick or tap a frame.
 struct MoodFilmStrip: View {
   let doodle: Doodle?
   let reel: FilmReel
@@ -28,6 +29,7 @@ struct MoodFilmStrip: View {
                 .animation(.easeOut(duration: 0.15), value: showsDoodle)
             }
           }
+          .opacity(edgePrint == nil ? 0 : 1)
       }
       FilmGate(scale: path.scale, tilt: tilt)
     }
@@ -110,7 +112,6 @@ private struct FilmExposure: View {
     .frame(width: size.width, height: size.height)
     .compositingGroup()
     .layerEffect(shader, maxSampleOffset: CGSize(width: path.bend * path.scale, height: 24), isEnabled: edgePrint != nil)
-    .opacity(edgePrint == nil ? 0 : 1)
   }
 
   private var faces: some View {
