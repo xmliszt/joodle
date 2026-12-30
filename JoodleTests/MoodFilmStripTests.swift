@@ -26,3 +26,32 @@ struct MoodFilmStripTests {
     return try #require(ImageRenderer(content: strip).uiImage?.pngData())
   }
 }
+
+extension DoodlePhotoTests {
+  @MainActor @Test func windingTheFilmKeepsThePhotoStillAndOutOfTheMoodShader() async throws {
+    let store = try store()
+    let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let data = try #require(try first(store, photo: PhotoLink(role: .kept, ink: .black)).data)
+    let reel = FilmReel(mood: nil)
+    let strip = MoodFilmStrip(
+      doodle: Doodle(drawingData: data), reel: reel, path: FilmPath(sheetWidth: 352),
+      showsDoodle: true, tilt: .zero)
+      .frame(width: 352, height: FilmGauge.stage)
+      .modifier(PhotoSourcesReader(cache: PhotoThumbnailCache(directory: folder)))
+      .modelContainer(store)
+    let host = try HostedView(strip, size: CGSize(width: 352, height: FilmGauge.stage))
+    defer { host.close() }
+    try await Task.sleep(for: .seconds(1))
+    reel.hold()
+    for travel in [0.0, 0.5, 1.0] {
+      reel.pull(by: travel)
+      try await Task.sleep(for: .milliseconds(100))
+      let image = try host.image()
+      for x in [136, 216] {
+        #expect(try image.pixel(atX: x, y: 100).prefix(3).allSatisfy { $0 < 15 })
+        #expect(try image.pixel(atX: x, y: 178).prefix(3).allSatisfy { $0 > 240 })
+      }
+    }
+  }
+}

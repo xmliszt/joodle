@@ -67,13 +67,16 @@ struct PhotoSourcesReader: ViewModifier {
   }
 }
 
-struct FinishedDoodle<Lines: View>: View {
+enum DoodlePicture {
+  case lines
+  case pending
+  case photo(CGImage)
+}
+
+struct DoodlePictureReader<Content: View>: View {
   let drawing: Data?
-  let side: CGFloat
   let size: PhotoThumbnail.Size
-  var moving = false
-  var tint: Color?
-  @ViewBuilder let lines: Lines
+  @ViewBuilder let content: (DoodlePicture) -> Content
 
   @Environment(\.photoSources) private var sources
   @Environment(\.modelContext) private var context
@@ -82,23 +85,37 @@ struct FinishedDoodle<Lines: View>: View {
   var body: some View {
     if let drawing, let sources, !sources.names.isEmpty,
        let request = PhotoThumbnail(drawing, sources: sources.names, size: size) {
-      Group {
-        if let image = loaded?.image(for: request) ?? sources.preview?.image(for: request) {
-          picture(image)
-        } else {
-          fallback
+      let image = loaded?.image(for: request) ?? sources.preview?.image(for: request)
+      content(image.map(DoodlePicture.photo) ?? .lines)
+        .task(id: request) {
+          let image = await sources.cache.image(for: request, in: context.container)
+          guard !Task.isCancelled else { return }
+          loaded = image.map { PhotoThumbnail.Result(request: request, image: $0) }
+          if image == nil, size == .calendar { sources.retry(request) }
         }
-      }
-      .task(id: request) {
-        let image = await sources.cache.image(for: request, in: context.container)
-        guard !Task.isCancelled else { return }
-        loaded = image.map { PhotoThumbnail.Result(request: request, image: $0) }
-        if image == nil, size == .calendar { sources.retry(request) }
-      }
     } else if let drawing, sources?.pending == drawing {
-      Color.clear.frame(width: side, height: side)
+      content(.pending)
     } else {
-      fallback
+      content(.lines)
+    }
+  }
+}
+
+struct FinishedDoodle<Lines: View>: View {
+  let drawing: Data?
+  let side: CGFloat
+  let size: PhotoThumbnail.Size
+  var moving = false
+  var tint: Color?
+  @ViewBuilder let lines: Lines
+
+  var body: some View {
+    DoodlePictureReader(drawing: drawing, size: size) { display in
+      switch display {
+      case .photo(let image): picture(image)
+      case .pending: Color.clear.frame(width: side, height: side)
+      case .lines: fallback
+      }
     }
   }
 

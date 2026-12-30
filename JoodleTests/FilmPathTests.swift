@@ -41,4 +41,12 @@ struct FilmPathTests {
     #expect(path.reach * path.scale >= 180)
     #expect(path.bend > 0 && path.flatReach > 0)
   }
+
+  @Test(arguments: [328.0, 352, 370, 400])
+  func thePhotoFitsThePopupGateWithAndWithoutTheKeyboard(width: CGFloat) {
+    let popup = FilmPath(sheetWidth: width, height: FilmGauge.stage * 1.05)
+    #expect((122...128).contains(popup.photoSide))
+    let typing = FilmPath(sheetWidth: width, height: 110)
+    #expect(typing.photoSide < 136.8 * typing.scale)
+  }
 }

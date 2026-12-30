@@ -15,7 +15,20 @@ struct MoodFilmStrip: View {
 
   var body: some View {
     ZStack {
-      FilmExposure(doodle: doodle, reel: reel, path: path, showsDoodle: showsDoodle, tilt: tilt, edgePrint: edgePrint)
+      DoodlePictureReader(drawing: doodle?.drawingData, size: .card(Int(CANVAS_SIZE * 3))) { picture in
+        FilmExposure(doodle: doodle, picture: picture, reel: reel, path: path,
+                     showsDoodle: showsDoodle, tilt: tilt, edgePrint: edgePrint)
+          .overlay {
+            if case .photo(let image) = picture {
+              Image(decorative: image, scale: 1)
+                .resizable()
+                .frame(width: path.photoSide, height: path.photoSide)
+                .clipShape(RoundedRectangle(cornerRadius: 7 * path.scale))
+                .opacity(showsDoodle ? 1 : 0)
+                .animation(.easeOut(duration: 0.15), value: showsDoodle)
+            }
+          }
+      }
       FilmGate(scale: path.scale, tilt: tilt)
     }
     .contentShape(Rectangle())
@@ -65,6 +78,7 @@ private struct FilmExposure: View {
   static let overhang: CGFloat = 8
 
   let doodle: Doodle?
+  let picture: DoodlePicture
   let reel: FilmReel
   let path: FilmPath
   let showsDoodle: Bool
@@ -83,13 +97,13 @@ private struct FilmExposure: View {
   var body: some View {
     ZStack {
       Color.white.opacity(0.01)
-      if let doodle {
+      if doodle == nil {
+        faces
+      } else if case .lines = picture {
         DrawingDisplayView(entry: nil, doodle: doodle, displaySize: FilmGauge.doodleSide * path.scale,
                            skipAppearAnimation: true)
           .opacity(showsDoodle ? 1 : 0)
           .animation(.easeOut(duration: 0.15), value: showsDoodle)
-      } else {
-        faces
       }
     }
     .environment(\.allowsWiggleAnimation, !reduceMotion)
