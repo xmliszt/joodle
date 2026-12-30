@@ -4,7 +4,7 @@ import SwiftData
 import Testing
 @testable import Joodle
 
-extension DoodlePhotoTests {
+@MainActor extension DoodlePhotoTests {
   @Test func theCacheSeparatesEditsSizesAndRestoredCopiesOfAPhoto() async throws {
     let store = try store()
     let slot = try first(store)
@@ -127,7 +127,7 @@ extension DoodlePhotoTests {
     #expect((PhotoThumbnail(bytes, sources: sources, size: .calendar) != nil) == available)
   }
 
-  @Test @MainActor func theFirstCalendarPictureArrivesBeforeTheWholeBatch() async throws {
+  @Test func theFirstCalendarPictureArrivesBeforeTheWholeBatch() async throws {
     let store = try store()
     let slot = try first(store)
     let context = ModelContext(store)

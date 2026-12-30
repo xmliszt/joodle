@@ -3,7 +3,7 @@ import SwiftData
 import Testing
 @testable import Joodle
 
-extension DoodlePhotoTests {
+@MainActor extension DoodlePhotoTests {
   private var next: CalendarDate { "2026-12-23" }
 
   @Test func onlyAPhotoCarouselFollowsTheOpenPage() throws {
@@ -38,6 +38,8 @@ extension DoodlePhotoTests {
     #expect(moving.doodle(in: nil) == nil)
     #expect(moving.doodle(in: entry)?.drawingData == second)
     try moving.move(to: next, in: context)
+    #expect(entry.doodles.map(\.drawingData) == [first])
+    #expect(target.doodles.map(\.drawingData) == [first, second])
 
     let reader = ModelContext(store)
     let source = try #require(try DayEntry.records(on: day, in: reader).first)
