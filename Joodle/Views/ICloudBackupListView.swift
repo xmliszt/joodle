@@ -77,19 +77,17 @@ struct ICloudBackupListView: View {
       ),
       presenting: pendingRestore
     ) { request in
-      if request.plan.missingPhotoCount > 0 {
+      if request.plan.cloudPhotoCount > 0 {
+        Button("Try again") { prepareRestore(request.file) }
+      }
+      if request.plan.missingPhotoCount > 0 || request.plan.cloudPhotoCount > 0 {
         Button("Restore without them", role: .destructive) { restore(request.plan) }
       } else {
         Button("Restore", role: .destructive) { restore(request.plan) }
       }
       Button("Cancel", role: .cancel) { pendingRestore = nil }
     } message: { request in
-      let date = Self.formatDate(request.file.createdAt)
-      if request.plan.missingPhotoCount > 0 {
-        Text("\(request.plan.missingPhotoCount) photos are missing. Their doodles will be restored as lines. The backup from \(date) will permanently replace all current entries.")
-      } else {
-        Text("This will permanently replace all current entries with the backup from \(date). This cannot be undone.")
-      }
+      Text(restoreMessage(request.plan, date: Self.formatDate(request.file.createdAt)))
     }
     .alert(
       "Delete this backup?",
@@ -109,6 +107,20 @@ struct ICloudBackupListView: View {
     } message: {
       Text(resultMessage ?? "")
     }
+  }
+
+  private func restoreMessage(_ plan: BackupManager.RestorePlan, date: String) -> String {
+    var messages: [String] = []
+    if plan.cloudPhotoCount > 0 {
+      messages.append(String(localized: "\(plan.cloudPhotoCount) photos are still in iCloud. Check your connection and try again."))
+    }
+    if plan.missingPhotoCount > 0 {
+      messages.append(String(localized: "\(plan.missingPhotoCount) photos are missing. Their doodles will be restored as lines. The backup from \(date) will permanently replace all current entries."))
+    }
+    if messages.isEmpty {
+      return String(localized: "This will permanently replace all current entries with the backup from \(date). This cannot be undone.")
+    }
+    return messages.joined(separator: "\n\n")
   }
 
   private func loadBackups() async {

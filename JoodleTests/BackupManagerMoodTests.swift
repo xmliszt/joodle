@@ -39,7 +39,8 @@ struct BackupManagerMoodTests {
     try data.write(to: url, options: .atomic)
     defer { try? FileManager.default.removeItem(at: url) }
     try context.save()
-    return try BackupManager.shared.restoreBackup(from: url, into: context.container)
+    let plan = try BackupManager.shared.prepareRestore(from: url, into: context.container)
+    return try BackupManager.shared.restoreBackup(plan, into: context.container)
   }
 
   /// Return the moods as "date mood seconds", read through a new context.

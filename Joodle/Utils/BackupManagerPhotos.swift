@@ -101,8 +101,7 @@ struct BackupPhotoFiles {
         return
       }
     }
-    let placeholder = folder.appendingPathComponent(".\(file.lastPathComponent).icloud")
-    if fm.fileExists(atPath: placeholder.path) { return }
+    if hasPlaceholder(for: file) { return }
     guard let container else { throw CocoaError(.fileReadNoSuchFile) }
     let rows = try DoodlePhoto.rows(for: id, in: ModelContext(container))
     guard let bytes = DoodlePhoto.image(in: rows, role: .kept)?.data else { throw CocoaError(.fileReadCorruptFile) }
@@ -110,7 +109,7 @@ struct BackupPhotoFiles {
     try bytes.write(to: file, options: .atomic)
   }
 
-  private static func downloadStatus(_ url: URL) throws -> URLUbiquitousItemDownloadingStatus? {
+  static func downloadStatus(_ url: URL) throws -> URLUbiquitousItemDownloadingStatus? {
     var current = url
     current.removeCachedResourceValue(forKey: .ubiquitousItemDownloadingStatusKey)
     return try current.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey]).ubiquitousItemDownloadingStatus
@@ -198,17 +197,34 @@ struct BackupPhotoFiles {
     return ids
   }
 
+  private func hasPlaceholder(for file: URL) -> Bool {
+    let placeholder = folder.appendingPathComponent(".\(file.lastPathComponent).icloud")
+    return FileManager.default.fileExists(atPath: placeholder.path)
+  }
+
   enum Source {
+    case inCloud
     case local(PersistentIdentifier)
     case file(Data, replacing: [PersistentIdentifier])
   }
 
-  func source(for id: UUID, in context: ModelContext) throws -> Source? {
+  func source(
+    for id: UUID, in context: ModelContext,
+    status: (URL) throws -> URLUbiquitousItemDownloadingStatus? = downloadStatus,
+    download: (URL) throws -> Void = FileManager.default.startDownloadingUbiquitousItem(at:)
+  ) throws -> Source? {
     let rows = try DoodlePhoto.rows(for: id, in: context)
     if let image = DoodlePhoto.image(in: rows, role: .kept) { return .local(image.id) }
     let damaged = rows.filter { $0.role == "kept" }.map(\.persistentModelID)
-    guard let bytes = try? Self.read(url(for: id), validateImage: true) else { return nil }
-    return .file(bytes, replacing: damaged)
+    let file = url(for: id)
+    do {
+      let bytes = try Self.read(file, validateImage: true, status: status, download: download)
+      return .file(bytes, replacing: damaged)
+    } catch let error as CocoaError where error.code == .fileReadCorruptFile {
+      return nil
+    } catch {
+      return (try? status(file)) != nil || hasPlaceholder(for: file) ? .inCloud : nil
+    }
   }
 
   static func read(

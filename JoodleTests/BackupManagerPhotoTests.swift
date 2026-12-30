@@ -241,7 +241,7 @@ final class BackupManagerPhotoTests {
     try writer.save()
     let plan = try manager.prepareRestore(from: url, into: store)
     #expect(plan.missingPhotoCount == 1)
-    #expect(throws: CocoaError.self) { try manager.restoreBackup(from: url, into: store) }
+    #expect(plan.cloudPhotoCount == 0)
     #expect(try ModelContext(store).fetch(FetchDescriptor<DayEntry>()).map(\.body) == ["old"])
     #expect(try ModelContext(store).fetchCount(FetchDescriptor<DoodlePhoto>()) == 0)
     _ = try manager.restoreBackup(plan, into: store)
@@ -256,7 +256,8 @@ final class BackupManagerPhotoTests {
     let url = try backUp([kept])
     try FileManager.default.removeItem(at: files.url(for: kept.photoID))
     let original = try #require(try context.fetch(FetchDescriptor<DoodlePhoto>()).first)
-    _ = try manager.restoreBackup(from: url, into: context.container)
+    let plan = try manager.prepareRestore(from: url, into: context.container)
+    _ = try manager.restoreBackup(plan, into: context.container)
     let rows = try ModelContext(context.container).fetch(FetchDescriptor<DoodlePhoto>())
     #expect(rows.map(\.persistentModelID) == [original.persistentModelID])
   }
@@ -280,7 +281,8 @@ final class BackupManagerPhotoTests {
     _ = try backUp([kept, traced])
     let mood = DayMood(calendarDate: day, moodRawValue: "good", updatedAt: .now)
     let url = try manager.writeBackup([], moods: [mood], to: directory).url
-    let result = try manager.restoreBackup(from: url, into: context.container)
+    let plan = try manager.prepareRestore(from: url, into: context.container)
+    let result = try manager.restoreBackup(plan, into: context.container)
     let reader = ModelContext(context.container)
     #expect(result.hasOnlyMoods)
     #expect(try reader.fetchCount(FetchDescriptor<DoodlePhoto>()) == 2)
@@ -295,7 +297,8 @@ final class BackupManagerPhotoTests {
     let writer = ModelContext(target)
     writer.insert(DoodlePhoto(photoID: kept.photoID, imageData: Data([0]), createdAt: .now, role: "kept"))
     try writer.save()
-    _ = try manager.restoreBackup(from: url, into: target)
+    let plan = try manager.prepareRestore(from: url, into: target)
+    _ = try manager.restoreBackup(plan, into: target)
     #expect(try DoodlePhoto.rows(for: kept.photoID, in: ModelContext(target)).map(\.imageData) == [jpeg])
   }
 
@@ -325,7 +328,8 @@ final class BackupManagerPhotoTests {
     let bytes = Data(#"[{"points":[[0,0],[3,4]],"isDot":false}]"#.utf8)
     let json = #"[{"body":"earlier","createdAt":764726400,"drawingData":"\#(bytes.base64EncodedString())"}]"#
     try Data(json.utf8).write(to: url)
-    _ = try manager.restoreBackup(from: url, into: context.container)
+    let plan = try manager.prepareRestore(from: url, into: context.container)
+    _ = try manager.restoreBackup(plan, into: context.container)
     let reader = ModelContext(context.container)
     #expect(try reader.fetch(FetchDescriptor<DayEntry>()).map(\.drawingData) == [bytes])
     #expect(try reader.fetchCount(FetchDescriptor<DoodlePhoto>()) == 0)
@@ -536,7 +540,8 @@ final class BackupManagerPhotoTests {
     let other = DoodlePhoto(photoID: kept.photoID, imageData: Data([1]), createdAt: .now, role: role)
     writer.insert(other)
     try writer.save()
-    _ = try manager.restoreBackup(from: url, into: target)
+    let plan = try manager.prepareRestore(from: url, into: target)
+    _ = try manager.restoreBackup(plan, into: target)
     let reader = ModelContext(target)
     let rows = try DoodlePhoto.rows(for: kept.photoID, in: reader)
     #expect(rows.count == 2)
@@ -562,7 +567,10 @@ final class BackupManagerPhotoTests {
     let corrupt = try #require(duplicates.first { $0.imageData == Data([0]) })
     let wrongRole = try #require(duplicates.first { $0.role == "traced" })
     #expect(DoodlePhoto.image(in: [corrupt, wrongRole] + duplicates + [other], role: .kept)?.data == jpeg)
-    for _ in 0..<2 { _ = try manager.restoreBackup(from: url, into: context.container) }
+    for _ in 0..<2 {
+      let plan = try manager.prepareRestore(from: url, into: context.container)
+      _ = try manager.restoreBackup(plan, into: context.container)
+    }
     let reader = ModelContext(context.container)
     let rows = try DoodlePhoto.rows(for: kept.photoID, in: reader)
     #expect(Set(rows.map(\.persistentModelID)) == Set(ids))
@@ -714,5 +722,48 @@ final class BackupManagerPhotoTests {
     #expect(try ModelContext(target).fetchCount(FetchDescriptor<DayEntry>()) == 0)
     let result = try manager.restoreBackup(plan, into: target, freeSpace: { _ in minimum })
     #expect(result.entryCount == 1)
+  }
+
+  @Test func aFailedCloudDownloadCanBeRetriedOrRestoredAsLines() throws {
+    let missing = PhotoLink(role: .kept, ink: .black)
+    addPhoto(kept)
+    let url = try backUp([kept, kept, missing])
+    let store = try journal()
+    let file = files.url(for: kept.photoID)
+    var attempts = 0
+    let plan = try manager.prepareRestore(from: url, into: store, photoStatus: { $0 == file ? .notDownloaded : nil },
+      download: { _ in
+        attempts += 1
+        throw URLError(.notConnectedToInternet)
+      })
+    #expect(attempts == 1)
+    #expect(plan.cloudPhotoCount == 1)
+    #expect(plan.missingPhotoCount == 1)
+    #expect(try ModelContext(store).fetchCount(FetchDescriptor<DayEntry>()) == 0)
+
+    let retry = try manager.prepareRestore(from: url, into: store)
+    #expect(retry.cloudPhotoCount == 0)
+    #expect(retry.missingPhotoCount == 1)
+    _ = try manager.restoreBackup(plan, into: store)
+    let entry = try #require(try ModelContext(store).fetch(FetchDescriptor<DayEntry>()).first)
+    #expect(entry.doodles.count == 3)
+    #expect(entry.doodles.allSatisfy { PhotoLink.read($0.drawingData) == nil })
+    _ = try manager.restoreBackup(retry, into: store)
+    #expect(try ModelContext(store).fetchCount(FetchDescriptor<DoodlePhoto>()) == 1)
+  }
+
+  @Test func downloadedCorruptionIsMissingButAnEvictedPlaceholderIsInCloud() throws {
+    let url = try backUp([kept])
+    let file = files.url(for: kept.photoID)
+    try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try Data([1]).write(to: file)
+    let corrupt = try manager.prepareRestore(from: url, into: journal(), photoStatus: { _ in .current })
+    #expect(corrupt.cloudPhotoCount == 0)
+    #expect(corrupt.missingPhotoCount == 1)
+    let placeholder = file.deletingLastPathComponent().appendingPathComponent(".\(file.lastPathComponent).icloud")
+    try FileManager.default.moveItem(at: file, to: placeholder)
+    let evicted = try manager.prepareRestore(from: url, into: journal())
+    #expect(evicted.cloudPhotoCount == 1)
+    #expect(evicted.missingPhotoCount == 0)
   }
 }

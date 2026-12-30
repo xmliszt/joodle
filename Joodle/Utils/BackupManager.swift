@@ -150,25 +150,33 @@ final class BackupManager {
     fileprivate let photos: BackupPhotoFiles
     fileprivate let rowBytes: Int
     let missingPhotoCount: Int
+    let cloudPhotoCount: Int
   }
 
-  func prepareRestore(from url: URL, into container: ModelContainer) throws -> RestorePlan {
+  func prepareRestore(
+    from url: URL, into container: ModelContainer,
+    photoStatus: (URL) throws -> URLUbiquitousItemDownloadingStatus? = BackupPhotoFiles.downloadStatus,
+    download: (URL) throws -> Void = FileManager.default.startDownloadingUbiquitousItem(at:)
+  ) throws -> RestorePlan {
     let data = try BackupPhotoFiles.read(url)
     let rows = try JSONDecoder().decode([DayEntryDTO].self, from: data)
     let photos = BackupPhotoFiles(directory: url.deletingLastPathComponent())
     let drawings = try BackupDrawings(rows)
-    let missing = try drawings.photoIDs.filter { id in
+    var inCloud = 0
+    let unavailable = try drawings.photoIDs.filter { id in
       try Task.checkCancellation()
-      return try autoreleasepool { try photos.source(for: id, in: ModelContext(container)) == nil }
+      return try autoreleasepool {
+        switch try photos.source(for: id, in: ModelContext(container), status: photoStatus, download: download) {
+        case .local, .file: return false
+        case .inCloud: inCloud += 1
+        case nil: break
+        }
+        return true
+      }
     }
-    let ready = missing.isEmpty ? drawings : try BackupDrawings(drawings.rows, excluding: missing)
-    return RestorePlan(drawings: ready, photos: photos, rowBytes: data.count, missingPhotoCount: missing.count)
-  }
-
-  func restoreBackup(from url: URL, into container: ModelContainer) throws -> RestoreResult {
-    let plan = try prepareRestore(from: url, into: container)
-    guard plan.missingPhotoCount == 0 else { throw CocoaError(.fileReadNoSuchFile) }
-    return try restoreBackup(plan, into: container)
+    let ready = unavailable.isEmpty ? drawings : try BackupDrawings(drawings.rows, excluding: unavailable)
+    return RestorePlan(drawings: ready, photos: photos, rowBytes: data.count,
+                       missingPhotoCount: unavailable.count - inCloud, cloudPhotoCount: inCloud)
   }
 
   /// Apply the confirmed backup, checking again in case a photo disappeared during confirmation.
@@ -227,7 +235,7 @@ final class BackupManager {
             if let row = context.model(for: identifier) as? DoodlePhoto { context.delete(row) }
           }
           context.insert(DoodlePhoto(photoID: id, imageData: bytes, createdAt: .now, role: "kept"))
-        case nil: throw CocoaError(.fileReadNoSuchFile)
+        case .inCloud, nil: throw CocoaError(.fileReadNoSuchFile)
         }
       }
     }
