@@ -16,7 +16,7 @@ struct PhotoDrawing: Equatable {
   }
 
   /// Render in canvas coordinates, with the corner radius expressed in output pixels.
-  func render(jpeg: Data, pixels: Int, cornerRadius: CGFloat) -> CGImage? {
+  func render(jpeg: Data, pixels: Int, cornerRadius: CGFloat, showsLines: Bool = true) -> CGImage? {
     let zoom = max(link.zoom, abs(cos(link.radians)) + abs(sin(link.radians)))
     let options = [
       kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -48,17 +48,24 @@ struct PhotoDrawing: Equatable {
     context.draw(photo, in: bounds)
     context.restoreGState()
 
-    // One path keeps the translucent edge from darkening where strokes cross.
-    let strokes = CGMutablePath()
-    for line in lines {
-      guard let first = line.points.first else { continue }
-      if line.isDot || line.points.count == 1 {
-        strokes.move(to: first)
-        strokes.addLine(to: first)
-      } else {
-        strokes.addLines(between: line.points)
+    if showsLines {
+      let strokes = CGMutablePath()
+      for line in lines {
+        guard let first = line.points.first else { continue }
+        if line.isDot || line.points.count == 1 {
+          strokes.addDot(at: first)
+        } else {
+          strokes.addLines(between: line.points)
+        }
       }
+      stroke(strokes, in: context)
     }
+    return context.makeImage()
+  }
+
+  /// Draw the ink and its thin edge in canvas coordinates.
+  /// All strokes share one path, so the translucent edge stays even where they cross.
+  func stroke(_ strokes: CGPath, in context: CGContext) {
     context.setLineCap(.round)
     context.setLineJoin(.round)
     let color: CGFloat = ink == .black ? 0 : 1
@@ -70,6 +77,13 @@ struct PhotoDrawing: Equatable {
     context.setLineWidth(DOODLE_LINE_WIDTH)
     context.addPath(strokes)
     context.strokePath()
-    return context.makeImage()
+  }
+}
+
+extension CGMutablePath {
+  /// Add a line without length, which round caps draw as a dot.
+  func addDot(at point: CGPoint) {
+    move(to: point)
+    addLine(to: point)
   }
 }
