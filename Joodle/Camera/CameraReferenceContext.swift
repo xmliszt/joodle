@@ -481,6 +481,7 @@ final class CameraReferenceContext: ObservableObject {
     // double-fire could run two full-frame Core Image renders at once.
     guard mode == .live, !isCapturing else { return }
     let scene = tutorialScene()
+    let keepPhotos = scene == nil && UserPreferences.shared.keepPhotos
     let orientation = scene?.idiom == .pad ? scene?.orientation : nil
     captureFlashID = UUID()
     #if targetEnvironment(simulator)
@@ -488,7 +489,8 @@ final class CameraReferenceContext: ObservableObject {
     // the "trace over your reference" step is reachable on the simulator.
     isCapturing = true
     resetBackdropTransform()
-    let rendered = await controller.latestSquareFrame(maxPixelDimension: 1024, interfaceOrientation: orientation)
+    let rendered = await controller.latestSquareFrame(
+      maxPixelDimension: keepPhotos ? 2048 : 1024, interfaceOrientation: orientation)
     self.backdropImage = rendered?.backdrop ?? Self.makeSimulatorPlaceholderImage(zoom: displayZoomFactor)
     isCapturing = false
     withAnimation(.easeInOut(duration: 0.2)) { self.mode = .idle }
@@ -496,9 +498,7 @@ final class CameraReferenceContext: ObservableObject {
     // Render the latest live frame ONCE — off the main thread — into a square
     // image used for both the tracing backdrop and (optionally) the album copy,
     // so a full-resolution back-camera frame is never run through
-    // Core Image twice. When save-to-album is on we render at the album copy's
-    // 2048px (the backdrop happily uses the same image); otherwise the 1024px
-    // the backdrop needs on its own is enough. The frame buffer is grabbed
+    // Core Image twice. The frame buffer is grabbed
     // synchronously inside latestSquareFrame() (so it survives the stop()
     // below); awaiting the render keeps the shutter tap from blocking the UI —
     // this stall used to be on-main and was badly visible on the back camera.
@@ -507,7 +507,7 @@ final class CameraReferenceContext: ObservableObject {
     let shouldSave = UserPreferences.shared.saveCapturedPhotoToAlbum
     isCapturing = true
     let rendered = await controller.latestSquareFrame(
-      maxPixelDimension: shouldSave ? 2048 : 1024, interfaceOrientation: orientation)
+      maxPixelDimension: shouldSave || keepPhotos ? 2048 : 1024, interfaceOrientation: orientation)
     if let rendered {
       resetBackdropTransform()
       self.backdropImage = rendered.backdrop
@@ -554,7 +554,8 @@ final class CameraReferenceContext: ObservableObject {
     guard !isCapturing else { return }
     isCapturing = true
     let data = await loadData()
-    let reference = await ReferencePhotoImporter.squareReference(from: data)
+    let reference = await ReferencePhotoImporter.squareReference(
+      from: data, keepPhotos: tutorialScene() == nil && UserPreferences.shared.keepPhotos)
     isCapturing = false
     // Bail if we're no longer live — the exit-camera button stays enabled
     // throughout (blocking the only way out of a slow iCloud fetch would be

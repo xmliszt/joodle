@@ -12,12 +12,8 @@ import ImageIO
 import UIKit
 
 enum ReferencePhotoImporter {
-  /// Long-side budget for an imported reference, matching the capture path's
-  /// backdrop. The reference is drawn at 30% opacity into a canvas a few hundred
-  /// points wide, so 1024px is already well past what the tracing overlay can
-  /// show — and keeping the bitmap small matters twice over, because every
-  /// zoom / rotate / offset of the adjust controls recomposites it.
   static let maxPixelDimension = 1024
+  static let keptSide = 2048
 
   /// Loads `data` into a backdrop-ready square, off the main thread. A nil
   /// `data` (the picker transfer failed) is just a failed import, so it passes
@@ -28,11 +24,11 @@ enum ReferencePhotoImporter {
   /// one to bake in the EXIF orientation, one to crop — which for a 12MP shot
   /// meant a 48MB bitmap followed by a 36MB one (and ~4x that for 48MP),
   /// freezing the canvas for as long as it took.
-  static func squareReference(from data: Data?) async -> UIImage? {
+  static func squareReference(from data: Data?, keepPhotos: Bool = false) async -> UIImage? {
     guard let data else { return nil }
     return await withCheckedContinuation { continuation in
       DispatchQueue.global(qos: .userInitiated).async {
-        continuation.resume(returning: decodeSquare(from: data))
+        continuation.resume(returning: decodeSquare(from: data, keepPhotos: keepPhotos))
       }
     }
   }
@@ -43,19 +39,30 @@ enum ReferencePhotoImporter {
   /// ImageIO subsamples straight from the source at the reduced size and applies
   /// the orientation transform in the same pass, so no full-resolution bitmap is
   /// ever materialised; the crop is then a free `CGImage` window over it.
-  private static func decodeSquare(from data: Data) -> UIImage? {
+  private static func decodeSquare(from data: Data, keepPhotos: Bool) -> UIImage? {
     guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+    var limit = maxPixelDimension
+    if keepPhotos {
+      guard let info = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+            let width = info[kCGImagePropertyPixelWidth] as? Int,
+            let height = info[kCGImagePropertyPixelHeight] as? Int,
+            min(width, height) > 0 else { return nil }
+      // ImageIO limits the long edge, while the square uses the short one.
+      let long = max(width, height)
+      let scale = min(1, Double(keptSide) / Double(min(width, height)))
+      limit = Int(ceil(Double(long) * scale))
+    }
     let options: [CFString: Any] = [
       // Always resample the full image: an embedded EXIF thumbnail would be
       // far too small and soft to trace against.
       kCGImageSourceCreateThumbnailFromImageAlways: true,
       kCGImageSourceCreateThumbnailWithTransform: true,
-      kCGImageSourceThumbnailMaxPixelSize: maxPixelDimension,
+      kCGImageSourceThumbnailMaxPixelSize: limit,
     ]
     guard let scaled = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
       return nil
     }
-    let side = min(scaled.width, scaled.height)
+    let side = min(scaled.width, scaled.height, keptSide)
     guard side > 0 else { return nil }
     let cropRect = CGRect(
       x: (scaled.width - side) / 2,
