@@ -9,6 +9,8 @@ final class BackupManager {
 
   private init() {}
 
+  private let publishing = NSLock()
+
   enum BackupError: Error {
     case ubiquityUnavailable
   }
@@ -95,13 +97,15 @@ final class BackupManager {
   ) throws -> URL {
     let drawings = try backupDrawings(entries, moods: moods)
     let photos = BackupPhotoFiles(directory: directory)
-    try photos.write(drawings.photoIDs, from: entries.first?.modelContext?.container)
-    try Task.checkCancellation()
     let data = try JSONEncoder().encode(drawings.rows)
     let prefix = entries.allSatisfy(\.isEmpty) ? Self.moodsOnlyBackupFilePrefix : Self.backupFilePrefix
     let dest = directory.appendingPathComponent("\(prefix)\(Int(now.timeIntervalSince1970)).json")
-    try data.write(to: dest, options: .atomic)
-    try? photos.prune(prefix: prefix, now: now)
+    try publishing.withLock {
+      try photos.write(drawings.photoIDs, from: entries.first?.modelContext?.container, now: now)
+      try Task.checkCancellation()
+      try data.write(to: dest, options: .atomic)
+      try? photos.prune(prefix: prefix, now: now)
+    }
     return dest
   }
 
@@ -131,7 +135,7 @@ final class BackupManager {
   }
 
   func deleteBackup(at url: URL) throws {
-    try FileManager.default.removeItem(at: url)
+    try publishing.withLock { try FileManager.default.removeItem(at: url) }
   }
 
   struct RestorePlan {
