@@ -69,12 +69,15 @@ enum ReferencePhotoImporter {
       height: side
     )
     guard let cropped = scaled.cropping(to: cropRect) else { return nil }
-    if keepPhotos, scaled.width != scaled.height {
+    let opaque = [CGImageAlphaInfo.none, .noneSkipLast, .noneSkipFirst].contains(cropped.alphaInfo)
+    if keepPhotos, scaled.width != scaled.height || !opaque {
       guard let context = CGContext(
         data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0,
         space: CGColorSpace(name: CGColorSpace.sRGB)!,
-        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
       else { return nil }
+      context.setFillColor(gray: 1, alpha: 1)
+      context.fill(CGRect(x: 0, y: 0, width: side, height: side))
       context.draw(cropped, in: CGRect(x: 0, y: 0, width: side, height: side))
       guard let square = context.makeImage() else { return nil }
       return UIImage(cgImage: square)

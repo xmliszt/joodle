@@ -23,6 +23,18 @@ struct ReferencePhotoImporterTests {
   }
 
   @MainActor
+  @Test func keepsTransparentAreasWhiteAfterEncodingAndReopening() async throws {
+    let data = UIGraphicsImageRenderer(size: CGSize(width: 32, height: 32)).pngData { _ in }
+    let photo = await ReferencePhotoImporter.squareReference(from: data, keepPhotos: true)
+    let jpeg = try DoodlePhotoJPEG(square: #require(photo?.cgImage))
+    let image = try #require(UIImage(data: jpeg.data)?.cgImage)
+    let context = try #require(CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 1,
+                                         space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue))
+    context.draw(image, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+    #expect(try #require(context.data?.load(as: UInt8.self)) >= 250)
+  }
+
+  @MainActor
   @Test func closingRejectsBothShutterAndPickerWhileThePreviewIsStillLive() async {
     let camera = CameraReferenceContext()
     camera.mode = .live

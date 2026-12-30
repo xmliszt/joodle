@@ -23,7 +23,11 @@ struct CanvasPhoto: Equatable {
     enabled: Bool, existing: CanvasPhoto?
   ) -> CanvasPhoto? {
     guard hasLines, let image else { return nil }
-    guard enabled || (stop == .kept && existing?.stop == .kept && existing?.image === image) else { return nil }
+    if !enabled {
+      guard let existing, existing.stop == .kept else { return nil }
+      if existing.image !== image { return existing }
+      guard stop == .kept else { return nil }
+    }
     return CanvasPhoto(image: image, position: position, role: stop == .kept ? .kept(ink) : .traced)
   }
 }
