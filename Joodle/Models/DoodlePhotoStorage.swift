@@ -123,6 +123,9 @@ extension DoodlePhoto {
 
   static let deletionQueue = DispatchQueue(label: "dev.liyuxuan.joodle.photo-deletion", qos: .utility)
 
+  /// Wait for the photos that saves replaced, so that a restore does not count on one that is about to go.
+  static func finishDeletions() { deletionQueue.sync {} }
+
   /// Takes what to do when the time runs out. Returns how to give the time back, or nil if iOS refuses.
   typealias BackgroundTime = @MainActor (@escaping @MainActor @Sendable () -> Void) -> (@Sendable () -> Void)?
 

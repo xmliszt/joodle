@@ -16,7 +16,7 @@ import Testing
   }
 
   deinit {
-    DoodlePhoto.deletionQueue.sync {}
+    DoodlePhoto.finishDeletions()
     try? FileManager.default.removeItem(at: folder)
   }
 

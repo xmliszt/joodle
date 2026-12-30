@@ -14,7 +14,7 @@ import os
   }
 
   func photos(_ store: ModelContainer) throws -> [DoodlePhoto] {
-    DoodlePhoto.deletionQueue.sync {}
+    DoodlePhoto.finishDeletions()
     return try ModelContext(store).fetch(FetchDescriptor<DoodlePhoto>())
   }
 
