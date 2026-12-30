@@ -148,6 +148,7 @@ final class BackupManager {
   struct RestorePlan {
     fileprivate let drawings: BackupDrawings
     fileprivate let photos: BackupPhotoFiles
+    fileprivate let rowBytes: Int
     let missingPhotoCount: Int
   }
 
@@ -161,7 +162,7 @@ final class BackupManager {
       return try autoreleasepool { try photos.source(for: id, in: ModelContext(container)) == nil }
     }
     let ready = missing.isEmpty ? drawings : try BackupDrawings(drawings.rows, excluding: missing)
-    return RestorePlan(drawings: ready, photos: photos, missingPhotoCount: missing.count)
+    return RestorePlan(drawings: ready, photos: photos, rowBytes: data.count, missingPhotoCount: missing.count)
   }
 
   func restoreBackup(from url: URL, into container: ModelContainer) throws -> RestoreResult {
@@ -179,6 +180,8 @@ final class BackupManager {
     let journal = ObjectIdentifier(container)
     guard restoreLock.withLock({ restoring.insert(journal).inserted }) else { throw CocoaError(.fileLocking) }
     defer { _ = restoreLock.withLock { restoring.remove(journal) } }
+    var stagedBytes = plan.rowBytes
+    try DoodlePhoto.requireSpace(for: stagedBytes, in: container, freeSpace: freeSpace)
     let dtos = plan.drawings.rows
     let entries = dtos.map { dto in
       let entry = DayEntry(body: dto.body, calendarDate: calendarDate(of: dto), drawingData: dto.drawingData)
@@ -212,7 +215,6 @@ final class BackupManager {
     }
 
     var localPhotos = Set<PersistentIdentifier>()
-    var stagedBytes = 0
     for id in plan.drawings.photoIDs {
       try Task.checkCancellation()
       try autoreleasepool {

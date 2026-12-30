@@ -610,7 +610,7 @@ final class BackupManagerPhotoTests {
     writer.insert(DayEntry(body: "old", calendarDate: day))
     try writer.save()
     let plan = try manager.prepareRestore(from: url, into: target)
-    let available = 2 * jpeg.count + 1_048_576
+    let available = try 2 * (Data(contentsOf: url).count + jpeg.count) + 1_048_576
     var attempts = 0
     #expect(throws: CocoaError.self) {
       try manager.restoreBackup(plan, into: target, freeSpace: { _ in
@@ -618,7 +618,7 @@ final class BackupManagerPhotoTests {
         return available
       })
     }
-    #expect(attempts == 2)
+    #expect(attempts == 3)
     let reader = ModelContext(target)
     #expect(try reader.fetch(FetchDescriptor<DayEntry>()).map(\.body) == ["old"])
     #expect(try reader.fetchCount(FetchDescriptor<DoodlePhoto>()) == 0)
@@ -661,10 +661,14 @@ final class BackupManagerPhotoTests {
       let row = DoodlePhoto(photoID: local.photoID, imageData: jpeg, createdAt: .now, role: "kept")
       writer.insert(row)
       try writer.save()
+      var checkedRows = false
       #expect(throws: CocoaError.self) {
         try manager.restoreBackup(plan, into: target, freeSpace: { _ in
-          writer.delete(row)
-          try writer.save()
+          if checkedRows {
+            writer.delete(row)
+            try writer.save()
+          }
+          checkedRows = true
           return 10_000_000
         })
       }
@@ -696,5 +700,19 @@ final class BackupManagerPhotoTests {
     #expect(throws: CocoaError.self) { try files.prune(prefix: prefix, now: now, status: check) }
     #expect(reads == 1)
     #expect(try Data(contentsOf: file) == jpeg)
+  }
+
+  @Test func aRestoreWithoutPhotosAlsoNeedsSpaceForTheRows() throws {
+    let url = try backUp([traced])
+    let config = ModelConfiguration(url: directory.appendingPathComponent("Journal.store"), cloudKitDatabase: .none)
+    let target = try ModelContainer(for: DayEntry.self, DayMood.self, DoodlePhoto.self, configurations: config)
+    let plan = try manager.prepareRestore(from: url, into: target)
+    let minimum = try 2 * Data(contentsOf: url).count + 1_048_576
+    #expect(throws: CocoaError.self) {
+      try manager.restoreBackup(plan, into: target, freeSpace: { _ in minimum - 1 })
+    }
+    #expect(try ModelContext(target).fetchCount(FetchDescriptor<DayEntry>()) == 0)
+    let result = try manager.restoreBackup(plan, into: target, freeSpace: { _ in minimum })
+    #expect(result.entryCount == 1)
   }
 }
