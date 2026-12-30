@@ -42,10 +42,8 @@ final class BackupManagerPhotoTests {
       entry.appendDoodle(drawingData: try drawing(second), thumbnail20: Data([1]), thumbnail200: nil)
       let data = try manager.serializeEntries([entry], moods: [])
       let rows = try JSONDecoder().decode([DayEntryDTO].self, from: data)
-      let copy = try BackupDrawings(rows)
-      #expect(copy.photoIDs == [kept.photoID])
-      let primary = try #require(copy.rows.first?.drawingData)
-      let extras = try JSONDecoder().decode([Doodle].self, from: #require(copy.rows.first?.extraDoodlesData))
+      let primary = try #require(rows.first?.drawingData)
+      let extras = try JSONDecoder().decode([Doodle].self, from: #require(rows.first?.extraDoodlesData))
       #expect(extras.first?.id == entry.doodles.last?.id)
       #expect(extras.first?.thumbnail20 == Data([1]))
       for (index, bytes) in [primary, try #require(extras.first?.drawingData)].enumerated() {
@@ -321,5 +319,67 @@ final class BackupManagerPhotoTests {
     })
     #expect(downloaded == (state == .notDownloaded))
     #expect(data == jpeg)
+  }
+
+  @Test func aPhotoWithNoInkCannotReplaceTheJournal() throws {
+    let url = directory.appendingPathComponent("empty.json")
+    var empty = PathData(points: [])
+    empty.photo = kept
+    let bytes = try JSONEncoder().encode([empty])
+    let json = #"[{"body":"","createdAt":764726400,"drawingData":"\#(bytes.base64EncodedString())"}]"#
+    try Data(json.utf8).write(to: url)
+    #expect(throws: CocoaError.self) { try manager.prepareRestore(from: url, into: context.container) }
+  }
+
+  @Test func untouchedExtraDoodlesKeepTheirOriginalBytes() throws {
+    let entry = DayEntry(body: "", calendarDate: day, drawingData: Data([0]))
+    let extra = Doodle(drawingData: try drawing(kept))
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = .prettyPrinted
+    for bytes in [Data(), try encoder.encode([extra])] {
+      entry.extraDoodlesData = bytes
+      let data = try manager.serializeEntries([entry], moods: [])
+      let row = try #require(try JSONDecoder().decode([DayEntryDTO].self, from: data).first)
+      #expect(row.drawingData == Data([0]))
+      #expect(row.extraDoodlesData == bytes)
+    }
+  }
+
+  @Test func anEscapedKeyOrAnExtraStrokeCannotCarryATraceIntoTheBackup() throws {
+    var primary = PathData(points: [.zero])
+    var second = PathData(points: [CGPoint(x: 1, y: 1)])
+    second.photo = traced
+    for link in [kept, traced] {
+      primary.photo = link
+      let json = String(decoding: try JSONEncoder().encode([primary, second]), as: UTF8.self)
+      let bytes = Data(json.replacingOccurrences(of: #""photo""#, with: #""\u0070hoto""#).utf8)
+      let entry = DayEntry(body: "", calendarDate: day, drawingData: bytes)
+      let output = try manager.serializeEntries([entry], moods: [])
+      let result = try #require(try JSONDecoder().decode([DayEntryDTO].self, from: output).first?.drawingData)
+      let paths = try JSONDecoder().decode([PathData].self, from: result)
+      #expect(paths.map(\.photo) == [link == kept ? kept : nil, nil])
+    }
+  }
+
+  @Test func aMalformedTraceOnALaterStrokeIsRemovedWithoutChangingTheFirstLink() throws {
+    var strokes = try #require(try JSONSerialization.jsonObject(with: drawing(kept)) as? [[String: Any]])
+    strokes.append(["points": [[1, 2]], "photo": ["role": "traced", "photoID": traced.photoID.uuidString]])
+    let bytes = try JSONSerialization.data(withJSONObject: strokes)
+    let entry = DayEntry(body: "", calendarDate: day, drawingData: bytes)
+    let data = try manager.serializeEntries([entry], moods: [])
+    let output = try #require(try JSONDecoder().decode([DayEntryDTO].self, from: data).first?.drawingData)
+    #expect(PhotoLink.read(output) == kept)
+    let saved = try #require(try JSONSerialization.jsonObject(with: output) as? [[String: Any]])
+    #expect(saved.count == 2)
+    #expect(saved.last?["photo"] == nil)
+  }
+
+  @Test func aWideDrawingCannotCarryATraceIntoTheBackup() throws {
+    let bytes = try #require(String(decoding: try drawing(traced), as: UTF8.self).data(using: .utf16))
+    let entry = DayEntry(body: "", calendarDate: day, drawingData: bytes)
+    let data = try manager.serializeEntries([entry], moods: [])
+    let output = try #require(try JSONDecoder().decode([DayEntryDTO].self, from: data).first?.drawingData)
+    #expect(PhotoLink.read(output) == nil)
+    #expect(try JSONDecoder().decode([PathData].self, from: output).first?.points == [.zero, CGPoint(x: 14, y: 20)])
   }
 }

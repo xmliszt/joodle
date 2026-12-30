@@ -2,6 +2,12 @@ import Foundation
 import ImageIO
 import SwiftData
 
+private extension Data {
+  var mayContainPhoto: Bool {
+    (count >= 4 && prefix(4).contains(0)) || range(of: Data(#""photo""#.utf8)) != nil || contains(0x5c)
+  }
+}
+
 extension DayEntryDTO {
   mutating func updateDrawings(_ transform: (Data) throws -> Data) throws {
     drawingData = try drawingData.map(transform)
@@ -28,14 +34,24 @@ struct BackupDrawings {
     var rows = entries
     for index in rows.indices {
       try rows[index].updateDrawings { bytes in
-        guard bytes.range(of: Data(#""photo""#.utf8)) != nil else { return bytes }
-        if let link = PhotoLink.read(bytes), link.role == .kept, !missing.contains(link.photoID) {
+        guard bytes.mayContainPhoto else { return bytes }
+        let paths = try JSONDecoder().decode([PathData].self, from: bytes)
+        guard paths.contains(where: { !$0.points.isEmpty }) else { throw CocoaError(.fileReadCorruptFile) }
+        let link = paths.first?.photo
+        let keepFirst = link.map { $0.isValid && $0.role == .kept && !missing.contains($0.photoID) } ?? false
+        if let link, keepFirst {
           ids.insert(link.photoID)
-          return bytes
+          if paths.count == 1 { return bytes }
         }
-        var paths = try JSONDecoder().decode([PathData].self, from: bytes)
-        for index in paths.indices { paths[index].photo = nil }
-        return try JSONEncoder().encode(paths)
+        // An unrecognized photo decodes as nil. Remove its key from the backup too.
+        guard var strokes = try JSONSerialization.jsonObject(with: bytes) as? [[String: Any]] else {
+          throw CocoaError(.fileReadCorruptFile)
+        }
+        var changed = false
+        for index in strokes.indices.dropFirst(keepFirst ? 1 : 0) {
+          if strokes[index].removeValue(forKey: "photo") != nil { changed = true }
+        }
+        return changed ? try JSONSerialization.data(withJSONObject: strokes) : bytes
       }
     }
     self.rows = rows
