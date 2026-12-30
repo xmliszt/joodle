@@ -15,9 +15,16 @@ struct PhotoLink: Codable, Equatable {
 
   var isValid: Bool { version == 1 && (role == .kept) == (ink != nil) }
 
+  static func mayBePresent(in drawing: Data) -> Bool {
+    // Escaped keys and UTF-16 or UTF-32 JSON need the decoder.
+    drawing.range(of: Data(#""photo""#.utf8)) != nil ||
+      drawing.prefix(4).contains(0) || drawing.range(of: Data([0x5c])) != nil
+  }
+
   static func read(_ drawing: Data) -> PhotoLink? {
     struct Stroke: Decodable { let photo: PhotoLink? }
-    guard let link = try? JSONDecoder().decode([Stroke].self, from: drawing).first?.photo,
+    guard mayBePresent(in: drawing),
+          let link = try? JSONDecoder().decode([Stroke].self, from: drawing).first?.photo,
           link.isValid else { return nil }
     return link
   }

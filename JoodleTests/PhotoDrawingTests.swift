@@ -14,6 +14,14 @@ extension DoodlePhotoTests {
     #expect(try PhotoDrawing(drawing(PhotoLink(role: .traced))) == nil)
   }
 
+  @Test func thePhotoCheckSkipsPlainLinesAndRecognizesWideJSON() throws {
+    let lines = try JSONEncoder().encode(Array(repeating: line, count: 200))
+    #expect(!PhotoLink.mayBePresent(in: lines))
+    let json = String(decoding: try drawing(kept), as: UTF8.self)
+    let wide = try #require(json.data(using: .utf16BigEndian))
+    #expect(PhotoLink.read(wide) == kept)
+  }
+
   @Test func thePhotoRotatesAroundItsCenterButTheDrawingStaysPut() throws {
     let bytes = try DoodlePhotoJPEG(square: square(342)).data
     let stroke = PathData(points: [CGPoint(x: 70, y: 40), CGPoint(x: 300, y: 40)])
