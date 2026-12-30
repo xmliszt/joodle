@@ -426,7 +426,7 @@ struct DrawingCanvasView: View {
 
   private var canvasStack: some View {
     ZStack(alignment: .top) {
-      VStack(spacing: 12) {
+      VStack(spacing: 0) {
         SharedCanvasView(
           paths: $paths,
           pathMetadata: $pathMetadata,
@@ -499,18 +499,8 @@ struct DrawingCanvasView: View {
         }
         .fixedSize(horizontal: false, vertical: true)
 
-        // Inspiration prompt text — centered, below the canvas (hidden in tutorial mode)
-        if !isMockMode, let prompt = currentPrompt, !isCameraLive {
-          InspirationPromptView(prompt: prompt)
-            .id(promptID)
-            .transition(.opacity.combined(with: .scale(scale: 0.95)))
-            .padding(.horizontal, 20)
-            .padding(.bottom, 4)
-        }
-
+        CanvasPromptSpace(prompt: !isMockMode && !isCameraLive ? currentPrompt : nil, id: promptID)
       }
-      .animation(.springFkingSatifying, value: currentPrompt == nil)
-      .animation(.springFkingSatifying, value: promptID)
       // Non-overshooting curve for camera-mode transitions to prevent the DI
       // container momentarily exceeding its final height (which would briefly
       // reveal the white surface behind it).
@@ -1042,10 +1032,8 @@ struct DrawingCanvasView: View {
     Haptic.play(with: .light)
 
     // Swap prompt directly and force view recreation for fresh animation
-    withAnimation(.springFkingSatifying) {
-      currentPrompt = newPrompt
-      promptID = UUID()
-    }
+    currentPrompt = newPrompt
+    promptID = UUID()
   }
 
   // MARK: - Canvas Content Reveal

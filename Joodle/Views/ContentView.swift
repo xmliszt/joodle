@@ -635,6 +635,7 @@ struct ContentView: View {
           },
           // Hide floating canvas view when navigating to settings
           hidden: hideDynamicIslandView,
+          photoContext: cameraContext,
           // Save + dismiss, driven only by the canvas's own checkmark button.
           onDismiss: {
             requestCanvasSaveAndDismiss()
@@ -870,27 +871,6 @@ struct ContentView: View {
       .allowsHitTesting(showPhotoAdjust)
       // Same emergence as the live-camera ruler above.
       .animation(.spring(response: 0.32, dampingFraction: 0.74), value: showPhotoAdjust)
-
-      // Rotation ring around the whole canvas container. Hollow, so the
-      // container inside it keeps every touch.
-      let ringRadius = layoutSpec.canvasContainer(in: layoutContext, dockedTo: entryPanelFrame)
-        .cornerRadii.maxRadius
-      PhotoRotationDial(
-        rotation: cameraContext.backdropRotation,
-        onRotationChange: { cameraContext.setBackdropRotation($0) },
-        onReset: { cameraContext.levelAndRecenterBackdrop() },
-        innerSize: canvasFrame.size,
-        innerCornerRadius: ringRadius
-      )
-      .featureTip(
-        FeatureTipDefinitions.AnchorID.photoRotationBelt,
-        isEnabled: showPhotoAdjust, resolution: .touch)
-      .position(x: canvasFrame.midX, y: canvasFrame.midY)
-      .frame(maxWidth: .infinity, maxHeight: .infinity)
-      .ignoresSafeArea()
-      .opacity(showPhotoAdjust && !canvasFrame.isEmpty ? 1 : 0)
-      .allowsHitTesting(showPhotoAdjust && !canvasFrame.isEmpty)
-      .animation(.easeInOut(duration: 0.25), value: showPhotoAdjust)
 
       // Auto-trace: a standalone Liquid Glass button docked in the handedness
       // corner. Tap traces at the default detail; long-press blooms a fan of

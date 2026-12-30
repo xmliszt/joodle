@@ -103,6 +103,7 @@ struct DynamicIslandExpandedView<Content: View>: View {
   @Binding var isExpanded: Bool
   let content: Content
   let hidden: Bool
+  let photoContext: CameraReferenceContext?
   let onDismiss: (() -> Void)?
   /// When non-nil, the visible rounded container registers itself as a
   /// tutorial highlight anchor under this ID, with its own concentric corner
@@ -137,6 +138,7 @@ struct DynamicIslandExpandedView<Content: View>: View {
     isExpanded: Binding<Bool>,
     @ViewBuilder content: () -> Content,
     hidden: Bool = false,
+    photoContext: CameraReferenceContext? = nil,
     onDismiss: (() -> Void)? = nil,
     tutorialAnchorID: String? = nil,
     dismissOnTapOutside: Bool = true,
@@ -145,6 +147,7 @@ struct DynamicIslandExpandedView<Content: View>: View {
     self._isExpanded = isExpanded
     self.content = content()
     self.hidden = hidden
+    self.photoContext = photoContext
     self.onDismiss = onDismiss
     self.tutorialAnchorID = tutorialAnchorID
     self.dismissOnTapOutside = dismissOnTapOutside
@@ -403,6 +406,10 @@ struct DynamicIslandExpandedView<Content: View>: View {
       // (just darkened for focus) lets the glass edge distortion read clearly.
       if isExpanded {
         Rectangle().fill(Color.black.opacity(DIConfig.backdropDimOpacity))
+          .onTapGesture {
+            onBackdropTap?()
+            if dismissOnTapOutside { onDismiss?() }
+          }
       }
 
       // Invisible container
@@ -520,6 +527,12 @@ struct DynamicIslandExpandedView<Content: View>: View {
         .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { _ in })
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { containerHeight = $0 }
 
+        .background {
+          if let photoContext, isExpanded, photoContext.backdropImage != nil, photoContext.mode != .live {
+            PhotoCanvasControls(camera: photoContext, radius: containerCornerRadii.maxRadius)
+          }
+        }
+
         // Spacer to push the actual visible content to the top
         Spacer()
       }
@@ -544,14 +557,6 @@ struct DynamicIslandExpandedView<Content: View>: View {
     // to keep its own content — the canvas and its buttons — interactive.
     .allowsHitTesting(isExpanded && !hidden)
     .animation(isExpanded ? DIConfig.expandSpring : DIConfig.collapseSpring, value: isExpanded)
-    .onTapGesture {
-      onBackdropTap?()
-      // The tutorial drives canvas dismissal explicitly per step, so a stray
-      // backdrop tap must not close the canvas — but the tap is still absorbed
-      // here (no fall-through to the grid behind).
-      guard dismissOnTapOutside else { return }
-      onDismiss?()
-    }
     // Hide status bar when expanded
     .statusBarHidden(isExpanded && hidesStatusBarWhenExpanded)
     .opacity(hidden ? 0 : 1)
