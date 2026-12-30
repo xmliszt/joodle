@@ -33,10 +33,8 @@ struct EntryEditingView: View {
   /// Called when EntryEditingView wants to proactively close the note-editing popup (e.g. on date
   /// change). The parent should dismiss NoteEditingPopupView in response.
   private let onNoteEditDismissed: (() -> Void)?
-  /// Called when user taps the date label to initiate a drawing move.
-  /// Only fires when the current entry has a drawing. Carries the index of the
-  /// doodle to move.
-  private let onMoveDrawingRequested: ((Int) -> Void)?
+  /// Pass the slot that opened the menu, or nil in the tutorial.
+  private let onMoveDrawingRequested: ((DayEntry.DrawingSlot?) -> Void)?
   /// When true, tapping the drawing display does NOT open the drawing canvas.
   /// Used during the moveDrawing tutorial step so the user must use the context menu.
   private let disableDrawingTap: Bool
@@ -61,7 +59,7 @@ struct EntryEditingView: View {
     onEntryModalChange: ((Bool) -> Void)? = nil,
     onNoteEditRequested: ((String, @escaping (String) -> Void) -> Void)? = nil,
     onNoteEditDismissed: (() -> Void)? = nil,
-    onMoveDrawingRequested: ((Int) -> Void)? = nil,
+    onMoveDrawingRequested: ((DayEntry.DrawingSlot?) -> Void)? = nil,
     onDisplayedDoodleChange: ((Int) -> Void)? = nil,
     onMoodRequested: (() -> Void)? = nil,
     disableDrawingTap: Bool = false,
@@ -392,7 +390,7 @@ struct EntryEditingView: View {
             }
             Button {
               guard isCurrentDoodle(slot) else { return }
-              onMoveDrawingRequested?(index)
+              onMoveDrawingRequested?(slot)
             } label: {
               Label("Move to Another Date", systemImage: "arrow.up.right.square")
             }
@@ -569,7 +567,7 @@ struct EntryEditingView: View {
                   .contextMenu {
                     // In tutorial view, only show the move option
                     Button {
-                      onMoveDrawingRequested?(0)
+                      onMoveDrawingRequested?(nil)
                     } label: {
                       Label(String(localized: "Move to Another Date"), systemImage: "arrow.up.right.square")
                     }

@@ -485,9 +485,7 @@ struct ContentView: View {
                     noteEditingSaveHandler = nil
                     isNoteEditing = false
                   },
-                  onMoveDrawingRequested: { index in
-                    enterMoveDrawingMode(doodleIndex: index)
-                  },
+                  onMoveDrawingRequested: enterMoveDrawingMode,
                   onDisplayedDoodleChange: { displayedDoodleIndex = $0 },
                   onMoodRequested: { moodSheetDay = dataProvider.selectedDateItem.map { .from($0.date) } },
                   moodStyle: MoodDayStyle(day: dataProvider.selectedDateItem?.date, moodsByDate: moodsByDate),
@@ -1461,13 +1459,9 @@ struct ContentView: View {
   // MARK: - Move Drawing Mode
 
   /// Enter move drawing mode — store source entry and collapse bottom panel
-  private func enterMoveDrawingMode(doodleIndex: Int) {
-    guard let entry = selectedEntry,
-          entry.doodles.indices.contains(doodleIndex),
-          let date = dataProvider.selectedDateItem?.date
-    else { return }
-
-    moveSource = DayEntry.DrawingSlot(date: .from(date), entry: entry, index: doodleIndex)
+  private func enterMoveDrawingMode(_ slot: DayEntry.DrawingSlot?) {
+    guard let slot, slot.doodle(in: selectedEntry) != nil else { return }
+    moveSource = slot
 
     // Collapse bottom panel by clearing selection
     dataProvider.clearSelection()
