@@ -41,22 +41,22 @@ struct PhotoStripTests {
     #expect(stops.count == 1)
   }
 
-  @Test(arguments: [true, false])
-  func anInterruptedStrokeEndsOnceAndAllowsTheStripToMove(hasLine: Bool) {
+  @Test(arguments: 0...2)
+  func anInterruptedStrokeEndsOnceAndAllowsTheStripToMove(pointCount: Int) {
     let strip = strip()
     strip.drawing = true
     let drawing = Binding(get: { strip.drawing }, set: { strip.drawing = $0 })
     var path = Path()
-    if hasLine {
-      path.move(to: .zero)
-      path.addLine(to: CGPoint(x: 8, y: 12))
-    }
+    if pointCount > 0 { path.move(to: .zero) }
+    if pointCount > 1 { path.addLine(to: CGPoint(x: 8, y: 12)) }
+    let draft = Binding(get: { path }, set: { path = $0 })
     var saved = [Path]()
     strip.adjustmentChanged(true)
-    finishInterruptedStroke(drawing: drawing, path: path) { saved.append(path) }
+    finishInterruptedStroke(drawing: drawing, path: draft) { saved.append(path) }
     strip.adjustmentChanged(false)
-    finishInterruptedStroke(drawing: drawing, path: path) { saved.append(path) }
-    #expect(saved == (hasLine ? [path] : []))
+    finishInterruptedStroke(drawing: drawing, path: draft) { saved.append(path) }
+    #expect(saved == (pointCount > 1 ? [path] : []))
+    #expect(path.isEmpty == (pointCount < 2))
     strip.drag(20)
     #expect(strip.held)
     strip.reset()

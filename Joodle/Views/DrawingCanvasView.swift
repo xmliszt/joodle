@@ -654,7 +654,7 @@ struct DrawingCanvasView: View {
       if allowed {
         restoreBackdrop()
       } else if !isDismissing {
-        finishInterruptedStroke(drawing: $isDrawing, path: currentPath, commit: commitCurrentStroke)
+        finishInterruptedStroke(drawing: $isDrawing, path: $currentPath, commit: commitCurrentStroke)
         cameraContext.lockEditing {
           if canSaveOpenDrawing {
             saveDrawingToStore(generateThumbnails: false, scheduleWidgetSync: false)
@@ -709,7 +709,7 @@ struct DrawingCanvasView: View {
       // re-save stale paths for an entry that was deleted in EntryEditingView.
       if newPhase == .active, !showTrialClaim { consumeTrialTrace() }
       if newPhase != .active, isShowing {
-        finishInterruptedStroke(drawing: $isDrawing, path: currentPath, commit: commitCurrentStroke)
+        finishInterruptedStroke(drawing: $isDrawing, path: $currentPath, commit: commitCurrentStroke)
       }
       if newPhase == .background, canSaveOpenDrawing {
         cameraContext.strip.settleForBackground()
@@ -1495,7 +1495,7 @@ struct DrawingCanvasView: View {
   /// Used by both the Save button and the tap-outside trigger.
   private func runSaveFlow() {
     guard !isDismissing else { return }
-    finishInterruptedStroke(drawing: $isDrawing, path: currentPath, commit: commitCurrentStroke)
+    finishInterruptedStroke(drawing: $isDrawing, path: $currentPath, commit: commitCurrentStroke)
     isDismissing = true
     if isCameraFeatureActive { cameraContext.cancelAutoTrace() }
     if !isMockMode, cameraContext.strip.active {
