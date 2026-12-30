@@ -79,7 +79,9 @@ extension DayEntry.DrawingSlot {
 
 extension DoodlePhoto {
   static func freeSpace(at url: URL) throws -> Int? {
-    try url.resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity
+    var volume = url
+    volume.removeCachedResourceValue(forKey: .volumeAvailableCapacityKey)
+    return try volume.resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity
   }
 
   static func requireSpace(

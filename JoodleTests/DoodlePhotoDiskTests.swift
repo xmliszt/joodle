@@ -17,6 +17,13 @@ import Testing
 
   deinit { try? FileManager.default.removeItem(at: folder) }
 
+  @Test func aSecondPhotoSaveDoesNotTrustTheStoreURLsCachedCapacity() throws {
+    let url = try #require(store.configurations.first?.url)
+    let before = try DoodlePhoto.freeSpace(at: url)
+    try Data(repeating: 2, count: 4_194_304).write(to: folder.appendingPathComponent("filler"))
+    #expect(try DoodlePhoto.freeSpace(at: url) != before)
+  }
+
   @Test func aPhotoCopyNeedsRoomForTheInterimFileAndTransaction() throws {
     let slot = try fixture.first(store, photo: PhotoLink(role: .traced))
     var kept = try #require(slot.photo)
