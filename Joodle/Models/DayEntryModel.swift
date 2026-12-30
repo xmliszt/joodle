@@ -216,7 +216,7 @@ final class DayEntry {
   /// Keep the raised photo day on its open page while other days keep cycling.
   func raisedDoodle(at index: Int) -> Doodle? {
     let pages = doodles
-    guard pages.count > 1, pages.contains(where: { PhotoDrawing($0.drawingData) != nil }) else { return nil }
+    guard pages.count > 1, pages.contains(where: { PhotoLink.read($0.drawingData)?.role == .kept }) else { return nil }
     return pages.indices.contains(index) ? pages[index] : pages.first
   }
 
