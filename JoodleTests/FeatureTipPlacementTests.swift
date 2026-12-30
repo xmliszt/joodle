@@ -11,6 +11,24 @@ import Testing
 struct FeatureTipPlacementTests {
   private static let oneLine = CGSize(width: 240, height: 52)
 
+  @Test(arguments: [0.0, 354.0] as [CGFloat])
+  func aRulerTipClearsThePhotoStripOrWaitsForRoom(x: CGFloat) throws {
+    let ruler = CGRect(x: x, y: 519, width: 48, height: 275)
+    var tip = try placement(target: ruler, on: .iPhone17, anchorID: FeatureTipDefinitions.AnchorID.photoZoomRuler)
+    #expect(bubbleFrame(tip).maxY == 549)
+    for length in [24, 108, 192] as [CGFloat] {
+      let strip = CGRect(x: 147, y: 498, width: 108, height: length)
+      tip.reservedFrame = strip
+      #expect(tip.fits(bubble: Self.oneLine))
+      #expect(bubbleFrame(tip).minY == 764)
+      #expect(!bubbleFrame(tip).intersects(strip))
+    }
+    tip.reservedFrame = CGRect(x: 147, y: 498, width: 108, height: 280)
+    #expect(!tip.fits(bubble: Self.oneLine))
+    tip.reservedFrame = CGRect(x: 147, y: 498, width: 108, height: 192)
+    #expect(!tip.fits(bubble: CGSize(width: 240, height: 120)))
+  }
+
   private func placement(
     target: CGRect, on fixture: LayoutFixture, overlay: CGRect? = nil,
     anchorID: String = FeatureTipDefinitions.AnchorID.multiDoodleCarousel

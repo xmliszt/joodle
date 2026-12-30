@@ -7,6 +7,7 @@ enum FilmGauge {
   static let margin: CGFloat = 12
   static let framePitch: CGFloat = 171
   static let doodleSide: CGFloat = 122
+  static let maxPhotoSide: CGFloat = 130
   /// Height of the gate, feet included, with room for its shadow.
   static let stage: CGFloat = 278
 }
@@ -30,9 +31,10 @@ struct FilmPath: Equatable {
   /// Film units from the middle of the gate to the end of the bend.
   var reach: CGFloat { flatReach + bend }
 
-  /// Keep the photo inside the 136.8-unit opening when the keyboard shrinks the film.
+  /// The photo's side in points. It stays inside the gate's 136.8-unit opening
+  /// when the keyboard shrinks the film.
   var photoSide: CGFloat {
-    min(130 * scale, max(FilmGauge.doodleSide, (FilmGauge.doodleSide * scale).rounded()))
+    min(FilmGauge.maxPhotoSide * scale, max(FilmGauge.doodleSide, (FilmGauge.doodleSide * scale).rounded()))
   }
 
   /// Distance along the film, from the middle of the gate, that shows at `x` points.

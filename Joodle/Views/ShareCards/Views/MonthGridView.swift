@@ -20,7 +20,7 @@ struct MonthGridView: View {
   var moods: WidgetMoods?
 
   // Base dimensions for 1080×1080 card
-  private let baseHorizontalPadding: CGFloat = 60
+  private static let baseHorizontalPadding: CGFloat = 60
   private let baseTopPadding: CGFloat = 60
   private let baseBottomPadding: CGFloat = 40
   private let baseHeaderSpacing: CGFloat = 40
@@ -28,7 +28,7 @@ struct MonthGridView: View {
   private let baseMonthFontSize: CGFloat = 56
   private let baseLabelFontSize: CGFloat = 28
   private let baseCellCornerRadius: CGFloat = 16
-  private let baseCellSpacing: CGFloat = 12
+  private static let baseCellSpacing: CGFloat = 12
   private let baseLabelSpacing: CGFloat = 12
 
   @Environment(\.colorScheme) private var colorScheme
@@ -87,9 +87,7 @@ struct MonthGridView: View {
   }
 
   /// The unscaled cell size at base card resolution
-  private var baseCellSize: CGFloat {
-    (cardStyle.cardSize.width - baseHorizontalPadding * 2 - baseCellSpacing * 6) / 7
-  }
+  static let baseCellSize = (ShareCardStyle.monthGrid.cardSize.width - baseHorizontalPadding * 2 - baseCellSpacing * 6) / 7
 
   private var entriesByDateKey: [String: DayEntry] {
     var lookup: [String: DayEntry] = [:]
@@ -105,13 +103,13 @@ struct MonthGridView: View {
       let size = geometry.size
       let scale = size.width / cardStyle.cardSize.width
 
-      let horizontalPadding = baseHorizontalPadding * scale
+      let horizontalPadding = Self.baseHorizontalPadding * scale
       let topPadding = baseTopPadding * scale
       let headerSpacing = baseHeaderSpacing * scale
       let fontSize = baseFontSize * scale
       let monthFontSize = baseMonthFontSize * scale
       let labelFontSize = baseLabelFontSize * scale
-      let cellSpacing = baseCellSpacing * scale
+      let cellSpacing = Self.baseCellSpacing * scale
       let cellCornerRadius = baseCellCornerRadius * scale
       let labelSpacing = baseLabelSpacing * scale
 
@@ -170,13 +168,13 @@ struct MonthGridView: View {
                         if let moods {
                           ShareCardMoodCell(
                             moods: moods, date: date, entry: dayEntry,
-                            highResDrawing: dayEntry.flatMap { highResDrawings[$0.dateString] }, size: baseCellSize, scale: scale
+                            highResDrawing: dayEntry.flatMap { highResDrawings[$0.dateString] }, size: Self.baseCellSize, scale: scale
                           )
                         } else if let dayEntry = dayEntry {
                           DrawingPreviewView(
                             entry: dayEntry,
                             highResDrawing: highResDrawings[dayEntry.dateString],
-                            size: baseCellSize,
+                            size: Self.baseCellSize,
                             scale: scale,
                             strokeMultiplier: strokeMultiplier
                           )

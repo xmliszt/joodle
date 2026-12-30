@@ -24,9 +24,3 @@ struct Doodle: Codable, Identifiable, Equatable {
     self.thumbnail200 = thumbnail200
   }
 }
-
-extension Array where Element == Doodle {
-  var containsKeptPhoto: Bool {
-    contains { PhotoLink.read($0.drawingData)?.role == .kept }
-  }
-}

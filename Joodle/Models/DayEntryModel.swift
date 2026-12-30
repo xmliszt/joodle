@@ -213,13 +213,6 @@ final class DayEntry {
     return result
   }
 
-  /// Keep the raised photo day on its open page while other days keep cycling.
-  func raisedDoodle(at index: Int) -> Doodle? {
-    let pages = doodles
-    guard pages.count > 1, pages.containsKeptPhoto else { return nil }
-    return pages.indices.contains(index) ? pages[index] : pages.first
-  }
-
   /// Return the drawing bytes without faulting the primary thumbnails.
   var drawingBytes: [Data] {
     [drawingData].compactMap { $0 } + (decodedExtras ?? []).map(\.drawingData)
@@ -230,10 +223,13 @@ final class DayEntry {
     return try? JSONDecoder().decode([Doodle].self, from: data)
   }
 
-  var canEditDoodles: Bool {
-    guard let extras = decodedExtras else { return false }
-    return extras.count + (drawingData?.isEmpty == false ? 1 : 0) <= Self.maxDoodlesPerDay
+  var editableExtras: [Doodle]? {
+    guard let extras = decodedExtras,
+          extras.count + (drawingData?.isEmpty == false ? 1 : 0) <= Self.maxDoodlesPerDay else { return nil }
+    return extras
   }
+
+  var canEditDoodles: Bool { editableExtras != nil }
 
   var isEmpty: Bool {
     body.isEmpty && drawingData?.isEmpty != false && extraDoodlesData?.isEmpty != false
@@ -633,6 +629,7 @@ extension DayEntry {
       let replacement = try bytes.map(preservingUnknownPhoto)
       let target: DayEntry
       let savedIndex: Int
+      var clearedSlot: DrawingSlot?
       if let current = records.first(where: matches) {
         target = current
         savedIndex = index
@@ -640,6 +637,7 @@ extension DayEntry {
           current.updateDoodle(at: index, drawingData: replacement, thumbnail20: nil, thumbnail200: nil)
         } else {
           current.removeDoodle(at: index)
+          clearedSlot = DrawingSlot(date: date, entry: current.isEmpty ? nil : current, index: current.doodleCount)
           if current.isEmpty { context.delete(current) }
         }
         if let data { try DoodlePhoto.deleteUnlinked([data], keeping: replacement, in: context) }
@@ -651,10 +649,7 @@ extension DayEntry {
         savedIndex = 0
       }
       try commit(context)
-      if bytes == nil {
-        return DrawingSlot(date: date, entry: nil, index: 0)
-      }
-      return DrawingSlot(date: date, entry: target, index: savedIndex)
+      return clearedSlot ?? DrawingSlot(date: date, entry: target, index: savedIndex)
     }
 
     @discardableResult
