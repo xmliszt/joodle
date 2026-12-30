@@ -86,6 +86,28 @@ struct PhotoFacesTests {
   }
 
   @MainActor
+  @Test func aTurnUsesOnlyTheLatestStrokesAndThePhaseRenderedAtPenUp() async {
+    let cache = PhotoFaceCache()
+    var first = input(x: 20)
+    first.wiggle = 2
+    cache.prepare(first)
+    while cache.preparing { await Task.yield() }
+    var current = first
+    current.wiggle = nil
+    #expect(cache.faces(matching: current, wiggling: true)?.ink == .white)
+    #expect(cache.faces(matching: current, wiggling: false) == nil)
+    let edited = PhotoFaces.Input(
+      image: first.image, position: first.position, lines: [], dots: [],
+      paper: first.paper, accent: first.accent, scale: first.scale)
+    #expect(cache.faces(matching: edited, wiggling: true) == nil)
+    cache.prepare(edited)
+    #expect(cache.faces(matching: current, wiggling: true) == nil && cache.faces == nil)
+    while cache.preparing { await Task.yield() }
+    #expect(cache.faces(matching: edited, wiggling: false)?.ink == .black)
+    #expect(cache.faces(matching: edited, wiggling: true) == nil)
+  }
+
+  @MainActor
   @Test func interruptingATurnBeforeRenderingLocksTheNewInkAfterItArrives() async {
     let cache = PhotoFaceCache()
     cache.prepare(input(x: 20))
