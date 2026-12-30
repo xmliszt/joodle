@@ -110,6 +110,38 @@ import Testing
     #expect(await fresh.image(for: request, in: store) != nil)
   }
 
+  @Test func aFailedCacheWriteIsRetriedWhenTheFolderIsWritable() async throws {
+    let store = try store()
+    let slot = try first(store)
+    let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    try Data([1]).write(to: folder)
+    let cache = PhotoThumbnailCache(directory: folder)
+    #expect(try await cache.prepare(in: store, pixels: 120).isEmpty)
+    try FileManager.default.removeItem(at: folder)
+    let sources = try await cache.prepare(in: store, pixels: 120)
+    let bytes = try #require(slot.data)
+    let request = try #require(PhotoThumbnail(bytes, sources: sources, size: .calendar))
+    #expect(FileManager.default.fileExists(atPath: folder.appending(path: request.name).path))
+  }
+
+  @Test func restoredDrawingsCanEscapeThePhotoKey() async throws {
+    let store = try store()
+    let slot = try first(store)
+    let bytes = try #require(slot.data)
+    let restored = String(decoding: bytes, as: UTF8.self)
+      .replacingOccurrences(of: #""photo""#, with: #""ph\u006fto""#)
+    let context = ModelContext(store)
+    let entry = try #require(try slot.moveSource(in: context))
+    entry.drawingData = Data(restored.utf8)
+    try context.save()
+    let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let sources = try await PhotoThumbnailCache(directory: folder).prepare(in: store, pixels: 120)
+    #expect(PhotoThumbnail(Data(restored.utf8), sources: sources, size: .calendar) != nil)
+    #expect(PhotoThumbnail(bytes, sources: sources, size: .calendar) == nil)
+  }
+
   @Test func aWarmCalendarAgreesWithStorageWhenADuplicateArrivesBeforeItsBytes() async throws {
     let store = try store()
     let slot = try first(store)

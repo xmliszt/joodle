@@ -58,11 +58,10 @@ actor PhotoThumbnailCache {
     memory.totalCostLimit = 40 * 1024 * 1024
   }
 
-  /// Prepare the live calendar pictures at launch and after a save or import.
-  func prepare(
-    in container: ModelContainer, pixels: Int,
-    publish: (@MainActor @Sendable (PhotoThumbnail.Sources) -> Void)? = nil
-  ) async throws -> PhotoThumbnail.Sources {
+  private typealias Pictures = [SHA256.Digest: (picture: PhotoDrawing, name: String)]
+
+  @concurrent
+  private static func pictures(in container: ModelContainer, pixels: Int) async throws -> Pictures {
     let context = ModelContext(container)
     var descriptor = FetchDescriptor<DoodlePhoto>()
     descriptor.propertiesToFetch = [\.photoID, \.role]
@@ -73,34 +72,42 @@ actor PhotoThumbnailCache {
       else { return nil }
       return row.persistentModelID
     }
+    guard !photos.isEmpty else { return [:] }
+
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = .sortedKeys
+    var pictures = Pictures()
+    var days = FetchDescriptor<DayEntry>()
+    days.propertiesToFetch = [\.drawingData, \.extraDoodlesData]
+    try context.enumerate(days, batchSize: 32) { day in
+      try Task.checkCancellation()
+      for drawing in day.drawingBytes {
+        guard let picture = PhotoDrawing(drawing), let row = photos[picture.photoID.uuidString] else { continue }
+        let digest = SHA256.hash(data: drawing)
+        // Restoring a backup can reuse a photo ID and the same lines in a new row.
+        var hash = SHA256()
+        hash.update(data: try encoder.encode(row))
+        hash.update(data: Data(digest))
+        let key = hash.finalize().map { String(format: "%02x", $0) }.joined()
+        pictures[digest] = (picture, "\(picture.photoID)-\(key)-\(pixels).png")
+      }
+    }
+    return pictures
+  }
+
+  /// Prepare the live calendar pictures at launch and after a save or import.
+  func prepare(
+    in container: ModelContainer, pixels: Int,
+    publish: (@MainActor @Sendable (PhotoThumbnail.Sources) -> Void)? = nil
+  ) async throws -> PhotoThumbnail.Sources {
+    var pending = try await Self.pictures(in: container, pixels: pixels)
+    try Task.checkCancellation()
     let files = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
     var obsolete = Set(files)
     var sources = PhotoThumbnail.Sources()
-    var pending = [SHA256.Digest: (picture: PhotoDrawing, name: String)]()
-    let marker = Data("\"photo\"".utf8)
-    var days = FetchDescriptor<DayEntry>()
-    days.propertiesToFetch = [\.drawingData, \.extraDoodlesData]
-    if !photos.isEmpty {
-      try context.enumerate(days, batchSize: 32) { day in
-        try Task.checkCancellation()
-        for drawing in day.drawingBytes where drawing.range(of: marker) != nil {
-          guard let picture = PhotoDrawing(drawing), let row = photos[picture.photoID.uuidString] else { continue }
-          let digest = SHA256.hash(data: drawing)
-          // Restoring a backup can reuse a photo ID and the same lines in a new row.
-          let encoder = JSONEncoder()
-          encoder.outputFormatting = .sortedKeys
-          var hash = SHA256()
-          hash.update(data: try encoder.encode(row))
-          hash.update(data: Data(digest))
-          let key = hash.finalize().map { String(format: "%02x", $0) }.joined()
-          let name = "\(picture.photoID)-\(key)-\(pixels).png"
-          if obsolete.remove(name) != nil {
-            sources[digest] = name
-          } else if sources[digest] == nil {
-            pending[digest] = (picture, name)
-          }
-        }
-      }
+    for (key, item) in pending where obsolete.remove(item.name) != nil {
+      sources[key] = item.name
+      pending.removeValue(forKey: key)
     }
     for name in obsolete {
       memory.removeObject(forKey: name as NSString)
@@ -120,16 +127,19 @@ actor PhotoThumbnailCache {
   }
 
   private func makeCalendarImage(_ picture: PhotoDrawing, name: String, pixels: Int, in container: ModelContainer) -> Bool {
-    guard let image = render(picture, pixels: pixels, radius: CGFloat(pixels) / 5, in: container) else { return false }
-    store(image, name: name)
     let data = NSMutableData()
-    if let destination = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil) {
-      CGImageDestinationAddImage(destination, image, nil)
-      if CGImageDestinationFinalize(destination) {
-        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        try? (data as Data).write(to: directory.appending(path: name), options: .atomic)
-      }
+    guard let image = render(picture, pixels: pixels, radius: CGFloat(pixels) / 5, in: container),
+          let destination = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil)
+    else { return false }
+    CGImageDestinationAddImage(destination, image, nil)
+    guard CGImageDestinationFinalize(destination) else { return false }
+    do {
+      try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+      try (data as Data).write(to: directory.appending(path: name), options: .atomic)
+    } catch {
+      return false
     }
+    store(image, name: name)
     return true
   }
 
