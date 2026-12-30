@@ -74,7 +74,8 @@ struct ICloudBackupListView: View {
       "Restore from this backup?",
       isPresented: Binding(
         get: { pendingRestore != nil },
-        set: { if !$0 { pendingRestore = nil } }
+        // Each button clears the plan. SwiftUI sets this again after the action, when "Try again" may have a new one.
+        set: { _ in }
       ),
       presenting: pendingRestore
     ) { request in
@@ -165,6 +166,7 @@ struct ICloudBackupListView: View {
   }
 
   private func prepareRestore(_ file: BackupManager.BackupFile) {
+    pendingRestore = nil
     let container = modelContext.container
     isLoading = true
     Task {
