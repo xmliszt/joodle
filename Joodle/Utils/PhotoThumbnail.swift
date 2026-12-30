@@ -84,7 +84,10 @@ actor PhotoThumbnailCache {
           let key = hash.finalize().map { String(format: "%02x", $0) }.joined()
           let name = "\(picture.photoID)-\(key)-\(pixels).png"
           if obsolete.remove(name) == nil && sources[digest] == nil {
-            autoreleasepool { makeCalendarImage(picture, name: name, pixels: pixels, in: container) }
+            let ready = autoreleasepool {
+              makeCalendarImage(picture, name: name, pixels: pixels, in: container)
+            }
+            guard ready else { continue }
           }
           sources[digest] = name
         }
@@ -97,8 +100,8 @@ actor PhotoThumbnailCache {
     return sources
   }
 
-  private func makeCalendarImage(_ picture: PhotoDrawing, name: String, pixels: Int, in container: ModelContainer) {
-    guard let image = render(picture, pixels: pixels, radius: CGFloat(pixels) / 5, in: container) else { return }
+  private func makeCalendarImage(_ picture: PhotoDrawing, name: String, pixels: Int, in container: ModelContainer) -> Bool {
+    guard let image = render(picture, pixels: pixels, radius: CGFloat(pixels) / 5, in: container) else { return false }
     store(image, name: name)
     let data = NSMutableData()
     if let destination = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil) {
@@ -108,6 +111,7 @@ actor PhotoThumbnailCache {
         try? (data as Data).write(to: directory.appending(path: name), options: .atomic)
       }
     }
+    return true
   }
 
   func image(for request: PhotoThumbnail, in container: ModelContainer) -> CGImage? {

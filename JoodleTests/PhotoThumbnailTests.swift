@@ -29,7 +29,8 @@ extension DoodlePhotoTests {
     #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path) == [edit.name])
     let context = ModelContext(store)
     context.delete(try #require(context.fetch(FetchDescriptor<DoodlePhoto>()).first))
-    context.insert(DoodlePhoto(photoID: link.photoID, imageData: Data([2]), createdAt: .now, role: "kept"))
+    let jpeg = try DoodlePhotoJPEG(square: square(100)).data
+    context.insert(DoodlePhoto(photoID: link.photoID, imageData: jpeg, createdAt: .now, role: "kept"))
     try context.save()
     let replacement = try await thumbnail(changed)
     #expect(replacement.name != edit.name)
@@ -93,7 +94,8 @@ extension DoodlePhotoTests {
     defer { try? FileManager.default.removeItem(at: folder) }
     let cache = PhotoThumbnailCache(directory: folder)
     let sources = try await cache.prepare(in: store, pixels: 120)
-    let request = try #require(PhotoThumbnail(try #require(slot.data), sources: sources, size: .calendar))
+    let bytes = try #require(slot.data)
+    let request = try #require(PhotoThumbnail(bytes, sources: sources, size: .calendar))
     try FileManager.default.removeItem(at: folder.appending(path: request.name))
     let fresh = PhotoThumbnailCache(directory: folder)
     #expect(await fresh.image(for: request, in: store) == nil)
@@ -101,7 +103,7 @@ extension DoodlePhotoTests {
     #expect(await fresh.image(for: request, in: store) != nil)
   }
 
-  @Test(arguments: [["traced"], ["kept", "kept"], ["missing"]])
+  @Test(arguments: [["traced"], ["kept", "kept"], ["missing"], ["corrupt"]])
   func invalidRowsDoNotSupplyTheCalendar(roles: [String]) async throws {
     let store = try store()
     let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
@@ -109,9 +111,11 @@ extension DoodlePhotoTests {
     let cache = PhotoThumbnailCache(directory: folder)
     let context = ModelContext(store)
     context.insert(DayEntry(body: "", calendarDate: day, drawingData: try drawing(kept)))
+    let jpeg = try DoodlePhotoJPEG(square: square(40)).data
     for role in roles {
-      context.insert(DoodlePhoto(photoID: kept.photoID, imageData: role == "missing" ? nil : Data([2]),
-                                 createdAt: .now, role: role == "missing" ? "kept" : role))
+      let data = role == "missing" ? nil : role == "corrupt" ? Data([2]) : jpeg
+      context.insert(DoodlePhoto(photoID: kept.photoID, imageData: data, createdAt: .now,
+                                 role: role == "traced" ? role : "kept"))
     }
     try context.save()
     #expect(try await cache.prepare(in: store, pixels: 120).isEmpty)
