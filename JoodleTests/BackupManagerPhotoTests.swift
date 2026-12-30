@@ -170,4 +170,156 @@ final class BackupManagerPhotoTests {
     #expect(FileManager.default.fileExists(atPath: file.path))
     #expect(try manager.listBackups(in: directory).count == 8)
   }
+
+  private func journal() throws -> ModelContainer {
+    let configuration = ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none)
+    return try ModelContainer(for: DayEntry.self, DayMood.self, DoodlePhoto.self, configurations: configuration)
+  }
+
+  @Test func restoringKeepsTheIDAndRetiresOnlyPhotosWhoseLastLinkWasReplaced() throws {
+    addPhoto(kept)
+    let url = try backUp([kept, kept])
+    let store = try journal()
+    let writer = ModelContext(store)
+    let unrelated = UUID()
+    writer.insert(DoodlePhoto(photoID: unrelated, imageData: jpeg, createdAt: .now, role: "kept"))
+    writer.insert(DoodlePhoto(photoID: traced.photoID, imageData: jpeg, createdAt: .now, role: "traced"))
+    writer.insert(DayEntry(body: "old", calendarDate: day, drawingData: try drawing(traced)))
+    try writer.save()
+
+    let plan = try manager.prepareRestore(from: url, into: store)
+    #expect(plan.missingPhotoCount == 0)
+    #expect(throws: CocoaError.self) {
+      try manager.restoreBackup(plan, into: store) { _ in throw CocoaError(.fileWriteOutOfSpace) }
+    }
+    let unchanged = ModelContext(store)
+    #expect(try unchanged.fetch(FetchDescriptor<DayEntry>()).map(\.body) == ["old"])
+    #expect(try BackupPhotoFiles.rows(for: kept.photoID, in: unchanged).isEmpty)
+    #expect(try BackupPhotoFiles.rows(for: traced.photoID, in: unchanged).count == 1)
+
+    _ = try manager.restoreBackup(plan, into: store)
+    let reader = ModelContext(store)
+    let restored = try #require(try reader.fetch(FetchDescriptor<DayEntry>()).first)
+    #expect(restored.doodles.compactMap { PhotoLink.read($0.drawingData) } == [kept, kept])
+    #expect(try BackupPhotoFiles.rows(for: kept.photoID, in: reader).map(\.imageData) == [jpeg])
+    #expect(try BackupPhotoFiles.rows(for: traced.photoID, in: reader).isEmpty)
+    #expect(try BackupPhotoFiles.rows(for: unrelated, in: reader).count == 1)
+  }
+
+  @Test(arguments: [true, false])
+  func missingOrDamagedPhotosNeedConsentAndLeaveOnlyLines(damaged: Bool) throws {
+    addPhoto(kept)
+    let other = PhotoLink(role: .kept, ink: .black)
+    addPhoto(other)
+    let url = try backUp([kept, kept, other])
+    let file = files.url(for: kept.photoID)
+    if damaged { try Data([1, 2]).write(to: file) } else { try FileManager.default.removeItem(at: file) }
+    let store = try journal()
+    let writer = ModelContext(store)
+    writer.insert(DayEntry(body: "old", calendarDate: day))
+    try writer.save()
+    let plan = try manager.prepareRestore(from: url, into: store)
+    #expect(plan.missingPhotoCount == 1)
+    #expect(throws: CocoaError.self) { try manager.restoreBackup(from: url, into: store) }
+    #expect(try ModelContext(store).fetch(FetchDescriptor<DayEntry>()).map(\.body) == ["old"])
+    #expect(try ModelContext(store).fetchCount(FetchDescriptor<DoodlePhoto>()) == 0)
+    _ = try manager.restoreBackup(plan, into: store)
+    let reader = ModelContext(store)
+    let result = try #require(try reader.fetch(FetchDescriptor<DayEntry>()).first)
+    #expect(result.doodles.map { PhotoLink.read($0.drawingData) } == [nil, nil, other])
+    #expect(try reader.fetch(FetchDescriptor<DoodlePhoto>()).map(\.photoID) == [other.photoID.uuidString])
+  }
+
+  @Test func aLocalPhotoSurvivesTheRestoreEvenWhenItsFileIsGone() throws {
+    addPhoto(kept)
+    let url = try backUp([kept])
+    try FileManager.default.removeItem(at: files.url(for: kept.photoID))
+    let original = try #require(try context.fetch(FetchDescriptor<DoodlePhoto>()).first)
+    _ = try manager.restoreBackup(from: url, into: context.container)
+    let rows = try ModelContext(context.container).fetch(FetchDescriptor<DoodlePhoto>())
+    #expect(rows.map(\.persistentModelID) == [original.persistentModelID])
+  }
+
+  @Test func aPhotoLostAfterConfirmationAbortsBeforeReplacingAnything() throws {
+    addPhoto(kept)
+    let url = try backUp([kept])
+    let store = try journal()
+    let writer = ModelContext(store)
+    writer.insert(DayEntry(body: "old", calendarDate: day))
+    try writer.save()
+    let plan = try manager.prepareRestore(from: url, into: store)
+    try FileManager.default.removeItem(at: files.url(for: kept.photoID))
+    #expect(throws: CocoaError.self) { try manager.restoreBackup(plan, into: store) }
+    #expect(try ModelContext(store).fetch(FetchDescriptor<DayEntry>()).map(\.body) == ["old"])
+  }
+
+  @Test func aMoodOnlyRestorePreservesBothKindsOfPhotos() throws {
+    addPhoto(kept)
+    addPhoto(traced, role: "traced")
+    _ = try backUp([kept, traced])
+    let mood = DayMood(calendarDate: day, moodRawValue: "good", updatedAt: .now)
+    let url = try manager.writeBackup([], moods: [mood], to: directory)
+    let result = try manager.restoreBackup(from: url, into: context.container)
+    let reader = ModelContext(context.container)
+    #expect(result.hasOnlyMoods)
+    #expect(try reader.fetchCount(FetchDescriptor<DoodlePhoto>()) == 2)
+    #expect(try reader.fetch(FetchDescriptor<DayEntry>()).first?.doodleCount == 2)
+    #expect(try DayMood.current(on: day, in: reader)?.mood == .good)
+  }
+
+  @Test func aDamagedKeptRowIsRepairedFromDiskWithTheSameID() throws {
+    addPhoto(kept)
+    let url = try backUp([kept])
+    let target = try journal()
+    let writer = ModelContext(target)
+    writer.insert(DoodlePhoto(photoID: kept.photoID, imageData: Data([0]), createdAt: .now, role: "kept"))
+    try writer.save()
+    _ = try manager.restoreBackup(from: url, into: target)
+    #expect(try BackupPhotoFiles.rows(for: kept.photoID, in: ModelContext(target)).map(\.imageData) == [jpeg])
+  }
+
+  @Test(arguments: ["traced", "future", "duplicate"])
+  func conflictingLocalIDsNeverBecomeKeptPhotos(reason: String) throws {
+    addPhoto(kept)
+    let url = try backUp([kept])
+    let target = try journal()
+    let writer = ModelContext(target)
+    let roles = reason == "duplicate" ? ["kept", "kept"] : [reason]
+    for role in roles {
+      writer.insert(DoodlePhoto(photoID: kept.photoID, imageData: jpeg, createdAt: .now, role: role))
+    }
+    try writer.save()
+    let plan = try manager.prepareRestore(from: url, into: target)
+    #expect(plan.missingPhotoCount == 1)
+    _ = try manager.restoreBackup(plan, into: target)
+    let reader = ModelContext(target)
+    #expect(try reader.fetch(FetchDescriptor<DoodlePhoto>()).compactMap(\.role) == roles)
+    #expect(try reader.fetch(FetchDescriptor<DayEntry>()).first?.drawingData.flatMap(PhotoLink.read) == nil)
+  }
+
+  @Test func a215BackupRestoresLinesAndRemovesOnlyDisplacedPhotos() throws {
+    addPhoto(kept)
+    _ = try backUp([kept])
+    let url = directory.appendingPathComponent("old.json")
+    let bytes = Data(#"[{"points":[[0,0],[3,4]],"isDot":false}]"#.utf8)
+    let json = #"[{"body":"earlier","createdAt":764726400,"drawingData":"\#(bytes.base64EncodedString())"}]"#
+    try Data(json.utf8).write(to: url)
+    _ = try manager.restoreBackup(from: url, into: context.container)
+    let reader = ModelContext(context.container)
+    #expect(try reader.fetch(FetchDescriptor<DayEntry>()).map(\.drawingData) == [bytes])
+    #expect(try reader.fetchCount(FetchDescriptor<DoodlePhoto>()) == 0)
+  }
+
+  @Test(arguments: [URLUbiquitousItemDownloadingStatus.current, .notDownloaded])
+  func cloudFilesAreDownloadedBeforeReadingWhenNeeded(state: URLUbiquitousItemDownloadingStatus) throws {
+    let file = directory.appendingPathComponent("cloud.jpg")
+    if state == .current { try jpeg.write(to: file) }
+    var downloaded = false
+    let data = try BackupPhotoFiles.read(file, status: { _ in state }, download: { url in
+      downloaded = true
+      try jpeg.write(to: url)
+    })
+    #expect(downloaded == (state == .notDownloaded))
+    #expect(data == jpeg)
+  }
 }

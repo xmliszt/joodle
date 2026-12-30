@@ -134,17 +134,36 @@ final class BackupManager {
     try FileManager.default.removeItem(at: url)
   }
 
-  /// Restores from a backup, replacing all existing DayEntry records, unless the
-  /// backup has no doodles and no notes. Moods are not replaced: each date keeps
-  /// the newer of its current and backed-up mood.
-  func restoreBackup(from url: URL, into container: ModelContainer) throws -> RestoreResult {
-    let fm = FileManager.default
-    if !fm.fileExists(atPath: url.path) {
-      try? fm.startDownloadingUbiquitousItem(at: url)
-    }
-    let data = try Data(contentsOf: url)
-    let dtos = try JSONDecoder().decode([DayEntryDTO].self, from: data)
+  struct RestorePlan {
+    fileprivate let drawings: BackupDrawings
+    fileprivate let photos: BackupPhotoFiles
+    let missingPhotoCount: Int
+  }
 
+  func prepareRestore(from url: URL, into container: ModelContainer) throws -> RestorePlan {
+    let data = try BackupPhotoFiles.read(url)
+    let rows = try JSONDecoder().decode([DayEntryDTO].self, from: data)
+    let photos = BackupPhotoFiles(directory: url.deletingLastPathComponent())
+    let drawings = try BackupDrawings(rows)
+    let missing = try drawings.photoIDs.filter { id in
+      try autoreleasepool { try photos.source(for: id, in: ModelContext(container)) == nil }
+    }
+    let ready = missing.isEmpty ? drawings : try BackupDrawings(drawings.rows, excluding: missing)
+    return RestorePlan(drawings: ready, photos: photos, missingPhotoCount: missing.count)
+  }
+
+  func restoreBackup(from url: URL, into container: ModelContainer) throws -> RestoreResult {
+    let plan = try prepareRestore(from: url, into: container)
+    guard plan.missingPhotoCount == 0 else { throw CocoaError(.fileReadNoSuchFile) }
+    return try restoreBackup(plan, into: container)
+  }
+
+  /// Apply the confirmed backup, checking again in case a photo disappeared during confirmation.
+  func restoreBackup(
+    _ plan: RestorePlan, into container: ModelContainer,
+    commit: (ModelContext) throws -> Void = { try $0.save() }
+  ) throws -> RestoreResult {
+    let dtos = plan.drawings.rows
     let entries = dtos.map { dto in
       let entry = DayEntry(body: dto.body, calendarDate: calendarDate(of: dto), drawingData: dto.drawingData)
       entry.drawingThumbnail20 = dto.drawingThumbnail20
@@ -154,11 +173,11 @@ final class BackupManager {
     }.filter { !$0.isEmpty }
 
     let context = ModelContext(container)
+    context.autosaveEnabled = false
     if !entries.isEmpty {
-      for entry in try context.fetch(FetchDescriptor<DayEntry>()) {
-        context.delete(entry)
-      }
+      let replaced = try context.fetch(FetchDescriptor<DayEntry>())
       entries.forEach(context.insert)
+      try DoodlePhoto.deleteEntries(replaced, in: context)
     }
 
     var moodsByDate = DayMood.newestByDate(try context.fetch(FetchDescriptor<DayMood>()))
@@ -176,7 +195,19 @@ final class BackupManager {
       }
     }
 
-    try context.save()
+    for id in plan.drawings.photoIDs {
+      try Task.checkCancellation()
+      try autoreleasepool {
+        switch try plan.photos.source(for: id, in: ModelContext(container)) {
+        case .local: break
+        case .file(let bytes, let damaged):
+          if let damaged, let row = context.model(for: damaged) as? DoodlePhoto { context.delete(row) }
+          context.insert(DoodlePhoto(photoID: id, imageData: bytes, createdAt: .now, role: "kept"))
+        case nil: throw CocoaError(.fileReadNoSuchFile)
+        }
+      }
+    }
+    try commit(context)
     return RestoreResult(
       entryCount: entries.count, hasOnlyMoods: entries.isEmpty && dtos.contains { $0.mood != nil })
   }

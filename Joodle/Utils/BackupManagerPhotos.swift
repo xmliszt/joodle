@@ -143,4 +143,38 @@ struct BackupPhotoFiles {
     }
     return ids
   }
+
+  enum Source {
+    case local
+    case file(Data, replacing: PersistentIdentifier?)
+  }
+
+  func source(for id: UUID, in context: ModelContext) throws -> Source? {
+    let rows = try Self.rows(for: id, in: context)
+    if let row = rows.first {
+      guard rows.count == 1, row.role == "kept" else { return nil }
+      if let bytes = row.imageData, Self.isImage(bytes) { return .local }
+    }
+    guard let bytes = try? Self.read(url(for: id)), Self.isImage(bytes) else { return nil }
+    return .file(bytes, replacing: rows.first?.persistentModelID)
+  }
+
+  static func read(
+    _ url: URL,
+    status: (URL) throws -> URLUbiquitousItemDownloadingStatus? = {
+      try $0.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey]).ubiquitousItemDownloadingStatus
+    },
+    download: (URL) throws -> Void = FileManager.default.startDownloadingUbiquitousItem(at:)
+  ) throws -> Data {
+    guard let state = try status(url) else { return try Data(contentsOf: url, options: .alwaysMapped) }
+    if state != .current { try download(url) }
+    // Requesting a download returns immediately. A coordinated read waits for the bytes.
+    var error: NSError?
+    var result: Result<Data, Error> = .failure(CocoaError(.fileReadUnknown))
+    NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &error) { local in
+      result = Result { try Data(contentsOf: local, options: .alwaysMapped) }
+    }
+    if let error { throw error }
+    return try result.get()
+  }
 }
