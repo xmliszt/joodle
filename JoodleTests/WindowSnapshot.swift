@@ -26,10 +26,10 @@ final class HostedView {
     window.layoutIfNeeded()
   }
 
-  /// Return the view as it looks now, one pixel per point.
-  func image() throws -> CGImage {
+  /// Return the view as it looks now, at the requested pixels per point.
+  func image(scale: CGFloat = 1) throws -> CGImage {
     let format = UIGraphicsImageRendererFormat()
-    format.scale = 1
+    format.scale = scale
     let image = UIGraphicsImageRenderer(size: size, format: format).image { _ in
       window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
     }

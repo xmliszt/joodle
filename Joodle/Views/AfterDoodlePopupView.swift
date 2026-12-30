@@ -183,15 +183,17 @@ struct AfterDoodlePopupView: View {
   }
 
   private func doodlePreview(side: CGFloat) -> some View {
-    DoodleRendererView(
-      size: side,
-      hasEntry: true,
-      dotStyle: .present,
-      drawingData: doodle?.drawingData,
-      strokeColor: .appAccent,
-      strokeMultiplier: 1.0,
-      renderScale: 1.0
-    )
+    FinishedDoodle(drawing: doodle?.drawingData, side: side, size: .card(Int(side * 3))) {
+      DoodleRendererView(
+        size: side,
+        hasEntry: true,
+        dotStyle: .present,
+        drawingData: doodle?.drawingData,
+        strokeColor: .appAccent,
+        strokeMultiplier: 1.0,
+        renderScale: 1.0
+      )
+    }
     .frame(width: side, height: side)
     .background(
       RoundedRectangle(cornerRadius: 16, style: .continuous)
