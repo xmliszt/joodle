@@ -283,7 +283,7 @@ struct ContentView: View {
   private func temporaryZoomSliderOverlay(
     context: TempZoomContext,
     defaultEdge: HorizontalEdge,
-    zoomFactor: CGFloat,
+    zoomFactor: @escaping () -> CGFloat,
     range: ClosedRange<CGFloat>,
     keyFactors: [CGFloat],
     onChange: @escaping (CGFloat) -> Void
@@ -755,7 +755,7 @@ struct ContentView: View {
       HStack(spacing: 0) {
         if zoomSliderEdge == .leading {
           CameraZoomSlider(
-            zoomFactor: cameraContext.displayZoomFactor,
+            zoomFactor: { cameraContext.displayZoomFactor },
             range: zoomCaps.minDisplayZoom...max(zoomCaps.minDisplayZoom, zoomCaps.maxDisplayZoom),
             keyFactors: zoomCaps.keyZoomFactors,
             edge: .leading,
@@ -772,7 +772,7 @@ struct ContentView: View {
         Spacer(minLength: 0)
         if zoomSliderEdge == .trailing {
           CameraZoomSlider(
-            zoomFactor: cameraContext.displayZoomFactor,
+            zoomFactor: { cameraContext.displayZoomFactor },
             range: zoomCaps.minDisplayZoom...max(zoomCaps.minDisplayZoom, zoomCaps.maxDisplayZoom),
             keyFactors: zoomCaps.keyZoomFactors,
             edge: .trailing,
@@ -816,9 +816,9 @@ struct ContentView: View {
       temporaryZoomSliderOverlay(
         context: tempZoomContext,
         defaultEdge: zoomSliderEdge,
-        zoomFactor: tempZoomContext == .referencePhoto
-          ? cameraContext.backdropZoom
-          : cameraContext.displayZoomFactor,
+        zoomFactor: {
+          tempZoomContext == .referencePhoto ? cameraContext.backdropZoom : cameraContext.displayZoomFactor
+        },
         range: tempZoomContext == .referencePhoto
           ? CameraReferenceContext.photoZoomRange
           : zoomCaps.minDisplayZoom...max(zoomCaps.minDisplayZoom, zoomCaps.maxDisplayZoom),
@@ -848,7 +848,7 @@ struct ContentView: View {
       HStack(spacing: 0) {
         if zoomSliderEdge == .leading {
           CameraZoomSlider(
-            zoomFactor: cameraContext.backdropZoom,
+            zoomFactor: { cameraContext.backdropZoom },
             range: CameraReferenceContext.photoZoomRange,
             keyFactors: CameraReferenceContext.photoZoomKeyFactors,
             edge: .leading,
@@ -864,7 +864,7 @@ struct ContentView: View {
         Spacer(minLength: 0)
         if zoomSliderEdge == .trailing {
           CameraZoomSlider(
-            zoomFactor: cameraContext.backdropZoom,
+            zoomFactor: { cameraContext.backdropZoom },
             range: CameraReferenceContext.photoZoomRange,
             keyFactors: CameraReferenceContext.photoZoomKeyFactors,
             edge: .trailing,
