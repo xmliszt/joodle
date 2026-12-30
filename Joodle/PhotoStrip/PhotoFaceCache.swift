@@ -38,17 +38,22 @@ final class PhotoFaceCache {
     rendered = nil
   }
 
-  func prepare(_ input: PhotoFaces.Input?) {
+  func prepare(_ input: PhotoFaces.Input?, deferred: Bool = false) {
     discardFaces()
     pending = input
     wiggle = input?.wiggle
-    guard let input else {
+    guard input != nil else {
       miniature = nil
       ink = .black
       keepsInk = false
       lockedInk = nil
       return
     }
+    if !deferred { renderPending() }
+  }
+
+  func renderPending() {
+    guard !preparing, let input = pending else { return }
     let fixedInk = lockedInk
     let render = Task.detached(priority: .userInitiated) { input.render(ink: fixedInk) }
     renderTask = Task {

@@ -132,6 +132,7 @@ final class PhotoStrip {
   func adjustmentChanged(_ active: Bool) {
     guard self.active, adjusting != active else { return }
     adjusting = active
+    if !active { cache.renderPending() }
     hint.pause(now: Date())
   }
 
@@ -190,6 +191,7 @@ final class PhotoStrip {
 
   func prepareSave(_ save: @escaping () -> Void) {
     saving = true
+    cache.renderPending()
     let target = pull.saveStop(rim: rim, time: CACurrentMediaTime())
     saveTarget = target
     let fold = { [weak self] in

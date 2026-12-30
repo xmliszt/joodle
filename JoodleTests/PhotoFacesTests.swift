@@ -130,6 +130,35 @@ struct PhotoFacesTests {
   }
 
   @MainActor
+  @Test(arguments: [true, false])
+  func onlyTheLastAdjustmentRendersOnReleaseOrSave(save: Bool) async throws {
+    let strip = PhotoStrip()
+    strip.install(stop: .tracing, layout: .init(), reduced: false, animated: false)
+    var source = input(x: 300)
+    strip.cache.prepare(source)
+    while strip.cache.preparing { await Task.yield() }
+    let printImage = try #require(strip.cache.miniature?.kept)
+    strip.adjustmentChanged(true)
+    for step in 1...20 {
+      var position = source.position
+      position.zoom += 0.01
+      position.rotation = .degrees(Double(step))
+      position.offset.width += 1
+      source = .init(image: source.image, position: position, lines: source.lines, dots: source.dots,
+                     paper: source.paper, accent: source.accent, scale: source.scale)
+      PhotoTurn(strip: strip, input: source, wiggle: false).snapshot()
+      #expect(!strip.cache.preparing && strip.cache.faces == nil)
+      #expect(strip.cache.miniature?.kept === printImage)
+    }
+    if save { strip.prepareSave {} } else { strip.adjustmentChanged(false) }
+    #expect(strip.cache.preparing)
+    while strip.cache.preparing { await Task.yield() }
+    #expect(strip.cache.faces(matching: source, wiggling: false) != nil)
+    #expect(strip.cache.miniature?.kept !== printImage)
+    strip.reset()
+  }
+
+  @MainActor
   @Test func aTurnUsesOnlyTheLatestStrokesAndThePhaseRenderedAtPenUp() async {
     let cache = PhotoFaceCache()
     var first = input(x: 20)

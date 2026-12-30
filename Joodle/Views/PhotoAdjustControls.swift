@@ -113,6 +113,7 @@ struct PhotoRotationDial: View {
   /// Finger angle (radians, atan2 in the view's y-down space) at the previous
   /// drag frame, so per-frame angular deltas accumulate into unbounded rotation.
   @State private var lastAngle: CGFloat?
+  @GestureState private var trackingTurn = false
   /// Rotation (deg) captured at drag start; the accumulated finger sweep adds to it.
   @State private var anchorDegrees: Double = 0
   /// Signed finger sweep (deg) since drag start.
@@ -170,7 +171,9 @@ struct PhotoRotationDial: View {
     }
     .contentShape(band, eoFill: true)
     .gesture(dialDrag)
-    .onChange(of: lastAngle != nil) { _, held in photoStrip?.adjustmentChanged(held) }
+    .onChange(of: trackingTurn) { _, tracking in
+      if !tracking, lastAngle != nil { endTurn() }
+    }
   }
 
   private func drawDial(_ context: GraphicsContext, size: CGSize, glow: CGFloat) {
@@ -271,8 +274,15 @@ struct PhotoRotationDial: View {
     }
   }
 
+  private func endTurn() {
+    lastAngle = nil
+    setTouching(false)
+    photoStrip?.adjustmentChanged(false)
+  }
+
   private var dialDrag: some Gesture {
     DragGesture(minimumDistance: 0)
+      .updating($trackingTurn) { _, tracking, _ in tracking = true }
       .onChanged { value in
         let angle = atan2(value.location.y - outerSize.height / 2, value.location.x - outerSize.width / 2)
         touchPoint = CGPoint(
@@ -280,6 +290,7 @@ struct PhotoRotationDial: View {
           y: min(max(value.location.y, 0), outerSize.height)
         )
         if lastAngle == nil {
+          photoStrip?.adjustmentChanged(true)
           lastAngle = angle
           anchorDegrees = rotation.degrees
           sweptDegrees = 0
@@ -306,8 +317,7 @@ struct PhotoRotationDial: View {
         onRotationChange(.degrees(newDegrees))
       }
       .onEnded { value in
-        lastAngle = nil
-        setTouching(false)
+        endTurn()
         // Manual double-tap detection: two barely-moved touches in quick
         // succession reset the photo.
         let isTap = hypot(value.translation.width, value.translation.height) < 10

@@ -29,10 +29,10 @@ struct PhotoTurn: View {
     }
   }
 
-  private func snapshot() {
+  func snapshot() {
     var value = input
     value.wiggle = wiggle ? WigglyStroke.frameIndex(at: Date.timeIntervalSinceReferenceDate) : nil
-    strip.cache.prepare(value)
+    strip.cache.prepare(value, deferred: strip.adjusting && !strip.moving && !strip.saving)
     if strip.moving { strip.waitForFaces() }
   }
 }
