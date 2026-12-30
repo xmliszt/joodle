@@ -213,10 +213,86 @@ struct StickerPictureTests {
     #expect(try frames(png).count == 2)
   }
 
+  @Test func theBookTakesTheStillShineOffAPhoto() async throws {
+    let source = try source(corner), photo = try twoColors()
+    let previews = try await StickerPreviews.render(source, photo: photo)
+    #expect(previews.mask === StickerPicture.reflectionMask)
+    let url = FileManager.default.temporaryDirectory.appending(path: SavedSticker(finish: .shiny, number: 1).filename)
+    defer { try? FileManager.default.removeItem(at: url) }
+    try #require(previews.images[.shiny]?.pngData()).write(to: url)
+    let poster = try #require(await StickerPoster.load(url: url, finish: .shiny))
+    #expect(poster.holdsPhoto)
+    #expect(try zip(pixels(#require(poster.image.cgImage)), pixels(#require(previews.foil.cgImage)))
+      .allSatisfy { abs(Int($0) - Int($1)) <= 4 })
+    #expect(poster.reflectionMask === StickerPicture.reflectionMask.cgImage)
+
+    try await StickerAnimation.render(source, photo: photo, finish: .shiny).png.write(to: url)
+    let replay = try await StickerFrameDecoder().frames(for: url)
+    #expect(replay.count == 12)
+    #expect(replay.first?.image.cgImage?.width == 209)
+    #expect(replay.allSatisfy { $0.reflectionMask === StickerPicture.reflectionMask.cgImage })
+  }
+
+  @Test func aPhotoKeepsItsShineWhenTheBookIsStill() async throws {
+    await MainActor.run {
+      let tile = StickerBookPreview.Tile()
+      let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
+      window.addSubview(tile)
+      let mask = StickerPicture.reflectionMask.cgImage
+      tile.setReflection(mask: mask, moving: false)
+      #expect(tile.reflectionMask == nil)
+      tile.holdsPhoto = true
+      tile.setReflection(mask: mask, moving: true)
+      #expect(tile.samples != nil)
+      #expect(tile.art.layer.sublayers?.last?.contents == nil)
+      tile.setReflection(mask: mask, moving: false)
+      #expect(tile.samples == nil)
+      #expect(tile.art.layer.sublayers?.isEmpty == false)
+      tile.reflectionMask = nil
+    }
+  }
+
+  @Test(arguments: [StickerFinish.original, .shiny], [408, 300, 256])
+  func tellsAPhotoFromTheWidestLines(finish: StickerFinish, side: Int) async throws {
+    func reduced(_ previews: StickerPreviews) throws -> CGImage {
+      let image = try #require(previews.images[finish]?.cgImage)
+      let context = try #require(CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
+        space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+      context.interpolationQuality = .high
+      context.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
+      return try #require(context.makeImage())
+    }
+    let box = [CGPoint(x: 0, y: 0), CGPoint(x: 342, y: 0), CGPoint(x: 342, y: 342), CGPoint(x: 0, y: 342), .zero]
+    let widest = [PathData(points: box)]
+    #expect(try await !StickerPicture.holdsPhoto(reduced(StickerPreviews.render(source(widest, photo: nil)))))
+    #expect(try await StickerPicture.holdsPhoto(reduced(StickerPreviews.render(source(widest), photo: twoColors()))))
+  }
+
+  @Test func anOriginalPhotoReplayHasNoShineInTheBook() async throws {
+    let url = FileManager.default.temporaryDirectory.appending(path: SavedSticker(finish: .original, number: 1).filename)
+    defer { try? FileManager.default.removeItem(at: url) }
+    try await StickerAnimation.render(source(crossing), photo: twoColors(), finish: .original).png.write(to: url)
+    #expect(try await StickerFrameDecoder().frames(for: url).allSatisfy { $0.reflectionMask == nil })
+  }
+
+  @Test func onlyAnOriginalOrShinyPosterHoldsAPhoto() async throws {
+    let box = [CGPoint(x: 0, y: 0), CGPoint(x: 342, y: 0), CGPoint(x: 342, y: 342), CGPoint(x: 0, y: 342), .zero]
+    let previews = try await StickerPreviews.render(source([PathData(points: box)], photo: nil))
+    let image = try #require(previews.images[.outline]?.cgImage)
+    #expect(StickerPicture.holdsPhoto(image))
+    #expect(try !#require(StickerPoster(finish: .outline, frameCount: 1) { _ in image }).holdsPhoto)
+  }
+
   @Test func anOriginalPhotoHasNoContrastEdge() {
     let black = Color.black.resolve(in: EnvironmentValues())
     #expect(StickerPreview.edge(ink: black, holdsPhoto: false, dark: true) == .white)
     #expect(StickerPreview.edge(ink: black, holdsPhoto: true, dark: true) == .clear)
+  }
+
+  @Test func anOriginalPhotoHasNoContrastBacking() async throws {
+    let image = try #require(try await StickerPreviews.render(source(corner), photo: twoColors()).images[.original]?.cgImage)
+    let poster = try #require(StickerPoster(finish: .original, frameCount: 1) { _ in image })
+    #expect(poster.backing == nil)
   }
 
   @Test func aStickerVideoKeepsTheGrayAroundThePhoto() async throws {

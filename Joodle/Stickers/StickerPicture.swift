@@ -218,4 +218,53 @@ struct StickerPicture {
   static let reflectionMask = StickerRenderer.imageRenderer.image {
     fill(area(for: .shiny), .white.withAlphaComponent(shine), in: $0.cgContext)
   }
+
+  /// If `true`, this Original or Shiny sticker holds a photo.
+  /// Its square reaches 12 px from both sides. Lines in these finishes end 19 px from them.
+  static func holdsPhoto(_ frame: CGImage) -> Bool {
+    let scale = CGFloat(frame.width) / bounds.width
+    let left = (15.5 * scale).rounded(.down)
+    return [left, CGFloat(frame.width) - 1 - left].allSatisfy { x in
+      var alpha: UInt8 = 0
+      return withUnsafeMutablePointer(to: &alpha) { pixel in
+        guard let context = CGContext(data: pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 1,
+          space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue)
+        else { return false }
+        context.draw(frame, in: CGRect(x: -x, y: -CGFloat(frame.height / 2),
+          width: CGFloat(frame.width), height: CGFloat(frame.height)))
+        return pixel.pointee > 127
+      }
+    }
+  }
+
+  /// Take the still shine out of a saved Shiny picture, so that the book can move it.
+  static func withoutReflection(_ frame: CGImage) -> CGImage? {
+    let side = frame.width
+    func canvas() -> CGContext? {
+      CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
+        space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+    }
+    guard let picture = canvas(), let shine = canvas(), let reflection = reflectionLayer.cgImage,
+      let colors = picture.data?.assumingMemoryBound(to: UInt8.self),
+      let white = shine.data?.assumingMemoryBound(to: UInt8.self)
+    else { return nil }
+    let bounds = CGRect(x: 0, y: 0, width: side, height: side)
+    picture.draw(frame, in: bounds)
+    shine.interpolationQuality = .high
+    shine.draw(reflection, in: bounds)
+    for pixel in stride(from: 0, to: side * side * 4, by: 4) where white[pixel + 3] > 0 {
+      let added = Int(white[pixel + 3])
+      for channel in pixel..<(pixel + 3) {
+        colors[channel] = UInt8(max(0, min(255, (Int(colors[channel]) - added) * 255 / (255 - added))))
+      }
+    }
+    return picture.makeImage()
+  }
+
+  private static let reflectionLayer = StickerRenderer.imageRenderer.image { output in
+    let context = output.cgContext
+    context.addPath(shape(area(for: .shiny)))
+    context.clip()
+    drawShine(0, in: context)
+  }
 }
