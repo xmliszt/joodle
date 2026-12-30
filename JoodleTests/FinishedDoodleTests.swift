@@ -32,7 +32,7 @@ extension DoodlePhotoTests {
     let writer = ModelContext(store)
     writer.insert(DayEntry(body: "", calendarDate: day, drawingData: bytes))
     try writer.save()
-    let view = FinishedDoodle(drawing: bytes, side: 80, size: .card(240)) {
+    let view = FinishedDoodle(drawing: bytes, side: 80, size: .card(240), tint: .blue) {
       Color(.sRGB, red: 1, green: 0, blue: 0).frame(width: 80, height: 80)
     }
     .modifier(PhotoSourcesReader(cache: PhotoThumbnailCache(directory: folder)))
@@ -43,8 +43,10 @@ extension DoodlePhotoTests {
     func waitForColor(red: Bool) async throws {
       for _ in 0..<50 {
         try await Task.sleep(for: .milliseconds(50))
-        let pixel = try host.image().pixel(atX: 40, y: 20)
-        if pixel[1] < 10 && (red ? pixel[0] > 240 : pixel[0] < 10) { return }
+        let image = try host.image()
+        let pixel = try image.pixel(atX: 40, y: 20)
+        let edge = try image.pixel(atX: 40, y: 1)
+        if pixel[1] < 10 && (red ? pixel[0] > 240 && edge[0] > 240 : pixel[0] < 10 && edge[2] > 240) { return }
       }
       Issue.record("The day did not show the expected \(red ? "fallback" : "photo")")
     }
@@ -59,6 +61,36 @@ extension DoodlePhotoTests {
     other.delete(photo)
     try other.save()
     try await waitForColor(red: true)
+  }
+
+  @MainActor @Test func onlyMoodViewFramesThePhotoWithAOnePointGap() async throws {
+    let store = try store()
+    let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let slot = try first(store, photo: PhotoLink(role: .kept, ink: .black))
+    let data = try #require(slot.data)
+    let gray = MoodDayStyle(day: day.displayDate, moodsByDate: [:])?.doodleColor
+    let view = HStack(alignment: .top, spacing: 0) {
+      ForEach([nil, gray, Mood.good.color], id: \.self) { tint in
+        DoodleCarouselCell(
+          entry: nil, doodles: [Doodle(drawingData: data)], displaySize: 44, dotStyle: .past,
+          highlighted: false, scale: 1, tint: tint)
+      }
+      FinishedDoodle(drawing: data, side: 160, size: .card(480), tint: Mood.good.color) { Color.red }
+    }
+    .modifier(PhotoSourcesReader(cache: PhotoThumbnailCache(directory: folder)))
+    .modelContainer(store)
+    let host = try HostedView(view, size: CGSize(width: 292, height: 160))
+    defer { host.close() }
+    try await Task.sleep(for: .seconds(1))
+    let image = try host.image()
+    #expect(try image.pixel(atX: 22, y: 1)[0] < 15)
+    #expect(try image.pixel(atX: 66, y: 1) == [132, 136, 143, 255])
+    for (x, width) in [(110, 2), (212, 3)] {
+      #expect(try image.pixel(atX: x, y: width - 1) == [30, 154, 120, 255])
+      #expect(try image.pixel(atX: x, y: width) == [255, 255, 255, 255])
+      #expect(try image.pixel(atX: x, y: width + 1)[0] < 15)
+    }
   }
 }
 

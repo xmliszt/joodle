@@ -72,6 +72,7 @@ struct FinishedDoodle<Lines: View>: View {
   let side: CGFloat
   let size: PhotoThumbnail.Size
   var moving = false
+  var tint: Color?
   @ViewBuilder let lines: Lines
 
   @Environment(\.photoSources) private var sources
@@ -83,16 +84,7 @@ struct FinishedDoodle<Lines: View>: View {
        let request = PhotoThumbnail(drawing, sources: sources.names, size: size) {
       Group {
         if let image = loaded?.image(for: request) ?? sources.preview?.image(for: request) {
-          Image(image, scale: 1, label: Text("Doodle on a photo"))
-            .resizable()
-            .padding(moving ? 3 : 0)
-            .frame(width: side, height: side)
-            .overlay {
-              if moving {
-                RoundedRectangle(cornerRadius: 9).strokeBorder(.appAccent, lineWidth: 2)
-              }
-            }
-            .transition(.identity)
+          picture(image)
         } else {
           fallback
         }
@@ -108,6 +100,27 @@ struct FinishedDoodle<Lines: View>: View {
     } else {
       fallback
     }
+  }
+
+  private func picture(_ image: CGImage) -> some View {
+    let border = moving ? Color.appAccent : tint
+    let width: CGFloat = size == .calendar ? 2 : 3
+    let radius: CGFloat = size == .calendar ? 9 : 20
+    let inset = border == nil ? 0 : width + 1
+    let photo = Image(image, scale: 1, label: Text("Doodle on a photo")).resizable()
+    return Group {
+      if size == .calendar {
+        photo
+      } else {
+        photo.clipShape(RoundedRectangle(cornerRadius: 16))
+      }
+    }
+    .padding(inset)
+    .frame(width: side, height: side)
+    .overlay {
+      RoundedRectangle(cornerRadius: radius).strokeBorder(border ?? .clear, lineWidth: width)
+    }
+    .transition(.identity)
   }
 
   private var fallback: some View {

@@ -1106,7 +1106,7 @@ private struct DoodleCardView: View {
         }
         .frame(width: size, height: size)
       } else {
-        FinishedDoodle(drawing: doodle?.drawingData, side: size, size: .card(Int(CANVAS_SIZE * 3))) {
+        FinishedDoodle(drawing: doodle?.drawingData, side: size, size: .card(Int(CANVAS_SIZE * 3)), tint: tint) {
           DrawingDisplayView(
             entry: entry,
             doodle: doodle,
