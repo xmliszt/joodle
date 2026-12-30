@@ -260,7 +260,7 @@ final class UserPreferences {
   }
 
   var keepPhotos: Bool = Pref.keepPhotos.defaultValue {
-    didSet { set(Pref.keepPhotos, keepPhotos) }
+    didSet { _keepPhotosWatcher = keepPhotos }
   }
 
   // App language override
@@ -427,6 +427,11 @@ final class UserPreferences {
     set { set(Pref.shareCardWatermarkEnabled, newValue) }
   }
 
+  private var _keepPhotosWatcher: Bool {
+    get { get(Pref.keepPhotos) }
+    set { set(Pref.keepPhotos, newValue) }
+  }
+
   private var _saveCapturedPhotoToAlbumWatcher: Bool {
     get { get(Pref.saveCapturedPhotoToAlbum) }
     set { set(Pref.saveCapturedPhotoToAlbum, newValue) }
@@ -477,7 +482,7 @@ final class UserPreferences {
     promptForMoodAfterDoodling = _promptForMoodAfterDoodlingWatcher
     shareCardWatermarkEnabled = _shareCardWatermarkEnabledWatcher
     saveCapturedPhotoToAlbum = _saveCapturedPhotoToAlbumWatcher
-    keepPhotos = get(Pref.keepPhotos)
+    keepPhotos = _keepPhotosWatcher
     appLanguage = _appLanguageWatcher
 
     // Allow subsequent appLanguage changes to sync AppleLanguages normally.

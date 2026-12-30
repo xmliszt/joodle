@@ -7,6 +7,11 @@ struct CanvasPhoto {
   let position: PhotoPosition
   let role: Role
 
+  var ink: PhotoInk? {
+    if case .kept(let ink) = role { return ink }
+    return nil
+  }
+
   var stop: PhotoStop {
     switch role {
     case .traced: .paper
@@ -19,7 +24,7 @@ struct CanvasPhoto {
     enabled: Bool, existing: CanvasPhoto?
   ) -> CanvasPhoto? {
     guard hasLines, let image else { return nil }
-    if !enabled, existing?.stop != .kept { return nil }
+    guard enabled || (stop == .kept && existing?.stop == .kept && existing?.image === image) else { return nil }
     return CanvasPhoto(image: image, position: position, role: stop == .kept ? .kept(ink) : .traced)
   }
 }
