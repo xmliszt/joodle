@@ -218,10 +218,13 @@ final class DayEntry {
     return try? JSONDecoder().decode([Doodle].self, from: data)
   }
 
-  var canEditDoodles: Bool {
-    guard let extras = decodedExtras else { return false }
-    return extras.count + (drawingData?.isEmpty == false ? 1 : 0) <= Self.maxDoodlesPerDay
+  var editableExtras: [Doodle]? {
+    guard let extras = decodedExtras,
+          extras.count + (drawingData?.isEmpty == false ? 1 : 0) <= Self.maxDoodlesPerDay else { return nil }
+    return extras
   }
+
+  var canEditDoodles: Bool { editableExtras != nil }
 
   var isEmpty: Bool {
     body.isEmpty && drawingData?.isEmpty != false && extraDoodlesData?.isEmpty != false
