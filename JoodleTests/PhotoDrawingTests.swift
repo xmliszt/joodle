@@ -64,6 +64,7 @@ extension DoodlePhotoTests {
     let image = try #require(picture.render(jpeg: bytes, pixels: 684, cornerRadius: 0))
     let pixels = try #require(image.dataProvider?.data) as Data
     #expect(pixels[image.bytesPerRow * 120 + 800] < 15)
+    #expect(pixels[image.bytesPerRow * 120 + 480] < 15)
     #expect(pixels[image.bytesPerRow * 580 + 800] > 240)
     #expect((130...150).contains(pixels[image.bytesPerRow * 206 + 800]))
     #expect(pixels[image.bytesPerRow * 200 + 800] < 15)
