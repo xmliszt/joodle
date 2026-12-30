@@ -126,55 +126,55 @@ struct BackupPhotoFiles {
     return dates
   }
 
-  private func referencesByFile(
-    status: (URL) throws -> URLUbiquitousItemDownloadingStatus?
-  ) throws -> [URL: (date: Date, ids: Set<UUID>)] {
-    let dates = try backupDates()
-    var byFile = [URL: (date: Date, ids: Set<UUID>)]()
-    for (backup, date) in dates {
-      if let state = try status(backup), state != .current { throw CocoaError(.fileReadNoSuchFile) }
-      let ids = try autoreleasepool { try references(in: backup) }
-      byFile[backup] = (date, ids)
-    }
-    guard try dates == backupDates() else { throw CocoaError(.fileReadUnknown) }
-    return byFile
-  }
-
-  /// Read all references before removing anything. An iCloud placeholder may name a photo.
   func prune(
-    prefix: String, now: Date, status: (URL) throws -> URLUbiquitousItemDownloadingStatus? = downloadStatus
+    prefix: String, now: Date, keeping: Set<UUID> = [],
+    status: (URL) throws -> URLUbiquitousItemDownloadingStatus? = downloadStatus
   ) throws {
     var error: NSError?
     var result: Result<Void, Error> = .failure(CocoaError(.fileWriteUnknown))
     NSFileCoordinator().coordinate(writingItemAt: directory, options: .forMerging, error: &error) { local in
-      result = Result { try BackupPhotoFiles(directory: local).pruneLocal(prefix: prefix, now: now, status: status) }
+      result = Result {
+        try BackupPhotoFiles(directory: local).pruneLocal(prefix: prefix, now: now, keeping: keeping, status: status)
+      }
     }
     if let error { throw error }
     try result.get()
   }
 
   private func pruneLocal(
-    prefix: String, now: Date, status: (URL) throws -> URLUbiquitousItemDownloadingStatus?
+    prefix: String, now: Date, keeping: Set<UUID>, status: (URL) throws -> URLUbiquitousItemDownloadingStatus?
   ) throws {
     let fm = FileManager.default
-    var byFile = try referencesByFile(status: status)
-    let dated = byFile.filter { $0.key.lastPathComponent.hasPrefix(prefix) }.sorted { $0.value.date > $1.value.date }
-    for (url, _) in dated.dropFirst(BackupManager.maxRetainedBackups) {
-      try fm.removeItem(at: url)
-      byFile.removeValue(forKey: url)
+    let backups = try BackupManager.shared.listBackups(in: directory)
+      .filter { $0.url.lastPathComponent.hasPrefix(prefix) }
+    for backup in backups.dropFirst(BackupManager.maxRetainedBackups) {
+      try? fm.removeItem(at: backup.url)
     }
 
     guard fm.fileExists(atPath: folder.path) else { return }
-    let referenced = Set(byFile.values.flatMap(\.ids))
     let cutoff = now.addingTimeInterval(-Self.gracePeriod)
     let keys: Set<URLResourceKey> = [.isRegularFileKey, .contentModificationDateKey]
+    var candidates: [(url: URL, id: UUID)] = []
     for file in try fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: Array(keys)) {
       guard file.pathExtension == "jpg", let id = UUID(uuidString: file.deletingPathExtension().lastPathComponent),
-            !referenced.contains(id) else { continue }
+            !keeping.contains(id) else { continue }
       let info = try file.resourceValues(forKeys: keys)
       if info.isRegularFile == true, let date = info.contentModificationDate, date < cutoff {
-        try fm.removeItem(at: file)
+        candidates.append((file, id))
       }
+    }
+    guard !candidates.isEmpty else { return }
+
+    // A backup on another device may still be arriving. Check every remaining reference before deletion.
+    let dates = try backupDates()
+    var referenced = Set<UUID>()
+    for backup in dates.keys {
+      if let state = try status(backup), state != .current { throw CocoaError(.fileReadNoSuchFile) }
+      referenced.formUnion(try autoreleasepool { try references(in: backup) })
+    }
+    guard try dates == backupDates() else { throw CocoaError(.fileReadUnknown) }
+    for file in candidates where !referenced.contains(file.id) {
+      try fm.removeItem(at: file.url)
     }
   }
 

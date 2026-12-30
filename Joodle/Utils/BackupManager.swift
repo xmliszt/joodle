@@ -111,7 +111,7 @@ final class BackupManager {
       let missing = try photos.write(drawings.photoIDs, from: entries.first?.modelContext?.container, now: now)
       try Task.checkCancellation()
       try data.write(to: dest, options: .atomic)
-      try? photos.prune(prefix: prefix, now: now)
+      try? photos.prune(prefix: prefix, now: now, keeping: drawings.photoIDs)
       return WriteResult(url: dest, missingPhotoCount: missing)
     }
   }

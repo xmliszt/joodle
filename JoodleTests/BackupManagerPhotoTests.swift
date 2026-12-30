@@ -180,7 +180,7 @@ final class BackupManagerPhotoTests {
   }
 
   @Test(arguments: ["broken.json", ".pending.json.icloud"])
-  func anUnreadableBackupStopsAllCleanup(name: String) throws {
+  func anUnreadableBackupProtectsPhotosWithoutBlockingTheSevenCopyLimit(name: String) throws {
     addPhoto(kept)
     let old = try backUp([kept])
     try manager.deleteBackup(at: old)
@@ -189,7 +189,7 @@ final class BackupManagerPhotoTests {
     try Data([1]).write(to: directory.appendingPathComponent(name))
     for second in 1...8 { _ = try backUp([], now: Date.now.addingTimeInterval(TimeInterval(second))) }
     #expect(FileManager.default.fileExists(atPath: file.path))
-    #expect(try manager.listBackups(in: directory).count == 8)
+    #expect(try manager.listBackups(in: directory).count == 7)
   }
 
   private func journal() throws -> ModelContainer {
@@ -666,5 +666,28 @@ final class BackupManagerPhotoTests {
       #expect(try reader.fetch(FetchDescriptor<DayEntry>()).map(\.body) == ["original"])
       try jpeg.write(to: file)
     }
+  }
+
+  @Test func onlyOldUnclaimedPhotosNeedOtherBackupContents() throws {
+    let now = Date.now
+    let prefix = BackupManager.backupFilePrefix
+    let file = files.url(for: kept.photoID)
+    let other = directory.appendingPathComponent("unavailable.json")
+    try Data([1]).write(to: other)
+    var reads = 0
+    func check(_ url: URL) -> URLUbiquitousItemDownloadingStatus {
+      reads += 1
+      return .notDownloaded
+    }
+    try files.prune(prefix: prefix, now: now, status: check)
+    addPhoto(kept)
+    _ = try backUp([kept])
+    try files.prune(prefix: prefix, now: now, status: check)
+    try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 10)], ofItemAtPath: file.path)
+    try files.prune(prefix: prefix, now: now, keeping: [kept.photoID], status: check)
+    #expect(reads == 0)
+    #expect(throws: CocoaError.self) { try files.prune(prefix: prefix, now: now, status: check) }
+    #expect(reads == 1)
+    #expect(try Data(contentsOf: file) == jpeg)
   }
 }
