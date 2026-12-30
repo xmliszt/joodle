@@ -87,8 +87,12 @@ final class BackupManagerPhotoTests {
   }
 
   @Test func aDirectoryCannotStandInForAJPEG() throws {
-    try FileManager.default.createDirectory(at: files.url(for: kept.photoID), withIntermediateDirectories: true)
-    #expect(try files.write([kept.photoID], from: nil) == 1)
+    addPhoto(kept)
+    try context.save()
+    let folder = files.url(for: kept.photoID)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    #expect(try files.write([kept.photoID], from: context.container) == 1)
+    #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).isEmpty)
   }
 
   private func backUp(_ links: [PhotoLink], now: Date = .now) throws -> URL {
@@ -437,7 +441,7 @@ final class BackupManagerPhotoTests {
     #expect(try Data(contentsOf: file) == jpeg)
   }
 
-  @Test func aCloudOnlyFileIsLeftAloneUntilRestore() throws {
+  @Test func aBackupLeavesAPhotoFileThatIsOnlyInICloudAlone() throws {
     addPhoto(kept)
     _ = try backUp([kept])
     let file = files.url(for: kept.photoID)

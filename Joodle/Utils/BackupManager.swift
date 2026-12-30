@@ -94,7 +94,7 @@ final class BackupManager {
   }
 
   /// Writes a backup to iCloud Drive and prunes older backups of its kind beyond
-  /// `maxRetainedBackups`.
+  /// `maxRetainedBackups`. Returns `nil` if a backup is already running.
   @discardableResult
   func writeBackupToICloudDrive(_ entries: [DayEntry], moods: [DayMood]) throws -> WriteResult? {
     try writeBackup(entries, moods: moods, to: iCloudBackupsDirectory())
@@ -119,6 +119,7 @@ final class BackupManager {
     }
   }
 
+  /// Runs `write`, or returns `nil` if a backup to the same folder is already running.
   func withBackup<T>(in directory: URL, _ write: () throws -> T) rethrows -> T? {
     guard activityLock.withLock({ writing.insert(directory).inserted }) else { return nil }
     defer { _ = activityLock.withLock { writing.remove(directory) } }

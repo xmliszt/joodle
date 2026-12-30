@@ -92,8 +92,7 @@ struct BackupPhotoFiles {
     let file = url(for: id)
     if fm.fileExists(atPath: file.path) {
       if let state = try status(file), state != .current { return }
-      let info = try file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey])
-      guard info.isRegularFile == true else { throw CocoaError(.fileWriteFileExists) }
+      let info = try file.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
       if let size = info.fileSize, size > 0 {
         if let date = info.contentModificationDate, date <= now.addingTimeInterval(-Self.gracePeriod / 2) {
           try fm.setAttributes([.modificationDate: now], ofItemAtPath: file.path)
