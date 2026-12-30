@@ -2174,7 +2174,7 @@ struct BackupRestoreSettingsView: View {
         let descriptor = FetchDescriptor<DayEntry>()
         let entries = try context.fetch(descriptor)
         let moods = try context.fetch(FetchDescriptor<DayMood>())
-        let result = try BackupManager.shared.writeBackupToICloudDrive(entries, moods: moods)
+        guard let result = try BackupManager.shared.writeBackupToICloudDrive(entries, moods: moods) else { return }
         UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: BackupScheduler.lastAutoBackupAtKey)
         let entryCount = entries.count
 

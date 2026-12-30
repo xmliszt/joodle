@@ -74,8 +74,9 @@ final class BackupScheduler {
         let context = ModelContext(container)
         let entries = try context.fetch(FetchDescriptor<DayEntry>())
         let moods = try context.fetch(FetchDescriptor<DayMood>())
-        try BackupManager.shared.writeBackupToICloudDrive(entries, moods: moods)
-        UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: Self.lastAutoBackupAtKey)
+        if try BackupManager.shared.writeBackupToICloudDrive(entries, moods: moods) != nil {
+          UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: Self.lastAutoBackupAtKey)
+        }
       } catch {
         print("BackupScheduler: foreground catch-up backup failed: \(error)")
       }
@@ -97,8 +98,9 @@ final class BackupScheduler {
         let context = ModelContext(container)
         let entries = try context.fetch(FetchDescriptor<DayEntry>())
         let moods = try context.fetch(FetchDescriptor<DayMood>())
-        try BackupManager.shared.writeBackupToICloudDrive(entries, moods: moods)
-        UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: Self.lastAutoBackupAtKey)
+        if try BackupManager.shared.writeBackupToICloudDrive(entries, moods: moods) != nil {
+          UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: Self.lastAutoBackupAtKey)
+        }
         task.setTaskCompleted(success: true)
       } catch {
         print("BackupScheduler: backup failed: \(error)")

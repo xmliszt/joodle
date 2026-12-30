@@ -10,7 +10,8 @@ final class BackupManager {
   private init() {}
 
   private let publishing = NSLock()
-  private let restoreLock = NSLock()
+  private let activityLock = NSLock()
+  private var writing = Set<URL>()
   private var restoring = Set<ObjectIdentifier>()
 
   enum BackupError: Error {
@@ -95,25 +96,33 @@ final class BackupManager {
   /// Writes a backup to iCloud Drive and prunes older backups of its kind beyond
   /// `maxRetainedBackups`.
   @discardableResult
-  func writeBackupToICloudDrive(_ entries: [DayEntry], moods: [DayMood]) throws -> WriteResult {
+  func writeBackupToICloudDrive(_ entries: [DayEntry], moods: [DayMood]) throws -> WriteResult? {
     try writeBackup(entries, moods: moods, to: iCloudBackupsDirectory())
   }
 
   func writeBackup(
     _ entries: [DayEntry], moods: [DayMood], to directory: URL, now: Date = Date()
-  ) throws -> WriteResult {
-    let drawings = try backupDrawings(entries, moods: moods)
-    let photos = BackupPhotoFiles(directory: directory)
-    let data = try JSONEncoder().encode(drawings.rows)
-    let prefix = entries.allSatisfy(\.isEmpty) ? Self.moodsOnlyBackupFilePrefix : Self.backupFilePrefix
-    let dest = directory.appendingPathComponent("\(prefix)\(Int(now.timeIntervalSince1970)).json")
-    return try publishing.withLock {
-      let missing = try photos.write(drawings.photoIDs, from: entries.first?.modelContext?.container, now: now)
-      try Task.checkCancellation()
-      try data.write(to: dest, options: .atomic)
-      try? photos.prune(prefix: prefix, now: now, keeping: drawings.photoIDs)
-      return WriteResult(url: dest, missingPhotoCount: missing)
+  ) throws -> WriteResult? {
+    try withBackup(in: directory) {
+      let drawings = try backupDrawings(entries, moods: moods)
+      let photos = BackupPhotoFiles(directory: directory)
+      let data = try JSONEncoder().encode(drawings.rows)
+      let prefix = entries.allSatisfy(\.isEmpty) ? Self.moodsOnlyBackupFilePrefix : Self.backupFilePrefix
+      let dest = directory.appendingPathComponent("\(prefix)\(Int(now.timeIntervalSince1970)).json")
+      return try publishing.withLock {
+        let missing = try photos.write(drawings.photoIDs, from: entries.first?.modelContext?.container, now: now)
+        try Task.checkCancellation()
+        try data.write(to: dest, options: .atomic)
+        try? photos.prune(prefix: prefix, now: now, keeping: drawings.photoIDs)
+        return WriteResult(url: dest, missingPhotoCount: missing)
+      }
     }
+  }
+
+  func withBackup<T>(in directory: URL, _ write: () throws -> T) rethrows -> T? {
+    guard activityLock.withLock({ writing.insert(directory).inserted }) else { return nil }
+    defer { _ = activityLock.withLock { writing.remove(directory) } }
+    return try write()
   }
 
   /// Lists existing iCloud Drive backups, newest first.
@@ -186,8 +195,8 @@ final class BackupManager {
     commit: (ModelContext) throws -> Void = { try $0.save() }
   ) throws -> RestoreResult {
     let journal = ObjectIdentifier(container)
-    guard restoreLock.withLock({ restoring.insert(journal).inserted }) else { throw CocoaError(.fileLocking) }
-    defer { _ = restoreLock.withLock { restoring.remove(journal) } }
+    guard activityLock.withLock({ restoring.insert(journal).inserted }) else { throw CocoaError(.fileLocking) }
+    defer { _ = activityLock.withLock { restoring.remove(journal) } }
     var stagedBytes = plan.rowBytes
     try DoodlePhoto.requireSpace(for: stagedBytes, in: container, freeSpace: freeSpace)
     let dtos = plan.drawings.rows

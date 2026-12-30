@@ -98,7 +98,7 @@ final class BackupManagerPhotoTests {
     }
     context.insert(entry)
     try context.save()
-    return try manager.writeBackup([entry], moods: [], to: directory, now: now).url
+    return try #require(try manager.writeBackup([entry], moods: [], to: directory, now: now)).url
   }
 
   @Test func onlyKeptPhotosAppearOnDiskAndOncePerID() throws {
@@ -140,7 +140,7 @@ final class BackupManagerPhotoTests {
     context.insert(entry)
     context.insert(other)
     try context.save()
-    let result = try manager.writeBackup([entry, other], moods: [], to: directory)
+    let result = try #require(try manager.writeBackup([entry, other], moods: [], to: directory))
     #expect(result.missingPhotoCount == 2)
     let rows = try JSONDecoder().decode([DayEntryDTO].self, from: Data(contentsOf: result.url))
     #expect(rows.map(\.body) == ["note", "other"])
@@ -152,7 +152,7 @@ final class BackupManagerPhotoTests {
     addPhoto(second)
     addPhoto(third)
     try context.save()
-    let next = try manager.writeBackup([entry, other], moods: [], to: directory, now: .now.addingTimeInterval(2))
+    let next = try #require(try manager.writeBackup([entry, other], moods: [], to: directory, now: .now.addingTimeInterval(2)))
     #expect(next.missingPhotoCount == 0)
     #expect(try manager.prepareRestore(from: result.url, into: journal()).missingPhotoCount == 0)
   }
@@ -280,7 +280,7 @@ final class BackupManagerPhotoTests {
     addPhoto(traced, role: "traced")
     _ = try backUp([kept, traced])
     let mood = DayMood(calendarDate: day, moodRawValue: "good", updatedAt: .now)
-    let url = try manager.writeBackup([], moods: [mood], to: directory).url
+    let url = try #require(try manager.writeBackup([], moods: [mood], to: directory)).url
     let plan = try manager.prepareRestore(from: url, into: context.container)
     let result = try manager.restoreBackup(plan, into: context.container)
     let reader = ModelContext(context.container)
@@ -380,7 +380,7 @@ final class BackupManagerPhotoTests {
     context.insert(entry)
     addPhoto(kept)
     try context.save()
-    let result = try manager.writeBackup([entry], moods: [], to: directory)
+    let result = try #require(try manager.writeBackup([entry], moods: [], to: directory))
     let plan = try manager.prepareRestore(from: result.url, into: context.container)
     #expect(plan.missingPhotoCount == 0)
     _ = try manager.restoreBackup(plan, into: context.container)
@@ -768,5 +768,18 @@ final class BackupManagerPhotoTests {
     let evicted = try manager.prepareRestore(from: url, into: journal())
     #expect(evicted.cloudPhotoCount == 1)
     #expect(evicted.missingPhotoCount == 0)
+  }
+
+  @Test func anotherStartDuringBackupReturnsWithoutWritingACopy() throws {
+    let outer = try manager.withBackup(in: directory) {
+      for _ in 0..<2 {
+        let result = try manager.writeBackup([], moods: [], to: directory)
+        #expect(result == nil)
+      }
+      return try manager.listBackups(in: directory).count
+    }
+    #expect(outer == 0)
+    _ = try backUp([])
+    #expect(try manager.listBackups(in: directory).count == 1)
   }
 }
