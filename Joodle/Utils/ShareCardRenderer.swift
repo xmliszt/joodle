@@ -290,141 +290,26 @@ class ShareCardRenderer {
       return nil
     }
 
-    let frameRenderer = AnimatedDrawingRenderer()
-    let videoExporter = VideoExporter()
-    let config = style.animationConfig
-
-    // Generate card frames
-    let frames = await frameRenderer.generateCardFrames(
-      entry: entry,
-      date: date,
-      style: style,
-      colorScheme: colorScheme,
-      showWatermark: showWatermark,
-      progressCallback: { progress in
-        progressCallback?(progress)
-      }
-    )
-
-    guard !frames.isEmpty else {
-      return nil
-    }
-
-    // Export as video
-    let videoURL = try await videoExporter.createVideo(from: frames, config: config)
-    progressCallback?(1.0)
-
-    return videoURL
-  }
-
-  /// Renders a single frame for animated preview at a specific progress
-  /// - Parameters:
-  ///   - style: The animated card style
-  ///   - entry: The day entry containing the drawing
-  ///   - date: The date for the entry
-  ///   - colorScheme: The color scheme to use for rendering
-  ///   - showWatermark: Whether to show the watermark
-  ///   - progress: Animation progress from 0.0 to 1.0
-  /// - Returns: A UIImage preview frame
-  func renderAnimatedFrame(
-    style: ShareCardStyle,
-    entry: DayEntry?,
-    date: Date,
-    colorScheme: ColorScheme,
-    showWatermark: Bool = true,
-    progress: CGFloat = 1.0
-  ) async -> UIImage? {
-    guard let entry = entry, entry.drawingData != nil else {
-      return nil
-    }
-
-    guard style.isAnimatedStyle else {
-      return nil
-    }
-
-    let frameRenderer = AnimatedDrawingRenderer()
-    let config = style.animationConfig
-
-    // Get the paths
-    guard let drawingData = entry.drawingData else { return nil }
-    let pathsWithMetadata = DrawingPathCache.shared.getPathsWithMetadata(for: drawingData)
-    guard !pathsWithMetadata.isEmpty else { return nil }
-
-    // Get stroke color — the entry's month color under the rainbow theme.
-    let strokeColor = UIColor(Color.appDrawingColor(forMonth: entry.month))
-
-    // Calculate drawing size based on style
-    let scale: CGFloat = 1.0
-    let drawingSize: CGFloat = style.includesExcerpt ? 600 * scale : 800 * scale
-
-    // Match the in-app wiggle when enabled; map progress onto the boil's clock
-    // so a scrubbed preview frame still shows a jittered line. The user-preference
-    // wiggle is gated behind Joodle Pro; the dedicated wiggly styles always boil.
-    let isPremium = await MainActor.run { SubscriptionManager.shared.hasPremiumAccess }
-    let wiggleFrame: Int? = (style.forcesWiggle || (UserPreferences.shared.enableWigglyStrokes && isPremium))
-      ? WigglyStroke.frameIndex(at: Double(progress) * config.maxDuration)
-      : nil
-
-    // Render drawing frame at current progress - dispatch to main thread
-    let drawingFrame = await MainActor.run {
-      frameRenderer.renderDrawingFrame(
-        pathsWithMetadata: pathsWithMetadata,
-        progress: progress,
-        size: CGSize(width: drawingSize, height: drawingSize),
-        foregroundColor: strokeColor,
-        config: config,
-        wiggleFrame: wiggleFrame
-      )
-    }
-    
-    guard let drawingFrame = drawingFrame else {
-      return nil
-    }
-
-    // Render complete card frame (UIHostingController dispatches to main thread internally)
-    return await frameRenderer.renderCardFrame(
-      drawingImage: drawingFrame,
+    guard let frames = await AnimatedDrawingRenderer().cardFrames(
       entry: entry,
       date: date,
       style: style,
       colorScheme: colorScheme,
       showWatermark: showWatermark
-    )
-  }
-
-  /// Generate all frames for animated preview
-  /// - Parameters:
-  ///   - style: The animated card style
-  ///   - entry: The day entry containing the drawing
-  ///   - date: The date for the entry
-  ///   - colorScheme: The color scheme to use for rendering
-  ///   - showWatermark: Whether to show the watermark
-  /// - Returns: Array of UIImage frames for animation
-  func generateAnimatedPreviewFrames(
-    style: ShareCardStyle,
-    entry: DayEntry?,
-    date: Date,
-    colorScheme: ColorScheme,
-    showWatermark: Bool = true
-  ) async -> [UIImage] {
-    guard let entry = entry, entry.drawingData != nil else {
-      return []
+    ) else {
+      return nil
     }
 
-    guard style.isAnimatedStyle else {
-      return []
+    let videoURL = try await VideoExporter().createVideo(
+      frameCount: frames.count, size: style.cardSize, frameRate: style.animationConfig.frameRate
+    ) { index in
+      let frame = frames.image(index)
+      progressCallback?(Double(index + 1) / Double(frames.count))
+      return frame
     }
+    progressCallback?(1.0)
 
-    let frameRenderer = AnimatedDrawingRenderer()
-
-    return await frameRenderer.generateCardFrames(
-      entry: entry,
-      date: date,
-      style: style,
-      colorScheme: colorScheme,
-      showWatermark: showWatermark,
-      progressCallback: nil
-    )
+    return videoURL
   }
 
   /// Creates the appropriate year grid card view based on style

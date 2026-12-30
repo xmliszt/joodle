@@ -116,6 +116,7 @@ class AnimatedDrawingRenderer {
   ///   - colorScheme: Color scheme for rendering
   ///   - showWatermark: Whether to show watermark
   /// - Returns: Rendered card frame as UIImage
+  @MainActor
   func renderCardFrame(
     drawingImage: UIImage,
     entry: DayEntry,
@@ -123,7 +124,7 @@ class AnimatedDrawingRenderer {
     style: ShareCardStyle,
     colorScheme: ColorScheme,
     showWatermark: Bool
-  ) async -> UIImage? {
+  ) -> UIImage {
     let cardSize = style.cardSize
     let cardBackground = colorScheme == .dark ? Color.black : Color.white
 
@@ -157,19 +158,16 @@ class AnimatedDrawingRenderer {
       )
     }
 
-    // Render SwiftUI view to image on main thread
     let wrappedView = cardView
       .frame(width: cardSize.width, height: cardSize.height)
       .background(cardBackground)
 
-    return await MainActor.run { () -> UIImage? in
-      self.renderSwiftUIView(wrappedView, size: cardSize)
-    }
+    return renderSwiftUIView(wrappedView, size: cardSize)
   }
 
   /// Render a SwiftUI view to UIImage
   @MainActor
-  private func renderSwiftUIView<V: View>(_ view: V, size: CGSize) -> UIImage? {
+  private func renderSwiftUIView<V: View>(_ view: V, size: CGSize) -> UIImage {
     let controller = UIHostingController(rootView: view)
     controller.view.bounds = CGRect(origin: .zero, size: size)
     controller.view.backgroundColor = .clear
@@ -202,30 +200,35 @@ class AnimatedDrawingRenderer {
     return image
   }
 
-  /// Generate all card frames for the animation
+  /// The frames of a video. Each is rendered when asked for, so that only one is in memory.
+  struct CardFrames {
+    let count: Int
+    let image: @MainActor (Int) -> UIImage?
+  }
+
+  /// Return the card frames for the animation
   /// - Parameters:
   ///   - entry: The day entry
   ///   - date: The date for the entry
   ///   - style: The share card style
   ///   - colorScheme: Color scheme for rendering
   ///   - showWatermark: Whether to show watermark
-  ///   - progressCallback: Optional callback for progress updates
-  /// - Returns: Array of composed card frames
-  func generateCardFrames(
+  /// - Returns: The frames, or nil when there is no drawing
+  @MainActor
+  func cardFrames(
     entry: DayEntry,
     date: Date,
     style: ShareCardStyle,
     colorScheme: ColorScheme,
-    showWatermark: Bool,
-    progressCallback: ((Double) -> Void)? = nil
-  ) async -> [UIImage] {
+    showWatermark: Bool
+  ) -> CardFrames? {
     guard let drawingData = entry.drawingData, !drawingData.isEmpty else {
-      return []
+      return nil
     }
 
     // Get paths from cache
     let pathsWithMetadata = DrawingPathCache.shared.getPathsWithMetadata(for: drawingData)
-    guard !pathsWithMetadata.isEmpty else { return [] }
+    guard !pathsWithMetadata.isEmpty else { return nil }
 
     let config = style.animationConfig
 
@@ -240,78 +243,50 @@ class AnimatedDrawingRenderer {
     // entry's month so a rainbow-theme doodle exports in its month's color.
     let strokeColor = resolvedUIColor(for: .appDrawingColor(forMonth: entry.month), colorScheme: colorScheme)
 
-    // Calculate drawing size based on style
-    let scale: CGFloat = 1.0 // We're rendering at actual card size
-    let drawingSize: CGFloat
-
-    if style.includesExcerpt {
-      // Match ExcerptView: 600 * scale
-      drawingSize = 600 * scale
-    } else {
-      // Match MinimalView: 800 * scale
-      drawingSize = 800 * scale
-    }
+    // As large as ExcerptView and MinimalView draw it
+    let side: CGFloat = style.includesExcerpt ? 600 : 800
 
     // Carry the wiggle into the exported video when enabled, so the animated
     // card boils just like the in-app drawing. The dedicated wiggly styles
     // always boil; the user-preference wiggle is gated behind Joodle Pro.
-    let isPremium = await MainActor.run { SubscriptionManager.shared.hasPremiumAccess }
+    let isPremium = SubscriptionManager.shared.hasPremiumAccess
     let wiggleOn = style.forcesWiggle || (UserPreferences.shared.enableWigglyStrokes && isPremium)
 
-    var frames: [UIImage] = []
-    frames.reserveCapacity(frameCount)
+    return CardFrames(count: frameCount) { i in
+      autoreleasepool {
+        // Calculate linear progress
+        let linearProgress = CGFloat(i) / CGFloat(max(1, frameCount - 1))
 
-    for i in 0..<frameCount {
-      // Calculate linear progress
-      let linearProgress = CGFloat(i) / CGFloat(max(1, frameCount - 1))
+        // Apply easeOut curve. Wiggly styles skip the draw-in replay entirely —
+        // every frame shows the fully-drawn doodle, only the boil advances.
+        let easedProgress = style.forcesWiggle ? 1.0 : DrawingAnimationConfig.applyEaseOut(linearProgress)
 
-      // Apply easeOut curve. Wiggly styles skip the draw-in replay entirely —
-      // every frame shows the fully-drawn doodle, only the boil advances.
-      let easedProgress = style.forcesWiggle ? 1.0 : DrawingAnimationConfig.applyEaseOut(linearProgress)
+        // Advance the boil over real elapsed time (frame index / frame rate) so
+        // the wiggle steps at its own ~7fps cadence regardless of export fps.
+        let wiggleFrame: Int? = wiggleOn
+          ? WigglyStroke.frameIndex(at: Double(i) / Double(config.frameRate))
+          : nil
 
-      // Advance the boil over real elapsed time (frame index / frame rate) so
-      // the wiggle steps at its own ~7fps cadence regardless of export fps.
-      let wiggleFrame: Int? = wiggleOn
-        ? WigglyStroke.frameIndex(at: Double(i) / Double(config.frameRate))
-        : nil
-
-      // Render drawing frame at appropriate size - dispatch to main thread
-      let drawingFrame = await MainActor.run {
-        self.renderDrawingFrame(
+        return self.renderDrawingFrame(
           pathsWithMetadata: pathsWithMetadata,
           progress: easedProgress,
-          size: CGSize(width: drawingSize, height: drawingSize),
+          size: CGSize(width: side, height: side),
           foregroundColor: strokeColor,
           config: config,
           wiggleFrame: wiggleFrame
         )
-      }
-      
-      guard let drawingFrame = drawingFrame else { continue }
-
-      // Render complete card frame (UIHostingController dispatches to main thread internally)
-      let cardFrame = await self.renderCardFrame(
-        drawingImage: drawingFrame,
-        entry: entry,
-        date: date,
-        style: style,
-        colorScheme: colorScheme,
-        showWatermark: showWatermark
-      )
-      
-      guard let cardFrame = cardFrame else { continue }
-
-      frames.append(cardFrame)
-
-      progressCallback?(Double(i + 1) / Double(frameCount))
-
-      // Yield to prevent blocking UI
-      if i % 3 == 0 {
-        await Task.yield()
+        .map {
+          self.renderCardFrame(
+            drawingImage: $0,
+            entry: entry,
+            date: date,
+            style: style,
+            colorScheme: colorScheme,
+            showWatermark: showWatermark
+          )
+        }
       }
     }
-
-    return frames
   }
 
   // Resolve a SwiftUI Color into a UIColor for a specific color scheme (light/dark)
