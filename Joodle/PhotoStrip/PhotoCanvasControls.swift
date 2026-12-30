@@ -38,7 +38,7 @@ struct PhotoCanvasControls: View {
       if strip.active {
         RotationBand(bandWidth: band, innerCornerRadius: radius)
           .fill(.black, style: FillStyle(eoFill: true))
-          .padding(-band)
+          .padding(-PhotoRotationDial.defaultBandWidth)
           .allowsHitTesting(false)
       }
     }

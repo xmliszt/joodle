@@ -87,6 +87,27 @@ struct PhotoStripTests {
     strip.reset()
   }
 
+  @Test(arguments: [CGFloat(0), 2.75, 12, 23.5, 24])
+  func theRingKeepsItsInnerEdgeOnTheGlassAsItsWidthChanges(width: CGFloat) {
+    let frame = CGRect(x: -24, y: -24, width: 422, height: 527)
+    let band = RotationBand(bandWidth: width, innerCornerRadius: 56).path(in: frame)
+    for edge in [
+      (CGPoint(x: 0, y: 240), CGVector(dx: -1, dy: 0)),
+      (CGPoint(x: 374, y: 240), CGVector(dx: 1, dy: 0)),
+      (CGPoint(x: 187, y: 0), CGVector(dx: 0, dy: -1)),
+      (CGPoint(x: 187, y: 479), CGVector(dx: 0, dy: 1)),
+    ] {
+      func contains(_ distance: CGFloat) -> Bool {
+        let point = CGPoint(x: edge.0.x + distance * edge.1.dx, y: edge.0.y + distance * edge.1.dy)
+        return band.contains(point, eoFill: true)
+      }
+      #expect(!contains(-0.25))
+      #expect(contains(0.25) == (width > 0))
+      #expect(contains(width - 0.25) == (width > 0))
+      #expect(!contains(width + 0.25))
+    }
+  }
+
   @Test func closingTheRingKeepsItClosedThroughSpringReboundAndAllowsANewPull() {
     let strip = strip()
     strip.adjust(by: -1)

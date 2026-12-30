@@ -92,7 +92,7 @@ struct PhotoRotationDial: View {
   var bandWidth: CGFloat = PhotoRotationDial.defaultBandWidth
   var photoStrip: PhotoStrip?
 
-  static let defaultBandWidth: CGFloat = 24
+  nonisolated static let defaultBandWidth: CGFloat = 24
   /// Target spacing between creases along the band's mid contour (points).
   private let creaseSpacing: CGFloat = 13
   /// Half-length of a crease across the band, as a fraction of the band width.
@@ -125,12 +125,11 @@ struct PhotoRotationDial: View {
   @State private var lastTapEndedAt: Date?
 
   private var outerSize: CGSize {
-    CGSize(width: innerSize.width + bandWidth * 2, height: innerSize.height + bandWidth * 2)
+    CGSize(width: innerSize.width + Self.defaultBandWidth * 2, height: innerSize.height + Self.defaultBandWidth * 2)
   }
   private var midSize: CGSize {
     CGSize(width: innerSize.width + bandWidth, height: innerSize.height + bandWidth)
   }
-  private var outerCornerRadius: CGFloat { innerCornerRadius + bandWidth }
   private var band: RotationBand {
     RotationBand(bandWidth: bandWidth, innerCornerRadius: innerCornerRadius)
   }
@@ -164,7 +163,8 @@ struct PhotoRotationDial: View {
     }
     .clipShape(band, style: FillStyle(eoFill: true))
     .overlay(
-      RoundedRectangle(cornerRadius: outerCornerRadius, style: .continuous)
+      RoundedRectangle(cornerRadius: innerCornerRadius + Self.defaultBandWidth, style: .continuous)
+        .inset(by: Self.defaultBandWidth - bandWidth)
         .stroke(Color.white.opacity(0.2), lineWidth: 1)
     )
     .contentShape(band, eoFill: true)
@@ -324,19 +324,21 @@ struct PhotoRotationDial: View {
   }
 }
 
-/// The ring between a rounded rect inset by `bandWidth` and its outer edge;
-/// fill it with the even-odd rule.
+/// Keep the hole fixed to the glass while the outer edge moves inside a full-width frame.
 struct RotationBand: Shape {
   var bandWidth: CGFloat
   var innerCornerRadius: CGFloat
 
   func path(in rect: CGRect) -> Path {
+    let margin = PhotoRotationDial.defaultBandWidth
+    let glass = rect.insetBy(dx: margin, dy: margin)
     var path = Path()
     path.addRoundedRect(
-      in: rect, cornerSize: CGSize(width: innerCornerRadius + bandWidth, height: innerCornerRadius + bandWidth),
+      in: glass.insetBy(dx: -bandWidth, dy: -bandWidth),
+      cornerSize: CGSize(width: innerCornerRadius + bandWidth, height: innerCornerRadius + bandWidth),
       style: .continuous)
     path.addRoundedRect(
-      in: rect.insetBy(dx: bandWidth, dy: bandWidth),
+      in: glass,
       cornerSize: CGSize(width: innerCornerRadius, height: innerCornerRadius), style: .continuous)
     return path
   }
