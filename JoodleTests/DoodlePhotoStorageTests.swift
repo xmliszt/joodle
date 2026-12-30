@@ -250,4 +250,50 @@ import Testing
     _ = try slot.save(paths: [], photo: nil, in: store)
     #expect(try photos(store).count == 1)
   }
+
+  @Test func erasingBeforeBackgroundingKeepsThePhotoAvailableForUndo() throws {
+    let store = try store()
+    let slot = try first(store)
+    #expect(!slot.canSaveInBackground(hasLines: false))
+    #expect(slot.canSaveInBackground(hasLines: true))
+    let plain = DayEntry(body: "", calendarDate: day, drawingData: try JSONEncoder().encode([line]))
+    #expect(Slot(date: day, entry: plain, index: 0).canSaveInBackground(hasLines: false))
+    let saved = try #require(try slot.save(paths: [line, line], photo: slot.photo, in: store))
+    #expect(saved.photo == slot.photo)
+    #expect(try DoodlePhoto.resolve(#require(saved.data), in: ModelContext(store)) != nil)
+  }
+
+  @Test(arguments: ["kept", "future"])
+  func editingLinesPreservesEveryFieldOfAnUnknownPhotoUntilDeletion(role: String) throws {
+    let store = try store()
+    let writer = ModelContext(store)
+    let id = UUID()
+    let link: [String: Any] = ["photoID": id.uuidString, "role": role, "version": 2,
+                               "new": ["nested": [1, 2, 3]]]
+    let data = try JSONSerialization.data(withJSONObject: [["points": [[1, 2]], "photo": link]])
+    let entry = DayEntry(body: "", calendarDate: day, drawingData: data)
+    writer.insert(entry)
+    writer.insert(DoodlePhoto(photoID: id, imageData: Data([2]), createdAt: .now, role: role))
+    try writer.save()
+    let slot = Slot(date: day, entry: entry, index: 0)
+    #expect(slot.photo == nil)
+    #expect(!slot.canSaveInBackground(hasLines: false))
+    let edit = try #require(try slot.save(JSONEncoder().encode([line, line]), in: writer))
+    let bytes = try #require(edit.data)
+    let paths = try #require(try JSONSerialization.jsonObject(with: bytes) as? [[String: Any]])
+    #expect(paths.count == 2)
+    #expect((paths.first?["photo"] as? NSDictionary) == link as NSDictionary)
+    #expect(try photos(store).map(\.photoID) == [id.uuidString])
+    _ = try edit.save(nil, in: writer)
+    #expect(try photos(store).count == (role == "kept" ? 0 : 1))
+  }
+
+  @Test func anUnrelatedDrawingDoesNotNeedDecodingWhenCheckingTheLastLink() throws {
+    let id = Data(kept.photoID.uuidString.utf8)
+    #expect(try DoodlePhoto.Reference.read(Data([0]), searchingFor: id) == nil)
+    var stroke = line
+    stroke.photo = kept
+    let bytes = try JSONEncoder().encode([stroke])
+    #expect(try DoodlePhoto.Reference.read(bytes, searchingFor: id)?.photoID == kept.photoID)
+  }
 }

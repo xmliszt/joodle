@@ -28,6 +28,18 @@ final class DoodlePhoto {
     let id = photoID.uuidString
     return try context.fetch(FetchDescriptor<DoodlePhoto>(predicate: #Predicate { $0.photoID == id }))
   }
+
+  /// Read an ID even when a newer placement or role cannot be displayed.
+  struct Reference: Decodable {
+    let photoID: UUID
+    let role: String?
+
+    static func read(_ data: Data, searchingFor id: Data? = nil) throws -> Reference? {
+      struct Stroke: Decodable { let photo: Reference? }
+      if let id, data.range(of: id) == nil { return nil }
+      return try JSONDecoder().decode([Stroke].self, from: data).first?.photo
+    }
+  }
 }
 
 struct PhotoLink: Codable, Equatable {

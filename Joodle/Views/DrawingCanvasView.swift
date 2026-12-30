@@ -646,7 +646,8 @@ struct DrawingCanvasView: View {
       // Guard by isShowing so a hidden canvas (DI devices) doesn't accidentally
       // re-save stale paths for an entry that was deleted in EntryEditingView.
       if newPhase == .active, !showTrialClaim { consumeTrialTrace() }
-      if newPhase == .background, !isMockMode, isShowing, preparedTrace == nil {
+      if newPhase == .background, !isMockMode, isShowing, preparedTrace == nil,
+         drawingSlot?.canSaveInBackground(hasLines: paths.contains { !$0.isEmpty }) == true {
         beginBackgroundSaveTaskIfNeeded()
         saveDrawingToStore(generateThumbnails: false, scheduleWidgetSync: false)
         endBackgroundSaveTaskIfNeeded()

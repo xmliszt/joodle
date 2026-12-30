@@ -6,6 +6,20 @@ extension DayEntry.DrawingSlot {
 
   var photo: PhotoLink? { data.flatMap(PhotoLink.read) }
 
+  func canSaveInBackground(hasLines: Bool) -> Bool {
+    hasLines || data.flatMap { try? DoodlePhoto.Reference.read($0) } == nil
+  }
+
+  func preservingUnknownPhoto(in bytes: Data) throws -> Data {
+    guard let data, data.range(of: Data(#""photo""#.utf8)) != nil, photo == nil,
+          let original = try JSONSerialization.jsonObject(with: data) as? [[String: Any]],
+          let link = original.first?["photo"],
+          var edited = try JSONSerialization.jsonObject(with: bytes) as? [[String: Any]],
+          !edited.isEmpty, edited[0]["photo"] == nil else { return bytes }
+    edited[0]["photo"] = link
+    return try JSONSerialization.data(withJSONObject: edited)
+  }
+
   /// Save all strokes and the first stroke's photo in one transaction.
   @MainActor
   func save(
@@ -65,26 +79,20 @@ extension DoodlePhoto {
 
   /// Only consider links this write removed. Other photos can be waiting for their days to sync.
   static func deleteUnlinked(_ drawings: [Data], keeping replacement: Data? = nil, in context: ModelContext) throws {
-    // A newer version can still reference these pixels even if its placement cannot be read.
-    struct Reference: Decodable {
-      let photoID: UUID
-      let role: String?
-    }
-    struct Stroke: Decodable { let photo: Reference? }
-    func reference(_ data: Data) -> Reference? {
-      let strokes = try? JSONDecoder().decode([Stroke].self, from: data)
-      return strokes?.first?.photo
-    }
-
-    let removed = drawings.compactMap(reference)
+    let removed = drawings.compactMap { try? Reference.read($0) }
     guard !removed.isEmpty else { return }
-    let kept = replacement.flatMap(reference)?.photoID
+    let kept = replacement.flatMap { try? Reference.read($0) }?.photoID
     let links = removed.filter { $0.photoID != kept && $0.role.flatMap(PhotoLink.Role.init(rawValue:)) != nil }
     guard !links.isEmpty else { return }
+    let onlyID = links.count == 1 ? Data(links[0].photoID.uuidString.utf8) : nil
     var remaining = Set<UUID>()
     for entry in try context.fetch(FetchDescriptor<DayEntry>()) where !entry.isDeleted {
       guard entry.canEditDoodles else { return }
-      remaining.formUnion(entry.doodles.compactMap { reference($0.drawingData)?.photoID })
+      for doodle in entry.doodles {
+        if let link = try? Reference.read(doodle.drawingData, searchingFor: onlyID) {
+          remaining.insert(link.photoID)
+        }
+      }
     }
     for link in links where !remaining.contains(link.photoID) {
       for row in try rows(for: link.photoID, in: context) where row.role.flatMap(PhotoLink.Role.init(rawValue:)) != nil {
