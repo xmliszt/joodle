@@ -25,8 +25,9 @@ struct PhotoDrawing: Equatable {
     guard let source = CGImageSourceCreateWithData(jpeg as CFData, nil),
           let photo = CGImageSourceCreateThumbnailAtIndex(source, 0, options),
           let lines = try? JSONDecoder().decode([DoodlePathData].self, from: drawing),
+          let space = CGColorSpace(name: CGColorSpace.sRGB),
           let context = CGContext(data: nil, width: pixels, height: pixels, bitsPerComponent: 8,
-            bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+            bytesPerRow: 0, space: space,
             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
     else { return nil }
 

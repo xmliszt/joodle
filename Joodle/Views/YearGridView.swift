@@ -139,7 +139,8 @@ struct YearGridView: View {
           showsTodayLine: dotStyle == .present && !isRaised,
           moodStyle: moodStyle,
           isRaised: isRaised,
-          pinnedDoodle: isRaised && isSelected ? entry?.raisedDoodle(at: selectedDoodleIndex) : source
+          pitch: CalendarGridHelper.dotSize + dotsSpacing,
+          pinnedDoodle: isSelected ? entry?.raisedDoodle(at: selectedDoodleIndex) : source
         )
         .equatable()
         .id(item.id)
@@ -313,6 +314,7 @@ struct YearGridDotCell: View, Equatable {
   /// How mood view draws the day, `nil` in doodle view.
   let moodStyle: MoodDayStyle?
   var isRaised = false
+  var pitch = CalendarGridHelper.drawingSize
   var pinnedDoodle: Doodle?
 
   nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
@@ -331,6 +333,7 @@ struct YearGridDotCell: View, Equatable {
     lhs.daySide == rhs.daySide &&
     lhs.showsTodayLine == rhs.showsTodayLine &&
     lhs.isRaised == rhs.isRaised &&
+    lhs.pitch == rhs.pitch &&
     lhs.pinnedDoodle == rhs.pinnedDoodle &&
     lhs.moodStyle == rhs.moodStyle
   }
@@ -345,7 +348,7 @@ struct YearGridDotCell: View, Equatable {
   }
 
   var photoSide: CGFloat {
-    isRaised ? CalendarGridHelper.drawingSize : min(44, doodleSide)
+    isRaised ? CalendarGridHelper.drawingSize : min(44, pitch - 1, doodleSide)
   }
 
   var body: some View {

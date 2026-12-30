@@ -140,6 +140,11 @@ struct MoodDayStyleTests {
     #expect(next != raised)
     let narrow = cell(dotStyle: .present, daySide: 40, showsTodayLine: true)
     #expect(narrow.photoSide == narrow.doodleSide)
+    var split = day
+    split.pitch = CalendarGridHelper.dotSize + CalendarGridHelper.calculateSpacing(
+      containerWidth: 320, horizontalPadding: 40, columns: CalendarGridHelper.columns)
+    #expect(split != day)
+    #expect(split.photoSide + 1 == split.pitch)
   }
 
   @MainActor @Test func aDayRisesByGrowingAndFadesInFullSizeWithReducedMotion() async throws {

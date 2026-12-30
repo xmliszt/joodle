@@ -2,9 +2,7 @@
 //  DoodleCarouselCell.swift
 //  Joodle
 //
-//  Renders a day's doodles. For the common single-doodle day it's a plain
-//  `DrawingDisplayView` with no timer; a multi-doodle day owns a self-driving
-//  `TimelineView` clock that cross-fades through its doodles.
+//  Only multi-doodle days need a clock to cross-fade between pages.
 //
 
 import SwiftUI
