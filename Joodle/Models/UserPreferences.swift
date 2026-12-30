@@ -513,18 +513,13 @@ final class UserPreferences {
 
   // MARK: - iCloud Sync
 
-  private let traceCleanupLock = NSLock()
-
   var tracedPhotoDeletionDates: [String: Date] {
     get { get(Pref.tracedPhotoDeletionDates) }
     set { set(Pref.tracedPhotoDeletionDates, newValue) }
   }
 
-  func commitTraceCleanup(through date: Date, account: String, save: () throws -> Void) rethrows {
-    try traceCleanupLock.withLock {
-      guard _isCloudSyncEnabledWatcher, tracedPhotoDeletionDates[account] == date else { return }
-      try save()
-    }
+  func canDeleteTraces(through date: Date, account: String) -> Bool {
+    _isCloudSyncEnabledWatcher && tracedPhotoDeletionDates[account] == date
   }
 
   func tracedPhotos(
@@ -543,10 +538,8 @@ final class UserPreferences {
   /// Turn sync off because the person asked for it on this device. It stays off
   /// until they turn it on again here.
   func turnOffCloudSync() {
-    traceCleanupLock.withLock {
-      isCloudSyncEnabled = false
-      defaults.removeObject(forKey: Pref.tracedPhotoDeletionDates.key)
-    }
+    isCloudSyncEnabled = false
+    defaults.removeObject(forKey: Pref.tracedPhotoDeletionDates.key)
     set(Pref.isCloudSyncPaused, false)
   }
 

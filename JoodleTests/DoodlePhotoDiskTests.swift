@@ -95,4 +95,23 @@ import Testing
     let original = try #require(first.data)
     #expect(saved.doodles.map(\.drawingData) == [original, data])
   }
+
+  @Test(arguments: [true, false])
+  func aFailedPlainDrawingEditOrEraseCanBeDiscardedOrRetried(erase: Bool) throws {
+    let main = store.mainContext
+    let original = try JSONEncoder().encode([fixture.line])
+    let entry = DayEntry(body: "note", calendarDate: fixture.day, drawingData: original)
+    main.insert(entry)
+    try main.save()
+    let slot = DayEntry.DrawingSlot(date: fixture.day, entry: entry, index: 0)
+    let lines = erase ? [] : [fixture.line, fixture.line]
+    #expect(throws: CocoaError.self) {
+      try slot.save(paths: lines, photo: nil, in: store, commit: { _ in throw CocoaError(.fileWriteOutOfSpace) })
+    }
+    #expect(!main.hasChanges)
+    try main.save()
+    #expect(try DayEntry.records(on: fixture.day, in: ModelContext(store)).map(\.drawingData) == [original])
+    let retry = try #require(try slot.save(paths: lines, photo: nil, in: store))
+    #expect(try DayEntry.records(on: fixture.day, in: ModelContext(store)).map(\.drawingData) == [retry.data])
+  }
 }

@@ -59,7 +59,8 @@ struct TracedPhotoDeletion {
       $0.role == "traced" && $0.createdAt != nil && ($0.createdAt ?? cutoff) <= cutoff
     })
     try writer.fetch(expired).forEach(writer.delete)
-    guard writer.hasChanges, let account = account() else { return }
-    try preferences.commitTraceCleanup(through: cutoff, account: account) { try writer.save() }
+    guard writer.hasChanges, let account = account(),
+          preferences.canDeleteTraces(through: cutoff, account: account) else { return }
+    try writer.save()
   }
 }

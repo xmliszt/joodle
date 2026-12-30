@@ -1531,11 +1531,8 @@ struct DrawingCanvasView: View {
           return PathData(points: path.extractPoints(), isDot: isDot)
         }
         guard let saved = try Self.persistDrawing(review: .shared, onSaved: onSaved, write: {
-          if slot.hasPhotoReference {
-            return try slot.save(paths: pathsData, photo: slot.photo, in: modelContext.container)
-          }
-          let bytes = pathsData.isEmpty ? nil : try JSONEncoder().encode(pathsData)
-          if let target = preparedTrace, let bytes {
+          if let target = preparedTrace, !pathsData.isEmpty {
+            let bytes = try JSONEncoder().encode(pathsData)
             guard subscriptionManager.hasPremiumAccess,
                   let result = try target.save(bytes, slot: slot, current: currentTraceTarget(), in: modelContext) else {
               traceSaveFailed = true
@@ -1544,7 +1541,7 @@ struct DrawingCanvasView: View {
             preparedTrace = nil
             return result
           }
-          return try slot.save(bytes, in: modelContext)
+          return try slot.save(paths: pathsData, photo: slot.photo, in: modelContext.container)
         }) else { return }
         slot = saved
         drawingSlot = saved

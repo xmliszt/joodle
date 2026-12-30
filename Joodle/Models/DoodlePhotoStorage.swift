@@ -5,16 +5,31 @@ extension DayEntry.DrawingSlot {
   enum PhotoError: Error { case invalidLink, missingImage, staleDrawing }
 
   var photo: PhotoLink? { data.flatMap(PhotoLink.read) }
-  var hasPhotoReference: Bool { data.flatMap { try? DoodlePhoto.Reference.read($0) } != nil }
+  private var rawPhoto: Any? {
+    guard let data, let paths = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]],
+          let link = paths.first?["photo"], !(link is NSNull) else { return nil }
+    return link
+  }
+
+  var hasPhotoReference: Bool { rawPhoto != nil }
 
   func canSaveInBackground(hasLines: Bool) -> Bool {
     hasLines || !hasPhotoReference
   }
 
+  @MainActor
+  func deleteDoodle(in container: ModelContainer) throws {
+    do {
+      if try save(paths: [], photo: nil, in: container) != nil { return }
+    } catch PhotoError.staleDrawing {
+      // A sync import may already have removed this doodle.
+    }
+    let records = try DayEntry.records(on: date, in: ModelContext(container))
+    if records.contains(where: { $0.doodles.indices.contains(index) }) { throw PhotoError.staleDrawing }
+  }
+
   func preservingUnknownPhoto(in bytes: Data) throws -> Data {
-    guard let data, hasPhotoReference, photo == nil,
-          let original = try JSONSerialization.jsonObject(with: data) as? [[String: Any]],
-          let link = original.first?["photo"],
+    guard photo == nil, let link = rawPhoto,
           var edited = try JSONSerialization.jsonObject(with: bytes) as? [[String: Any]],
           !edited.isEmpty, edited[0]["photo"] == nil else { return bytes }
     edited[0]["photo"] = link

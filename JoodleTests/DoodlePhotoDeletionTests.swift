@@ -75,13 +75,24 @@ import Testing
     #expect(preferences.tracedPhotoDeletionDates.isEmpty)
   }
 
-  @Test(arguments: [true, false])
-  func anImportCleansUpOffTheMainThreadOnlyWhileTheAnswerApplies(turnOff: Bool) async throws {
+  enum ChangeDuringImport { case none, pause, restart, account }
+
+  @Test(arguments: [ChangeDuringImport.none, .pause, .restart, .account])
+  func anImportCleansUpOffTheMainThreadOnlyWhileTheAnswerApplies(change: ChangeDuringImport) async throws {
     let store = try fixture.store()
     let preferences = try preferences()
     let deletion = preferences.tracedPhotos(isMirrored: { _ in true }, identity: {
-      if turnOff, !Thread.isMainThread {
-        DispatchQueue.main.sync { preferences.turnOffCloudSync() }
+      if !Thread.isMainThread {
+        switch change {
+        case .none: break
+        case .account: return "B" as NSString
+        case .pause: DispatchQueue.main.sync { preferences.pauseCloudSync() }
+        case .restart:
+          DispatchQueue.main.sync {
+            preferences.turnOffCloudSync()
+            preferences.isCloudSyncEnabled = true
+          }
+        }
       }
       return "A" as NSString
     })
@@ -90,8 +101,8 @@ import Testing
     writer.insert(DoodlePhoto(photoID: UUID(), imageData: Data([2]), createdAt: .now, role: "traced"))
     try writer.save()
     try await deletion.cleanupAfterImport(in: store)?.value
-    #expect(preferences.isCloudSyncEnabled == !turnOff)
-    #expect(try fixture.photos(store).count == (turnOff ? 1 : 0))
+    #expect(preferences.isCloudSyncEnabled == (change != .pause))
+    #expect(try fixture.photos(store).count == (change == .none ? 0 : 1))
   }
 
   @Test func aPreviousAnswerDoesNotApplyToAnotherAccountOrAfterRestartingSync() throws {
