@@ -69,7 +69,6 @@ struct ICloudBackupListView: View {
     .navigationTitle("iCloud Backups")
     .navigationBarTitleDisplayMode(.inline)
     .navigationBarBackButtonHidden(isRestoring)
-    .background(NavigationGestureEnabler(isEnabled: !isRestoring))
     .task { await loadBackups() }
     .alert(
       "Restore from this backup?",

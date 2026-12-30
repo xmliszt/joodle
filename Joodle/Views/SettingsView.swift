@@ -18,6 +18,7 @@ struct NavigationGestureEnabler: UIViewControllerRepresentable {
       if let navigationController = uiViewController.navigationController {
         navigationController.interactivePopGestureRecognizer?.isEnabled = isEnabled
         navigationController.interactivePopGestureRecognizer?.delegate = context.coordinator
+        context.coordinator.navigationController = navigationController
       }
     }
   }
@@ -27,8 +28,10 @@ struct NavigationGestureEnabler: UIViewControllerRepresentable {
   }
   
   class Coordinator: NSObject, UIGestureRecognizerDelegate {
+    weak var navigationController: UINavigationController?
+
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-      return true
+      return navigationController?.topViewController?.navigationItem.hidesBackButton != true
     }
     
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
@@ -203,7 +206,6 @@ struct SettingsSplitView: View {
     .navigationSplitViewStyle(.balanced)
     .environment(\.splitViewRestore, $isRestoringBackup)
     .disabled(isRestoringBackup)
-    .interactiveDismissDisabled(isRestoringBackup)
   }
 }
 
