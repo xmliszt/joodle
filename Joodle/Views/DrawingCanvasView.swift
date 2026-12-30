@@ -652,9 +652,14 @@ struct DrawingCanvasView: View {
       guard isShowing, !isMockMode else { return }
       if allowed {
         restoreBackdrop()
-      } else {
-        cameraContext.reset()
-        isDismissing = false
+      } else if !isDismissing {
+        finishInterruptedStroke(drawing: $isDrawing, path: currentPath, commit: commitCurrentStroke)
+        cameraContext.lockEditing {
+          if canSaveOpenDrawing {
+            saveDrawingToStore(generateThumbnails: false, scheduleWidgetSync: false)
+          }
+          return saveFailure == nil
+        }
       }
     }
     .onChange(of: cameraBackdropImage, initial: true) { _, image in
@@ -705,8 +710,7 @@ struct DrawingCanvasView: View {
       if newPhase != .active, isShowing {
         finishInterruptedStroke(drawing: $isDrawing, path: currentPath, commit: commitCurrentStroke)
       }
-      if newPhase == .background, !isMockMode, isShowing, preparedTrace == nil,
-         drawingSlot?.canSaveInBackground(hasLines: paths.contains { !$0.isEmpty }) == true {
+      if newPhase == .background, canSaveOpenDrawing {
         cameraContext.strip.settleForBackground()
         beginBackgroundSaveTaskIfNeeded()
         saveDrawingToStore(generateThumbnails: false, scheduleWidgetSync: false)
@@ -1638,7 +1642,7 @@ struct DrawingCanvasView: View {
     thumbnailSaveDelay: TimeInterval = 0,
     onSaved: (() -> Void)? = nil
   ) {
-    guard canEditOrCreate, drawingStateLoaded, var slot = drawingSlot else { return }
+    guard drawingStateLoaded, var slot = drawingSlot else { return }
     let strip = cameraContext.strip
     let stop = strip.active ? strip.saveStop : .tracing
     let photo = CanvasPhoto.result(
@@ -1705,6 +1709,11 @@ struct DrawingCanvasView: View {
       onSaved?()
     }
     return saved
+  }
+
+  private var canSaveOpenDrawing: Bool {
+    !isMockMode && isShowing && preparedTrace == nil &&
+      drawingSlot?.canSaveInBackground(hasLines: paths.contains { !$0.isEmpty }) == true
   }
 
   private func beginBackgroundSaveTaskIfNeeded() {

@@ -670,6 +670,11 @@ final class CameraReferenceContext: ObservableObject {
     shutter.forceReset()
   }
 
+  func lockEditing(save: () -> Bool) {
+    strip.settleForBackground()
+    if save() { reset() }
+  }
+
   private func waitUntilSessionRunning() async {
     for await running in $isSessionRunning.values where running {
       return

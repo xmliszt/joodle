@@ -160,6 +160,35 @@ extension DoodlePhotoTests {
   }
 
   @MainActor
+  @Test func lockingWhileDrawingSavesThePhotoAndLinesBeforeResetAndKeepsThemOnFailure() throws {
+    let store = try canvas()
+    let camera = CameraReferenceContext()
+    let image = UIImage(cgImage: try square(8))
+    camera.backdropImage = image
+    camera.strip.install(stop: .tracing, layout: .init(), reduced: false, animated: false)
+    camera.strip.drag(0)
+    camera.strip.drag(80)
+    camera.lockEditing { false }
+    #expect(camera.backdropImage === image)
+    #expect(camera.strip.settled == .kept && !camera.strip.held)
+    let slot = Slot(date: day, entry: nil, index: 0)
+    var saved: Slot?
+    camera.lockEditing {
+      let photo = CanvasPhoto.result(
+        hasLines: true, image: camera.backdropImage, position: .init(zoom: 1, rotation: .zero, offset: .zero),
+        stop: camera.strip.saveStop, ink: .white, enabled: true, existing: nil)
+      let save = CanvasDrawingSave(slot: slot, photo: photo, original: nil, encoded: nil)
+      saved = try? save.write([line], via: store, in: store.container.mainContext, premium: false)
+      return saved != nil
+    }
+    #expect(camera.backdropImage == nil)
+    let result = try #require(saved)
+    #expect(try store.load(result, enabled: true)?.stop == .kept)
+    let bytes = try #require(result.data)
+    #expect(try JSONDecoder().decode([PathData].self, from: bytes).first?.points == line.points)
+  }
+
+  @MainActor
   @Test func linesOnlyTrialRejectsLostAccessOrAChangedTarget() throws {
     let store = try canvas()
     let context = store.container.mainContext
