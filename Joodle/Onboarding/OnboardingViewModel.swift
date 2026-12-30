@@ -283,9 +283,12 @@ class OnboardingViewModel: ObservableObject {
         review?.recordActivityDay(on: date)
 
         let slot = DayEntry.DrawingSlot(date: date, entry: entry, index: 0)
-        Task {
+        // A context does not keep its container alive.
+        Task { [container = context.container] in
             let thumbnails = await DrawingThumbnailGenerator.shared.generateThumbnails(from: data)
-            _ = try? slot.applyThumbnails(thumbnails.0, thumbnails.1, in: context)
+            _ = withExtendedLifetime(container) {
+                try? slot.applyThumbnails(thumbnails.0, thumbnails.1, in: context)
+            }
         }
         return .saved(date, first: days.isEmpty)
     }

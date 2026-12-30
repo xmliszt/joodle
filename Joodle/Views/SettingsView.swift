@@ -1559,6 +1559,8 @@ struct CustomizationSettingsView: View {
           Text("Theme Color")
         }
 
+        KeepPhotosSection()
+
         // Wiggly Strokes Section (Joodle Pro)
         Section {
           VStack(spacing: 24) {
