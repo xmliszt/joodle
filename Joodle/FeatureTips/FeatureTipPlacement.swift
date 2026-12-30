@@ -30,6 +30,7 @@ struct FeatureTipPlacement {
     var contentMaxX: CGFloat
     /// If `true`, the bubble goes below the target wherever it fits there.
     var prefersBelow = false
+    var reservedFrame: CGRect?
 
     /// The x the beak should point at within the target.
     private var pointX: CGFloat {
@@ -44,11 +45,27 @@ struct FeatureTipPlacement {
     func placesBelow(bubble: CGSize) -> Bool {
         let spaceAbove = targetFrame.minY
         let spaceBelow = overlaySize.height - targetFrame.maxY
-        return spaceBelow >= spaceAbove || (prefersBelow && spaceBelow >= bubble.height)
+        let below = spaceBelow >= spaceAbove || (prefersBelow && spaceBelow >= bubble.height)
+        guard let reservedFrame else { return below }
+        let frame = bubbleFrame(bubble, below: below)
+        return frame.intersects(reservedFrame) ? !below : below
+    }
+
+    func fits(bubble: CGSize) -> Bool {
+        guard let reservedFrame else { return true }
+        let frame = bubbleFrame(bubble, below: placesBelow(bubble: bubble))
+        return !frame.isEmpty && frame.minY >= Self.edgePadding &&
+            frame.maxY <= overlaySize.height - Self.edgePadding && !frame.intersects(reservedFrame)
+    }
+
+    private func bubbleFrame(_ bubble: CGSize, below: Bool) -> CGRect {
+        CGRect(x: centerX(bubble: bubble) - bubble.width / 2,
+               y: centerY(bubble: bubble, below: below) - bubble.height / 2,
+               width: bubble.width, height: bubble.height)
     }
 
     func center(bubble: CGSize) -> CGPoint {
-        CGPoint(x: centerX(bubble: bubble), y: centerY(bubble: bubble))
+        CGPoint(x: centerX(bubble: bubble), y: centerY(bubble: bubble, below: placesBelow(bubble: bubble)))
     }
 
     /// Return the beak's horizontal offset from the bubble center, so it keeps
@@ -73,9 +90,9 @@ struct FeatureTipPlacement {
     /// edge, pulled `targetInset` into the frame (never past its middle). When the
     /// target is past a screen edge, this sits the bubble flush against that edge —
     /// intentionally ignoring the safe area so it reads as "blocked by the edge".
-    private func centerY(bubble: CGSize) -> CGFloat {
+    private func centerY(bubble: CGSize, below: Bool) -> CGFloat {
         let inset = min(max(targetInset, 0), targetFrame.height / 2)
-        guard placesBelow(bubble: bubble) else {
+        guard below else {
             return targetFrame.minY + inset - Self.gap - bubble.height / 2
         }
         let pointY = targetFrame.maxY - inset
@@ -89,7 +106,7 @@ struct FeatureTipPlacement {
 extension FeatureTipPlacement {
     /// Place `tip` at `target`. Both `target` and `overlay` are in global
     /// coordinates, because an overlay inside a sheet has its own origin.
-    init(tip: FeatureTip, target: CGRect, overlay: CGRect, context: LayoutContext) {
+    init(tip: FeatureTip, target: CGRect, overlay: CGRect, context: LayoutContext, reservedFrame: CGRect? = nil) {
         let left = LayoutSpec.sensorBarInset(context.safeArea.leading) - overlay.minX
         // `context` follows a rotation later than the overlay, so its size counts only beside a bar.
         let trailingBar = LayoutSpec.sensorBarInset(context.safeArea.trailing)
@@ -101,6 +118,7 @@ extension FeatureTipPlacement {
             overlaySize: overlay.size,
             contentMinX: max(left, 0),
             contentMaxX: min(right, overlay.width),
-            prefersBelow: tip.keepsDateClear && LayoutSpec.resolve(context).controlsInSensorBar)
+            prefersBelow: tip.keepsDateClear && LayoutSpec.resolve(context).controlsInSensorBar,
+            reservedFrame: reservedFrame)
     }
 }

@@ -17,7 +17,7 @@ struct PhotoDrawing: Equatable {
 
   /// Render in canvas coordinates, with the corner radius expressed in output pixels.
   func render(jpeg: Data, pixels: Int, cornerRadius: CGFloat, showsLines: Bool = true) -> CGImage? {
-    let zoom = max(link.zoom, abs(cos(link.radians)) + abs(sin(link.radians)))
+    let zoom = max(link.zoom, PhotoDrawingStyle.coverZoom(radians: link.radians))
     let options = [
       kCGImageSourceCreateThumbnailFromImageAlways: true,
       kCGImageSourceThumbnailMaxPixelSize: Int(min(2048, ceil(Double(pixels) * zoom)))
@@ -69,8 +69,8 @@ struct PhotoDrawing: Equatable {
     context.setLineCap(.round)
     context.setLineJoin(.round)
     let color: CGFloat = ink == .black ? 0 : 1
-    context.setStrokeColor(gray: 1 - color, alpha: 0.55)
-    context.setLineWidth(DOODLE_LINE_WIDTH + 2 * 1.25)
+    context.setStrokeColor(gray: 1 - color, alpha: PhotoDrawingStyle.edgeOpacity)
+    context.setLineWidth(PhotoDrawingStyle.outlineWidth)
     context.addPath(strokes)
     context.strokePath()
     context.setStrokeColor(gray: color, alpha: 1)

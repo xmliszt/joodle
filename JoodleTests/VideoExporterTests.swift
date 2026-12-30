@@ -3,6 +3,7 @@
 //  JoodleTests
 //
 
+import AVFoundation
 import Testing
 import UIKit
 
@@ -21,5 +22,19 @@ struct VideoExporterTests {
     }
     try FileManager.default.removeItem(at: url)
     #expect(held == 0)
+  }
+
+  @Test(.timeLimit(.minutes(1))) func anExportEndsWithAnErrorWhenItsWriterHasStopped() async throws {
+    let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).mp4")
+    let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
+    let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
+      AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 64, AVVideoHeightKey: 64,
+    ])
+    writer.add(input)
+    #expect(writer.startWriting())
+    writer.cancelWriting()
+    await #expect(throws: VideoExporter.ExportError.self) {
+      try await VideoExporter.waitUntilReady(input, of: writer)
+    }
   }
 }

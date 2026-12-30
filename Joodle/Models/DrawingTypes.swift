@@ -9,7 +9,7 @@ import Foundation
 import SwiftUI
 
 let CANVAS_SIZE: CGFloat = 342
-let DRAWING_LINE_WIDTH: CGFloat = 5.0
+let DRAWING_LINE_WIDTH = DOODLE_LINE_WIDTH
 
 // MARK: - Drawing Data Types
 

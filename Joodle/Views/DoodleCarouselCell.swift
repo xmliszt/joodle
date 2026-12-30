@@ -38,7 +38,6 @@ struct DoodleCarouselCell: View {
       // skips re-rendering the surrounding cell. The schedule is anchored to this
       // cell's own phase so redraws land on its staggered boundaries — not the
       // global grid every other cell would share with a `.now` anchor.
-      let fade: Animation? = doodles.containsKeptPhoto ? nil : .springFkingSatifying
       TimelineView(.periodic(from: Self.scheduleAnchor(for: phaseKey), by: Self.cycleInterval)) { timeline in
         let index = currentIndex(at: timeline.date)
         ZStack {
@@ -48,7 +47,7 @@ struct DoodleCarouselCell: View {
               .accessibilityHidden(offset != index)
           }
         }
-        .animation(fade, value: index)
+        .animation(.springFkingSatifying, value: index)
       }
     }
   }

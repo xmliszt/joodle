@@ -43,7 +43,6 @@ struct YearGridView: View {
   /// The source date string for the drawing being moved
   let moveSourceDateString: String?
   var moveSource: DayEntry.DrawingSlot?
-  var selectedDoodleIndex = 0
   /// The moods behind mood view, `nil` where only doodle view exists.
   var calendarMoods: CalendarMoods?
 
@@ -142,7 +141,7 @@ struct YearGridView: View {
           moodStyle: moodStyle,
           isRaised: isRaised,
           pitch: CalendarGridHelper.dotSize + dotsSpacing,
-          pinnedDoodle: isSelected ? entry?.raisedDoodle(at: selectedDoodleIndex) : source
+          pinnedDoodle: source
         )
         .equatable()
         .id(item.id)

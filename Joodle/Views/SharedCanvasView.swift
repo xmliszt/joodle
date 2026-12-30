@@ -8,6 +8,20 @@
 import AVFoundation
 import SwiftUI
 
+@MainActor
+func finishInterruptedStroke(drawing: Binding<Bool>, path: Binding<Path>, commit: () -> Void) {
+  guard drawing.wrappedValue else { return }
+  drawing.wrappedValue = false
+  var elementCount = 0
+  path.wrappedValue.forEach { _ in elementCount += 1 }
+  // A touch that never moved leaves only a start point, which is invisible here but saves as a dot.
+  if elementCount > 1 {
+    commit()
+  } else {
+    path.wrappedValue = Path()
+  }
+}
+
 /// Configuration for the canvas action buttons
 struct CanvasButtonsConfig {
   let onClear: () -> Void
@@ -122,8 +136,10 @@ struct SharedCanvasView<TrailingHeader: View>: View {
   /// theme is painted in that month's color as the finger moves.
   var strokeColor: Color = .appAccent
 
-  /// Optional tracing-reference image rendered as a 30% backdrop inside the canvas.
+  /// Optional reference for tracing or inclusion in the finished drawing.
   var backdropImage: UIImage? = nil
+  var photoStrip: PhotoStrip?
+  @Environment(\.displayScale) private var pixelScale
   /// Zoom / translation / rotation applied to `backdropImage` so the user can
   /// position the reference for tracing. Identity values (1, .zero, .zero) render
   /// the photo centered and filling the square, unchanged from before.
@@ -226,6 +242,7 @@ struct SharedCanvasView<TrailingHeader: View>: View {
   /// Start of the one-finger drag a two-finger drag took over; its remaining
   /// events neither draw nor erase.
   @State private var claimedDragStart: CGPoint?
+  @GestureState private var trackingStroke = false
 
   /// Callback when a stroke is finished (finger lifted or moved out of bounds)
   var onCommitStroke: () -> Void
@@ -265,6 +282,7 @@ struct SharedCanvasView<TrailingHeader: View>: View {
     displaySide: CGFloat = CANVAS_SIZE,
     strokeColor: Color = .appAccent,
     backdropImage: UIImage? = nil,
+    photoStrip: PhotoStrip? = nil,
     backdropZoom: CGFloat = 1.0,
     backdropOffset: CGSize = .zero,
     backdropRotation: Angle = .zero,
@@ -301,6 +319,7 @@ struct SharedCanvasView<TrailingHeader: View>: View {
     self.displaySide = displaySide
     self.strokeColor = strokeColor
     self.backdropImage = backdropImage
+    self.photoStrip = photoStrip
     self.backdropZoom = backdropZoom
     self.backdropOffset = backdropOffset
     self.backdropRotation = backdropRotation
@@ -330,10 +349,10 @@ struct SharedCanvasView<TrailingHeader: View>: View {
   /// `true` if a reference photo is in and the canvas is not showing the live camera.
   private var adjustsBackdrop: Bool { backdropImage != nil && !isCameraLive }
 
-  /// Move the photo by a two-finger drag, abandoning the stroke or erase its
-  /// first finger had started.
+  /// Discard the first finger's draft stroke when the second finger takes over.
   private func handleBackdropPan(_ translation: CGSize?) {
     guard let onBackdropPan else { return }
+    photoStrip?.adjustmentChanged(translation != nil)
     guard let translation else {
       onBackdropPan(nil)
       return
@@ -591,10 +610,8 @@ struct SharedCanvasView<TrailingHeader: View>: View {
           Rectangle()
             .fill(isCameraLive ? Color.black : Color.backgroundColor)
 
-          // Tracing-reference backdrop: photo at 30% opacity over a fixed white
-          // base so its appearance is identical in light/dark themes (opacity
-          // would otherwise blend with the theme-dependent canvas background).
-          if !isCameraLive, let backdrop = backdropImage {
+          // A white base keeps the tracing photo identical across appearances.
+          if !isCameraLive, let backdrop = backdropImage, photoStrip?.settled != .paper {
             ZStack {
               Color.white
               // Zoom / rotate / translate the reference so the user can position
@@ -613,7 +630,7 @@ struct SharedCanvasView<TrailingHeader: View>: View {
                 )
                 .rotationEffect(backdropRotation)
                 .offset(backdropOffset)
-                .opacity(0.3)
+                .opacity(photoStrip?.settled == .kept ? 1 : 0.3)
             }
             .allowsHitTesting(false)
           }
@@ -634,6 +651,10 @@ struct SharedCanvasView<TrailingHeader: View>: View {
                 renderCanvasContents(context: &context, wiggleFrame: nil)
               }
               .opacity(progress)
+            }
+          } else if wiggleEnabled, let photoStrip, photoStrip.moving {
+            Canvas { context, _ in
+              renderCanvasContents(context: &context, wiggleFrame: photoStrip.cache.wiggle)
             }
           } else if wiggleEnabled {
             // Periodic clock at the boil rate (~7fps) — the effect only changes
@@ -656,10 +677,12 @@ struct SharedCanvasView<TrailingHeader: View>: View {
         .id(placeholderID)
         // Hidden in camera mode.
         .opacity(isCameraLive ? 0 : 1)
-        .allowsHitTesting(!isCameraLive)
+        .allowsHitTesting(!isCameraLive && photoStrip?.held != true)
         .gesture(
           DragGesture(minimumDistance: 0)
+            .updating($trackingStroke) { _, tracking, _ in tracking = true }
             .onChanged { value in
+              photoStrip?.settleForDrawing()
               if let claimedDragStart {
                 if value.startLocation == claimedDragStart { return }
                 self.claimedDragStart = nil
@@ -753,6 +776,20 @@ struct SharedCanvasView<TrailingHeader: View>: View {
               maxDistanceFromStart = 0
             }
         )
+        .onChange(of: trackingStroke) { _, tracking in
+          guard !tracking else { return }
+          finishInterruptedStroke(drawing: $isDrawing, path: $currentPath, commit: onCommitStroke)
+          claimedDragStart = nil
+          maxDistanceFromStart = 0
+          eraserTouchPoint = nil
+          eraseDidSnapshot = false
+          isErasingDrag = false
+        }
+        .onChange(of: photoStrip?.adjusting) { _, adjusting in
+          guard adjusting == true, isDrawing else { return }
+          claimedDragStart = lastDragStart
+          finishInterruptedStroke(drawing: $isDrawing, path: $currentPath, commit: onCommitStroke)
+        }
 
         // Eraser touch indicator — a 12pt-radius accent circle at the finger so
         // the user sees exactly what the next move will erase.
@@ -764,6 +801,21 @@ struct SharedCanvasView<TrailingHeader: View>: View {
             .position(touch)
             .frame(width: CANVAS_SIZE, height: CANVAS_SIZE)
             .allowsHitTesting(false)
+        }
+
+        if let photoStrip, let backdropImage, !isCameraLive {
+          let traits = UITraitCollection(userInterfaceStyle: colorScheme == .dark ? .dark : .light)
+          PhotoTurn(
+            strip: photoStrip,
+            input: .init(
+              image: backdropImage,
+              position: .init(zoom: backdropZoom, rotation: backdropRotation, offset: backdropOffset),
+              lines: paths, dots: pathMetadata.map(\.isDot),
+              paper: UIColor(Color.backgroundColor).resolvedColor(with: traits),
+              accent: UIColor(strokeColor).resolvedColor(with: traits), scale: pixelScale * displayScale,
+              layout: photoStrip.layout),
+            wiggle: wiggleEnabled)
+          .frame(width: CANVAS_SIZE, height: CANVAS_SIZE)
         }
 
         // Live camera preview — only mounted while the shutter is fully closed
@@ -945,38 +997,40 @@ struct SharedCanvasView<TrailingHeader: View>: View {
       }
     }
 
-    // Draw all completed paths. Use the precomputed wiggle points only when the
-    // boil is active AND the cache is in sync with `paths` (a freshly committed
-    // stroke draws straight for the one frame before `wiggleSources` catches up).
     let boilFrame = wiggleSources.count == paths.count ? wiggleFrame : nil
-    for (index, path) in paths.enumerated() {
-      let isDot = index < pathMetadata.count ? pathMetadata[index].isDot : false
-      let basePath: Path = boilFrame.map {
-        WigglyStroke.path(points: wiggleSources[index], isDot: isDot, frame: $0)
-      } ?? path
+    let ink = photoStrip?.settled == .kept ? photoStrip?.cache.ink : nil
+    var outline = Path()
 
-      if isDot {
-        context.fill(basePath, with: .color(strokeColor))
+    func draw(_ path: Path, dot: Bool) {
+      let color = ink.map { Color(uiColor: $0.color) } ?? strokeColor
+      if ink != nil {
+        if dot {
+          let edge = PhotoDrawingStyle.edgeWidth
+          outline.addEllipse(in: path.boundingRect.insetBy(dx: -edge, dy: -edge))
+        } else {
+          outline.addPath(path.strokedPath(StrokeStyle(
+            lineWidth: PhotoDrawingStyle.outlineWidth, lineCap: .round, lineJoin: .round)))
+        }
+      }
+      if dot {
+        context.fill(path, with: .color(color))
       } else {
-        context.stroke(
-          basePath,
-          with: .color(strokeColor),
-          style: StrokeStyle(lineWidth: DRAWING_LINE_WIDTH, lineCap: .round, lineJoin: .round)
-        )
+        context.stroke(path, with: .color(color),
+                       style: StrokeStyle(lineWidth: DRAWING_LINE_WIDTH, lineCap: .round, lineJoin: .round))
       }
     }
 
-    // Draw current path being drawn — never wiggled so it tracks the finger.
-    if !currentPath.isEmpty {
-      if currentPathIsDot {
-        context.fill(currentPath, with: .color(strokeColor))
-      } else {
-        context.stroke(
-          currentPath,
-          with: .color(strokeColor),
-          style: StrokeStyle(lineWidth: DRAWING_LINE_WIDTH, lineCap: .round, lineJoin: .round)
-        )
-      }
+    for (index, path) in paths.enumerated() {
+      let dot = index < pathMetadata.count && pathMetadata[index].isDot
+      let line = boilFrame.map {
+        WigglyStroke.path(points: wiggleSources[index], isDot: dot, frame: $0)
+      } ?? path
+      draw(line, dot: dot)
+    }
+    if !currentPath.isEmpty { draw(currentPath, dot: currentPathIsDot) }
+    if let ink {
+      context.blendMode = .destinationOver
+      context.fill(outline, with: .color(Color(uiColor: ink.edge).opacity(PhotoDrawingStyle.edgeOpacity)))
     }
   }
 

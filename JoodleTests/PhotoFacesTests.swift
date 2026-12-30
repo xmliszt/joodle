@@ -1,0 +1,203 @@
+import SwiftUI
+import Testing
+
+@testable import Joodle
+
+struct PhotoFacesTests {
+  @MainActor
+  @Test func thePaperStillHasThicknessWhenBothFacesAreEdgeOn() throws {
+    let view = PhotoFlap.PageView()
+    let faces = try #require(input(x: nil).render())
+    let hinge = try #require(view.layer.sublayers?.first { $0 is CATransformLayer })
+    let edge = try #require(hinge.sublayers?.compactMap { $0 as? CAGradientLayer }.first)
+    let colors = try #require(edge.colors as? [CGColor])
+    #expect(colors.first?.alpha == 0 && colors.last?.alpha == 0)
+    #expect(colors.contains { $0.alpha > 0.85 })
+    #expect(edge.startPoint == CGPoint(x: 0, y: 0.5) && edge.endPoint == CGPoint(x: 1, y: 0.5))
+    for progress: CGFloat in [0.5, 1.5] {
+      view.show(faces, progress: progress, blend: nil)
+      let projection = CATransform3DConcat(edge.transform, hinge.transform)
+      #expect(abs(projection.m22) * edge.bounds.height >= 1)
+      #expect(edge.position.y == 0 && edge.isDoubleSided)
+    }
+  }
+
+  @MainActor
+  @Test func aSlowTurnKeepsThePageAboveBothShadowsAndTheCastContinuous() throws {
+    let view = PhotoFlap.PageView()
+    let faces = try #require(input(x: nil).render())
+    let layers = try #require(view.layer.sublayers)
+    let hinge = try #require(layers.first { $0 is CATransformLayer })
+    let shadows = layers.filter { $0 is CAGradientLayer }
+    let cast = try #require(shadows.first)
+    #expect(shadows.allSatisfy { $0.zPosition < hinge.zPosition })
+    view.show(faces, progress: 0.5, blend: SIMD3(0.5, 0.5, 0))
+    #expect(hinge.isHidden)
+    var previous: CGFloat?
+    var largestStep: CGFloat = 0
+    let frames = 6 * 120
+    for frame in 0..<frames {
+      let travel = CGFloat(frame) / CGFloat(frames)
+      let progress = travel - 0.3 / (2 * .pi) * sin(2 * .pi * travel)
+      view.show(faces, progress: progress, blend: nil)
+      let center = cast.frame.minY + cast.frame.height / 2.65
+      if let previous { largestStep = max(largestStep, abs(center - previous)) }
+      previous = center
+    }
+    #expect(!hinge.isHidden)
+    #expect(largestStep < 1.2)
+  }
+
+  private func input(x: CGFloat?) -> PhotoFaces.Input {
+    let image = UIGraphicsImageRenderer(size: CGSize(width: 100, height: 100)).image { renderer in
+      UIColor.white.setFill()
+      renderer.fill(CGRect(x: 0, y: 0, width: 100, height: 100))
+      UIColor.black.setFill()
+      renderer.fill(CGRect(x: 0, y: 0, width: 30, height: 100))
+    }
+    let lines = x.map { [Path(ellipseIn: CGRect(x: $0 - 2.5, y: 90, width: 5, height: 5))] } ?? []
+    return .init(
+      image: image, position: .init(zoom: 1, rotation: .zero, offset: .zero),
+      lines: lines, dots: lines.map { _ in true }, paper: .black, accent: .red, scale: 1)
+  }
+
+  @Test func choosesInkUnderTheDrawingOrAcrossThePhotoWhenEmpty() throws {
+    #expect(try #require(input(x: nil).render()).ink == .black)
+    #expect(try #require(input(x: 20).render()).ink == .white)
+    #expect(try #require(input(x: 300).render()).ink == .black)
+    var rotated = input(x: 300)
+    rotated = .init(
+      image: rotated.image, position: .init(zoom: 1, rotation: .degrees(180), offset: .zero),
+      lines: rotated.lines, dots: rotated.dots, paper: .black, accent: .red, scale: 1)
+    #expect(try #require(rotated.render()).ink == .white)
+  }
+
+  @Test func retainsChosenInkAndDrawsTheSameLineOnEveryFace() throws {
+    let source = input(x: nil)
+    let line = Path { path in
+      path.move(to: CGPoint(x: 30, y: 60))
+      path.addLine(to: CGPoint(x: 30, y: 100))
+    }
+    let request = PhotoFaces.Input(
+      image: source.image, position: source.position, lines: [line], dots: [false],
+      paper: .black, accent: .red, scale: 1)
+    #expect(try #require(request.render(ink: .black)).ink == .black)
+    let faces = try #require(request.render())
+    func rgb(_ image: CGImage) throws -> [UInt8] {
+      let pixel = try #require(image.cropping(to: CGRect(x: 30, y: 75, width: 1, height: 1)))
+      let context = try #require(CGContext(
+        data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+        space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+      context.draw(pixel, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+      let bytes = try #require(context.data?.assumingMemoryBound(to: UInt8.self))
+      return [bytes[0], bytes[1], bytes[2]]
+    }
+    #expect(try rgb(faces.paper) == [255, 0, 0])
+    #expect(try rgb(faces.tracing) == [255, 0, 0])
+    #expect(try rgb(faces.kept) == [255, 255, 255])
+  }
+
+  @MainActor
+  @Test func preservesThePrintAndInkOnMemoryPressureButDropsThemOnExit() async throws {
+    let cache = PhotoFaceCache()
+    var value = input(x: 300)
+    value.layout.sketchSide = 42
+    value.layout.printSide = 78
+    cache.select(.kept, ink: .white)
+    cache.prepare(value)
+    while cache.preparing { await Task.yield() }
+    let faces = try #require(cache.faces)
+    #expect(faces.ink == .white && cache.ink == .white)
+    cache.discardFaces()
+    #expect(cache.faces == nil && cache.ink == .white)
+    #expect(cache.miniature?.sketch.width == 42 && cache.miniature?.kept.width == 78)
+    cache.prepare(nil)
+    #expect(cache.miniature == nil && cache.ink == .black)
+  }
+
+  @MainActor
+  @Test(arguments: [true, false])
+  func resolvesInkEvenWhenBackgroundingBeforeTheFirstRenderedFrame(discard: Bool) {
+    let cache = PhotoFaceCache()
+    cache.prepare(input(x: 20))
+    if discard { cache.discardFaces() }
+    cache.select(.kept)
+    #expect(cache.inkForSave(at: .tracing) == .black)
+    #expect(cache.inkForSave(at: .kept) == .white)
+    cache.select(.kept, ink: .black)
+    #expect(cache.inkForSave(at: .kept) == .black)
+    cache.prepare(nil)
+  }
+
+  @MainActor
+  @Test(arguments: [true, false])
+  func onlyTheLastAdjustmentRendersOnReleaseOrSave(save: Bool) async throws {
+    let strip = PhotoStrip()
+    strip.install(stop: .tracing, layout: .init(), reduced: false, animated: false)
+    var source = input(x: 300)
+    strip.cache.prepare(source)
+    while strip.cache.preparing { await Task.yield() }
+    let printImage = try #require(strip.cache.miniature?.kept)
+    strip.adjustmentChanged(true)
+    for step in 1...20 {
+      var position = source.position
+      position.zoom += 0.01
+      position.rotation = .degrees(Double(step))
+      position.offset.width += 1
+      source = .init(image: source.image, position: position, lines: source.lines, dots: source.dots,
+                     paper: source.paper, accent: source.accent, scale: source.scale)
+      PhotoTurn(strip: strip, input: source, wiggle: false).snapshot()
+      #expect(!strip.cache.preparing && strip.cache.faces == nil)
+      #expect(strip.cache.miniature?.kept === printImage)
+    }
+    if save { strip.prepareSave {} } else { strip.adjustmentChanged(false) }
+    #expect(strip.cache.preparing)
+    while strip.cache.preparing { await Task.yield() }
+    #expect(strip.cache.faces(matching: source, wiggling: false) != nil)
+    #expect(strip.cache.miniature?.kept !== printImage)
+    strip.reset()
+  }
+
+  @MainActor
+  @Test func aTurnUsesOnlyTheLatestStrokesAndThePhaseRenderedAtPenUp() async {
+    let cache = PhotoFaceCache()
+    var first = input(x: 20)
+    first.wiggle = 2
+    cache.prepare(first)
+    while cache.preparing { await Task.yield() }
+    var current = first
+    current.wiggle = nil
+    #expect(cache.faces(matching: current, wiggling: true)?.ink == .white)
+    #expect(cache.faces(matching: current, wiggling: false) == nil)
+    let edited = PhotoFaces.Input(
+      image: first.image, position: first.position, lines: [], dots: [],
+      paper: first.paper, accent: first.accent, scale: first.scale)
+    #expect(cache.faces(matching: edited, wiggling: true) == nil)
+    cache.prepare(edited)
+    #expect(cache.faces(matching: current, wiggling: true) == nil && cache.faces == nil)
+    while cache.preparing { await Task.yield() }
+    #expect(cache.faces(matching: edited, wiggling: false)?.ink == .black)
+    #expect(cache.faces(matching: edited, wiggling: true) == nil)
+  }
+
+  @MainActor
+  @Test func interruptingATurnBeforeRenderingLocksTheNewInkAfterItArrives() async throws {
+    let cache = PhotoFaceCache()
+    cache.prepare(input(x: 20))
+    cache.select(.kept)
+    cache.prepare(input(x: 24))
+    while cache.preparing { await Task.yield() }
+    #expect(cache.ink == .white)
+    let previous = try #require(cache.miniature)
+    cache.prepare(input(x: 300))
+    #expect(cache.miniature?.sketch === previous.sketch)
+    #expect(cache.miniature?.kept === previous.kept)
+    while cache.preparing { await Task.yield() }
+    #expect(cache.miniature?.kept !== previous.kept)
+    #expect(cache.ink == .white)
+    cache.select(.paper)
+    cache.prepare(input(x: 300))
+    while cache.preparing { await Task.yield() }
+    #expect(cache.ink == .black)
+  }
+}
