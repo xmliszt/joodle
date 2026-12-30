@@ -46,8 +46,10 @@ struct StickerAnimation {
   }
 
   @StickerAnimationRenderer
-  static func render(_ source: StickerSource, finish: StickerFinish, byteLimit: Int = 500_000) throws -> StickerAnimation {
-    try render(StickerRenderer.Drawing(source, animationOnly: true), finish: finish, byteLimit: byteLimit)
+  static func render(
+    _ source: StickerSource, photo: Data? = nil, finish: StickerFinish, byteLimit: Int = 500_000
+  ) throws -> StickerAnimation {
+    try render(StickerRenderer.Drawing(source, photo: photo, animationOnly: true), finish: finish, byteLimit: byteLimit)
   }
 
   @StickerAnimationRenderer
@@ -58,6 +60,7 @@ struct StickerAnimation {
     guard paths.count > 1 || paths.first?.dot == false else { throw Failure.noMovement }
     let box = paths.reduce(CGRect.null) { $0.union($1.path.boundingBoxOfPath) }
     let steps = paths.count == 1 ? 12 : paths.count
+    let backdrop = drawing.picture?.backdrop(for: finish)
     var frames = [UIImage]()
     for step in 1...steps {
       try Task.checkCancellation()
@@ -67,32 +70,33 @@ struct StickerAnimation {
           let line = Path(paths[0].path).trimmedPath(from: 0, to: CGFloat(step) / CGFloat(steps))
           visible = [(line.cgPath, false)]
         }
+        if let picture = drawing.picture, let backdrop {
+          return picture.image(for: finish, lines: visible, on: backdrop)
+        }
         return try StickerRenderer.frame(paths: visible, inkColor: drawing.ink, drawingBounds: box, finish: finish)
       }
       frames.append(frame)
     }
     let limit = min(byteLimit, 500_000)
-    if let fullSize = try encode(frames, limit: limit) {
+    let encodeFrames = drawing.picture == nil ? encode : encodePicture
+    if let fullSize = try encodeFrames(frames, limit) {
       return StickerAnimation(finish: finish, strokeCount: paths.count, frameCount: frames.count, png: fullSize)
     }
 
-    let bounds = CGRect(x: 0, y: 0, width: 300, height: 300)
-    let format = UIGraphicsImageRendererFormat()
-    format.scale = 1
-    format.preferredRange = .standard
-    let renderer = UIGraphicsImageRenderer(bounds: bounds, format: format)
     for index in frames.indices {
       try Task.checkCancellation()
-      let image = frames[index]
-      frames[index] = autoreleasepool {
-        renderer.image { context in
-          context.cgContext.interpolationQuality = .high
-          image.draw(in: bounds)
-        }
-      }
+      frames[index] = autoreleasepool { StickerRenderer.reduced(frames[index]) }
     }
-    guard let smaller = try encode(frames, limit: limit) else { throw Failure.tooComplex }
+    guard let smaller = try encodeFrames(frames, limit) else { throw Failure.tooComplex }
     return StickerAnimation(finish: finish, strokeCount: paths.count, frameCount: frames.count, png: smaller)
+  }
+
+  private static func encodePicture(_ frames: [UIImage], limit: Int) throws -> Data? {
+    let images = frames.enumerated().compactMap { index, frame in
+      frame.cgImage.map { (image: $0, delay: delay(at: index, count: frames.count)) }
+    }
+    guard let png = try PictureAnimation.encode(images) else { throw Failure.encoding }
+    return png.count < limit ? png : nil
   }
 
   private static func encode(_ frames: [UIImage], limit: Int) throws -> Data? {

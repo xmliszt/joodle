@@ -135,6 +135,14 @@ struct StickerRenderer {
     return UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format)
   }
 
+  /// Draw a sticker at the size for a file that is too large at full size.
+  static func reduced(_ image: UIImage) -> UIImage {
+    imageRenderer(side: 300).image { context in
+      context.cgContext.interpolationQuality = .high
+      image.draw(in: context.format.bounds)
+    }
+  }
+
   static let foil = imageRenderer.image { drawFoil(in: $0.cgContext, reflection: nil) }
   static let reflectedFoil = imageRenderer.image { drawFoil(in: $0.cgContext, reflection: 0) }
   static let reflectionColors = [0, 0.92, 0.08, 0.76, 0].map { UIColor.white.withAlphaComponent($0) }
