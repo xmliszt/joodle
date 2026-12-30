@@ -741,12 +741,10 @@ struct DrawingCanvasView: View {
     }
     .alert("Couldn’t Save Doodle", isPresented: $traceSaveFailed) {
       Button("Keep Editing", role: .cancel) {}
-      if !cameraContext.strip.active && drawingSlot?.photo == nil {
-        Button("Discard Drawing", role: .destructive) {
-          didSaveOnDismiss = true
-          clearInMemoryDrawingState()
-          onDismiss()
-        }
+      Button("Discard Drawing", role: .destructive) {
+        didSaveOnDismiss = true
+        clearInMemoryDrawingState()
+        onDismiss()
       }
     } message: {
       if !cameraContext.strip.active && drawingSlot?.photo == nil {
@@ -1625,34 +1623,22 @@ struct DrawingCanvasView: View {
   ) {
     guard canEditOrCreate, drawingStateLoaded, var slot = drawingSlot else { return }
     let strip = cameraContext.strip
+    let stop = strip.active ? strip.saveStop : .tracing
     let photo = CanvasPhoto.result(
       hasLines: !paths.isEmpty, image: cameraBackdropImage,
       position: .init(zoom: cameraContext.backdropZoom, rotation: cameraContext.backdropRotation,
                       offset: cameraContext.backdropOffset),
-      stop: strip.active ? strip.saveStop : .tracing, ink: strip.cache.ink,
+      stop: stop, ink: strip.cache.inkForSave(at: stop),
       enabled: keepPhotos, existing: restoredPhoto)
     let changed = paths != savedPaths
     if changed || photo != restoredPhoto {
       do {
-        let strokes = changed ? paths.enumerated().map { index, path in
-          let isDot = index < pathMetadata.count && pathMetadata[index].isDot
-          return PathData(points: path.extractPoints(), isDot: isDot)
-        } : nil
+        let save = CanvasDrawingSave(slot: slot, photo: photo, original: restoredPhoto, encoded: encodedPhoto)
+        let strokes = changed ? save.strokes(paths, metadata: pathMetadata) : nil
         let saved = try Self.persistDrawing(review: .shared, onSaved: onSaved) {
-          if slot.photo != nil || photo != nil {
-            if let target = preparedTrace {
-              guard subscriptionManager.hasPremiumAccess, target == currentTraceTarget(),
-                    target.matches(slot), target.isAvailable(in: modelContext) else { return nil }
-            }
-            return try photos.save(slot, paths: strokes, photo: photo, replacing: restoredPhoto, encoded: encodedPhoto)
-          }
-          guard let strokes else { return nil }
-          let bytes = strokes.isEmpty ? nil : try JSONEncoder().encode(strokes)
-          if let target = preparedTrace, let bytes {
-            guard subscriptionManager.hasPremiumAccess else { return nil }
-            return try target.save(bytes, slot: slot, current: currentTraceTarget(), in: modelContext)
-          }
-          return try slot.save(bytes, in: modelContext)
+          try save.write(strokes, via: photos, in: modelContext, trial: preparedTrace,
+                         current: preparedTrace == nil ? nil : currentTraceTarget(),
+                         premium: subscriptionManager.hasPremiumAccess)
         }
         guard let saved else {
           traceSaveFailed = true
