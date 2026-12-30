@@ -4,6 +4,7 @@ import SwiftUI
 final class PhotoFaceCache {
   private(set) var faces: PhotoFaces?
   private(set) var miniature: PhotoFaces.Miniature?
+  private(set) var wiggle: Int?
   private(set) var ink: PhotoInk = .black
   private var keepsInk = false
   private var renderTask: Task<Void, Never>?
@@ -22,6 +23,7 @@ final class PhotoFaceCache {
 
   func prepare(_ input: PhotoFaces.Input?) {
     discardFaces()
+    wiggle = input?.wiggle
     guard let input else {
       miniature = nil
       ink = .black

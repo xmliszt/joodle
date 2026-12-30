@@ -4,31 +4,33 @@ struct PhotoTurn: View {
   let strip: PhotoStrip
   let input: PhotoFaces.Input
   let wiggle: Bool
-  @State private var phase: Int?
 
   var body: some View {
-    var snapshot = input
-    snapshot.wiggle = wiggle ? phase : nil
-    return ZStack {
+    ZStack {
       if strip.moving, let faces = strip.cache.faces {
-        PhotoFlap(faces: faces, progress: strip.progress, blend: strip.reduced ? strip.blend : nil)
+        PhotoFlap(faces: faces, progress: strip.progress, blend: strip.blend)
       }
     }
     .allowsHitTesting(false)
-    .onChange(of: snapshot, initial: true) { _, value in strip.cache.prepare(value) }
+    .onChange(of: input, initial: true) { _, _ in snapshot() }
+    .onChange(of: wiggle) { _, _ in snapshot() }
+    .onChange(of: strip.settled) { previous, _ in
+      if previous == .kept { snapshot() }
+    }
     .onChange(of: strip.moving) { _, moving in
-      if moving && strip.cache.faces == nil { strip.cache.prepare(snapshot) }
+      guard moving, strip.cache.faces == nil else { return }
+      strip.waitForFaces()
+      if !strip.cache.preparing { snapshot() }
     }
     .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
       if !strip.moving { strip.cache.discardFaces() }
     }
-    .task(id: wiggle && !strip.moving && !strip.saving) {
-      guard wiggle, !strip.moving, !strip.saving else { return }
-      while !Task.isCancelled {
-        phase = WigglyStroke.frameIndex(at: Date.timeIntervalSinceReferenceDate)
-        do { try await Task.sleep(for: .seconds(WigglyStroke.boilInterval)) }
-        catch { return }
-      }
-    }
+  }
+
+  private func snapshot() {
+    var value = input
+    value.wiggle = wiggle ? WigglyStroke.frameIndex(at: Date.timeIntervalSinceReferenceDate) : nil
+    strip.cache.prepare(value)
+    if strip.moving { strip.waitForFaces() }
   }
 }

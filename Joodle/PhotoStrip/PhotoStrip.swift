@@ -43,7 +43,7 @@ final class PhotoStrip {
   var reduced = false {
     didSet {
       fade = nil
-      blend = reduced ? weights(settled) : nil
+      blend = reduced || cold ? weights(settled) : nil
     }
   }
   var drawing = false
@@ -53,6 +53,7 @@ final class PhotoStrip {
   var hint = PhotoHint()
 
   private var fade: (time: Double, from: SIMD3<Double>, to: PhotoStop)?
+  private var cold = false
   private var landing: Double?
   private var closing: Double?
   private var rim: CGFloat = 0
@@ -98,6 +99,7 @@ final class PhotoStrip {
     link = nil
     completion = nil
     fade = nil
+    cold = false
     landing = nil
     closing = nil
     feed = 1
@@ -145,6 +147,7 @@ final class PhotoStrip {
     link?.invalidate()
     link = nil
     fade = nil
+    cold = false
     pull.finish(at: .infinity)
     moving = false
     selected = pull.stop
@@ -178,6 +181,13 @@ final class PhotoStrip {
     } else {
       fold()
     }
+  }
+
+  func waitForFaces() {
+    cold = true
+    fade = nil
+    blend = weights(settled)
+    run()
   }
 
   func cancelSave() {
@@ -218,6 +228,7 @@ final class PhotoStrip {
       self.closing = nil
     }
     guard pull.flight == nil, fade == nil, landing == nil else { return }
+    if cold && cache.preparing { return }
     if pull.stop == .kept, cache.preparing, settled != .kept {
       moving = true
       return
@@ -225,6 +236,8 @@ final class PhotoStrip {
     link?.invalidate()
     link = nil
     guard pull.hold == nil else { return }
+    cold = false
+    if !reduced { blend = nil }
     settled = pull.stop
     cache.select(settled)
     let done = completion
@@ -244,7 +257,12 @@ final class PhotoStrip {
       for _ in 0..<abs(next.rawValue - selected.rawValue) { Haptic.playTick(major: false) }
       selected = next
     }
-    if reduced {
+    progress = pull.progress(travel: travel)
+    if cold, cache.preparing {
+      moving = true
+      return
+    }
+    if reduced || cold {
       let target = pull.hold == nil ? pull.stop : next
       if (fade?.to ?? settled) != target {
         fade = (time, blend ?? weights(settled), target)
@@ -259,7 +277,6 @@ final class PhotoStrip {
         }
       }
     }
-    progress = pull.progress(travel: travel)
     moving = pull.moving || fade != nil
   }
 

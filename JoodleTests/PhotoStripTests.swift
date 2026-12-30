@@ -86,4 +86,17 @@ struct PhotoStripTests {
     #expect(strip.saveStop == .paper)
     strip.reset()
   }
+
+  @Test func aLateRenderDissolvesToTheRequestedFaceInsteadOfJoiningAMovingFlap() {
+    let strip = strip()
+    strip.adjust(by: 1)
+    strip.waitForFaces()
+    let ready = CACurrentMediaTime() + 1
+    strip.advance(to: ready)
+    #expect(strip.blend == SIMD3(0, 1, 0))
+    strip.advance(to: ready + 0.075)
+    #expect(abs((strip.blend?.z ?? 0) - 0.5) < 0.01)
+    strip.advance(to: ready + 0.2)
+    #expect(strip.blend == nil && strip.settled == .kept && !strip.moving)
+  }
 }

@@ -637,6 +637,10 @@ struct SharedCanvasView<TrailingHeader: View>: View {
               }
               .opacity(progress)
             }
+          } else if wiggleEnabled, let photoStrip, photoStrip.moving {
+            Canvas { context, _ in
+              renderCanvasContents(context: &context, wiggleFrame: photoStrip.cache.wiggle)
+            }
           } else if wiggleEnabled {
             // Periodic clock at the boil rate (~7fps) — the effect only changes
             // state that often, so there's no need to redraw at 60fps.
@@ -778,7 +782,8 @@ struct SharedCanvasView<TrailingHeader: View>: View {
               position: .init(zoom: backdropZoom, rotation: backdropRotation, offset: backdropOffset),
               lines: paths, dots: pathMetadata.map(\.isDot),
               paper: UIColor(Color.backgroundColor).resolvedColor(with: traits),
-              accent: UIColor(strokeColor).resolvedColor(with: traits), scale: pixelScale * displayScale),
+              accent: UIColor(strokeColor).resolvedColor(with: traits), scale: pixelScale * displayScale,
+              layout: photoStrip.layout),
             wiggle: wiggleEnabled)
           .frame(width: CANVAS_SIZE, height: CANVAS_SIZE)
         }

@@ -52,4 +52,22 @@ struct PhotoFacesTests {
     #expect(try rgb(faces.tracing) == [255, 0, 0])
     #expect(try rgb(faces.kept) == [255, 255, 255])
   }
+
+  @MainActor
+  @Test func preservesThePrintAndInkOnMemoryPressureButDropsThemOnExit() async throws {
+    let cache = PhotoFaceCache()
+    var value = input(x: 20)
+    value.layout.sketchSide = 42
+    value.layout.printSide = 78
+    cache.select(.kept, ink: .black)
+    cache.prepare(value)
+    while cache.preparing { await Task.yield() }
+    let faces = try #require(cache.faces)
+    #expect(faces.ink == .black)
+    cache.discardFaces()
+    #expect(cache.faces == nil)
+    #expect(cache.miniature?.sketch.width == 42 && cache.miniature?.kept.width == 78)
+    cache.prepare(nil)
+    #expect(cache.miniature == nil)
+  }
 }
