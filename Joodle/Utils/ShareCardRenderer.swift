@@ -119,6 +119,7 @@ class ShareCardRenderer {
   ///   - entry: The day entry containing the content
   ///   - date: The date for the entry
   ///   - moods: The moods to show, for the mood styles
+  ///   - pictures: The finished picture of the drawing, when it has a kept photo
   ///   - colorScheme: The color scheme to use for rendering
   ///   - showWatermark: Whether to show the watermark (default: true)
   /// - Returns: A UIImage representation of the card
@@ -128,12 +129,13 @@ class ShareCardRenderer {
     entry: DayEntry?,
     date: Date,
     moods: WidgetMoods? = nil,
+    pictures: ShareCardPictures,
     colorScheme: ColorScheme,
     showWatermark: Bool = true
   ) -> UIImage? {
     // Pre-render drawing at high resolution if present
     var highResDrawing: UIImage?
-    if let entry = entry, entry.drawingData != nil {
+    if let entry = entry, let drawing = entry.drawingData, pictures[drawing] == nil {
       // logicalDisplaySize only affects the stroke width threshold (displaySize <= 20).
       // The canvas scale calculation cancels it out, so 800 works universally.
       let highResPixelSize = CGSize(width: 2700, height: 2700)
@@ -170,6 +172,7 @@ class ShareCardRenderer {
       .shadow(color: .black.opacity(0.07), radius: 10, x: 0, y: 8)
     }
     .frame(width: paddedSize.width, height: paddedSize.height, alignment: .center)
+    .environment(\.shareCardPictures, pictures)
     .environment(\.colorScheme, colorScheme)
     .fixedSize()
 
@@ -439,19 +442,18 @@ class ShareCardRenderer {
     startOfWeek: String,
     entries: [DayEntry],
     moods: WidgetMoods? = nil,
+    pictures: ShareCardPictures,
     colorScheme: ColorScheme,
     showWatermark: Bool = true
   ) -> UIImage? {
     guard style.isWeekStyle else { return nil }
 
-    // Calculate exact cell pixel size from card layout math
-    // Layout: horizontalPadding=80 on each side, cellSpacing=24 between 7 cells
-    let baseCellSize: CGFloat = (style.cardSize.width - 80 * 2 - 24 * 6) / 7
+    let baseCellSize = WeekGridView.baseCellSize
     // Render at 3× cell pixel size for crisp quality when exported
     let renderScale: CGFloat = 3.0
     let highResPixelSize = CGSize(width: baseCellSize * renderScale, height: baseCellSize * renderScale)
     let highResDrawings = renderHighResDrawings(
-      for: style.moodDisplay == .faces ? [] : entries,
+      for: style.moodDisplay == .faces ? [] : entries.filter { $0.drawingData.map { pictures[$0] == nil } ?? false },
       targetPixelSize: highResPixelSize,
       colorScheme: colorScheme,
       logicalDisplaySize: baseCellSize,
@@ -482,6 +484,7 @@ class ShareCardRenderer {
       .shadow(color: .black.opacity(0.07), radius: 10, x: 0, y: 8)
     }
     .frame(width: paddedSize.width, height: paddedSize.height, alignment: .center)
+    .environment(\.shareCardPictures, pictures)
     .environment(\.colorScheme, colorScheme)
     .fixedSize()
 
@@ -528,19 +531,18 @@ class ShareCardRenderer {
     startOfWeek: String,
     entries: [DayEntry],
     moods: WidgetMoods? = nil,
+    pictures: ShareCardPictures,
     colorScheme: ColorScheme,
     showWatermark: Bool = true
   ) -> UIImage? {
     guard style.isMonthStyle else { return nil }
 
-    // Calculate exact cell pixel size from card layout math
-    // Layout: horizontalPadding=60 on each side, cellSpacing=12 between 7 cells
-    let baseCellSize: CGFloat = (style.cardSize.width - 60 * 2 - 12 * 6) / 7
+    let baseCellSize = MonthGridView.baseCellSize
     // Render at 4× cell pixel size for crisp quality (month cells are smaller, need more oversampling)
     let renderScale: CGFloat = 3.0
     let highResPixelSize = CGSize(width: baseCellSize * renderScale, height: baseCellSize * renderScale)
     let highResDrawings = renderHighResDrawings(
-      for: style.moodDisplay == .faces ? [] : entries,
+      for: style.moodDisplay == .faces ? [] : entries.filter { $0.drawingData.map { pictures[$0] == nil } ?? false },
       targetPixelSize: highResPixelSize,
       colorScheme: colorScheme,
       logicalDisplaySize: baseCellSize,
@@ -571,6 +573,7 @@ class ShareCardRenderer {
       .shadow(color: .black.opacity(0.07), radius: 10, x: 0, y: 8)
     }
     .frame(width: paddedSize.width, height: paddedSize.height, alignment: .center)
+    .environment(\.shareCardPictures, pictures)
     .environment(\.colorScheme, colorScheme)
     .fixedSize()
 
