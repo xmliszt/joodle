@@ -192,6 +192,24 @@ final class BackupManagerPhotoTests {
     #expect(try manager.listBackups(in: directory).count == 7)
   }
 
+  @Test func anExtraThatCannotBeReadInAnotherBackupProtectsPhotos() throws {
+    addPhoto(kept)
+    try manager.deleteBackup(at: try backUp([kept]))
+    let entry = DayEntry(body: "note", calendarDate: day)
+    entry.extraDoodlesData = Data([7])
+    _ = try manager.writeBackup([entry], moods: [], to: directory)
+    #expect(throws: CocoaError.self) {
+      try files.prune(prefix: BackupManager.backupFilePrefix, now: .now.addingTimeInterval(31 * 86400))
+    }
+    #expect(FileManager.default.fileExists(atPath: files.url(for: kept.photoID).path))
+  }
+
+  @Test func aLinkWithoutAReadableIDStaysInTheBackup() throws {
+    let bytes = Data(#"[{"points":[[1,2]],"photo":{"role":"kept","photoID":"new"}}]"#.utf8)
+    let data = try manager.serializeEntries([DayEntry(body: "", calendarDate: day, drawingData: bytes)], moods: [])
+    #expect(try JSONDecoder().decode([DayEntryDTO].self, from: data).first?.drawingData == bytes)
+  }
+
   private func journal() throws -> ModelContainer {
     let configuration = ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none)
     return try ModelContainer(for: DayEntry.self, DayMood.self, DoodlePhoto.self, configurations: configuration)
@@ -262,7 +280,8 @@ final class BackupManagerPhotoTests {
     #expect(rows.map(\.persistentModelID) == [original.persistentModelID])
   }
 
-  @Test func aPhotoLostAfterConfirmationAbortsBeforeReplacingAnything() throws {
+  @Test(arguments: ["deleted", "evicted"])
+  func aPhotoLostAfterConfirmationAbortsBeforeReplacingAnything(reason: String) throws {
     addPhoto(kept)
     let url = try backUp([kept])
     let store = try journal()
@@ -270,7 +289,13 @@ final class BackupManagerPhotoTests {
     writer.insert(DayEntry(body: "old", calendarDate: day))
     try writer.save()
     let plan = try manager.prepareRestore(from: url, into: store)
-    try FileManager.default.removeItem(at: files.url(for: kept.photoID))
+    let file = files.url(for: kept.photoID)
+    if reason == "evicted" {
+      let placeholder = file.deletingLastPathComponent().appendingPathComponent(".\(file.lastPathComponent).icloud")
+      try FileManager.default.moveItem(at: file, to: placeholder)
+    } else {
+      try FileManager.default.removeItem(at: file)
+    }
     #expect(throws: CocoaError.self) { try manager.restoreBackup(plan, into: store) }
     #expect(try ModelContext(store).fetch(FetchDescriptor<DayEntry>()).map(\.body) == ["old"])
   }
