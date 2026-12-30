@@ -48,4 +48,20 @@ struct PhotoRetentionChangeTests {
     #expect(deleted && !preferences.keepPhotos && !change.failed)
     #expect(!UserPreferences(defaults: defaults).keepPhotos)
   }
+
+  @Test func aPendingSyncChangeBlocksTheQuestionAndDeletionButAllowsEnabling() throws {
+    let name = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: name))
+    defer { defaults.removePersistentDomain(forName: name) }
+    let preferences = UserPreferences(defaults: defaults)
+    var change = PhotoRetentionChange()
+    change.request(false, preferences: preferences, syncChangePending: true) { true }
+    #expect(change.restartRequired && !change.confirmDeletion && preferences.keepPhotos)
+    change.restartRequired = false
+    change.delete(preferences: preferences, syncChangePending: true) { throw CocoaError(.fileWriteUnknown) }
+    #expect(change.restartRequired && !change.failed && preferences.keepPhotos)
+    preferences.keepPhotos = false
+    change.request(true, preferences: preferences, syncChangePending: true) { true }
+    #expect(!change.restartRequired && !change.confirmDeletion && preferences.keepPhotos)
+  }
 }
