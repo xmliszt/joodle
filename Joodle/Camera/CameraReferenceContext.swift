@@ -79,6 +79,7 @@ enum PhotoBackdropGeometry {
 
 @MainActor
 final class CameraReferenceContext: ObservableObject {
+  let strip = PhotoStrip()
   @Published var mode: CameraReferenceMode = .idle
   @Published var backdropImage: UIImage? = nil
   /// Zoom applied to the captured tracing-reference photo (`backdropImage`) — the
@@ -633,6 +634,7 @@ final class CameraReferenceContext: ObservableObject {
   /// suspended and resumed, buttons can end up rendered at an intermediate
   /// transition state).
   func reset() {
+    strip.reset()
     controller.stop()
     var tx = Transaction()
     tx.disablesAnimations = true
