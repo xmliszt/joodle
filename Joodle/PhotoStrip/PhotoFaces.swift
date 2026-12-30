@@ -102,8 +102,8 @@ extension PhotoFaces.Input {
         context.fill(square)
         if alpha > 0 { photo(in: context, opacity: alpha) }
         if let edge {
-          context.setStrokeColor(edge.withAlphaComponent(0.55).cgColor)
-          context.setLineWidth(7.5)
+          context.setStrokeColor(edge.withAlphaComponent(PhotoDrawingStyle.edgeOpacity).cgColor)
+          context.setLineWidth(PhotoDrawingStyle.outlineWidth)
           context.setLineCap(.round)
           context.setLineJoin(.round)
           context.addPath(strokes)

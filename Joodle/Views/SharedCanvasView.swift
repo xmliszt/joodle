@@ -1001,9 +1001,11 @@ struct SharedCanvasView<TrailingHeader: View>: View {
       let color = ink.map { Color(uiColor: $0.color) } ?? strokeColor
       if ink != nil {
         if dot {
-          outline.addEllipse(in: path.boundingRect.insetBy(dx: -1.25, dy: -1.25))
+          let edge = PhotoDrawingStyle.edgeWidth
+          outline.addEllipse(in: path.boundingRect.insetBy(dx: -edge, dy: -edge))
         } else {
-          outline.addPath(path.strokedPath(StrokeStyle(lineWidth: 7.5, lineCap: .round, lineJoin: .round)))
+          outline.addPath(path.strokedPath(StrokeStyle(
+            lineWidth: PhotoDrawingStyle.outlineWidth, lineCap: .round, lineJoin: .round)))
         }
       }
       if dot {
@@ -1024,7 +1026,7 @@ struct SharedCanvasView<TrailingHeader: View>: View {
     if !currentPath.isEmpty { draw(currentPath, dot: currentPathIsDot) }
     if let ink {
       context.blendMode = .destinationOver
-      context.fill(outline, with: .color(Color(uiColor: ink.edge).opacity(0.55)))
+      context.fill(outline, with: .color(Color(uiColor: ink.edge).opacity(PhotoDrawingStyle.edgeOpacity)))
     }
   }
 

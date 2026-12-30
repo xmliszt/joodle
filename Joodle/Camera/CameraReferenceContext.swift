@@ -27,8 +27,7 @@ enum PhotoBackdropGeometry {
   /// Minimum scale at which a square photo rotated by `rotation` still fully
   /// covers the square canvas: `|cos θ| + |sin θ|` (1 at 0°/90°, √2 at 45°).
   static func coverZoom(rotation: Angle) -> CGFloat {
-    let theta = rotation.radians
-    return CGFloat(abs(cos(theta)) + abs(sin(theta)))
+    PhotoDrawingStyle.coverZoom(radians: rotation.radians)
   }
 
   /// Scale actually rendered: the user's zoom, boosted just enough that a
