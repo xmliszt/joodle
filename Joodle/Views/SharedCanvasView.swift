@@ -9,10 +9,17 @@ import AVFoundation
 import SwiftUI
 
 @MainActor
-func finishInterruptedStroke(drawing: Binding<Bool>, path: Path, commit: () -> Void) {
+func finishInterruptedStroke(drawing: Binding<Bool>, path: Binding<Path>, commit: () -> Void) {
   guard drawing.wrappedValue else { return }
   drawing.wrappedValue = false
-  if !path.isEmpty { commit() }
+  var elementCount = 0
+  path.wrappedValue.forEach { _ in elementCount += 1 }
+  // A touch that never moved leaves only a start point, which is invisible here but saves as a dot.
+  if elementCount > 1 {
+    commit()
+  } else {
+    path.wrappedValue = Path()
+  }
 }
 
 /// Configuration for the canvas action buttons
@@ -771,7 +778,7 @@ struct SharedCanvasView<TrailingHeader: View>: View {
         )
         .onChange(of: trackingStroke) { _, tracking in
           guard !tracking else { return }
-          finishInterruptedStroke(drawing: $isDrawing, path: currentPath, commit: onCommitStroke)
+          finishInterruptedStroke(drawing: $isDrawing, path: $currentPath, commit: onCommitStroke)
           claimedDragStart = nil
           maxDistanceFromStart = 0
           eraserTouchPoint = nil
@@ -781,7 +788,7 @@ struct SharedCanvasView<TrailingHeader: View>: View {
         .onChange(of: photoStrip?.adjusting) { _, adjusting in
           guard adjusting == true, isDrawing else { return }
           claimedDragStart = lastDragStart
-          finishInterruptedStroke(drawing: $isDrawing, path: currentPath, commit: onCommitStroke)
+          finishInterruptedStroke(drawing: $isDrawing, path: $currentPath, commit: onCommitStroke)
         }
 
         // Eraser touch indicator — a 12pt-radius accent circle at the finger so
