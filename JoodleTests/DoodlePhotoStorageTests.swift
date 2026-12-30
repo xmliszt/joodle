@@ -3,7 +3,7 @@ import SwiftData
 import Testing
 @testable import Joodle
 
-extension DoodlePhotoTests {
+@MainActor extension DoodlePhotoTests {
   typealias Slot = DayEntry.DrawingSlot
 
   func first(_ store: ModelContainer, photo: PhotoLink? = nil) throws -> Slot {

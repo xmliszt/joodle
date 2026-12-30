@@ -3,7 +3,7 @@ import SwiftData
 import Testing
 @testable import Joodle
 
-final class DoodlePhotoDeletionTests {
+@MainActor final class DoodlePhotoDeletionTests {
   private let suite = "DoodlePhotoTests-\(UUID())"
   private let fixture = DoodlePhotoTests()
   private typealias Slot = DayEntry.DrawingSlot

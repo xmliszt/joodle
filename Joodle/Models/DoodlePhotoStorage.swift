@@ -7,11 +7,15 @@ extension DayEntry.DrawingSlot {
   var photo: PhotoLink? { data.flatMap(PhotoLink.read) }
 
   /// Save all strokes and the first stroke's photo in one transaction.
+  @MainActor
   func save(
     paths: [PathData], photo placement: PhotoLink?, newImage: DoodlePhotoJPEG? = nil,
     in container: ModelContainer, traces: TracedPhotoDeletion? = nil,
+    freeSpace: (URL) throws -> Int? = DoodlePhoto.freeSpace,
     commit: (ModelContext) throws -> Void = { try $0.save() }
   ) throws -> Self? {
+    // A pending note can otherwise write the old drawing back after this save.
+    if container.mainContext.hasChanges { try commit(container.mainContext) }
     let writer = ModelContext(container)
     writer.autosaveEnabled = false
     var strokes = paths.filter { !$0.points.isEmpty }.map { PathData(points: $0.points, isDot: $0.isDot) }
@@ -27,6 +31,7 @@ extension DayEntry.DrawingSlot {
         }
       }
       if let pixels {
+        try DoodlePhoto.requireSpace(for: pixels.count, in: container, freeSpace: freeSpace)
         link.photoID = UUID()
         let createdAt = link.role == .traced ? (traces ?? UserPreferences.shared.tracedPhotos()).creationDate() : Date.now
         writer.insert(DoodlePhoto(photoID: link.photoID, imageData: pixels, createdAt: createdAt, role: link.role.rawValue))
@@ -39,6 +44,21 @@ extension DayEntry.DrawingSlot {
 }
 
 extension DoodlePhoto {
+  static func freeSpace(at url: URL) throws -> Int? {
+    try url.resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity
+  }
+
+  static func requireSpace(
+    for bytes: Int, in container: ModelContainer, freeSpace: (URL) throws -> Int? = freeSpace
+  ) throws {
+    guard let store = container.configurations.first, !store.isStoredInMemoryOnly else { return }
+    // Core Data can raise an exception while staging external data. Allow for the
+    // interim file, the stored copy and the SQLite transaction before inserting.
+    guard let available = try freeSpace(store.url), available >= 2 * bytes + 1_048_576 else {
+      throw CocoaError(.fileWriteOutOfSpace)
+    }
+  }
+
   /// Only consider links this write removed. Other photos can be waiting for their days to sync.
   static func deleteUnlinked(_ drawings: [Data], keeping replacement: Data? = nil, in context: ModelContext) throws {
     // A newer version can still reference these pixels even if its placement cannot be read.

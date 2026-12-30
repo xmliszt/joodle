@@ -1,0 +1,67 @@
+import Foundation
+import SwiftData
+import Testing
+@testable import Joodle
+
+@MainActor final class DoodlePhotoDiskTests {
+  private let folder = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+  private let fixture = DoodlePhotoTests()
+  private let store: ModelContainer
+
+  init() throws {
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let config = ModelConfiguration(url: folder.appendingPathComponent("Journal.store"), cloudKitDatabase: .none)
+    store = try ModelContainer(for: DayEntry.self, DoodlePhoto.self, configurations: config)
+    store.mainContext.autosaveEnabled = false
+  }
+
+  deinit { try? FileManager.default.removeItem(at: folder) }
+
+  @Test func aPhotoCopyNeedsRoomForTheInterimFileAndTransaction() throws {
+    let slot = try fixture.first(store, photo: PhotoLink(role: .traced))
+    var kept = try #require(slot.photo)
+    kept.role = .kept
+    kept.ink = .white
+    let size = try #require(fixture.photos(store).first?.imageData?.count)
+    let minimum = 2 * size + 1_048_576
+    for available: Int? in [nil, minimum - 1] {
+      #expect(throws: CocoaError.self) {
+        try slot.save(paths: [fixture.line], photo: kept, in: store, freeSpace: { _ in available })
+      }
+    }
+    #expect(try fixture.photos(store).map(\.photoID) == [slot.photo?.photoID.uuidString])
+    #expect(try DayEntry.records(on: fixture.day, in: ModelContext(store)).first?.drawingData == slot.data)
+    let saved = try slot.save(paths: [fixture.line], photo: kept, in: store, freeSpace: { url in
+      #expect(url.deletingLastPathComponent().standardizedFileURL == folder.standardizedFileURL)
+      return minimum
+    })
+    #expect(saved?.photo?.role == .kept)
+  }
+
+  @Test(arguments: [true, false])
+  func aPendingNoteSurvivesAnEditOrDeletionOfTheOnlyDoodle(erase: Bool) throws {
+    let slot = try fixture.first(store)
+    let main = store.mainContext
+    let entry = try #require(try DayEntry.records(on: fixture.day, in: main).first)
+    entry.body = "pending"
+    let lines = erase ? [] : [fixture.line, fixture.line]
+    #expect(throws: CocoaError.self) {
+      try slot.save(paths: lines, photo: slot.photo, in: store) { context in
+        #expect(context === main)
+        throw CocoaError(.fileWriteOutOfSpace)
+      }
+    }
+    let original = try #require(try DayEntry.records(on: fixture.day, in: ModelContext(store)).first)
+    #expect(original.body.isEmpty)
+    #expect(original.drawingData == slot.data)
+    #expect(entry.body == "pending")
+
+    let result = try #require(try slot.save(paths: lines, photo: slot.photo, in: store))
+    #expect(!main.hasChanges)
+    try main.save()
+    let saved = try #require(try DayEntry.records(on: fixture.day, in: ModelContext(store)).first)
+    #expect(saved.body == "pending")
+    #expect(saved.drawingData == result.data)
+    #expect(try fixture.photos(store).count == (erase ? 0 : 1))
+  }
+}
