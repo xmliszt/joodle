@@ -11,12 +11,14 @@ extension DayEntry.DrawingSlot {
     writer.autosaveEnabled = false
     guard let source = try moveSource(in: writer) else { throw PhotoError.staleDrawing }
     let drawing = source.doodles[index]
+    let records = try DayEntry.records(on: destination, in: writer)
+    guard DayEntry.canMerge(records) else { throw PhotoError.staleDrawing }
     let target: DayEntry
-    if let existing = try DayEntry.records(on: destination, in: writer).min(by: DayEntry.prefers) {
-      target = existing
-    } else {
+    if records.isEmpty {
       target = DayEntry(body: "", calendarDate: destination)
       writer.insert(target)
+    } else {
+      target = DayEntry.mergeAndCleanup(entries: records, in: writer, save: false)
     }
     guard target.appendDoodle(
       drawingData: drawing.drawingData, thumbnail20: drawing.thumbnail20, thumbnail200: drawing.thumbnail200

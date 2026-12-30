@@ -422,7 +422,9 @@ final class DayEntry {
   ///   - entries: Array of entries to merge (must have same dateString)
   ///   - modelContext: The SwiftData model context
   /// - Returns: The merged primary entry
-  private static func mergeAndCleanup(entries: [DayEntry], in modelContext: ModelContext) -> DayEntry {
+  static func mergeAndCleanup(
+    entries: [DayEntry], in modelContext: ModelContext, save: Bool = true
+  ) -> DayEntry {
     // Sort by content priority: drawing > text > empty
     let sortedEntries = entries.sorted(by: prefers)
 
@@ -451,7 +453,7 @@ final class DayEntry {
       modelContext.delete(duplicate)
     }
 
-    if !duplicates.isEmpty {
+    if save && !duplicates.isEmpty {
       try? modelContext.save()
       print("DayEntry.mergeAndCleanup: Merged \(duplicates.count) duplicate(s) for \(primaryEntry.dateString)")
     }

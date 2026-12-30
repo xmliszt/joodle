@@ -74,6 +74,39 @@ extension DoodlePhotoTests {
     #expect(throws: Slot.PhotoError.self) { try slot.move(to: next, in: context) }
   }
 
+  @Test(arguments: [2, 3, 4])
+  func movingChecksEveryDestinationRowBeforeCommitting(occupied: Int) throws {
+    let store = try store()
+    let slot = try first(store)
+    let context = ModelContext(store)
+    let first = DayEntry(body: "note", calendarDate: next, drawingData: Data([1]))
+    let second = DayEntry(body: "", calendarDate: next, drawingData: Data([2]))
+    for index in 2..<occupied {
+      let target = index == 2 ? first : second
+      #expect(target.appendDoodle(drawingData: Data([UInt8(index + 1)]), thumbnail20: nil, thumbnail200: nil))
+    }
+    context.insert(first)
+    context.insert(second)
+    try context.save()
+    if occupied == 2 {
+      #expect(throws: CocoaError.self) {
+        try slot.move(to: next, in: context) { _ in throw CocoaError(.fileWriteUnknown) }
+      }
+      #expect(try DayEntry.records(on: next, in: ModelContext(store)).count == 2)
+      try slot.move(to: next, in: context)
+      let reader = ModelContext(store)
+      let rows = try DayEntry.records(on: next, in: reader)
+      #expect(rows.count == 1)
+      #expect(rows.first?.body == "note")
+      #expect(rows.first?.doodles.count == 3)
+      #expect(rows.first?.doodles.last?.drawingData == slot.data)
+    } else {
+      #expect(throws: Slot.PhotoError.self) { try slot.move(to: next, in: context) }
+      #expect(try DayEntry.records(on: next, in: ModelContext(store)).count == 2)
+      #expect(try DayEntry.records(on: day, in: ModelContext(store)).first?.drawingData == slot.data)
+    }
+  }
+
   @Test func aFullTargetPreservesTheSource() throws {
     let store = try store()
     let slot = try first(store)
