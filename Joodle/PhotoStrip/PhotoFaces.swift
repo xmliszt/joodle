@@ -22,8 +22,13 @@ struct PhotoFaces {
   let paper: CGImage
   let tracing: CGImage
   let kept: CGImage
-  let sketch: CGImage
+  let miniature: Miniature
   let ink: PhotoInk
+
+  struct Miniature {
+    let sketch: CGImage
+    let kept: CGImage
+  }
 
   struct Input: Equatable {
     let image: UIImage
@@ -47,7 +52,7 @@ extension PhotoFaces.Input {
     context.restoreGState()
   }
 
-  func render() -> PhotoFaces? {
+  func render(ink fixedInk: PhotoInk? = nil) -> PhotoFaces? {
     guard !Task.isCancelled else { return nil }
     let strokes = CGMutablePath()
     let points = lines.enumerated().map { index, path in
@@ -63,7 +68,7 @@ extension PhotoFaces.Input {
       }
       return vertices
     }
-    let ink = chooseInk(under: points)
+    let ink = fixedInk ?? chooseInk(under: points)
     guard !Task.isCancelled else { return nil }
     let format = UIGraphicsImageRendererFormat()
     format.scale = scale
@@ -110,7 +115,10 @@ extension PhotoFaces.Input {
           let full = face(background: .white, alpha: 1, color: ink.color, edge: ink.edge),
           let sketchImage = sketch.cgImage
     else { return nil }
-    return PhotoFaces(paper: plain, tracing: guide, kept: full, sketch: sketchImage, ink: ink)
+    let size = CGSize(width: 100 * scale, height: 100 * scale)
+    guard let thumbnail = UIImage(cgImage: full).preparingThumbnail(of: size)?.cgImage else { return nil }
+    return PhotoFaces(paper: plain, tracing: guide, kept: full,
+                      miniature: .init(sketch: sketchImage, kept: thumbnail), ink: ink)
   }
 
   private func chooseInk(under lines: [[CGPoint]]) -> PhotoInk {

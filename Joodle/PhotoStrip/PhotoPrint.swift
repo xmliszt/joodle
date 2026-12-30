@@ -5,7 +5,7 @@ struct PhotoPrint: View {
   let stock: LinearGradient
 
   var body: some View {
-    if strip.hasLines, let faces = strip.cache.faces {
+    if strip.hasLines, let faces = strip.cache.miniature {
       let layout = strip.layout
       let fraction = strip.reduced ? strip.blend?.z ?? (strip.settled == .kept ? 1 : 0)
         : min(1, max(0, strip.progress - 1))

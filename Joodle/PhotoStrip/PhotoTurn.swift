@@ -20,10 +20,10 @@ struct PhotoTurn: View {
       if moving && strip.cache.faces == nil { strip.cache.prepare(snapshot) }
     }
     .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
-      if !strip.moving { strip.cache.prepare(nil) }
+      if !strip.moving { strip.cache.discardFaces() }
     }
-    .task(id: wiggle && !strip.moving) {
-      guard wiggle, !strip.moving else { return }
+    .task(id: wiggle && !strip.moving && !strip.saving) {
+      guard wiggle, !strip.moving, !strip.saving else { return }
       while !Task.isCancelled {
         phase = WigglyStroke.frameIndex(at: Date.timeIntervalSinceReferenceDate)
         do { try await Task.sleep(for: .seconds(WigglyStroke.boilInterval)) }

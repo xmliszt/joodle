@@ -27,4 +27,29 @@ struct PhotoFacesTests {
       lines: rotated.lines, dots: rotated.dots, paper: .black, accent: .red, scale: 1)
     #expect(try #require(rotated.render()).ink == .white)
   }
+
+  @Test func retainsChosenInkAndDrawsTheSameLineOnEveryFace() throws {
+    let source = input(x: nil)
+    let line = Path { path in
+      path.move(to: CGPoint(x: 30, y: 60))
+      path.addLine(to: CGPoint(x: 30, y: 100))
+    }
+    let request = PhotoFaces.Input(
+      image: source.image, position: source.position, lines: [line], dots: [false],
+      paper: .black, accent: .red, scale: 1)
+    #expect(try #require(request.render(ink: .black)).ink == .black)
+    let faces = try #require(request.render())
+    func rgb(_ image: CGImage) throws -> [UInt8] {
+      let pixel = try #require(image.cropping(to: CGRect(x: 30, y: 75, width: 1, height: 1)))
+      let context = try #require(CGContext(
+        data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+        space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+      context.draw(pixel, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+      let bytes = try #require(context.data?.assumingMemoryBound(to: UInt8.self))
+      return [bytes[0], bytes[1], bytes[2]]
+    }
+    #expect(try rgb(faces.paper) == [255, 0, 0])
+    #expect(try rgb(faces.tracing) == [255, 0, 0])
+    #expect(try rgb(faces.kept) == [255, 255, 255])
+  }
 }
