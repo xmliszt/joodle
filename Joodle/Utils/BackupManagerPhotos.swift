@@ -184,18 +184,16 @@ struct BackupPhotoFiles {
   }
 
   enum Source {
-    case local
-    case file(Data, replacing: PersistentIdentifier?)
+    case local(PersistentIdentifier)
+    case file(Data, replacing: [PersistentIdentifier])
   }
 
   func source(for id: UUID, in context: ModelContext) throws -> Source? {
     let rows = try DoodlePhoto.rows(for: id, in: context)
-    if let row = rows.first {
-      guard rows.count == 1, row.role == "kept" else { return nil }
-      if let bytes = row.imageData, DoodlePhotoJPEG.isImage(bytes) { return .local }
-    }
-    guard let bytes = try? Self.read(url(for: id)), DoodlePhotoJPEG.isImage(bytes) else { return nil }
-    return .file(bytes, replacing: rows.first?.persistentModelID)
+    if let image = DoodlePhoto.image(in: rows, role: .kept) { return .local(image.id) }
+    let damaged = rows.filter { $0.role == "kept" }.map(\.persistentModelID)
+    guard let bytes = try? Self.read(url(for: id), validateImage: true) else { return nil }
+    return .file(bytes, replacing: damaged)
   }
 
   static func read(

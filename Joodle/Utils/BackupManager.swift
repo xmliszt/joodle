@@ -10,6 +10,8 @@ final class BackupManager {
   private init() {}
 
   private let publishing = NSLock()
+  private let restoreLock = NSLock()
+  private var restoring = Set<ObjectIdentifier>()
 
   enum BackupError: Error {
     case ubiquityUnavailable
@@ -150,7 +152,8 @@ final class BackupManager {
     let photos = BackupPhotoFiles(directory: url.deletingLastPathComponent())
     let drawings = try BackupDrawings(rows)
     let missing = try drawings.photoIDs.filter { id in
-      try autoreleasepool { try photos.source(for: id, in: ModelContext(container)) == nil }
+      try Task.checkCancellation()
+      return try autoreleasepool { try photos.source(for: id, in: ModelContext(container)) == nil }
     }
     let ready = missing.isEmpty ? drawings : try BackupDrawings(drawings.rows, excluding: missing)
     return RestorePlan(drawings: ready, photos: photos, missingPhotoCount: missing.count)
@@ -165,8 +168,12 @@ final class BackupManager {
   /// Apply the confirmed backup, checking again in case a photo disappeared during confirmation.
   func restoreBackup(
     _ plan: RestorePlan, into container: ModelContainer,
+    freeSpace: (URL) throws -> Int? = DoodlePhoto.freeSpace,
     commit: (ModelContext) throws -> Void = { try $0.save() }
   ) throws -> RestoreResult {
+    let journal = ObjectIdentifier(container)
+    guard restoreLock.withLock({ restoring.insert(journal).inserted }) else { throw CocoaError(.fileLocking) }
+    defer { _ = restoreLock.withLock { restoring.remove(journal) } }
     let dtos = plan.drawings.rows
     let entries = dtos.map { dto in
       let entry = DayEntry(body: dto.body, calendarDate: calendarDate(of: dto), drawingData: dto.drawingData)
@@ -199,18 +206,29 @@ final class BackupManager {
       }
     }
 
+    var localPhotos = Set<PersistentIdentifier>()
+    var stagedBytes = 0
     for id in plan.drawings.photoIDs {
       try Task.checkCancellation()
       try autoreleasepool {
         switch try plan.photos.source(for: id, in: ModelContext(container)) {
-        case .local: break
+        case .local(let identifier): localPhotos.insert(identifier)
         case .file(let bytes, let damaged):
-          if let damaged, let row = context.model(for: damaged) as? DoodlePhoto { context.delete(row) }
+          stagedBytes += bytes.count
+          try DoodlePhoto.requireSpace(for: stagedBytes, in: container, freeSpace: freeSpace)
+          for identifier in damaged {
+            if let row = context.model(for: identifier) as? DoodlePhoto { context.delete(row) }
+          }
           context.insert(DoodlePhoto(photoID: id, imageData: bytes, createdAt: .now, role: "kept"))
         case nil: throw CocoaError(.fileReadNoSuchFile)
         }
       }
     }
+    if !localPhotos.isEmpty {
+      let remaining = try ModelContext(container).fetchIdentifiers(FetchDescriptor<DoodlePhoto>())
+      guard localPhotos.isSubset(of: remaining) else { throw CocoaError(.fileReadNoSuchFile) }
+    }
+    try Task.checkCancellation()
     try commit(context)
     return RestoreResult(
       entryCount: entries.count, hasOnlyMoods: entries.isEmpty && dtos.contains { $0.mood != nil })

@@ -190,7 +190,7 @@ final class BackupManagerPhotoTests {
     let plan = try manager.prepareRestore(from: url, into: store)
     #expect(plan.missingPhotoCount == 0)
     #expect(throws: CocoaError.self) {
-      try manager.restoreBackup(plan, into: store) { _ in throw CocoaError(.fileWriteOutOfSpace) }
+      try manager.restoreBackup(plan, into: store, commit: { _ in throw CocoaError(.fileWriteOutOfSpace) })
     }
     let unchanged = ModelContext(store)
     #expect(try unchanged.fetch(FetchDescriptor<DayEntry>()).map(\.body) == ["old"])
@@ -278,23 +278,23 @@ final class BackupManagerPhotoTests {
     #expect(try DoodlePhoto.rows(for: kept.photoID, in: ModelContext(target)).map(\.imageData) == [jpeg])
   }
 
-  @Test(arguments: ["traced", "future", "duplicate"])
-  func conflictingLocalIDsNeverBecomeKeptPhotos(reason: String) throws {
+  @Test(arguments: ["traced", "future"])
+  func anotherRoleCannotSupplyPixelsWhenTheBackupPhotoIsMissing(reason: String) throws {
     addPhoto(kept)
     let url = try backUp([kept])
+    try FileManager.default.removeItem(at: files.url(for: kept.photoID))
     let target = try journal()
     let writer = ModelContext(target)
-    let roles = reason == "duplicate" ? ["kept", "kept"] : [reason]
-    for role in roles {
-      writer.insert(DoodlePhoto(photoID: kept.photoID, imageData: jpeg, createdAt: .now, role: role))
-    }
+    writer.insert(DoodlePhoto(photoID: kept.photoID, imageData: jpeg, createdAt: .now, role: reason))
     try writer.save()
     let plan = try manager.prepareRestore(from: url, into: target)
     #expect(plan.missingPhotoCount == 1)
     _ = try manager.restoreBackup(plan, into: target)
     let reader = ModelContext(target)
-    #expect(try reader.fetch(FetchDescriptor<DoodlePhoto>()).compactMap(\.role) == roles)
-    #expect(try reader.fetch(FetchDescriptor<DayEntry>()).first?.drawingData.flatMap(PhotoLink.read) == nil)
+    #expect(try reader.fetch(FetchDescriptor<DoodlePhoto>()).compactMap(\.role) == [reason])
+    let bytes = try #require(try reader.fetch(FetchDescriptor<DayEntry>()).first?.drawingData)
+    #expect(PhotoLink.read(bytes) == nil)
+    #expect(try JSONDecoder().decode([PathData].self, from: bytes).first?.points == [.zero, CGPoint(x: 14, y: 20)])
   }
 
   @Test func a215BackupRestoresLinesAndRemovesOnlyDisplacedPhotos() throws {
@@ -404,7 +404,8 @@ final class BackupManagerPhotoTests {
     let old = now.addingTimeInterval(-31 * 86400)
     try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: file.path)
     try files.write([kept.photoID], from: nil, now: now)
-    #expect(try file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate == now)
+    let attributes = try FileManager.default.attributesOfItem(atPath: file.path)
+    #expect(attributes[.modificationDate] as? Date == now)
     try manager.deleteBackup(at: url)
     try files.prune(prefix: BackupManager.backupFilePrefix, now: now.addingTimeInterval(30 * 86400))
     #expect(try Data(contentsOf: file) == jpeg)
@@ -495,5 +496,153 @@ final class BackupManagerPhotoTests {
     }
     #expect(try Data(contentsOf: files.url(for: kept.photoID)) == jpeg)
     #expect(try manager.prepareRestore(from: late, into: journal()).missingPhotoCount == 0)
+  }
+
+  @Test(arguments: ["traced", "future"])
+  func aValidBackupFileRestoresTheKeptRoleWithoutChangingOtherRows(role: String) throws {
+    addPhoto(kept)
+    let url = try backUp([kept])
+    let target = try journal()
+    let writer = ModelContext(target)
+    let other = DoodlePhoto(photoID: kept.photoID, imageData: Data([1]), createdAt: .now, role: role)
+    writer.insert(other)
+    try writer.save()
+    _ = try manager.restoreBackup(from: url, into: target)
+    let reader = ModelContext(target)
+    let rows = try DoodlePhoto.rows(for: kept.photoID, in: reader)
+    #expect(rows.count == 2)
+    #expect(rows.first { $0.role == role }?.persistentModelID == other.persistentModelID)
+    let bytes = try #require(try reader.fetch(FetchDescriptor<DayEntry>()).first?.drawingData)
+    #expect(try DoodlePhoto.resolve(bytes, in: reader)?.imageData == jpeg)
+  }
+
+  @Test func multipleRowsWithOneIDUseTheAvailableKeptImageWithoutInsertingAnotherCopy() throws {
+    let fixture = DoodlePhotoTests()
+    let trace = try DoodlePhotoJPEG(square: fixture.square(24)).data
+    addPhoto(kept, role: "traced", data: trace)
+    addPhoto(kept, data: Data([0]))
+    addPhoto(kept)
+    addPhoto(kept)
+    let url = try backUp([kept])
+    let file = files.url(for: kept.photoID)
+    #expect(try Data(contentsOf: file) == jpeg)
+    try FileManager.default.removeItem(at: file)
+    let duplicates = try DoodlePhoto.rows(for: kept.photoID, in: context)
+    let ids = duplicates.map(\.persistentModelID)
+    let other = DoodlePhoto(photoID: kept.photoID, imageData: trace, createdAt: .now, role: "kept")
+    let corrupt = try #require(duplicates.first { $0.imageData == Data([0]) })
+    let wrongRole = try #require(duplicates.first { $0.role == "traced" })
+    #expect(DoodlePhoto.image(in: [corrupt, wrongRole] + duplicates + [other], role: .kept)?.data == jpeg)
+    for _ in 0..<2 { _ = try manager.restoreBackup(from: url, into: context.container) }
+    let reader = ModelContext(context.container)
+    let rows = try DoodlePhoto.rows(for: kept.photoID, in: reader)
+    #expect(Set(rows.map(\.persistentModelID)) == Set(ids))
+    let bytes = try #require(try reader.fetch(FetchDescriptor<DayEntry>()).first?.drawingData)
+    #expect(try DoodlePhoto.resolve(bytes, in: reader)?.imageData == jpeg)
+  }
+
+  @Test func anOverlappingRestoreIsRefusedUntilTheFirstOneEnds() throws {
+    let url = try backUp([traced])
+    let store = try journal()
+    let plan = try manager.prepareRestore(from: url, into: store)
+    _ = try manager.restoreBackup(plan, into: store, commit: { writer in
+      #expect(throws: CocoaError.self) { try manager.restoreBackup(plan, into: store) }
+      try writer.save()
+    })
+    _ = try manager.restoreBackup(plan, into: store)
+    #expect(try ModelContext(store).fetchCount(FetchDescriptor<DayEntry>()) == 1)
+  }
+
+  @Test func cancellationCannotPublishOrCommitEvenWithoutPhotos() async throws {
+    let url = try backUp([])
+    let store = try journal()
+    let plan = try manager.prepareRestore(from: url, into: store)
+    let manager = self.manager
+    let directory = self.directory
+    await Task {
+      withUnsafeCurrentTask { $0?.cancel() }
+      #expect(throws: CancellationError.self) {
+        try manager.writeBackup([], moods: [], to: directory)
+      }
+      #expect(throws: CancellationError.self) { try manager.restoreBackup(plan, into: store) }
+    }.value
+    #expect(try manager.listBackups(in: directory).count == 1)
+    #expect(try ModelContext(store).fetchCount(FetchDescriptor<DayEntry>()) == 0)
+  }
+
+  @Test func aRestoreWithSpaceForOnlyOnePhotoLeavesTheJournalUntouched() throws {
+    let second = PhotoLink(role: .kept, ink: .black)
+    addPhoto(kept)
+    addPhoto(second)
+    let url = try backUp([kept, second])
+    let config = ModelConfiguration(url: directory.appendingPathComponent("Journal.store"), cloudKitDatabase: .none)
+    let target = try ModelContainer(for: DayEntry.self, DayMood.self, DoodlePhoto.self, configurations: config)
+    let writer = ModelContext(target)
+    writer.insert(DayEntry(body: "old", calendarDate: day))
+    try writer.save()
+    let plan = try manager.prepareRestore(from: url, into: target)
+    let available = 2 * jpeg.count + 1_048_576
+    var attempts = 0
+    #expect(throws: CocoaError.self) {
+      try manager.restoreBackup(plan, into: target, freeSpace: { _ in
+        attempts += 1
+        return available
+      })
+    }
+    #expect(attempts == 2)
+    let reader = ModelContext(target)
+    #expect(try reader.fetch(FetchDescriptor<DayEntry>()).map(\.body) == ["old"])
+    #expect(try reader.fetchCount(FetchDescriptor<DoodlePhoto>()) == 0)
+    _ = try manager.restoreBackup(plan, into: target)
+    #expect(try ModelContext(target).fetchCount(FetchDescriptor<DoodlePhoto>()) == 2)
+  }
+
+  @Test func canceledPhotoOperationsStopBeforeReadingOrStagingPixels() async throws {
+    addPhoto(kept)
+    let url = try backUp([kept])
+    let store = try journal()
+    let plan = try manager.prepareRestore(from: url, into: store)
+    let files = self.files
+    let manager = self.manager
+    let id = kept.photoID
+    try FileManager.default.removeItem(at: files.url(for: id))
+    await Task {
+      withUnsafeCurrentTask { $0?.cancel() }
+      #expect(throws: CancellationError.self) { try files.write([id], from: nil) }
+      #expect(throws: CancellationError.self) { try manager.prepareRestore(from: url, into: store) }
+      #expect(throws: CancellationError.self) { try manager.restoreBackup(plan, into: store) }
+    }.value
+    #expect(try ModelContext(store).fetchCount(FetchDescriptor<DayEntry>()) == 0)
+  }
+
+  @Test func aLocalPhotoLostWhileStagingAnotherPhotoAbortsTheRestore() throws {
+    let other = PhotoLink(role: .kept, ink: .white)
+    addPhoto(kept)
+    addPhoto(other)
+    let url = try backUp([kept, other])
+    let config = ModelConfiguration(url: directory.appendingPathComponent("Journal.store"), cloudKitDatabase: .none)
+    let target = try ModelContainer(for: DayEntry.self, DayMood.self, DoodlePhoto.self, configurations: config)
+    let writer = ModelContext(target)
+    writer.insert(DayEntry(body: "original", calendarDate: day))
+    try writer.save()
+    let plan = try manager.prepareRestore(from: url, into: target)
+    for local in [kept, other] {
+      let file = files.url(for: local.photoID)
+      try FileManager.default.removeItem(at: file)
+      let row = DoodlePhoto(photoID: local.photoID, imageData: jpeg, createdAt: .now, role: "kept")
+      writer.insert(row)
+      try writer.save()
+      #expect(throws: CocoaError.self) {
+        try manager.restoreBackup(plan, into: target, freeSpace: { _ in
+          writer.delete(row)
+          try writer.save()
+          return 10_000_000
+        })
+      }
+      let reader = ModelContext(target)
+      #expect(try reader.fetchCount(FetchDescriptor<DoodlePhoto>()) == 0)
+      #expect(try reader.fetch(FetchDescriptor<DayEntry>()).map(\.body) == ["original"])
+      try jpeg.write(to: file)
+    }
   }
 }
