@@ -76,20 +76,38 @@ enum PhotoBackdropGeometry {
   }
 }
 
+/// Observed field by field, so moving the photo redraws only the views that show its position.
+@MainActor @Observable
+final class BackdropPlacement {
+  var zoom: CGFloat = 1.0
+  var offset: CGSize = .zero
+  var rotation: Angle = .zero
+}
+
 @MainActor
 final class CameraReferenceContext: ObservableObject {
+  private let placement = BackdropPlacement()
   let strip = PhotoStrip()
   @Published var mode: CameraReferenceMode = .idle
   @Published var backdropImage: UIImage? = nil
   /// Zoom applied to the captured tracing-reference photo (`backdropImage`) — the
   /// 1.0-based scale the photo-zoom slider drives once a reference is placed.
   /// Independent of `displayZoomFactor` (the live-camera optical zoom).
-  @Published var backdropZoom: CGFloat = 1.0
+  var backdropZoom: CGFloat {
+    get { placement.zoom }
+    set { placement.zoom = newValue }
+  }
   /// Translation applied to the reference photo, in canvas points. Driven by the
   /// 2-axis scrub pad so the user can nudge the reference left/right/up/down.
-  @Published var backdropOffset: CGSize = .zero
+  var backdropOffset: CGSize {
+    get { placement.offset }
+    set { placement.offset = newValue }
+  }
   /// Rotation applied to the reference photo. Driven by the rotation dial.
-  @Published var backdropRotation: Angle = .zero
+  var backdropRotation: Angle {
+    get { placement.rotation }
+    set { placement.rotation = newValue }
+  }
   @Published var showPermissionDeniedAlert: Bool = false
   /// Set when a capture couldn't be saved to the album because Photos add-only
   /// access was denied. Views observing the context surface a one-shot message
