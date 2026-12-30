@@ -27,6 +27,7 @@ final class BackupManager {
 
   struct WriteResult {
     let url: URL
+    let entryCount: Int
     let missingPhotoCount: Int
   }
 
@@ -100,10 +101,25 @@ final class BackupManager {
     try writeBackup(entries, moods: moods, to: iCloudBackupsDirectory())
   }
 
+  /// Writes a backup of the newest entries as soon as no other backup to `directory` is running.
+  func writeNextBackup(of container: ModelContainer, to directory: URL) async throws -> WriteResult {
+    while true {
+      let context = ModelContext(container)
+      if let backup = try writeBackup(
+        context.fetch(FetchDescriptor<DayEntry>()), moods: context.fetch(FetchDescriptor<DayMood>()), to: directory
+      ) { return backup }
+      try await Task.sleep(for: .milliseconds(200))
+    }
+  }
+
+  /// Writes a backup. Returns `nil`, before it reads the entries, if one is already running.
   func writeBackup(
-    _ entries: [DayEntry], moods: [DayMood], to directory: URL, now: Date = Date()
+    _ entries: @autoclosure () throws -> [DayEntry], moods: @autoclosure () throws -> [DayMood],
+    to directory: URL, now: Date = Date()
   ) throws -> WriteResult? {
     try withBackup(in: directory) {
+      let entries = try entries()
+      let moods = try moods()
       let drawings = try backupDrawings(entries, moods: moods)
       let photos = BackupPhotoFiles(directory: directory)
       let data = try JSONEncoder().encode(drawings.rows)
@@ -114,7 +130,7 @@ final class BackupManager {
         try Task.checkCancellation()
         try data.write(to: dest, options: .atomic)
         try? photos.prune(prefix: prefix, now: now, keeping: drawings.photoIDs)
-        return WriteResult(url: dest, missingPhotoCount: missing)
+        return WriteResult(url: dest, entryCount: entries.count, missingPhotoCount: missing)
       }
     }
   }

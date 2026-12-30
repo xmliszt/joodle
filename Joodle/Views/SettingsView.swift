@@ -2199,18 +2199,15 @@ struct BackupRestoreSettingsView: View {
     Task {
       defer { manualBackup.isRunning = false }
       do {
-        let (backup, entryCount) = try await Task.detached(priority: .userInitiated) {
-          let context = ModelContext(container)
-          let entries = try context.fetch(FetchDescriptor<DayEntry>())
-          let moods = try context.fetch(FetchDescriptor<DayMood>())
-          return (try BackupManager.shared.writeBackupToICloudDrive(entries, moods: moods), entries.count)
+        let backup = try await Task.detached(priority: .userInitiated) {
+          let manager = BackupManager.shared
+          return try await manager.writeNextBackup(of: container, to: manager.iCloudBackupsDirectory())
         }.value
-        guard let backup else { return }
         UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: BackupScheduler.lastAutoBackupAtKey)
         manualBackup.message = backup.missingPhotoCount > 0
           ? String(localized: "Backup saved without \(backup.missingPhotoCount) photos that aren't on this device.")
           : String(localized: "Backup saved", comment: "Confirmation shown after a manual iCloud backup completes successfully.")
-        AnalyticsManager.shared.trackDataExported(entryCount: entryCount)
+        AnalyticsManager.shared.trackDataExported(entryCount: backup.entryCount)
       } catch BackupManager.BackupError.ubiquityUnavailable {
         manualBackup.message = "iCloud Drive is not available. Make sure you're signed into iCloud and iCloud Drive is enabled."
       } catch {

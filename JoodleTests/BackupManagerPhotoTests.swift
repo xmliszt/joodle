@@ -811,4 +811,23 @@ final class BackupManagerPhotoTests {
     _ = try backUp([])
     #expect(try manager.listBackups(in: directory).count == 1)
   }
+
+  @Test func aManualBackupWaitsForTheRunningOneAndHoldsTheNewestEntries() async throws {
+    let store = try journal()
+    let writer = ModelContext(store)
+    writer.insert(DayEntry(body: "before", calendarDate: day))
+    try writer.save()
+    var manual: Task<BackupManager.WriteResult, Error>?
+    try manager.withBackup(in: directory) {
+      manual = Task.detached { [manager, directory] in try await manager.writeNextBackup(of: store, to: directory) }
+      Thread.sleep(forTimeInterval: 0.3)
+      #expect(try manager.listBackups(in: directory).isEmpty)
+      writer.insert(DayEntry(body: "during", calendarDate: .from(day.displayDate.addingTimeInterval(86400))))
+      try writer.save()
+    }
+    let backup = try await #require(manual).value
+    let rows = try JSONDecoder().decode([DayEntryDTO].self, from: Data(contentsOf: backup.url))
+    #expect(Set(rows.map(\.body)) == ["before", "during"])
+    #expect(backup.entryCount == 2)
+  }
 }
