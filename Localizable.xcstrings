@@ -23615,7 +23615,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "iCloud eşzamanlama değişikliğini uygulamak için Joodle’ı yeniden başlatıp tekrar deneyin."
+            "value" : "iCloud eşitleme değişikliğini uygulamak için Joodle’ı yeniden başlatıp tekrar dene."
           }
         },
         "zh-Hans" : {
@@ -33515,7 +33515,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Çiziminiz hâlâ tuvalde. Bu gün için yer kaldığını kontrol edip kaydetmeyi tekrar deneyin."
+            "value" : "Çizimin hâlâ tuvalde. Bu gün için yer kaldığını kontrol edip kaydetmeyi tekrar dene."
           }
         },
         "zh-Hans" : {
@@ -33555,7 +33555,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Çiziminiz hâlâ tuvalde. Bu cihazda biraz yer açıp kaydetmeyi tekrar deneyin."
+            "value" : "Çizimin hâlâ tuvalde. Bu cihazda biraz yer açıp kaydetmeyi tekrar dene."
           }
         },
         "zh-Hans" : {
@@ -33595,7 +33595,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Çiziminiz hâlâ tuvalde. Kaydetmeyi tekrar deneyin."
+            "value" : "Çizimin hâlâ tuvalde. Kaydetmeyi tekrar dene."
           }
         },
         "zh-Hans" : {
