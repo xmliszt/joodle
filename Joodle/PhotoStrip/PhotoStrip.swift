@@ -29,9 +29,10 @@ struct PhotoStripLayout: Equatable {
 @MainActor @Observable
 final class PhotoStrip {
   private(set) var active = false
+  var visible = true
   let cache = PhotoFaceCache()
   private(set) var layout = PhotoStripLayout()
-  private(set) var pull = PhotoPull(pitch: 84)
+  @ObservationIgnored private(set) var pull = PhotoPull(pitch: 84)
   private(set) var travel: CGFloat = 84
   private(set) var progress: CGFloat = 1
   private(set) var selected: PhotoStop = .tracing
@@ -46,6 +47,7 @@ final class PhotoStrip {
 
   private var fade: (time: Double, from: SIMD3<Double>, to: PhotoStop)?
   private var landing: Double?
+  private var closing: Double?
   private var rim: CGFloat = 0
   private var link: CADisplayLink?
   private var completion: (() -> Void)?
@@ -54,7 +56,7 @@ final class PhotoStrip {
   var distance: CGFloat { (24 + travel) * feed }
   var exposed: CGFloat { distance - band }
   var showAdjustments: Bool { !active || selected != .paper }
-  var moving: Bool { pull.moving || fade != nil }
+  private(set) var moving = false
 
   func install(stop: PhotoStop, layout: PhotoStripLayout, reduced: Bool, animated: Bool) {
     reset()
@@ -76,11 +78,14 @@ final class PhotoStrip {
 
   func reset() {
     active = false
+    moving = false
+    drawing = false
     link?.invalidate()
     link = nil
     completion = nil
     fade = nil
     landing = nil
+    closing = nil
     feed = 1
     blend = nil
     saving = false
@@ -103,6 +108,7 @@ final class PhotoStrip {
   func release(_ point: CGFloat) {
     guard pull.hold != nil else { return }
     pull.release(point, rim: rim, time: CACurrentMediaTime(), reduced: reduced)
+    moving = true
     run()
   }
 
@@ -135,9 +141,20 @@ final class PhotoStrip {
     }
   }
 
+  func cancelSave() {
+    saving = false
+  }
+
+  func withdraw(_ close: @escaping () -> Void) {
+    closing = CACurrentMediaTime()
+    completion = close
+    run()
+  }
+
   func glide(to stop: PhotoStop, duration: Double? = nil, completion: (() -> Void)? = nil) {
     self.completion = completion
     pull.glide(to: stop, rim: rim, time: CACurrentMediaTime(), duration: reduced ? 0.15 : duration)
+    moving = true
     run()
   }
 
@@ -150,6 +167,12 @@ final class PhotoStrip {
 
   @objc private func tick(_ display: CADisplayLink) {
     sample(display.targetTimestamp)
+    if let closing {
+      let elapsed = display.targetTimestamp - closing
+      feed = 1 - PhotoPull.smooth(elapsed / 0.15)
+      if elapsed < (reduced ? 0.15 : 0.105) { return }
+      self.closing = nil
+    }
     guard pull.flight == nil, fade == nil, landing == nil else { return }
     link?.invalidate()
     link = nil
@@ -188,6 +211,7 @@ final class PhotoStrip {
       }
     }
     progress = pull.progress(travel: travel)
+    moving = pull.moving || fade != nil
   }
 
   private func weights(_ stop: PhotoStop) -> SIMD3<Double> {

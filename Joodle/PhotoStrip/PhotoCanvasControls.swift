@@ -8,7 +8,7 @@ struct PhotoCanvasControls: View {
     GeometryReader { geometry in
       let strip = camera.strip
       let band = strip.active ? strip.band : PhotoRotationDial.defaultBandWidth
-      if strip.active {
+      if strip.active, strip.visible {
         let frame = geometry.frame(in: .global)
         let center = CGPoint(x: geometry.size.width / 2, y: geometry.size.height / 2)
         let normal = CGVector(dx: -sin(strip.layout.angle.radians), dy: cos(strip.layout.angle.radians))
