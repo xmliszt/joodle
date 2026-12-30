@@ -56,18 +56,35 @@ struct PhotoFacesTests {
   @MainActor
   @Test func preservesThePrintAndInkOnMemoryPressureButDropsThemOnExit() async throws {
     let cache = PhotoFaceCache()
-    var value = input(x: 20)
+    var value = input(x: 300)
     value.layout.sketchSide = 42
     value.layout.printSide = 78
-    cache.select(.kept, ink: .black)
+    cache.select(.kept, ink: .white)
     cache.prepare(value)
     while cache.preparing { await Task.yield() }
     let faces = try #require(cache.faces)
-    #expect(faces.ink == .black)
+    #expect(faces.ink == .white && cache.ink == .white)
     cache.discardFaces()
-    #expect(cache.faces == nil)
+    #expect(cache.faces == nil && cache.ink == .white)
     #expect(cache.miniature?.sketch.width == 42 && cache.miniature?.kept.width == 78)
     cache.prepare(nil)
-    #expect(cache.miniature == nil)
+    #expect(cache.miniature == nil && cache.ink == .black)
+  }
+
+  @MainActor
+  @Test func interruptingATurnBeforeRenderingLocksTheNewInkAfterItArrives() async {
+    let cache = PhotoFaceCache()
+    cache.prepare(input(x: 20))
+    cache.select(.kept)
+    cache.prepare(input(x: 24))
+    while cache.preparing { await Task.yield() }
+    #expect(cache.ink == .white)
+    cache.prepare(input(x: 300))
+    while cache.preparing { await Task.yield() }
+    #expect(cache.ink == .white)
+    cache.select(.paper)
+    cache.prepare(input(x: 300))
+    while cache.preparing { await Task.yield() }
+    #expect(cache.ink == .black)
   }
 }

@@ -87,10 +87,16 @@ struct PhotoStripTests {
     strip.reset()
   }
 
-  @Test func aLateRenderDissolvesToTheRequestedFaceInsteadOfJoiningAMovingFlap() {
+  @Test func aLateRenderDissolvesToTheRequestedFaceInsteadOfJoiningAMovingFlap() async {
     let strip = strip()
+    strip.cache.prepare(.init(
+      image: UIImage(), position: .init(zoom: 1, rotation: .zero, offset: .zero),
+      lines: [], dots: [], paper: .white, accent: .red, scale: 1))
     strip.adjust(by: 1)
     strip.waitForFaces()
+    strip.advance(to: CACurrentMediaTime() + 1)
+    #expect(strip.moving && strip.settled == .tracing)
+    while strip.cache.preparing { await Task.yield() }
     let ready = CACurrentMediaTime() + 1
     strip.advance(to: ready)
     #expect(strip.blend == SIMD3(0, 1, 0))

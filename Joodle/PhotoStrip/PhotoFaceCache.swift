@@ -7,12 +7,14 @@ final class PhotoFaceCache {
   private(set) var wiggle: Int?
   private(set) var ink: PhotoInk = .black
   private var keepsInk = false
+  private var lockedInk: PhotoInk?
   private var renderTask: Task<Void, Never>?
   var preparing: Bool { renderTask != nil }
 
   func select(_ stop: PhotoStop, ink savedInk: PhotoInk? = nil) {
     keepsInk = stop == .kept
     if let savedInk { ink = savedInk }
+    lockedInk = keepsInk ? savedInk ?? (preparing ? nil : ink) : nil
   }
 
   func discardFaces() {
@@ -28,9 +30,10 @@ final class PhotoFaceCache {
       miniature = nil
       ink = .black
       keepsInk = false
+      lockedInk = nil
       return
     }
-    let fixedInk = keepsInk ? ink : nil
+    let fixedInk = lockedInk
     let render = Task.detached(priority: .userInitiated) { input.render(ink: fixedInk) }
     renderTask = Task {
       let result = await withTaskCancellationHandler {
@@ -44,6 +47,7 @@ final class PhotoFaceCache {
       faces = result
       miniature = result.miniature
       ink = result.ink
+      if keepsInk { lockedInk = result.ink }
     }
   }
 }
