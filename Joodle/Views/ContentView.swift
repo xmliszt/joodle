@@ -1496,10 +1496,7 @@ struct ContentView: View {
 
   /// Handle a tap in move drawing mode — check if target is valid and show confirmation
   private func handleMoveModeTap(item: DateItem) {
-    // A day can receive the moved doodle as long as it isn't already at the
-    // per-day doodle cap.
-    let targetEntry = DayEntry.preferredEntry(for: item.date, in: entries)
-    if let targetEntry, !targetEntry.canAddDoodle { return }
+    guard DayEntry.canMerge(DayEntry.entries(for: item.date, in: entries), reserving: 1) else { return }
 
     // Ignore taps on the source date itself
     if let sourceDate = moveSourceDate,

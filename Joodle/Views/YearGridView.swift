@@ -73,6 +73,7 @@ struct YearGridView: View {
   // MARK: View
   var body: some View {
     let entriesByDateKey = DayEntry.entriesByDate(entries)
+    let moveTargets = isInMoveMode ? Dictionary(grouping: entries, by: \.dateString) : [:]
     let today = Calendar.current.startOfDay(for: Date())
     let todayDate = CalendarDate.from(today)
 
@@ -114,7 +115,8 @@ struct YearGridView: View {
         let animationDelay = Double(hashValue % 500) / 1000.0
         let isSourceDate = isInMoveMode && (moveSource?.date == calendarDate || moveSourceDateString == dateString)
         let source = isSourceDate ? moveSource?.doodle(in: entry) : nil
-        let isAvailableForMove = isInMoveMode && !isSourceDate && (entry?.canAddDoodle ?? true)
+        let isAvailableForMove = isInMoveMode && !isSourceDate
+          && DayEntry.canMerge(moveTargets[dateString] ?? [], reserving: 1)
         let month = calendarDate.month
         let moodStyle = moodsByDate.map {
           MoodDayStyle(date: calendarDate, today: todayDate, moodsByDate: $0)

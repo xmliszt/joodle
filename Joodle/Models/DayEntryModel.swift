@@ -216,7 +216,7 @@ final class DayEntry {
   /// Keep the raised photo day on its open page while other days keep cycling.
   func raisedDoodle(at index: Int) -> Doodle? {
     let pages = doodles
-    guard pages.count > 1, pages.contains(where: { PhotoLink.read($0.drawingData)?.role == .kept }) else { return nil }
+    guard pages.count > 1, pages.containsKeptPhoto else { return nil }
     return pages.indices.contains(index) ? pages[index] : pages.first
   }
 
@@ -493,7 +493,7 @@ final class DayEntry {
     Self.entries(for: date, in: entries).min(by: prefers)
   }
 
-  static func canMerge(_ entries: [DayEntry]) -> Bool {
+  static func canMerge(_ entries: [DayEntry], reserving slots: Int = 0) -> Bool {
     var drawings = Set<Data>()
     for entry in entries {
       guard entry.canEditDoodles else { return false }
@@ -501,7 +501,7 @@ final class DayEntry {
     }
     let existing = entries.min(by: prefers)?.doodles ?? []
     drawings.subtract(existing.map(\.drawingData))
-    return existing.count + drawings.count <= maxDoodlesPerDay
+    return existing.count + drawings.count + slots <= maxDoodlesPerDay
   }
 
   @discardableResult

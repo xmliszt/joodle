@@ -90,6 +90,7 @@ import Testing
     context.insert(first)
     context.insert(second)
     try context.save()
+    #expect(DayEntry.canMerge([first, second], reserving: 1) == (occupied == 2))
     if occupied == 2 {
       #expect(throws: CocoaError.self) {
         try slot.move(to: next, in: context) { _ in throw CocoaError(.fileWriteUnknown) }
@@ -107,6 +108,25 @@ import Testing
       #expect(try DayEntry.records(on: next, in: ModelContext(store)).count == 2)
       #expect(try DayEntry.records(on: day, in: ModelContext(store)).first?.drawingData == slot.data)
     }
+  }
+
+  @Test func aPromotionDuringMoveKeepsTheSecondPictureOnItsOriginalDay() throws {
+    let store = try store()
+    let context = ModelContext(store)
+    let entry = DayEntry(body: "", calendarDate: day, drawingData: try drawing(kept))
+    let second = try drawing(PhotoLink(role: .kept, ink: .white))
+    #expect(entry.appendDoodle(drawingData: second, thumbnail20: nil, thumbnail200: nil))
+    context.insert(entry)
+    try context.save()
+    let moving = Slot(date: day, entry: entry, index: 1)
+    let other = ModelContext(store)
+    let changed = try #require(try DayEntry.records(on: day, in: other).first)
+    changed.removeDoodle(at: 0)
+    try other.save()
+    #expect(throws: Slot.PhotoError.self) { try moving.move(to: next, in: context) }
+    let reader = ModelContext(store)
+    #expect(try DayEntry.records(on: next, in: reader).isEmpty)
+    #expect(try DayEntry.records(on: day, in: reader).first?.drawingData == second)
   }
 
   @Test func aFullTargetPreservesTheSource() throws {
