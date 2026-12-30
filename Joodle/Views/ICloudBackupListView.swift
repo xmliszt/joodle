@@ -9,7 +9,7 @@ struct ICloudBackupListView: View {
   @State private var isLoading = true
   @State private var loadError: String?
 
-  @State private var pendingRestore: BackupManager.BackupFile?
+  @State private var pendingRestore: (file: BackupManager.BackupFile, plan: BackupManager.RestorePlan)?
   @State private var pendingDelete: BackupManager.BackupFile?
 
   @State private var resultMessage: String?
@@ -38,7 +38,7 @@ struct ICloudBackupListView: View {
           Section {
             ForEach(backups) { file in
               Button {
-                pendingRestore = file
+                prepareRestore(file)
               } label: {
                 HStack {
                   Text(Self.formatDate(file.createdAt))
@@ -76,11 +76,20 @@ struct ICloudBackupListView: View {
         set: { if !$0 { pendingRestore = nil } }
       ),
       presenting: pendingRestore
-    ) { file in
-      Button("Restore", role: .destructive) { restore(file) }
+    ) { request in
+      if request.plan.missingPhotoCount > 0 {
+        Button("Restore without them", role: .destructive) { restore(request.plan) }
+      } else {
+        Button("Restore", role: .destructive) { restore(request.plan) }
+      }
       Button("Cancel", role: .cancel) { pendingRestore = nil }
-    } message: { file in
-      Text("This will permanently replace all current entries with the backup from \(Self.formatDate(file.createdAt)). This cannot be undone.")
+    } message: { request in
+      let date = Self.formatDate(request.file.createdAt)
+      if request.plan.missingPhotoCount > 0 {
+        Text("\(request.plan.missingPhotoCount) photos are missing. Their doodles will be restored as lines. The backup from \(date) will permanently replace all current entries.")
+      } else {
+        Text("This will permanently replace all current entries with the backup from \(date). This cannot be undone.")
+      }
     }
     .alert(
       "Delete this backup?",
@@ -142,27 +151,46 @@ struct ICloudBackupListView: View {
     }
   }
 
-  private func restore(_ file: BackupManager.BackupFile) {
-    pendingRestore = nil
+  private func prepareRestore(_ file: BackupManager.BackupFile) {
     let container = modelContext.container
-    let url = file.url
-    Task.detached(priority: .userInitiated) {
+    isLoading = true
+    Task {
+      defer { isLoading = false }
       do {
-        let result = try BackupManager.shared.restoreBackup(from: url, into: container)
-        await MainActor.run {
-          AnalyticsManager.shared.trackDataImported(entryCount: result.entryCount)
-          resultMessage = result.hasOnlyMoods
-            ? String(localized: "This backup has only moods. Your doodles and notes were kept, and any newer moods were added.")
-            : "Restored \(result.entryCount) entries from backup."
-          showResultAlert = true
-        }
+        let plan = try await Task.detached(priority: .userInitiated) {
+          try BackupManager.shared.prepareRestore(from: file.url, into: container)
+        }.value
+        pendingRestore = (file, plan)
       } catch {
-        await MainActor.run {
-          AnalyticsManager.shared.trackDataImportFailed(errorMessage: error.localizedDescription)
-          resultMessage = "Restore failed: \(error.localizedDescription)"
-          showResultAlert = true
-        }
+        restoreFailed(error)
       }
     }
+  }
+
+  private func restore(_ plan: BackupManager.RestorePlan) {
+    pendingRestore = nil
+    let container = modelContext.container
+    isLoading = true
+    Task {
+      defer { isLoading = false }
+      do {
+        let result = try await Task.detached(priority: .userInitiated) {
+          try BackupManager.shared.restoreBackup(plan, into: container)
+        }.value
+        AnalyticsManager.shared.trackDataImported(entryCount: result.entryCount)
+        resultMessage = result.hasOnlyMoods
+          ? String(localized: "This backup has only moods. Your doodles and notes were kept, and any newer moods were added.")
+          : "Restored \(result.entryCount) entries from backup."
+        showResultAlert = true
+      } catch {
+        restoreFailed(error)
+      }
+    }
+  }
+
+  private func restoreFailed(_ error: Error) {
+    AnalyticsManager.shared.trackDataImportFailed(errorMessage: error.localizedDescription)
+    resultMessage = "Restore failed: \(error.localizedDescription)"
+    showResultAlert = true
   }
 }

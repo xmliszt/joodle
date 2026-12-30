@@ -1459,6 +1459,106 @@
         }
       }
     },
+    "%lld photos are missing. Their doodles will be restored as lines. The backup from %@ will permanently replace all current entries." : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld photo is missing. Its doodle will be restored as lines. The backup from %@ will permanently replace all current entries."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld photos are missing. Their doodles will be restored as lines. The backup from %@ will permanently replace all current entries."
+                }
+              }
+            }
+          }
+        },
+        "fr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Il manque %lld photo. Seuls les traits de son doodle seront restaurés. La sauvegarde du %@ remplacera définitivement toutes les entrées actuelles."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Il manque %lld photos. Seuls les traits de leurs doodles seront restaurés. La sauvegarde du %@ remplacera définitivement toutes les entrées actuelles."
+                }
+              }
+            }
+          }
+        },
+        "ja" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "写真が%lld枚見つかりません。該当する落書きは線のみ復元されます。現在のすべての記録は%@のバックアップで置き換えられます。この操作は取り消せません。"
+                }
+              }
+            }
+          }
+        },
+        "ko" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "사진 %lld장을 찾을 수 없어요. 해당 낙서는 선만 복원돼요. 현재 모든 기록이 %@ 백업으로 대체되며 되돌릴 수 없어요."
+                }
+              }
+            }
+          }
+        },
+        "tr" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld fotoğraf eksik. İlgili karalamalar yalnızca çizgileriyle geri yüklenecek. %@ tarihli yedek, mevcut tüm kayıtların kalıcı olarak yerini alacak."
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "缺少 %lld 张照片。对应的涂鸦将只恢复线条。%@ 的备份将覆盖当前所有记录，此操作无法撤销。"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hant" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "缺少 %lld 張照片。對應的塗鴉只會還原線條。%@ 的備份將覆蓋目前的所有記錄，此操作無法復原。"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "Animated sticker" : {
       "localizations" : {
         "fr" : {
@@ -23012,6 +23112,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "回復購買項目"
+          }
+        }
+      }
+    },
+    "Restore without them" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restaurer sans les photos manquantes"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "見つからない写真を除いて復元"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "누락된 사진 없이 복원"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eksik fotoğraflar olmadan geri yükle"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跳过缺失的照片并恢复"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "略過遺失的照片並還原"
           }
         }
       }
