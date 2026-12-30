@@ -41,6 +41,14 @@ struct BackupSettingsTests {
     try await wait { (page.presentedViewController as? UIAlertController)?.message == backup.message }
   }
 
+  @Test(arguments: [0, 2], [0, 2])
+  func theRestoreQuestionSaysOnceThatAllEntriesAreReplaced(missing: Int, inCloud: Int) {
+    let message = ICloudBackupListView.restoreMessage(missingPhotoCount: missing, cloudPhotoCount: inCloud, date: "June 1")
+    #expect(message.components(separatedBy: "permanently replace all current entries").count == 2)
+    #expect(message.contains("2 photos are missing") == (missing > 0))
+    #expect(message.contains("2 photos are still in iCloud") == (inCloud > 0))
+  }
+
   private func show(_ content: some View) throws -> (UIWindow, UIViewController) {
     let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
     let window = UIWindow(windowScene: scene)

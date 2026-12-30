@@ -89,7 +89,9 @@ struct ICloudBackupListView: View {
       }
       Button("Cancel", role: .cancel) { pendingRestore = nil }
     } message: { request in
-      Text(restoreMessage(request.plan, date: Self.formatDate(request.file.createdAt)))
+      Text(Self.restoreMessage(
+        missingPhotoCount: request.plan.missingPhotoCount, cloudPhotoCount: request.plan.cloudPhotoCount,
+        date: Self.formatDate(request.file.createdAt)))
     }
     .alert(
       "Delete this backup?",
@@ -111,18 +113,13 @@ struct ICloudBackupListView: View {
     }
   }
 
-  private func restoreMessage(_ plan: BackupManager.RestorePlan, date: String) -> String {
-    var messages: [String] = []
-    if plan.cloudPhotoCount > 0 {
-      messages.append(String(localized: "\(plan.cloudPhotoCount) photos are still in iCloud. Check your connection and try again."))
-    }
-    if plan.missingPhotoCount > 0 {
-      messages.append(String(localized: "\(plan.missingPhotoCount) photos are missing. Their doodles will be restored as lines. The backup from \(date) will permanently replace all current entries. This cannot be undone."))
-    }
-    if messages.isEmpty {
-      return String(localized: "This will permanently replace all current entries with the backup from \(date). This cannot be undone.")
-    }
-    return messages.joined(separator: "\n\n")
+  /// Return the question before a restore, which always says that all entries are replaced.
+  static func restoreMessage(missingPhotoCount: Int, cloudPhotoCount: Int, date: String) -> String {
+    let replacement = missingPhotoCount > 0
+      ? String(localized: "\(missingPhotoCount) photos are missing. Their doodles will be restored as lines. The backup from \(date) will permanently replace all current entries. This cannot be undone.")
+      : String(localized: "This will permanently replace all current entries with the backup from \(date). This cannot be undone.")
+    guard cloudPhotoCount > 0 else { return replacement }
+    return String(localized: "\(cloudPhotoCount) photos are still in iCloud. Check your connection and try again.") + "\n\n" + replacement
   }
 
   private func loadBackups() async {
