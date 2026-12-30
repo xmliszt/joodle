@@ -33,6 +33,9 @@ struct WidgetPictureWriter {
     var result = Result()
 
     try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    // The pictures can be drawn again, so they do not belong in a device backup.
+    try? (directory as NSURL).setResourceValue(true, forKey: .isExcludedFromBackupKey)
+    guard !photoIDs.isEmpty else { return result }
     let singles = WidgetPicture.singleDays(entries.filter(\.hasDrawing).map(\.dateString), today: today)
     var drawn = 0
     for entry in entries.sorted(by: { $0.dateString > $1.dateString }) {

@@ -5,6 +5,7 @@
 
 import CoreGraphics
 import Foundation
+import SQLite3
 import SwiftData
 import Testing
 import os
@@ -12,6 +13,17 @@ import os
 @testable import Joodle
 
 private let blue: [Int] = [0, 0, 255]
+
+private typealias Log = OSAllocatedUnfairLock<[String]>
+
+extension Log {
+  /// Wait up to 10 seconds until `step` was logged `count` times.
+  fileprivate func wait(for step: String, count: Int = 1) async throws {
+    func isDone() -> Bool { withLock { steps in steps.count { $0 == step } } >= count }
+    for _ in 0..<500 where !isDone() { try await Task.sleep(for: .milliseconds(20)) }
+    try #require(isDone())
+  }
+}
 
 extension DoodlePhotoTests {
   /// The widgets' files of one test.
@@ -35,10 +47,11 @@ extension DoodlePhotoTests {
     }
 
     @discardableResult
-    func save(_ entries: [DayEntry], today: CalendarDate) throws -> Bool {
+    func save(_ entries: [DayEntry], today: CalendarDate, hasTime: Bool = true) throws -> Bool {
       try WidgetHelper.saveWidgetData(
         entries: entries.map(WidgetHelper.EntrySnapshot.init), moodsByDate: [:], to: defaults, drawingsIn: drawings,
-        pictures: WidgetPictureWriter(container: store, directory: pictures), today: today.dateString)
+        pictures: WidgetPictureWriter(container: store, directory: pictures), today: today.dateString,
+        while: { hasTime })
     }
 
     /// Wait up to 10 seconds for the pictures of all `drawings`.
@@ -48,6 +61,25 @@ extension DoodlePhotoTests {
       func isComplete() -> Bool { drawings.allSatisfy { has(.cell, for: $0) && has(.single, for: $0) } }
       for _ in 0..<500 where !isComplete() { try await Task.sleep(for: .milliseconds(20)) }
       return isComplete()
+    }
+
+    /// Return a helper that writes into these files and logs each step.
+    func helper(
+      log: Log, backgroundTime: DoodlePhoto.BackgroundTime? = nil, onReload: @escaping @Sendable () -> Void = {}
+    ) -> WidgetHelper {
+      WidgetHelper(
+        storage: { [defaults, group] in
+          log.withLock { $0.append("read") }
+          return .init(defaults: defaults, group: group)
+        },
+        backgroundTime: backgroundTime ?? { _ in
+          log.withLock { $0.append("begin") }
+          return { log.withLock { $0.append("end") } }
+        },
+        reloadTimelines: { _ in
+          log.withLock { $0.append("reload") }
+          onReload()
+        })
     }
 
     func has(_ size: WidgetPicture, for drawing: Data) -> Bool {
@@ -147,6 +179,12 @@ extension DoodlePhotoTests {
     #expect(image() == nil)
   }
 
+  @Test func thePicturesStayOutOfTheDeviceBackup() throws {
+    let files = try WidgetFiles(store: try store())
+    try files.save([], today: day)
+    #expect(try files.pictures.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
+  }
+
   @Test func newPicturesComeBeforeTheDrawingsAndOldOnesGoAfterThem() throws {
     let files = try WidgetFiles(store: try store())
     let old = try savedDrawing(.kept, color: blue, in: files.store)
@@ -167,6 +205,15 @@ extension DoodlePhotoTests {
     try files.save([DayEntry(body: "Sunny", calendarDate: day, drawingData: drawing)], today: day)
     let list = try #require(files.defaults.data(forKey: "widgetEntries"))
     #expect(String(decoding: list, as: UTF8.self).contains("Sunny"))
+  }
+
+  @Test func aNoteReachesTheWidgetsWithoutItsPictureWhenTheTimeRunsOut() throws {
+    let files = try WidgetFiles(store: try store())
+    let drawing = try savedDrawing(.kept, color: blue, in: files.store)
+    try files.save([DayEntry(body: "Sunny", calendarDate: day, drawingData: drawing)], today: day, hasTime: false)
+    let list = try #require(files.defaults.data(forKey: "widgetEntries"))
+    #expect(String(decoding: list, as: UTF8.self).contains("Sunny"))
+    #expect(!files.has(.cell, for: drawing))
   }
 
   @Test func picturesAreDrawnFromTheLatestDayUntilTheLimitOrAStop() throws {
@@ -208,9 +255,7 @@ extension DoodlePhotoTests {
   @MainActor @Test func theNewestNoteAndEveryPictureReachTheWidgets() async throws {
     try await withManyPictures { files, drawings in
       files.store.mainContext.insert(DayEntry(body: "Sunny", calendarDate: day))
-      let helper = WidgetHelper { [defaults = files.defaults, group = files.group] in
-        .init(defaults: defaults, group: group)
-      }
+      let helper = files.helper(log: Log(initialState: []))
       helper.updateWidgetData(in: files.store.mainContext)
       let isComplete = try await files.waitForEveryPicture(of: drawings)
       #expect(isComplete)
@@ -219,15 +264,128 @@ extension DoodlePhotoTests {
     }
   }
 
+  @MainActor @Test func anUpdateHoldsBackgroundTimeAndReloadsTheWidgetsAgainAfterTheLastPictures() async throws {
+    try await withManyPictures { files, _ in
+      let log = Log(initialState: [])
+      files.helper(log: log).updateWidgetData(in: files.store.mainContext)
+      try await log.wait(for: "end")
+      #expect(log.withLock { $0 } == ["begin", "read", "reload", "reload", "end"])
+    }
+  }
+
+  @MainActor @Test func anUpdateWithoutBackgroundTimeWaitsForTheNextTry() async throws {
+    try await withManyPictures { files, drawings in
+      let log = Log(initialState: [])
+      var isGranted = false
+      let helper = files.helper(log: log, backgroundTime: { _ in
+        guard isGranted else { return nil }
+        return { log.withLock { $0.append("end") } }
+      })
+      helper.updateWidgetData(in: files.store.mainContext)
+      isGranted = true
+      helper.updateOutdatedWidgetData(in: files.store)
+      try await log.wait(for: "end")
+      #expect(log.withLock { $0 }.count { $0 == "read" } == 1)
+      #expect(drawings.allSatisfy { files.has(.cell, for: $0) })
+    }
+  }
+
+  @MainActor @Test(arguments: [false, true])
+  func anUpdateStopsWhenItsTimeRunsOutAndGoesOnWithTheNextTry(afterTheFirstPictures: Bool) async throws {
+    try await withManyPictures { files, drawings in
+      let log = Log(initialState: [])
+      let expire = OSAllocatedUnfairLock<(@MainActor @Sendable () -> Void)?>(initialState: nil)
+      let helper = files.helper(log: log, backgroundTime: { expired in
+        if log.withLock({ $0.isEmpty }) {
+          if afterTheFirstPictures { expire.withLock { $0 = expired } } else { expired() }
+        }
+        return { log.withLock { $0.append("end") } }
+      }, onReload: {
+        guard let expired = expire.withLock({ $0.take() }) else { return }
+        DispatchQueue.main.sync { MainActor.assumeIsolated { expired() } }
+      })
+      helper.updateWidgetData(in: files.store.mainContext)
+      try await log.wait(for: "end")
+      let names = try? FileManager.default.contentsOfDirectory(atPath: files.pictures.path)
+      #expect(names?.count == (afterTheFirstPictures ? WidgetHelper.picturesBeforeDrawings : nil))
+
+      helper.updateOutdatedWidgetData(in: files.store)
+      try await log.wait(for: "end", count: 2)
+      #expect(drawings.allSatisfy { files.has(.cell, for: $0) && files.has(.single, for: $0) })
+    }
+  }
+
+  @MainActor @Test func anUpdateIsTriedAgainWhenTheLatestChangesCannotBeSaved() async throws {
+    try await withManyPictures { files, _ in
+      let url = try #require(files.store.configurations.first?.url)
+      let store = try ModelContainer(
+        for: DayEntry.self, DoodlePhoto.self, DayMood.self,
+        configurations: ModelConfiguration(url: url, allowsSave: false, cloudKitDatabase: .none))
+      store.mainContext.autosaveEnabled = false
+      store.mainContext.insert(DayEntry(body: "Sunny", calendarDate: day))
+      let log = Log(initialState: [])
+      let helper = files.helper(log: log)
+      helper.updateWidgetData(in: store.mainContext)
+      helper.updateOutdatedWidgetData(in: store)
+      try await log.wait(for: "end", count: 2)
+    }
+  }
+
+  @MainActor @Test func anUpdateIsTriedAgainWhenTheJournalCannotBeRead() async throws {
+    try await withManyPictures { files, _ in
+      let url = try #require(files.store.configurations.first?.url)
+      var database: OpaquePointer?
+      try #require(sqlite3_open(url.path, &database) == SQLITE_OK)
+      defer { sqlite3_close(database) }
+      try #require(sqlite3_exec(database, "DROP TABLE ZDAYENTRY", nil, nil, nil) == SQLITE_OK)
+      let log = Log(initialState: [])
+      let helper = files.helper(log: log)
+      helper.updateWidgetData(in: files.store.mainContext)
+      try await log.wait(for: "end")
+      #expect(!log.withLock { $0 }.contains("reload"))
+      // The failure is noted on the main thread after the update.
+      try await Task.sleep(for: .milliseconds(100))
+      helper.updateOutdatedWidgetData(in: files.store)
+      try await log.wait(for: "end", count: 2)
+    }
+  }
+
+  @MainActor @Test func anUpdateReplacesTheOneThatWaits() async throws {
+    try await withManyPictures { files, _ in
+      let log = Log(initialState: [])
+      let helper = files.helper(log: log)
+      helper.scheduleWidgetDataUpdate(in: files.store.mainContext, debounceInterval: 0.1)
+      helper.updateWidgetData(in: files.store.mainContext)
+      try await Task.sleep(for: .milliseconds(500))
+      #expect(log.withLock { $0 }.count { $0 == "begin" } == 1)
+    }
+  }
+
+  @MainActor @Test func aDeletedDayLeavesTheWidgets() async throws {
+    try await withManyPictures { files, drawings in
+      let log = Log(initialState: [])
+      let helper = files.helper(log: log)
+      helper.updateWidgetData(in: files.store.mainContext)
+      try await log.wait(for: "end")
+      let first = CalendarDate(year: 2026, month: 3, day: 1)
+      try #require(try DayEntry.records(on: first, in: files.store.mainContext).first).deleteAllForSameDate(in: files.store)
+      helper.updateWidgetData(in: files.store.mainContext)
+      try await log.wait(for: "end", count: 2)
+      #expect(!files.has(.single, for: drawings[0]) && !files.has(.cell, for: drawings[0]))
+      let list = String(decoding: try #require(files.defaults.data(forKey: "widgetEntries")), as: UTF8.self)
+      #expect(!list.contains(first.dateString) && list.contains("2026-03-02"))
+    }
+  }
+
   @MainActor @Test func aNewerUpdateDoesNotWaitForTheRestOfThePictures() async throws {
     try await withManyPictures { files, drawings in
       let counts = OSAllocatedUnfairLock(initialState: [Int]())
       let bothRequested = DispatchSemaphore(value: 0)
-      let helper = WidgetHelper { [defaults = files.defaults, group = files.group, pictures = files.pictures] in
+      let helper = WidgetHelper(storage: { [defaults = files.defaults, group = files.group, pictures = files.pictures] in
         let names = try? FileManager.default.contentsOfDirectory(atPath: pictures.path)
         if counts.withLock({ $0.append(names?.count ?? 0); return $0.count }) == 1 { bothRequested.wait() }
         return .init(defaults: defaults, group: group)
-      }
+      })
       helper.updateWidgetData(in: files.store.mainContext)
       helper.updateWidgetData(in: files.store.mainContext)
       bothRequested.signal()

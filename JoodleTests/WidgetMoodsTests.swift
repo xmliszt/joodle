@@ -34,7 +34,7 @@ struct WidgetDataTests {
       try Data().write(to: directory)
       _ = WidgetHelper.saveWidgetData(
         entries: [], moodsByDate: [day.dateString: .good], to: defaults, drawingsIn: directory,
-        pictures: try pictures(for: directory))
+        pictures: try pictures(for: directory), while: { true })
       #expect(WidgetMoodStore.load(from: defaults) == [day.dateString: .good])
     }
   }
@@ -46,7 +46,7 @@ struct WidgetDataTests {
         let entry = DayEntry(body: note, calendarDate: day, drawingData: Data(ink.utf8))
         return WidgetHelper.saveWidgetData(
           entries: [.init(entry)], moodsByDate: [day.dateString: mood], to: defaults, drawingsIn: directory,
-          pictures: pictures)
+          pictures: pictures, while: { true })
       }
       #expect(changes(ink: "a", mood: .good))
       #expect(!changes(ink: "a", mood: .good))

@@ -53,6 +53,8 @@ class WidgetHelper {
   }
 
   private let storage: @Sendable () -> Storage?
+  private let backgroundTime: DoodlePhoto.BackgroundTime
+  private let reloadTimelines: @Sendable (_ kinds: [String]) -> Void
 
   struct EntrySnapshot: Encodable, Sendable {
     let dateString: String
@@ -147,8 +149,18 @@ class WidgetHelper {
   /// Cancelled and replaced on every new call so only the last update fires.
   private var debounceTask: Task<Void, Never>?
 
-  init(storage: @escaping @Sendable () -> Storage? = WidgetHelper.sharedStorage) {
+  init(
+    storage: @escaping @Sendable () -> Storage? = WidgetHelper.sharedStorage,
+    backgroundTime: @escaping DoodlePhoto.BackgroundTime = {
+      DoodlePhoto.backgroundTime(named: "UpdateWidgets", expired: $0)
+    },
+    reloadTimelines: @escaping @Sendable (_ kinds: [String]) -> Void = {
+      $0.forEach(WidgetCenter.shared.reloadTimelines(ofKind:))
+    }
+  ) {
     self.storage = storage
+    self.backgroundTime = backgroundTime
+    self.reloadTimelines = reloadTimelines
   }
 
   @Sendable private static func sharedStorage() -> Storage? {
@@ -163,9 +175,7 @@ class WidgetHelper {
   /// Reload only the specified widget kinds via `WidgetCenter.reloadTimelines(ofKind:)`.
   /// This conserves iOS refresh budget by skipping widgets whose data hasn't changed.
   func reloadWidgets(ofKinds kinds: [String]) {
-    for kind in kinds {
-      WidgetCenter.shared.reloadTimelines(ofKind: kind)
-    }
+    reloadTimelines(kinds)
   }
 
   /// Convenience: reload all widgets.
@@ -317,48 +327,50 @@ class WidgetHelper {
   /// Write what the widgets show and reload them. Only the unsaved changes of
   /// `modelContext` are handled on the main thread; the rest runs in `writeQueue`.
   @MainActor func updateWidgetData(in modelContext: ModelContext, reload: Reload = .always) {
+    debounceTask?.cancel()
     isWidgetDataOutdated = false
+    // iOS ends an app that it suspends while the shared store is in use.
+    let expired = OSAllocatedUnfairLock(initialState: false)
+    guard let end = backgroundTime({ [self] in
+      expired.withLock { $0 = true }
+      markWidgetDataOutdated()
+    }) else { return markWidgetDataOutdated() }
+
     // The journal is read in another context, which only sees what is saved.
     if modelContext.hasChanges {
       do {
         try modelContext.save()
       } catch {
         NSLog("Widget update could not save the latest changes: %@", error.localizedDescription)
-        isWidgetDataOutdated = true
+        markWidgetDataOutdated()
       }
     }
 
     let update = latestUpdate.withLock { $0 += 1; return $0 }
     writeQueue.async { [self, container = modelContext.container] in
+      defer { end() }
       guard let storage = storage() else { return }
-      writeWidgetData(from: container, to: storage, reload: reload) { latestUpdate.withLock { $0 } == update }
-    }
-    if UIApplication.shared.applicationState == .background {
-      // Ask iOS to suspend the app only after the update. When the time is up, the rest of the pictures waits.
-      ProcessInfo.processInfo.performExpiringActivity(withReason: "Widgets") { [self] expired in
-        if expired {
-          latestUpdate.withLock { $0 += 1 }
-          Task { @MainActor in markWidgetDataOutdated() }
-        } else {
-          writeQueue.sync {}
-        }
-      }
+      writeWidgetData(
+        from: container, to: storage, reload: reload, hasTime: { !expired.withLock { $0 } },
+        isLatest: { latestUpdate.withLock { $0 } == update })
     }
   }
 
   private func writeWidgetData(
-    from container: ModelContainer, to storage: Storage, reload: Reload, isLatest: () -> Bool
+    from container: ModelContainer, to storage: Storage, reload: Reload, hasTime: () -> Bool, isLatest: () -> Bool
   ) {
+    guard hasTime() else { return }
     do {
       let journal = try autoreleasepool { try Self.readJournal(in: container) }
       let pictures = try WidgetPictureWriter(
         container: container, directory: WidgetPicture.directory(in: storage.group))
       let changed = Self.saveWidgetData(
         entries: journal.entries, moodsByDate: journal.moodsByDate, to: storage.defaults,
-        drawingsIn: storage.group.appendingPathComponent("drawings", isDirectory: true), pictures: pictures)
+        drawingsIn: storage.group.appendingPathComponent("drawings", isDirectory: true),
+        pictures: pictures, while: hasTime)
       if reload == .always || changed { reloadAllWidgets() }
       // Many pictures are missing after a restore. A newer update must not wait for them.
-      let rest = pictures.write(journal.entries, today: CalendarDate.today().dateString, while: isLatest)
+      let rest = pictures.write(journal.entries, today: CalendarDate.today().dateString) { hasTime() && isLatest() }
       if rest.changed { reloadAllWidgets() }
     } catch {
       NSLog("Failed to read the journal for the widgets: %@", error.localizedDescription)
@@ -383,7 +395,7 @@ class WidgetHelper {
   /// - Returns: Whether anything the widgets show changed.
   static func saveWidgetData(
     entries: [EntrySnapshot], moodsByDate: [String: Mood], to defaults: UserDefaults, drawingsIn directory: URL,
-    pictures: WidgetPictureWriter, today: String = CalendarDate.today().dateString
+    pictures: WidgetPictureWriter, today: String = CalendarDate.today().dateString, while hasTime: () -> Bool
   ) -> Bool {
     var changed = WidgetMoodStore.load(from: defaults) != moodsByDate
     WidgetMoodStore.save(moodsByDate, to: defaults)
@@ -391,7 +403,7 @@ class WidgetHelper {
       let encoder = JSONEncoder()
       encoder.outputFormatting = .sortedKeys
       let data = try encoder.encode(entries.sorted { $0.dateString < $1.dateString })
-      let written = pictures.write(entries, today: today, limit: picturesBeforeDrawings)
+      let written = pictures.write(entries, today: today, limit: picturesBeforeDrawings, while: hasTime)
       if written.changed { changed = true }
       if try syncDrawingFiles(entries, in: directory) { changed = true }
       if defaults.data(forKey: entriesKey) != data {
