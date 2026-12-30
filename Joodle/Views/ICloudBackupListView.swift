@@ -180,7 +180,7 @@ struct ICloudBackupListView: View {
         AnalyticsManager.shared.trackDataImported(entryCount: result.entryCount)
         resultMessage = result.hasOnlyMoods
           ? String(localized: "This backup has only moods. Your doodles and notes were kept, and any newer moods were added.")
-          : "Restored \(result.entryCount) entries from backup."
+          : String(localized: "Restored \(result.entryCount) entries from backup.")
         showResultAlert = true
       } catch {
         restoreFailed(error)
@@ -190,7 +190,7 @@ struct ICloudBackupListView: View {
 
   private func restoreFailed(_ error: Error) {
     AnalyticsManager.shared.trackDataImportFailed(errorMessage: error.localizedDescription)
-    resultMessage = "Restore failed: \(error.localizedDescription)"
+    resultMessage = String(localized: "Restore failed: \(error.localizedDescription)")
     showResultAlert = true
   }
 }
