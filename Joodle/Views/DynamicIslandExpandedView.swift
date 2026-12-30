@@ -524,7 +524,11 @@ struct DynamicIslandExpandedView<Content: View>: View {
         // state on a button sitting behind the expanded view. Simultaneous, so
         // the canvas's own drawing gesture and buttons are unaffected.
         .contentShape(containerShape)
-        .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { _ in })
+        .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { _ in
+          if let strip = photoContext?.strip, strip.active, !strip.hint.used, !strip.drawing {
+            strip.hint.pause(now: Date())
+          }
+        })
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { containerHeight = $0 }
 
         .background {

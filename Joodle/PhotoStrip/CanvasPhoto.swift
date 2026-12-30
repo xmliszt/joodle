@@ -29,7 +29,7 @@ protocol CanvasPhotoStore: AnyObject {
   func load(_ slot: DayEntry.DrawingSlot) -> CanvasPhoto?
   func save(lines: Data?, photo: CanvasPhoto?, from original: DayEntry.DrawingSlot, to saved: DayEntry.DrawingSlot)
   var hasTracingPhotos: Bool { get }
-  func deleteTracingPhotos()
+  func deleteTracingPhotos() throws
 }
 
 final class MemoryCanvasPhotoStore: CanvasPhotoStore {

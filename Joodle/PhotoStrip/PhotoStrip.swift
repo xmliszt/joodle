@@ -44,6 +44,7 @@ final class PhotoStrip {
   var drawing = false
   var promptOpen = false
   var hasLines = false
+  var hint = PhotoHint()
 
   private var fade: (time: Double, from: SIMD3<Double>, to: PhotoStop)?
   private var landing: Double?
@@ -99,6 +100,7 @@ final class PhotoStrip {
 
   func drag(_ point: CGFloat) {
     guard !drawing, !saving, feed == 1 else { return }
+    if !hint.used { hint.pause(now: Date(), touched: true) }
     let time = CACurrentMediaTime()
     if pull.hold == nil { pull.press(point, rim: rim, time: time) }
     pull.move(point, rim: rim, time: time)
@@ -119,6 +121,7 @@ final class PhotoStrip {
 
   func adjust(by delta: Int) {
     guard !saving, !drawing else { return }
+    hint.pause(now: Date(), touched: true)
     let target = max(0, min(2, pull.stop.rawValue + delta))
     glide(to: PhotoStop.allCases[target])
   }

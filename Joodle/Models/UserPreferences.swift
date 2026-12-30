@@ -60,6 +60,7 @@ enum Pref {
   // denied permission prompt). The add-only permission is resolved at capture
   // time, never proactively. Default ON.
   static let saveCapturedPhotoToAlbum = Key(key: "save_captured_photo_to_album", default: true)
+  static let keepPhotos = Key(key: "keep_photos", default: true)
 
   // One-time marker: this build force-enabled save-to-album for everyone (see
   // `forceSaveToAlbumOnIfNeeded()`). Guards the force-on so it runs exactly once
@@ -108,6 +109,7 @@ enum Pref {
     promptForMoodAfterDoodling.key,
     shareCardWatermarkEnabled.key,
     saveCapturedPhotoToAlbum.key,
+    keepPhotos.key,
     didForceSaveToAlbumOn.key,
     appLanguage.key,
   ]
@@ -255,6 +257,10 @@ final class UserPreferences {
     didSet {
       _saveCapturedPhotoToAlbumWatcher = saveCapturedPhotoToAlbum
     }
+  }
+
+  var keepPhotos: Bool = Pref.keepPhotos.defaultValue {
+    didSet { set(Pref.keepPhotos, keepPhotos) }
   }
 
   // App language override
@@ -471,6 +477,7 @@ final class UserPreferences {
     promptForMoodAfterDoodling = _promptForMoodAfterDoodlingWatcher
     shareCardWatermarkEnabled = _shareCardWatermarkEnabledWatcher
     saveCapturedPhotoToAlbum = _saveCapturedPhotoToAlbumWatcher
+    keepPhotos = get(Pref.keepPhotos)
     appLanguage = _appLanguageWatcher
 
     // Allow subsequent appLanguage changes to sync AppleLanguages normally.
@@ -582,6 +589,7 @@ final class UserPreferences {
     promptForMoodAfterDoodling = Pref.promptForMoodAfterDoodling.defaultValue
     shareCardWatermarkEnabled = Pref.shareCardWatermarkEnabled.defaultValue
     saveCapturedPhotoToAlbum = Pref.saveCapturedPhotoToAlbum.defaultValue
+    keepPhotos = Pref.keepPhotos.defaultValue
     appLanguage = Pref.appLanguage.defaultValue
     // Clear AppleLanguages override on reset
     defaults.removeObject(forKey: "AppleLanguages")

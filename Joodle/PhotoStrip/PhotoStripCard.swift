@@ -27,6 +27,9 @@ struct PhotoStripCard: View {
           card.offset(y: height - 224)
         }
         .overlay(alignment: .top) {
+          PhotoHintView(strip: strip).offset(x: 9, y: height - 224)
+        }
+        .overlay(alignment: .top) {
           LinearGradient(
             stops: [
               .init(color: .black.opacity(0.46), location: 0),

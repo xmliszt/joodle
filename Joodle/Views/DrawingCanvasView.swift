@@ -26,7 +26,9 @@ struct DrawingCanvasView: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.canvasPhotos) private var photos
   @State private var restoredPhoto: CanvasPhoto?
-  @AppStorage("keep_photos") private var keepPhotos = true
+  @Environment(\.userPreferences) private var userPreferences
+  private var keepPhotos: Bool { userPreferences.keepPhotos }
+  @AppStorage("photo_strip_hint_drawings") private var hintDrawings = 0
   @Environment(\.scenePhase) private var scenePhase
   @StateObject private var subscriptionManager = SubscriptionManager.shared
 
@@ -283,6 +285,7 @@ struct DrawingCanvasView: View {
     strip.install(stop: restore?.stop ?? .tracing, layout: PhotoStripLayout(), reduced: reduceMotion,
                   animated: true)
     strip.visible = keepPhotos
+    if keepPhotos { strip.hint.begin(count: &hintDrawings, now: Date()) }
     strip.hasLines = !paths.isEmpty
     strip.promptOpen = currentPrompt != nil
   }
@@ -638,7 +641,10 @@ struct DrawingCanvasView: View {
       installPhoto(image)
     }
     .onChange(of: reduceMotion) { _, reduced in cameraContext.strip.reduced = reduced }
-    .onChange(of: isDrawing) { _, drawing in cameraContext.strip.drawing = drawing }
+    .onChange(of: isDrawing) { _, drawing in
+      cameraContext.strip.drawing = drawing
+      cameraContext.strip.hint.pause(now: Date())
+    }
     .onChange(of: currentPrompt) { _, prompt in cameraContext.strip.promptOpen = prompt != nil }
     .onChange(of: paths.isEmpty) { _, isEmpty in
       // The eraser pill is only present while strokes exist (same visibility as
@@ -1256,6 +1262,7 @@ struct DrawingCanvasView: View {
   }
 
   private func loadExistingDrawing() {
+    cameraContext.strip.hint = PhotoHint()
     // Reset inspiration prompt for new session
     currentPrompt = nil
     isIlluminated = false
