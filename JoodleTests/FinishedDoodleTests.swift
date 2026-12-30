@@ -46,7 +46,7 @@ extension DoodlePhotoTests {
         let image = try host.image()
         let pixel = try image.pixel(atX: 40, y: 20)
         let edge = try image.pixel(atX: 40, y: 1)
-        if pixel[1] < 10 && (red ? pixel[0] > 240 && edge[0] > 240 : pixel[0] < 10 && edge[2] > 240) { return }
+        if pixel[1] < 10 && (red ? pixel[0] > 240 && edge[0] > 240 : pixel[0] < 10) { return }
       }
       Issue.record("The day did not show the expected \(red ? "fallback" : "photo")")
     }
@@ -63,7 +63,7 @@ extension DoodlePhotoTests {
     try await waitForColor(red: true)
   }
 
-  @MainActor @Test func onlyMoodViewFramesThePhotoWithAOnePointGap() async throws {
+  @MainActor @Test func aPhotoHasABorderWithAOnePointGapOnlyInMoodViewOrWhileItMoves() async throws {
     let store = try store()
     let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: folder) }
@@ -91,11 +91,15 @@ extension DoodlePhotoTests {
       try image.pixel(atX: x * 3 + 1, y: y * 3 + 1)
     }
     let plain = try sample(22, 1)
+    let plainCorner = try sample(3, 3)
     let unrated = try sample(66, 1)
-    let corner = try sample(136, 4)
+    let dayCorner = try sample(136, 4)
+    let calendarCorner = try sample(91, 3)
     #expect(plain[0] < 15)
+    #expect(plainCorner[0] < 15)
     #expect(unrated == [132, 136, 143, 255])
-    #expect(corner == [255, 255, 255, 255])
+    #expect(dayCorner == [255, 255, 255, 255])
+    #expect(calendarCorner == [30, 154, 120, 255])
     let movingGap = try sample(314, 2)
     #expect(movingGap == [255, 255, 255, 255])
     for (x, width) in [(110, 2), (212, 3)] {
@@ -109,7 +113,7 @@ extension DoodlePhotoTests {
   }
 }
 
-private final class PhotoPage: ObservableObject {
+private final class ScrubbedDay: ObservableObject {
   @Published var index = 0
 }
 
@@ -170,7 +174,7 @@ extension DoodlePhotoTests {
 
 private struct ScrubHeader: View {
   let entries: [DayEntry]
-  @ObservedObject var day: PhotoPage
+  @ObservedObject var day: ScrubbedDay
 
   var body: some View {
     GeometryReader { geometry in
@@ -190,7 +194,7 @@ extension DoodlePhotoTests {
     let thumbnail = UIImage(cgImage: try square(64)).pngData()
     first.drawingThumbnail200 = thumbnail
     next.drawingThumbnail200 = thumbnail
-    let page = PhotoPage()
+    let page = ScrubbedDay()
     let host = try HostedView(ScrubHeader(entries: [first, next], day: page), size: CGSize(width: 220, height: 100))
     defer { host.close() }
     try await Task.sleep(for: .seconds(1))
