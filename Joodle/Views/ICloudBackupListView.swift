@@ -3,7 +3,7 @@ import SwiftData
 
 struct ICloudBackupListView: View {
   @Environment(\.modelContext) private var modelContext
-  @Environment(\.dismiss) private var dismiss
+  @Binding var isRestoring: Bool
 
   @State private var backups: [BackupManager.BackupFile] = []
   @State private var isLoading = true
@@ -27,7 +27,7 @@ struct ICloudBackupListView: View {
 
   var body: some View {
     Group {
-      if isLoading {
+      if isLoading || isRestoring {
         ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
       } else if let error = loadError {
         ContentUnavailableView("Couldn't load backups", systemImage: "exclamationmark.icloud", description: Text(error))
@@ -68,6 +68,8 @@ struct ICloudBackupListView: View {
     }
     .navigationTitle("iCloud Backups")
     .navigationBarTitleDisplayMode(.inline)
+    .navigationBarBackButtonHidden(isRestoring)
+    .background(NavigationGestureEnabler(isEnabled: !isRestoring))
     .task { await loadBackups() }
     .alert(
       "Restore from this backup?",
@@ -182,9 +184,9 @@ struct ICloudBackupListView: View {
   private func restore(_ plan: BackupManager.RestorePlan) {
     pendingRestore = nil
     let container = modelContext.container
-    isLoading = true
+    isRestoring = true
     Task {
-      defer { isLoading = false }
+      defer { isRestoring = false }
       do {
         let result = try await Task.detached(priority: .userInitiated) {
           try BackupManager.shared.restoreBackup(plan, into: container)

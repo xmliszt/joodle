@@ -180,6 +180,7 @@ struct MembershipBannerView: View {
 /// Settings laid out like iPad's Settings app: the top-level list in a
 /// sidebar, each page and the pages nested under it in the detail column.
 struct SettingsSplitView: View {
+  @State private var isRestoringBackup = false
   @Environment(\.dismiss) private var dismiss
   @Binding var navigateToNotePromptSetting: Bool
 
@@ -200,6 +201,9 @@ struct SettingsSplitView: View {
       ContentUnavailableView("Settings", systemImage: "gearshape")
     }
     .navigationSplitViewStyle(.balanced)
+    .environment(\.splitViewRestore, $isRestoringBackup)
+    .disabled(isRestoringBackup)
+    .interactiveDismissDisabled(isRestoringBackup)
   }
 }
 
@@ -2016,7 +2020,14 @@ struct InteractionsSettingsView: View {
 
 // MARK: - Backup & Restore Settings View
 
+extension EnvironmentValues {
+  @Entry var splitViewRestore: Binding<Bool>? = nil
+}
+
 struct BackupRestoreSettingsView: View {
+  @Environment(\.splitViewRestore) private var splitViewRestore
+  @State private var isRestoring = false
+  @State private var isSaving = false
   @Environment(\.modelContext) private var modelContext
   @State private var showICloudSaveAlert = false
   @State private var iCloudSaveMessage = ""
@@ -2073,16 +2084,20 @@ struct BackupRestoreSettingsView: View {
             Text("Save Backup to iCloud Drive Now")
               .foregroundColor(.primary)
             Spacer()
-            Image(systemName: "chevron.right")
-              .font(.appCaption())
-              .foregroundColor(.secondary)
+            if isSaving {
+              ProgressView()
+            } else {
+              Image(systemName: "chevron.right")
+                .font(.appCaption())
+                .foregroundColor(.secondary)
+            }
           }
           .opacity(iCloudAvailable ? 1.0 : 0.4)
         }
-        .disabled(!iCloudAvailable)
+        .disabled(!iCloudAvailable || isSaving)
 
         NavigationLink {
-          ICloudBackupListView()
+          ICloudBackupListView(isRestoring: splitViewRestore ?? $isRestoring)
         } label: {
           HStack {
             SettingsIconView(systemName: "list.bullet.rectangle", backgroundColor: .blue)
@@ -2167,35 +2182,29 @@ struct BackupRestoreSettingsView: View {
       showICloudSaveAlert = true
       return
     }
+    isSaving = true
     let container = modelContext.container
-    Task.detached {
+    Task {
+      defer { isSaving = false }
       do {
-        let context = ModelContext(container)
-        let descriptor = FetchDescriptor<DayEntry>()
-        let entries = try context.fetch(descriptor)
-        let moods = try context.fetch(FetchDescriptor<DayMood>())
-        guard let result = try BackupManager.shared.writeBackupToICloudDrive(entries, moods: moods) else { return }
-        UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: BackupScheduler.lastAutoBackupAtKey)
-        let entryCount = entries.count
-
-        await MainActor.run {
-          iCloudSaveMessage = result.missingPhotoCount > 0
-            ? String(localized: "Backup saved without \(result.missingPhotoCount) photos that aren't on this device.")
-            : String(localized: "Backup saved", comment: "Confirmation shown after a manual iCloud backup completes successfully.")
-          showICloudSaveAlert = true
-          AnalyticsManager.shared.trackDataExported(entryCount: entryCount)
-        }
+        let (backup, entryCount) = try await Task.detached(priority: .userInitiated) {
+          let context = ModelContext(container)
+          let entries = try context.fetch(FetchDescriptor<DayEntry>())
+          let moods = try context.fetch(FetchDescriptor<DayMood>())
+          return (try BackupManager.shared.writeBackupToICloudDrive(entries, moods: moods), entries.count)
+        }.value
+        guard let backup else { return }
+        lastAutoBackupAt = Date().timeIntervalSince1970
+        iCloudSaveMessage = backup.missingPhotoCount > 0
+          ? String(localized: "Backup saved without \(backup.missingPhotoCount) photos that aren't on this device.")
+          : String(localized: "Backup saved", comment: "Confirmation shown after a manual iCloud backup completes successfully.")
+        AnalyticsManager.shared.trackDataExported(entryCount: entryCount)
       } catch BackupManager.BackupError.ubiquityUnavailable {
-        await MainActor.run {
-          iCloudSaveMessage = "iCloud Drive is not available. Make sure you're signed into iCloud and iCloud Drive is enabled."
-          showICloudSaveAlert = true
-        }
+        iCloudSaveMessage = "iCloud Drive is not available. Make sure you're signed into iCloud and iCloud Drive is enabled."
       } catch {
-        await MainActor.run {
-          iCloudSaveMessage = "Failed to save backup: \(error.localizedDescription)"
-          showICloudSaveAlert = true
-        }
+        iCloudSaveMessage = "Failed to save backup: \(error.localizedDescription)"
       }
+      showICloudSaveAlert = true
     }
   }
 }
