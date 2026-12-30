@@ -503,4 +503,86 @@ extension CalendarGridTests {
     #expect(Set(ids).count == 2)
     #expect(ids == entry.doodles.map(\.id))
   }
+
+  @Test(arguments: [false, true])
+  func heldDaysAndWidgetFilesReflectEachDrawingBeforeTheNextRunLoop(withPhoto: Bool) async throws {
+    typealias Slot = DayEntry.DrawingSlot
+    let fixture = DoodlePhotoTests()
+    let store = try fixture.store()
+    let main = store.mainContext
+    let today = fixture.day
+    let next: CalendarDate = "2026-12-23"
+    let a = DayEntry(body: "first", calendarDate: today)
+    let b = DayEntry(body: "second", calendarDate: next)
+    main.insert(a)
+    main.insert(b)
+    try main.save()
+    let calendar = try main.fetch(FetchDescriptor<DayEntry>())
+    let folder = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+
+    func check(_ first: [Data], _ second: [Data]) throws {
+      let days = DayEntry.entriesByDate(calendar)
+      let snapshots = days.values.map(WidgetHelper.EntrySnapshot.init)
+      _ = WidgetHelper.saveWidgetData(entries: snapshots, moodsByDate: [:], to: defaults, drawingsIn: folder)
+      let metadata = try #require(defaults.data(forKey: "widgetEntries"))
+      let rows = try #require(try JSONSerialization.jsonObject(with: metadata) as? [[String: Any]])
+      #expect(rows.compactMap { $0["drawingCount"] as? Int } == [first.count, second.count])
+      for (date, expected) in [(today, first), (next, second)] {
+        let selected = try #require(DayEntry.preferredEntry(for: date.displayDate, in: calendar))
+        #expect(selected.doodles.map(\.drawingData) == expected)
+        #expect(days[date.dateString]?.drawingData == expected.first)
+        for index in 0..<DayEntry.maxDoodlesPerDay {
+          let file = folder.appendingPathComponent("\(date.dateString)-\(index).dat")
+          let bytes = try? Data(contentsOf: file)
+          #expect(bytes == (expected.indices.contains(index) ? expected[index] : nil))
+        }
+      }
+    }
+
+    func draw(_ day: CalendarDate, on entry: DayEntry, index: Int, count: Int) throws -> Slot {
+      let slot = Slot(date: day, entry: entry, index: index)
+      let jpeg = withPhoto && slot.data == nil ? try DoodlePhotoJPEG(square: fixture.square(12)) : nil
+      let saved = try #require(try slot.save(
+        paths: Array(repeating: fixture.line, count: count),
+        photo: withPhoto ? slot.photo ?? fixture.kept : nil, newImage: jpeg, in: store))
+      #expect(saved.matches(entry))
+      #expect((saved.photo != nil) == withPhoto)
+      return saved
+    }
+
+    let original = try draw(today, on: a, index: 0, count: 1)
+    try check([#require(original.data)], [])
+    let edited = try draw(today, on: a, index: 0, count: 2)
+    let primary = try #require(edited.data)
+    try check([primary], [])
+    let extra = try draw(today, on: a, index: 1, count: 3)
+    let moving = try #require(extra.data)
+    try check([primary, moving], [])
+    let first = try #require(try draw(next, on: b, index: 0, count: 4).data)
+    let second = try #require(try draw(next, on: b, index: 1, count: 5).data)
+    try check([primary, moving], [first, second])
+    let thumbnails = await DrawingThumbnailGenerator.shared.generateThumbnails(from: moving)
+    let small = try #require(thumbnails.0)
+    let large = try #require(thumbnails.1)
+    #expect(try edited.applyThumbnails(small, large, in: main))
+    #expect(a.drawingThumbnail20 == small && a.drawingThumbnail200 == large)
+    #expect(try extra.applyThumbnails(small, large, in: main))
+    let source = try #require(try extra.moveSource(in: main))
+    let doodle = source.doodles[extra.index]
+    #expect(doodle.thumbnail20 == small && doodle.thumbnail200 == large)
+    #expect(b.appendDoodle(drawingData: moving, thumbnail20: doodle.thumbnail20, thumbnail200: doodle.thumbnail200))
+    source.removeDoodle(at: extra.index)
+    try main.save()
+    try check([primary], [first, second, moving])
+    try Slot(date: next, entry: b, index: 0).deleteDoodle(in: store)
+    try check([primary], [second, moving])
+    try edited.deleteDoodle(in: store)
+    try check([], [second, moving])
+    #expect(b.doodles.last?.thumbnail200 == large)
+    #expect(try fixture.photos(store).count == (withPhoto ? 2 : 0))
+  }
 }

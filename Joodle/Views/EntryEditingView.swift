@@ -89,7 +89,8 @@ struct EntryEditingView: View {
   }
 
   @State private var showDeleteConfirmation = false
-  @State private var doodlePendingDeletionIndex: Int?
+  @State private var deletionFailed = false
+  @State private var doodlePendingDeletion: DayEntry.DrawingSlot?
   @State private var currentTime = Date()
   @State private var isTimerActive = false
   @State private var textContent: String = ""
@@ -355,6 +356,10 @@ struct EntryEditingView: View {
     }
   }
 
+  private func isCurrentDoodle(_ slot: DayEntry.DrawingSlot?) -> Bool {
+    isMockMode || (try? slot?.moveSource(in: ModelContext(modelContext.container))) != nil
+  }
+
   /// Horizontal paged carousel of the day's doodles plus a trailing "+"
   /// placeholder page (shown whenever the day can still add a doodle). On an
   /// empty day the placeholder is the only page — the default entry point.
@@ -368,6 +373,7 @@ struct EntryEditingView: View {
     VStack(spacing: 12) {
       TabView(selection: $carouselIndex) {
         ForEach(Array(doodles.enumerated()), id: \.element.id) { index, doodle in
+          let slot = entry?.calendarDate.map { DayEntry.DrawingSlot(date: $0, entry: entry, index: index) }
           DoodleCardView(
             entry: entry,
             doodle: doodle,
@@ -379,17 +385,19 @@ struct EntryEditingView: View {
           .overlay(alignment: .bottomTrailing) { moodFaceBesideDoodle }
           .contextMenu {
             Button {
+              guard isCurrentDoodle(slot) else { return }
               onOpenDrawingCanvas?(index)
             } label: {
               Label("Edit Doodle", systemImage: "pencil")
             }
             Button {
+              guard isCurrentDoodle(slot) else { return }
               onMoveDrawingRequested?(index)
             } label: {
               Label("Move to Another Date", systemImage: "arrow.up.right.square")
             }
             Button(role: .destructive) {
-              doodlePendingDeletionIndex = index
+              doodlePendingDeletion = slot
             } label: {
               Label(String(localized: "Delete Doodle"), systemImage: "trash")
             }
@@ -656,7 +664,7 @@ struct EntryEditingView: View {
         guard let date else { return }
         refreshEntryState(for: date, preserveUserInput: isEditingNote)
       }
-      .onChange(of: showReminderSheet || stickerSource != nil || showDeleteConfirmation || doodlePendingDeletionIndex != nil) {
+      .onChange(of: showReminderSheet || stickerSource != nil || showDeleteConfirmation || doodlePendingDeletion != nil || deletionFailed) {
         _, presented in onEntryModalChange?(presented)
       }
       .onChange(of: carouselIndex, initial: true) { _, index in
@@ -713,15 +721,20 @@ struct EntryEditingView: View {
       .confirmationDialog(
         "Delete Doodle",
         isPresented: Binding(
-          get: { doodlePendingDeletionIndex != nil },
-          set: { if !$0 { doodlePendingDeletionIndex = nil } }
+          get: { doodlePendingDeletion != nil },
+          set: { if !$0 { doodlePendingDeletion = nil } }
         ),
-        presenting: doodlePendingDeletionIndex
-      ) { index in
-        Button("Delete", role: .destructive) { deleteDoodle(at: index) }
+        presenting: doodlePendingDeletion
+      ) { slot in
+        Button("Delete", role: .destructive) { deleteDoodle(slot) }
         Button("Cancel", role: .cancel) {}
       } message: { _ in
         Text("Delete this doodle? This cannot be undone.")
+      }
+      .alert("Error", isPresented: $deletionFailed) {
+        Button("OK", role: .cancel) {}
+      } message: {
+        Text("A system error occurred. Please try again later.")
       }
       .toolbar { sensorBarToolbarItems }
       .sheet(isPresented: showReminderSheetBinding ?? $_showReminderSheetInternal) {
@@ -1006,16 +1019,15 @@ private var needsRealTimeUpdates: Bool {
   return CountdownHelper.needsRealTimeUpdates(from: Date(), to: date)
 }
 
-/// Delete a single doodle at `index` from the current day, cleaning up the
-/// entry entirely if the day is then empty (no doodles and no note).
-private func deleteDoodle(at index: Int) {
-  guard !isMockMode, let entry else { return }
-  guard entry.doodles.indices.contains(index) else { return }
-
-  entry.removeDoodle(at: index)
-
-  entry.saveOrDeleteIfEmpty(in: modelContext)
-  if entry.modelContext == nil { self.entry = nil }
+private func deleteDoodle(_ slot: DayEntry.DrawingSlot) {
+  guard !isMockMode else { return }
+  do {
+    try slot.deleteDoodle(in: modelContext.container)
+  } catch {
+    deletionFailed = true
+    return
+  }
+  refreshEntryState(for: slot.date.displayDate, preserveUserInput: isEditingNote)
 
   // Keep the carousel index within the new page range.
   let remaining = self.entry?.doodleCount ?? 0
@@ -1035,6 +1047,13 @@ private func deleteEntry() {
 
   guard let entry else { return }
 
+  do {
+    try entry.deleteAllForSameDate(in: modelContext.container)
+  } catch {
+    deletionFailed = true
+    return
+  }
+
   // Remove any associated reminder
   if let date = date {
     // Use CalendarDate for timezone-agnostic date string
@@ -1042,8 +1061,6 @@ private func deleteEntry() {
     reminderManager.removeReminder(for: dateString)
   }
 
-  // Delete ALL entries for this date (handles duplicates)
-  entry.deleteAllForSameDate(in: modelContext)
   textContent = ""
   self.entry = nil
 }

@@ -646,7 +646,8 @@ struct DrawingCanvasView: View {
       // Guard by isShowing so a hidden canvas (DI devices) doesn't accidentally
       // re-save stale paths for an entry that was deleted in EntryEditingView.
       if newPhase == .active, !showTrialClaim { consumeTrialTrace() }
-      if newPhase == .background, !isMockMode, isShowing, preparedTrace == nil {
+      if newPhase == .background, !isMockMode, isShowing, preparedTrace == nil,
+         drawingSlot?.canSaveInBackground(hasLines: paths.contains { !$0.isEmpty }) == true {
         beginBackgroundSaveTaskIfNeeded()
         saveDrawingToStore(generateThumbnails: false, scheduleWidgetSync: false)
         endBackgroundSaveTaskIfNeeded()
@@ -1529,9 +1530,9 @@ struct DrawingCanvasView: View {
           let isDot = index < pathMetadata.count && pathMetadata[index].isDot
           return PathData(points: path.extractPoints(), isDot: isDot)
         }
-        let bytes = pathsData.isEmpty ? nil : try JSONEncoder().encode(pathsData)
         guard let saved = try Self.persistDrawing(review: .shared, onSaved: onSaved, write: {
-          if let target = preparedTrace, let bytes {
+          if let target = preparedTrace, !pathsData.isEmpty {
+            let bytes = try JSONEncoder().encode(pathsData)
             guard subscriptionManager.hasPremiumAccess,
                   let result = try target.save(bytes, slot: slot, current: currentTraceTarget(), in: modelContext) else {
               traceSaveFailed = true
@@ -1540,7 +1541,7 @@ struct DrawingCanvasView: View {
             preparedTrace = nil
             return result
           }
-          return try slot.save(bytes, in: modelContext)
+          return try slot.save(paths: pathsData, photo: slot.photo, in: modelContext.container)
         }) else { return }
         slot = saved
         drawingSlot = saved
@@ -1550,7 +1551,7 @@ struct DrawingCanvasView: View {
           WidgetHelper.shared.scheduleWidgetDataUpdate(in: modelContext)
         }
       } catch {
-        if preparedTrace != nil { traceSaveFailed = true }
+        traceSaveFailed = true
         NSLog("Failed to save drawing: %@", error.localizedDescription)
         return
       }

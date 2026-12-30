@@ -116,6 +116,7 @@ final class ModelContainerManager {
 
   /// The single ModelContainer instance for the entire app lifecycle
   let container: ModelContainer
+  let tracedPhotos = UserPreferences.shared.tracedPhotos()
 
   /// Track whether sync was enabled when container was created
   let wasCloudSyncEnabledAtLaunch: Bool
@@ -151,7 +152,7 @@ final class ModelContainerManager {
   }
 
   private static func createContainer(shouldUseCloud: Bool) -> ModelContainer {
-    let schema = Schema([DayEntry.self, DayMood.self])
+    let schema = Schema([DayEntry.self, DayMood.self, DoodlePhoto.self])
 
     let config = ModelConfiguration(
       schema: schema,
@@ -213,6 +214,7 @@ struct JoodleApp: App {
     let container = ModelContainerManager.shared.container
 
     // Run startup data maintenance sequentially to avoid overlapping database writes.
+    _ = CloudSyncManager.shared
     Self.runStartupDataMaintenance(container: container)
 
     // Sync theme color to widgets on startup
@@ -276,6 +278,7 @@ struct JoodleApp: App {
   /// Order matters: normalize date keys first, then content cleanups, then thumbnail work.
   private static func performStartupDataMaintenance(container: ModelContainer) async {
     runDateStringNormalization(container: container)
+    try? ModelContainerManager.shared.tracedPhotos.deleteLateArrivals(in: container)
     runDuplicateEntryCleanup(container: container)
     runEmptyEntryCleanup(container: container)
     runLegacyThumbnailCleanup(container: container)

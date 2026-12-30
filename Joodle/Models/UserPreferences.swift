@@ -8,6 +8,7 @@
 import Foundation
 import Observation
 import SwiftUI
+import SwiftData
 
 enum Pref {
   // MARK: - Step 1: Register Pref key here.
@@ -15,6 +16,7 @@ enum Pref {
   static let enableHaptic = Key(key: "enable_haptic", default: true)
   static let isCloudSyncEnabled = Key(key: "is_cloud_sync_enabled", default: true)
   static let isCloudSyncPaused = Key(key: "is_cloud_sync_paused", default: false)
+  static let tracedPhotoDeletionDates = Key(key: "traced_photo_deletion_dates", default: [String: Date]())
   static let accentColor = Key(key: "accent_color", default: ThemeColor.defaultColor)
   static let isDailyReminderEnabled = Key(key: "is_daily_reminder_enabled", default: false)
   // Default to 9:00 AM - stored as seconds from midnight
@@ -87,6 +89,7 @@ enum Pref {
     enableHaptic.key,
     isCloudSyncEnabled.key,
     isCloudSyncPaused.key,
+    tracedPhotoDeletionDates.key,
     accentColor.key,
     isDailyReminderEnabled.key,
     dailyReminderTimeSeconds.key,
@@ -510,10 +513,33 @@ final class UserPreferences {
 
   // MARK: - iCloud Sync
 
+  var tracedPhotoDeletionDates: [String: Date] {
+    get { get(Pref.tracedPhotoDeletionDates) }
+    set { set(Pref.tracedPhotoDeletionDates, newValue) }
+  }
+
+  func canDeleteTraces(through date: Date, account: String) -> Bool {
+    _isCloudSyncEnabledWatcher && tracedPhotoDeletionDates[account] == date
+  }
+
+  func tracedPhotos(
+    isMirrored: @escaping (ModelContainer) -> Bool = {
+      $0.configurations.contains { $0.cloudKitContainerIdentifier != nil }
+    },
+    identity: @escaping () -> (any NSCoding & NSCopying & NSObjectProtocol)? = { FileManager.default.ubiquityIdentityToken }
+  ) -> TracedPhotoDeletion {
+    let token = identity()
+    return TracedPhotoDeletion(preferences: self, isMirrored: isMirrored, signedIn: { identity() != nil }) {
+      guard let token, token.isEqual(identity()) else { return nil }
+      return try? NSKeyedArchiver.archivedData(withRootObject: token, requiringSecureCoding: false).base64EncodedString()
+    }
+  }
+
   /// Turn sync off because the person asked for it on this device. It stays off
   /// until they turn it on again here.
   func turnOffCloudSync() {
     isCloudSyncEnabled = false
+    defaults.removeObject(forKey: Pref.tracedPhotoDeletionDates.key)
     set(Pref.isCloudSyncPaused, false)
   }
 

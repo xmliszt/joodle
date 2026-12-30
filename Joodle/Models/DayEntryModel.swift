@@ -218,10 +218,13 @@ final class DayEntry {
     return try? JSONDecoder().decode([Doodle].self, from: data)
   }
 
-  var canEditDoodles: Bool {
-    guard let extras = decodedExtras else { return false }
-    return extras.count + (drawingData?.isEmpty == false ? 1 : 0) <= Self.maxDoodlesPerDay
+  var editableExtras: [Doodle]? {
+    guard let extras = decodedExtras,
+          extras.count + (drawingData?.isEmpty == false ? 1 : 0) <= Self.maxDoodlesPerDay else { return nil }
+    return extras
   }
+
+  var canEditDoodles: Bool { editableExtras != nil }
 
   var isEmpty: Bool {
     body.isEmpty && drawingData?.isEmpty != false && extraDoodlesData?.isEmpty != false
@@ -507,29 +510,17 @@ final class DayEntry {
     try? context.save()
   }
 
-  /// Deletes this entry and ALL other entries for the same date
-  /// Use this when user explicitly wants to delete/clear a day's entry
-  /// - Parameter modelContext: The SwiftData model context
-  func deleteAllForSameDate(in modelContext: ModelContext) {
-    let targetDateString = self.dateString
-    let predicate = #Predicate<DayEntry> { entry in
-      entry.dateString == targetDateString
-    }
-    let descriptor = FetchDescriptor<DayEntry>(predicate: predicate)
-
-    do {
-      let allEntriesForDate = try modelContext.fetch(descriptor)
-      for entry in allEntriesForDate {
-        modelContext.delete(entry)
-      }
-      try modelContext.save()
-      print("DayEntry.deleteAllForSameDate: Deleted \(allEntriesForDate.count) entry(ies) for \(targetDateString)")
-    } catch {
-      print("DayEntry.deleteAllForSameDate: Failed to delete entries: \(error)")
-      // At minimum, delete this entry
-      modelContext.delete(self)
-      try? modelContext.save()
-    }
+  @MainActor
+  func deleteAllForSameDate(
+    in container: ModelContainer, commit: (ModelContext) throws -> Void = { try $0.save() }
+  ) throws {
+    let writer = container.mainContext
+    if writer.hasChanges { try writer.save() }
+    defer { if writer.hasChanges { writer.rollback() } }
+    let key = dateString
+    let matches = FetchDescriptor<DayEntry>(predicate: #Predicate { $0.dateString == key })
+    try DoodlePhoto.deleteEntries(writer.fetch(matches), in: writer)
+    try commit(writer)
   }
 }
 
@@ -599,7 +590,7 @@ extension DayEntry {
       data = doodle?.drawingData
     }
 
-    private func matches(_ entry: DayEntry) -> Bool {
+    func matches(_ entry: DayEntry) -> Bool {
       guard entry.persistentModelID == entryID, entry.canEditDoodles else { return false }
       let doodles = entry.doodles
       if data == nil { return index == doodles.count && index < DayEntry.maxDoodlesPerDay }
@@ -613,31 +604,37 @@ extension DayEntry {
       return source
     }
 
-    func save(_ bytes: Data?, in context: ModelContext, requireEmptySlot: Bool = false) throws -> DrawingSlot? {
+    func save(
+      _ bytes: Data?, in context: ModelContext, requireEmptySlot: Bool = false,
+      commit: (ModelContext) throws -> Void = { try $0.save() }
+    ) throws -> DrawingSlot? {
       guard bytes != data else { return nil }
       let records = try DayEntry.records(on: date, in: context)
       if requireEmptySlot {
         guard data == nil, records.count <= 1,
               records.first.map(matches) ?? (entryID == nil && index == 0) else { return nil }
       }
+      let replacement = try bytes.map(preservingUnknownPhoto)
       let target: DayEntry
       let savedIndex: Int
       if let current = records.first(where: matches) {
         target = current
         savedIndex = index
-        if let bytes {
-          current.updateDoodle(at: index, drawingData: bytes, thumbnail20: nil, thumbnail200: nil)
+        if let replacement {
+          current.updateDoodle(at: index, drawingData: replacement, thumbnail20: nil, thumbnail200: nil)
         } else {
           current.removeDoodle(at: index)
           if current.isEmpty { context.delete(current) }
         }
+        if let data { try DoodlePhoto.deleteUnlinked([data], keeping: replacement, in: context) }
       } else {
-        guard let bytes else { return nil }
-        target = DayEntry(body: "", calendarDate: date, drawingData: bytes)
+        guard photo == nil, bytes != nil || !hasPhotoReference else { throw PhotoError.staleDrawing }
+        guard let replacement else { return nil }
+        target = DayEntry(body: "", calendarDate: date, drawingData: replacement)
         context.insert(target)
         savedIndex = 0
       }
-      try context.save()
+      try commit(context)
       if bytes == nil {
         return DrawingSlot(date: date, entry: nil, index: 0)
       }

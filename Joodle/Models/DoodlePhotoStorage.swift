@@ -1,0 +1,127 @@
+import Foundation
+import SwiftData
+
+extension DayEntry.DrawingSlot {
+  enum PhotoError: Error { case invalidLink, missingImage, staleDrawing }
+
+  var photo: PhotoLink? { data.flatMap(PhotoLink.read) }
+  private var rawPhoto: Any? {
+    guard let data, let paths = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]],
+          let link = paths.first?["photo"], !(link is NSNull) else { return nil }
+    return link
+  }
+
+  var hasPhotoReference: Bool { rawPhoto != nil }
+
+  func canSaveInBackground(hasLines: Bool) -> Bool {
+    hasLines || !hasPhotoReference
+  }
+
+  @MainActor
+  func deleteDoodle(in container: ModelContainer) throws {
+    do {
+      if try save(paths: [], photo: nil, in: container) != nil { return }
+    } catch PhotoError.staleDrawing {
+      // A sync import may already have removed this doodle.
+    }
+    let records = try DayEntry.records(on: date, in: container.mainContext)
+    if records.contains(where: { $0.doodles.indices.contains(index) }) { throw PhotoError.staleDrawing }
+  }
+
+  func preservingUnknownPhoto(in bytes: Data) throws -> Data {
+    guard photo == nil, let link = rawPhoto,
+          var edited = try JSONSerialization.jsonObject(with: bytes) as? [[String: Any]],
+          !edited.isEmpty, edited[0]["photo"] == nil else { return bytes }
+    edited[0]["photo"] = link
+    return try JSONSerialization.data(withJSONObject: edited)
+  }
+
+  /// Save all strokes and the first stroke's photo in one transaction.
+  @MainActor
+  func save(
+    paths: [PathData], photo placement: PhotoLink?, newImage: DoodlePhotoJPEG? = nil,
+    in container: ModelContainer, traces: TracedPhotoDeletion? = nil,
+    freeSpace: (URL) throws -> Int? = DoodlePhoto.freeSpace,
+    commit: (ModelContext) throws -> Void = { try $0.save() }
+  ) throws -> Self? {
+    let writer = container.mainContext
+    if writer.hasChanges { try commit(writer) }
+    defer { if writer.hasChanges { writer.rollback() } }
+    var strokes = paths.filter { !$0.points.isEmpty }.map { PathData(points: $0.points, isDot: $0.isDot) }
+    let conflict = try !strokes.isEmpty && photo != nil && !DayEntry.records(on: date, in: writer).contains(where: matches)
+    let target = conflict ? Self(date: date, entry: nil, index: 0) : self
+    if !strokes.isEmpty, var link = placement {
+      guard link.isValid else { throw PhotoError.invalidLink }
+      var pixels = newImage?.data
+      if pixels == nil {
+        guard let photo, photo.photoID == link.photoID else { throw PhotoError.invalidLink }
+        if conflict || link.role != photo.role {
+          guard let data, let previous = try DoodlePhoto.resolve(data, in: writer, editing: true) else {
+            guard conflict else { throw PhotoError.missingImage }
+            return try target.save(JSONEncoder().encode(strokes), in: writer, commit: commit)
+          }
+          pixels = previous.imageData
+        }
+      }
+      if let pixels {
+        try DoodlePhoto.requireSpace(for: pixels.count, in: container, freeSpace: freeSpace)
+        link.photoID = UUID()
+        let createdAt = link.role == .traced ? (traces ?? UserPreferences.shared.tracedPhotos()).creationDate() : Date.now
+        writer.insert(DoodlePhoto(photoID: link.photoID, imageData: pixels, createdAt: createdAt, role: link.role.rawValue))
+      }
+      strokes[0].photo = link
+    }
+    let bytes = strokes.isEmpty ? nil : try JSONEncoder().encode(strokes)
+    return try target.save(bytes, in: writer, commit: commit)
+  }
+}
+
+extension DoodlePhoto {
+  static func freeSpace(at url: URL) throws -> Int? {
+    var volume = url
+    volume.removeCachedResourceValue(forKey: .volumeAvailableCapacityKey)
+    return try volume.resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity
+  }
+
+  static func requireSpace(
+    for bytes: Int, in container: ModelContainer, freeSpace: (URL) throws -> Int? = freeSpace
+  ) throws {
+    guard let store = container.configurations.first, !store.isStoredInMemoryOnly else { return }
+    // Core Data can raise an exception while staging external data. Allow for the
+    // interim file, the stored copy and the SQLite transaction before inserting.
+    guard let available = try freeSpace(store.url), available >= 2 * bytes + 1_048_576 else {
+      throw CocoaError(.fileWriteOutOfSpace)
+    }
+  }
+
+  /// Only consider links this write removed. Other photos can be waiting for their days to sync.
+  static func deleteUnlinked(_ drawings: [Data], keeping replacement: Data? = nil, in context: ModelContext) throws {
+    let removed = drawings.compactMap { try? Reference.read($0) }
+    guard !removed.isEmpty else { return }
+    let kept = replacement.flatMap { try? Reference.read($0) }?.photoID
+    let links = removed.filter { $0.photoID != kept && $0.role.flatMap(PhotoLink.Role.init(rawValue:)) != nil }
+    guard !links.isEmpty else { return }
+    let ids = Set(links.map(\.photoID))
+    var remaining = Set<UUID>()
+    for entry in try context.fetch(FetchDescriptor<DayEntry>()) where !entry.isDeleted {
+      guard let extras = entry.editableExtras else { return }
+      let drawings = [entry.drawingData].compactMap { $0 } + extras.map(\.drawingData)
+      for drawing in drawings {
+        if let link = try? Reference.read(drawing, searchingFor: ids) {
+          remaining.insert(link.photoID)
+        }
+      }
+    }
+    for link in links where !remaining.contains(link.photoID) {
+      for row in try rows(for: link.photoID, in: context) where row.role.flatMap(PhotoLink.Role.init(rawValue:)) != nil {
+        context.delete(row)
+      }
+    }
+  }
+
+  static func deleteEntries(_ entries: [DayEntry], in context: ModelContext) throws {
+    let removed = entries.flatMap(\.doodles).map(\.drawingData)
+    entries.forEach(context.delete)
+    try deleteUnlinked(removed, in: context)
+  }
+}
