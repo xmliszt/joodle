@@ -17,9 +17,12 @@ struct PhotoPrint: View {
           .frame(width: layout.sketchSide, height: layout.sketchSide)
           .opacity(strip.reduced ? 1 - fraction : (fraction < 1 ? 1 : 0))
           .padding(.bottom, 1)
-        RoundedRectangle(cornerRadius: 2)
-          .fill(stock)
+        Color.clear
           .frame(width: layout.printSide + 2, height: layout.printSide + 21)
+          .background(alignment: .bottom) {
+            stock.frame(width: 108, height: 224).offset(y: 27)
+          }
+          .clipShape(RoundedRectangle(cornerRadius: 2))
           .overlay(alignment: .top) {
             Image(decorative: faces.kept, scale: 1)
               .resizable()

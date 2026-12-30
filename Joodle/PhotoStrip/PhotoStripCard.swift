@@ -9,12 +9,13 @@ struct PhotoStripCard: View {
 
   private var stock: LinearGradient {
     LinearGradient(
-      colors: [
-        RainbowPalette.dynamicColor(light: 0xECEBE6, dark: 0x363639),
-        RainbowPalette.dynamicColor(light: 0xFCFBF6, dark: 0x4B4B50),
-        RainbowPalette.dynamicColor(light: 0xE5E4DE, dark: 0x39393C),
+      stops: [
+        .init(color: RainbowPalette.dynamicColor(light: 0xECEBE6, dark: 0x363639), location: 0),
+        .init(color: RainbowPalette.dynamicColor(light: 0xFCFBF6, dark: 0x4B4B50), location: dark ? 0.62 : 0.65),
+        .init(color: RainbowPalette.dynamicColor(light: 0xE5E4DE, dark: 0x39393C), location: 1),
       ],
-      startPoint: .init(x: 0, y: 0.38), endPoint: .init(x: 1, y: 0.62))
+      startPoint: .init(x: dark ? -0.308 : -0.275, y: dark ? 0.319 : 0.364),
+      endPoint: .init(x: dark ? 1.308 : 1.275, y: dark ? 0.681 : 0.636))
   }
 
   var body: some View {
@@ -73,6 +74,10 @@ struct PhotoStripCard: View {
       StripStock().fill(RainbowPalette.dynamicColor(light: 0xA4A29D, dark: 0x88898C))
       StripStock().fill(stock).padding(.horizontal, 0.5).padding(.bottom, 1)
       PhotoPrint(strip: strip, stock: stock)
+      PaperGrain()
+        .clipShape(StripStock())
+        .padding(.horizontal, 0.5)
+        .padding(.bottom, 1)
       ForEach(PhotoStop.allCases, id: \.rawValue) { stop in
         Capsule()
           .fill(ridge(stop))
@@ -96,6 +101,49 @@ struct PhotoStripCard: View {
     ]
     return LinearGradient(colors: strip.selected == stop ? [.appAccent, .appAccent] : colors,
                           startPoint: .top, endPoint: .bottom)
+  }
+}
+
+private struct PaperGrain: View {
+  private static let tile: CGImage? = {
+    let side = 192
+    var pixels = [UInt8](repeating: 0, count: side * side * 4)
+    var seed = 74_257
+    for i in stride(from: 0, to: pixels.count, by: 4) {
+      seed = seed * 16_807 % 2_147_483_647
+      let value = Double(seed) / 2_147_483_647
+      let alpha = UInt8((abs(value - 0.5) * 22).rounded())
+      let intensity = value > 0.5 ? alpha : 0
+      pixels[i] = intensity
+      pixels[i + 1] = intensity
+      pixels[i + 2] = intensity
+      pixels[i + 3] = alpha
+    }
+    guard let data = CGDataProvider(data: Data(pixels) as CFData) else { return nil }
+    return CGImage(width: side, height: side, bitsPerComponent: 8, bitsPerPixel: 32,
+                   bytesPerRow: side * 4, space: CGColorSpaceCreateDeviceRGB(),
+                   bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+                   provider: data, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+  }()
+
+  var body: some View {
+    ZStack {
+      if let tile = Self.tile {
+        Image(decorative: tile, scale: 4).resizable(resizingMode: .tile)
+      }
+      LinearGradient(stops: [
+        .init(color: .white.opacity(0.07), location: 0),
+        .init(color: .clear, location: 0.67),
+        .init(color: .white.opacity(0.067), location: 0.81),
+        .init(color: .clear, location: 1),
+      ], startPoint: .init(x: -0.325, y: 0.25), endPoint: .init(x: 1.325, y: 0.75))
+      LinearGradient(stops: [
+        .init(color: .black.opacity(0.035), location: 0),
+        .init(color: .clear, location: 0.1),
+        .init(color: .clear, location: 0.88),
+        .init(color: .black.opacity(0.07), location: 1),
+      ], startPoint: .leading, endPoint: .trailing)
+    }
   }
 }
 
