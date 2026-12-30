@@ -26,6 +26,25 @@ struct PhotoStripTests {
     #expect(stops.count == 1)
   }
 
+  @Test(arguments: ["no tick", "late tick", "waiting for faces"])
+  func aSuccessfulSaveDismissesExactlyOnceEvenIfCleanupRunsFirst(_ timing: String) {
+    let strip = strip(.kept)
+    var dismissals = 0
+    strip.prepareSave { strip.withdraw { dismissals += 1 } }
+    if timing == "waiting for faces" {
+      strip.cache.prepare(.init(
+        image: UIImage(), position: .init(zoom: 1, rotation: .zero, offset: .zero),
+        lines: [], dots: [], paper: .white, accent: .red, scale: 1))
+    }
+    if timing != "no tick" { strip.advance(to: CACurrentMediaTime() + 1) }
+    if timing == "late tick" { #expect(dismissals == 1) }
+    strip.reset()
+    #expect(dismissals == 1)
+    strip.advance(to: CACurrentMediaTime() + 2)
+    strip.reset()
+    #expect(dismissals == 1)
+  }
+
   @Test func foldsTracingToPaperAndFinishesDespiteChangingReduceMotion() {
     let strip = strip(reduced: true)
     #expect(strip.blend == SIMD3(0, 1, 0))

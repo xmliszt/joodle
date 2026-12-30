@@ -102,6 +102,7 @@ final class PhotoStrip {
   }
 
   func reset() {
+    let dismiss = closing == nil ? nil : completion
     active = false
     moving = false
     held = false
@@ -120,6 +121,7 @@ final class PhotoStrip {
     blend = nil
     saving = false
     cache.prepare(nil)
+    dismiss?()
   }
 
   func setRim(_ value: CGFloat) {
@@ -253,7 +255,6 @@ final class PhotoStrip {
       let elapsed = time - closing
       feed = 1 - PhotoPull.smooth(elapsed / 0.15)
       if elapsed < (reduced ? 0.15 : 0.105) { return }
-      self.closing = nil
     }
     guard pull.flight == nil, fade == nil, landing == nil else { return }
     if (cold || saving) && cache.preparing { return }
@@ -264,6 +265,7 @@ final class PhotoStrip {
     link?.invalidate()
     link = nil
     guard pull.hold == nil else { return }
+    closing = nil
     cold = false
     if !reduced { blend = nil }
     settled = pull.stop
