@@ -377,14 +377,29 @@ final class BackupManagerPhotoTests {
     #expect(data == jpeg)
   }
 
-  @Test func aPhotoWithNoInkCannotReplaceTheJournal() throws {
-    let url = directory.appendingPathComponent("empty.json")
+  @Test(arguments: ["damaged", "no line"])
+  func oneBadDrawingGoesThroughUnchangedAndTheGoodDaysKeepTheirPhotos(reason: String) throws {
+    let other = PhotoLink(role: .kept, ink: .black)
+    addPhoto(kept)
+    addPhoto(other)
     var empty = PathData(points: [])
-    empty.photo = kept
-    let bytes = try JSONEncoder().encode([empty])
-    let json = #"[{"body":"","createdAt":764726400,"drawingData":"\#(bytes.base64EncodedString())"}]"#
-    try Data(json.utf8).write(to: url)
-    #expect(throws: CocoaError.self) { try manager.prepareRestore(from: url, into: context.container) }
+    empty.photo = PhotoLink(role: .kept, ink: .white)
+    let bad = try reason == "damaged" ? Data(drawing(kept).dropLast()) : JSONEncoder().encode([empty])
+    let drawings = ["2026-12-28": try drawing(kept), "2026-12-29": bad, "2026-12-30": try drawing(other)]
+    let entries = try drawings.map { DayEntry(body: "", calendarDate: try #require(CalendarDate(dateString: $0)), drawingData: $1) }
+    entries.forEach(context.insert)
+    try context.save()
+    let backup = try #require(try manager.writeBackup(entries, moods: [], to: directory))
+    #expect(backup.missingPhotoCount == 0)
+
+    let store = try journal()
+    let plan = try manager.prepareRestore(from: backup.url, into: store)
+    #expect(plan.missingPhotoCount == 0)
+    _ = try manager.restoreBackup(plan, into: store)
+    let reader = ModelContext(store)
+    let restored = try reader.fetch(FetchDescriptor<DayEntry>()).map { ($0.dateString, $0.drawingData) }
+    #expect(Dictionary(uniqueKeysWithValues: restored) == drawings)
+    #expect(try Set(reader.fetch(FetchDescriptor<DoodlePhoto>()).map(\.photoID)) == [kept.photoID.uuidString, other.photoID.uuidString])
   }
 
   @Test func untouchedExtraDoodlesKeepTheirOriginalBytes() throws {
