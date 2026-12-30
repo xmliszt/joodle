@@ -3,6 +3,20 @@ import SwiftUI
 
 @MainActor
 struct CanvasDrawingSave {
+  enum Failure: Equatable {
+    case dayFull, outOfSpace, other
+
+    init(_ error: Error) {
+      self = (error as? CocoaError)?.code == .fileWriteOutOfSpace ? .outOfSpace : .other
+    }
+
+    init(rejected slot: DayEntry.DrawingSlot, in context: ModelContext) throws {
+      let records = try DayEntry.records(on: slot.date, in: context)
+      self = slot.data == nil && records.contains { $0.doodleCount >= DayEntry.maxDoodlesPerDay }
+        ? .dayFull : .other
+    }
+  }
+
   let slot: DayEntry.DrawingSlot
   let photo: CanvasPhoto?
   let original: CanvasPhoto?

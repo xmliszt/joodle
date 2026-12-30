@@ -5,11 +5,37 @@ import Testing
 @testable import Joodle
 
 extension DoodlePhotoTests {
+  @Test func distinguishesInsufficientStorageFromOtherWriteFailures() {
+    #expect(CanvasDrawingSave.Failure(CocoaError(.fileWriteOutOfSpace)) == .outOfSpace)
+    #expect(CanvasDrawingSave.Failure(CocoaError(.fileWriteUnknown)) == .other)
+    let unrelated = NSError(domain: NSURLErrorDomain, code: CocoaError.fileWriteOutOfSpace.rawValue)
+    #expect(CanvasDrawingSave.Failure(unrelated) == .other)
+  }
+
   @MainActor
   private func photoSave(_ slot: Slot) throws -> CanvasDrawingSave {
     let image = UIImage(cgImage: try square(8))
     let photo = CanvasPhoto(image: image, position: .init(zoom: 1, rotation: .zero, offset: .zero), role: .kept(.white))
     return CanvasDrawingSave(slot: slot, photo: photo, original: nil, encoded: nil)
+  }
+
+  @MainActor
+  @Test func mentionsDayCapacityOnlyForAnAppendToAFullDay() throws {
+    let store = try canvas()
+    let context = ModelContext(store.container)
+    let bytes = try JSONEncoder().encode([line])
+    let row = DayEntry(body: "", calendarDate: day, drawingData: bytes)
+    context.insert(row)
+    try context.save()
+    let adding = Slot(date: day, entry: row, index: 1)
+    #expect(try CanvasDrawingSave.Failure(rejected: adding, in: context) == .other)
+    for _ in 1..<DayEntry.maxDoodlesPerDay {
+      #expect(row.appendDoodle(drawingData: bytes, thumbnail20: nil, thumbnail200: nil))
+    }
+    try context.save()
+    let editing = Slot(date: day, entry: row, index: 0)
+    #expect(try CanvasDrawingSave.Failure(rejected: adding, in: context) == .dayFull)
+    #expect(try CanvasDrawingSave.Failure(rejected: editing, in: context) == .other)
   }
 
   @MainActor
