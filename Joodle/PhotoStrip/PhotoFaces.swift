@@ -22,6 +22,7 @@ struct PhotoFaces {
   let paper: CGImage
   let tracing: CGImage
   let kept: CGImage
+  let sketch: CGImage
   let ink: PhotoInk
 
   struct Input: Equatable {
@@ -75,6 +76,15 @@ extension PhotoFaces.Input {
       path.lineCapStyle = .round
       path.stroke()
     }
+    let sketch = UIGraphicsImageRenderer(size: CGSize(width: 54, height: 54), format: format).image { renderer in
+      renderer.cgContext.scaleBy(x: 54 / CANVAS_SIZE, y: 54 / CANVAS_SIZE)
+      renderer.cgContext.setStrokeColor(accent.cgColor)
+      renderer.cgContext.setLineWidth(6.5)
+      renderer.cgContext.setLineCap(.round)
+      renderer.cgContext.setLineJoin(.round)
+      renderer.cgContext.addPath(strokes)
+      renderer.cgContext.strokePath()
+    }
     format.opaque = true
     let renderer = UIGraphicsImageRenderer(bounds: square, format: format)
     func face(background: UIColor, alpha: CGFloat, color: UIColor, edge: UIColor? = nil) -> CGImage? {
@@ -97,9 +107,10 @@ extension PhotoFaces.Input {
     }
     guard let plain = face(background: paper, alpha: 0, color: accent),
           let guide = face(background: .white, alpha: 0.3, color: accent),
-          let full = face(background: .white, alpha: 1, color: ink.color, edge: ink.edge)
+          let full = face(background: .white, alpha: 1, color: ink.color, edge: ink.edge),
+          let sketchImage = sketch.cgImage
     else { return nil }
-    return PhotoFaces(paper: plain, tracing: guide, kept: full, ink: ink)
+    return PhotoFaces(paper: plain, tracing: guide, kept: full, sketch: sketchImage, ink: ink)
   }
 
   private func chooseInk(under lines: [[CGPoint]]) -> PhotoInk {

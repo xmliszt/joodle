@@ -69,6 +69,7 @@ struct PhotoStripCard: View {
     ZStack(alignment: .bottom) {
       StripStock().fill(RainbowPalette.dynamicColor(light: 0xA4A29D, dark: 0x88898C))
       StripStock().fill(stock).padding(.horizontal, 0.5).padding(.bottom, 1)
+      PhotoPrint(strip: strip, stock: stock)
       ForEach(PhotoStop.allCases, id: \.rawValue) { stop in
         Capsule()
           .fill(ridge(stop))
