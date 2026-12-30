@@ -229,6 +229,7 @@ struct CameraZoomSlider: View {
   /// temporary edge-pull ruler drives it from the drag so the panel grows out of
   /// the edge under the finger. See `EdgeMorphGeometry`.
   var reveal: CGFloat = 1
+  var photoStrip: PhotoStrip?
   var onChange: (CGFloat) -> Void
 
   /// Rest width of the panel — one full `reveal`. Exposed so the edge-pull drag
@@ -263,6 +264,7 @@ struct CameraZoomSlider: View {
   @State private var dragLog: CGFloat?
   /// Log-zoom captured at the start of a drag, so movement is relative.
   @State private var dragAnchorLog: CGFloat?
+  @GestureState private var trackingZoom = false
   /// Grid index of the tick currently at center — a change means a tick just
   /// crossed center, which is when a haptic fires (every tick, not just majors).
   @State private var lastTickIndex: Int = .min
@@ -308,6 +310,9 @@ struct CameraZoomSlider: View {
     .compositingGroup()
     .contentShape(tabShape)
     .gesture(dragGesture)
+    .onChange(of: trackingZoom) { _, tracking in
+      if !tracking, dragAnchorLog != nil { endZoomDrag() }
+    }
     .onAppear { lastTickIndex = tickIndex(for: currentLog) }
   }
 
@@ -510,9 +515,13 @@ struct CameraZoomSlider: View {
 
   private var dragGesture: some Gesture {
     DragGesture(minimumDistance: 0)
+      .updating($trackingZoom) { _, tracking, _ in tracking = true }
       .onChanged { value in
         let anchor = dragAnchorLog ?? logZoom(zoomFactor)
-        if dragAnchorLog == nil { dragAnchorLog = anchor }
+        if dragAnchorLog == nil {
+          dragAnchorLog = anchor
+          photoStrip?.adjustmentChanged(true)
+        }
         // Direct manipulation: the ruler follows the finger. Higher zoom ticks sit
         // above center, so dragging down brings them to center (zoom in) and
         // dragging up brings the lower ones (zoom out).
@@ -521,10 +530,13 @@ struct CameraZoomSlider: View {
         fireHapticOnTickCrossed(newLog)
         onChange(clampZoom(exp(newLog)))
       }
-      .onEnded { _ in
-        dragAnchorLog = nil
-        dragLog = nil
-      }
+      .onEnded { _ in endZoomDrag() }
+  }
+
+  private func endZoomDrag() {
+    dragAnchorLog = nil
+    dragLog = nil
+    photoStrip?.adjustmentChanged(false)
   }
 
   /// Grid index of the tick nearest `logValue` (0 at the range minimum).

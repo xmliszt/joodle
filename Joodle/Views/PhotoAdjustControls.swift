@@ -90,8 +90,9 @@ struct PhotoRotationDial: View {
   /// Corner radius of the rect the band wraps, so the band stays concentric with it.
   var innerCornerRadius: CGFloat
   var bandWidth: CGFloat = PhotoRotationDial.defaultBandWidth
+  var photoStrip: PhotoStrip?
 
-  static let defaultBandWidth: CGFloat = 24
+  nonisolated static let defaultBandWidth: CGFloat = 24
   /// Target spacing between creases along the band's mid contour (points).
   private let creaseSpacing: CGFloat = 13
   /// Half-length of a crease across the band, as a fraction of the band width.
@@ -112,6 +113,7 @@ struct PhotoRotationDial: View {
   /// Finger angle (radians, atan2 in the view's y-down space) at the previous
   /// drag frame, so per-frame angular deltas accumulate into unbounded rotation.
   @State private var lastAngle: CGFloat?
+  @GestureState private var trackingTurn = false
   /// Rotation (deg) captured at drag start; the accumulated finger sweep adds to it.
   @State private var anchorDegrees: Double = 0
   /// Signed finger sweep (deg) since drag start.
@@ -124,12 +126,11 @@ struct PhotoRotationDial: View {
   @State private var lastTapEndedAt: Date?
 
   private var outerSize: CGSize {
-    CGSize(width: innerSize.width + bandWidth * 2, height: innerSize.height + bandWidth * 2)
+    CGSize(width: innerSize.width + Self.defaultBandWidth * 2, height: innerSize.height + Self.defaultBandWidth * 2)
   }
   private var midSize: CGSize {
     CGSize(width: innerSize.width + bandWidth, height: innerSize.height + bandWidth)
   }
-  private var outerCornerRadius: CGFloat { innerCornerRadius + bandWidth }
   private var band: RotationBand {
     RotationBand(bandWidth: bandWidth, innerCornerRadius: innerCornerRadius)
   }
@@ -158,14 +159,21 @@ struct PhotoRotationDial: View {
       }
     }
     .frame(width: outerSize.width, height: outerSize.height)
-    .background(band.fill(Color.black, style: FillStyle(eoFill: true)))
+    .background {
+      if photoStrip?.active != true { band.fill(Color.black, style: FillStyle(eoFill: true)) }
+    }
     .clipShape(band, style: FillStyle(eoFill: true))
-    .overlay(
-      RoundedRectangle(cornerRadius: outerCornerRadius, style: .continuous)
-        .stroke(Color.white.opacity(0.2), lineWidth: 1)
-    )
+    .overlay {
+      if photoStrip?.active != true {
+        RoundedRectangle(cornerRadius: innerCornerRadius + bandWidth, style: .continuous)
+          .stroke(Color.white.opacity(0.2), lineWidth: 1)
+      }
+    }
     .contentShape(band, eoFill: true)
     .gesture(dialDrag)
+    .onChange(of: trackingTurn) { _, tracking in
+      if !tracking, lastAngle != nil { endTurn() }
+    }
   }
 
   private func drawDial(_ context: GraphicsContext, size: CGSize, glow: CGFloat) {
@@ -266,8 +274,15 @@ struct PhotoRotationDial: View {
     }
   }
 
+  private func endTurn() {
+    lastAngle = nil
+    setTouching(false)
+    photoStrip?.adjustmentChanged(false)
+  }
+
   private var dialDrag: some Gesture {
     DragGesture(minimumDistance: 0)
+      .updating($trackingTurn) { _, tracking, _ in tracking = true }
       .onChanged { value in
         let angle = atan2(value.location.y - outerSize.height / 2, value.location.x - outerSize.width / 2)
         touchPoint = CGPoint(
@@ -275,6 +290,7 @@ struct PhotoRotationDial: View {
           y: min(max(value.location.y, 0), outerSize.height)
         )
         if lastAngle == nil {
+          photoStrip?.adjustmentChanged(true)
           lastAngle = angle
           anchorDegrees = rotation.degrees
           sweptDegrees = 0
@@ -301,8 +317,7 @@ struct PhotoRotationDial: View {
         onRotationChange(.degrees(newDegrees))
       }
       .onEnded { value in
-        lastAngle = nil
-        setTouching(false)
+        endTurn()
         // Manual double-tap detection: two barely-moved touches in quick
         // succession reset the photo.
         let isTap = hypot(value.translation.width, value.translation.height) < 10
@@ -320,21 +335,28 @@ struct PhotoRotationDial: View {
   }
 }
 
-/// The ring between a rounded rect inset by `bandWidth` and its outer edge;
-/// fill it with the even-odd rule.
-private struct RotationBand: Shape {
+/// Keep the hole fixed to the glass while the outer edge moves inside a full-width frame.
+struct RotationBand: Shape {
   var bandWidth: CGFloat
   var innerCornerRadius: CGFloat
 
   func path(in rect: CGRect) -> Path {
+    paths(in: rect).band
+  }
+
+  func paths(in rect: CGRect) -> (band: Path, outline: Path) {
+    let margin = PhotoRotationDial.defaultBandWidth
+    let glass = rect.insetBy(dx: margin, dy: margin)
     var path = Path()
     path.addRoundedRect(
-      in: rect, cornerSize: CGSize(width: innerCornerRadius + bandWidth, height: innerCornerRadius + bandWidth),
+      in: glass.insetBy(dx: -bandWidth, dy: -bandWidth),
+      cornerSize: CGSize(width: innerCornerRadius + bandWidth, height: innerCornerRadius + bandWidth),
       style: .continuous)
+    let outline = path
     path.addRoundedRect(
-      in: rect.insetBy(dx: bandWidth, dy: bandWidth),
+      in: glass,
       cornerSize: CGSize(width: innerCornerRadius, height: innerCornerRadius), style: .continuous)
-    return path
+    return (path, outline)
   }
 }
 
