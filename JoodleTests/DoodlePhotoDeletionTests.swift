@@ -63,18 +63,35 @@ import Testing
     #expect(deletion.creationDate(now: date) == date)
   }
 
-  @Test func anImportCleansUpLatePhotosOffTheMainThread() async throws {
+  @Test func signingInBeforeRestartCannotBypassTheConfirmationOrLoseTheCutoff() throws {
     let store = try fixture.store()
     let preferences = try preferences()
-    let account = { "A" as NSString }
-    try preferences.tracedPhotos(isMirrored: { _ in true }, identity: account).deleteAll(in: store, now: .distantFuture)
-    _ = try fixture.first(store, photo: PhotoLink(role: .traced))
-    let deletion = preferences.tracedPhotos(isMirrored: { _ in
-      #expect(!Thread.isMainThread)
-      return true
-    }, identity: account)
-    await deletion.cleanupAfterImport(in: store).value
-    #expect(try fixture.photos(store).isEmpty)
+    var identity: NSString?
+    let deletion = preferences.tracedPhotos(isMirrored: { _ in false }, identity: { identity })
+    #expect(try !deletion.needsConfirmation(in: ModelContext(store)))
+    identity = "A"
+    #expect(try deletion.needsConfirmation(in: ModelContext(store)))
+    #expect(throws: CocoaError.self) { try deletion.deleteAll(in: store) }
+    #expect(preferences.tracedPhotoDeletionDates.isEmpty)
+  }
+
+  @Test(arguments: [true, false])
+  func anImportCleansUpOffTheMainThreadOnlyWhileTheAnswerApplies(turnOff: Bool) async throws {
+    let store = try fixture.store()
+    let preferences = try preferences()
+    let deletion = preferences.tracedPhotos(isMirrored: { _ in true }, identity: {
+      if turnOff, !Thread.isMainThread {
+        DispatchQueue.main.sync { preferences.turnOffCloudSync() }
+      }
+      return "A" as NSString
+    })
+    try deletion.deleteAll(in: store, now: .distantFuture)
+    let writer = ModelContext(store)
+    writer.insert(DoodlePhoto(photoID: UUID(), imageData: Data([2]), createdAt: .now, role: "traced"))
+    try writer.save()
+    try await deletion.cleanupAfterImport(in: store)?.value
+    #expect(preferences.isCloudSyncEnabled == !turnOff)
+    #expect(try fixture.photos(store).count == (turnOff ? 1 : 0))
   }
 
   @Test func aPreviousAnswerDoesNotApplyToAnotherAccountOrAfterRestartingSync() throws {
