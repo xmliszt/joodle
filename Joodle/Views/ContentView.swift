@@ -1638,7 +1638,7 @@ extension AppDataProvider {
 }
 
 /// Counts in its own body, because the calendar's body runs again with every scrub step.
-private struct DrawnDayCounter: View {
+struct DrawnDayCounter: View {
   let entries: [DayEntry]
 
   var body: some View {

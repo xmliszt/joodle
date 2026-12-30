@@ -38,6 +38,18 @@ struct CameraZoomSliderTests {
     #expect(try difference(moved, fresh) == 0)
   }
 
+  @Test func theRulerStopsReadingTheZoomOnceItsTrailHasFaded() async throws {
+    let photo = Photo()
+    var reads = 0
+    let host = try HostedView(ruler { reads += 1; return photo.zoom }, size: size)
+    defer { host.close() }
+    photo.zoom = 2
+    try await Task.sleep(for: .milliseconds(1500))
+    let rested = reads
+    try await Task.sleep(for: .milliseconds(300))
+    #expect(reads == rested)
+  }
+
   private let size = CGSize(width: 120, height: 400)
 
   private func ruler(_ zoom: @escaping () -> CGFloat) -> some View {
