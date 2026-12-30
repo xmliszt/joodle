@@ -392,16 +392,37 @@ final class BackupManagerPhotoTests {
     }
   }
 
-  @Test func aDamagedFileMustBeRepairedBeforePublishingAnotherBackup() throws {
+  @Test func onlyRestoreChecksTheContentsOfAnExistingPhoto() throws {
     addPhoto(kept)
     let url = try backUp([kept])
     let file = files.url(for: kept.photoID)
-    try jpeg.dropLast(2).write(to: file)
-    #expect(try manager.prepareRestore(from: url, into: journal()).missingPhotoCount == 1)
-    #expect(try files.write([kept.photoID], from: nil) == 1)
-    _ = try backUp([kept], now: .now.addingTimeInterval(1))
+    let shortened = jpeg.dropLast(2)
+    try shortened.write(to: file)
+    let next = try backUp([kept], now: .now.addingTimeInterval(1))
+    #expect(try Data(contentsOf: file) == shortened)
+    for backup in [url, next] {
+      #expect(try manager.prepareRestore(from: backup, into: journal()).missingPhotoCount == 1)
+    }
+    try Data().write(to: file)
+    _ = try backUp([kept], now: .now.addingTimeInterval(2))
     #expect(try Data(contentsOf: file) == jpeg)
-    #expect(try manager.prepareRestore(from: url, into: journal()).missingPhotoCount == 0)
+  }
+
+  @Test func aCloudOnlyFileIsLeftAloneUntilRestore() throws {
+    addPhoto(kept)
+    _ = try backUp([kept])
+    let file = files.url(for: kept.photoID)
+    try Data().write(to: file)
+    for state in [URLUbiquitousItemDownloadingStatus.notDownloaded, .downloaded] {
+      #expect(try files.write([kept.photoID], from: nil, status: { _ in state }) == 0)
+      #expect(try Data(contentsOf: file).isEmpty)
+    }
+    #expect(try files.write([kept.photoID], from: context.container, status: { _ in .current }) == 0)
+    #expect(try Data(contentsOf: file) == jpeg)
+    let placeholder = file.deletingLastPathComponent().appendingPathComponent(".\(file.lastPathComponent).icloud")
+    try FileManager.default.moveItem(at: file, to: placeholder)
+    #expect(try files.write([kept.photoID], from: context.container) == 0)
+    #expect(!FileManager.default.fileExists(atPath: file.path))
   }
 
   @Test func reusingAnOldFileProtectsItIfThePriorBackupExpiresBeforeTheNewOneArrives() throws {

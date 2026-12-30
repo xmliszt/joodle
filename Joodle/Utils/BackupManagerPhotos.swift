@@ -69,12 +69,15 @@ struct BackupPhotoFiles {
   }
 
   @discardableResult
-  func write(_ ids: Set<UUID>, from container: ModelContainer?, now: Date = .now) throws -> Int {
+  func write(
+    _ ids: Set<UUID>, from container: ModelContainer?, now: Date = .now,
+    status: (URL) throws -> URLUbiquitousItemDownloadingStatus? = downloadStatus
+  ) throws -> Int {
     var missing = 0
     for id in ids {
       try Task.checkCancellation()
       do {
-        try autoreleasepool { try writePhoto(id, from: container, now: now) }
+        try autoreleasepool { try writePhoto(id, from: container, now: now, status: status) }
       } catch {
         missing += 1
       }
@@ -82,19 +85,24 @@ struct BackupPhotoFiles {
     return missing
   }
 
-  private func writePhoto(_ id: UUID, from container: ModelContainer?, now: Date) throws {
+  private func writePhoto(
+    _ id: UUID, from container: ModelContainer?, now: Date, status: (URL) throws -> URLUbiquitousItemDownloadingStatus?
+  ) throws {
     let fm = FileManager.default
     let file = url(for: id)
     if fm.fileExists(atPath: file.path) {
-      let info = try file.resourceValues(forKeys: [.isRegularFileKey, .contentModificationDateKey])
+      if let state = try status(file), state != .current { return }
+      let info = try file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey])
       guard info.isRegularFile == true else { throw CocoaError(.fileWriteFileExists) }
-      if try DoodlePhotoJPEG.isImage(Self.read(file)) {
+      if let size = info.fileSize, size > 0 {
         if let date = info.contentModificationDate, date < now.addingTimeInterval(-Self.gracePeriod) {
           try fm.setAttributes([.modificationDate: now], ofItemAtPath: file.path)
         }
         return
       }
     }
+    let placeholder = folder.appendingPathComponent(".\(file.lastPathComponent).icloud")
+    if fm.fileExists(atPath: placeholder.path) { return }
     guard let container else { throw CocoaError(.fileReadNoSuchFile) }
     let rows = try DoodlePhoto.rows(for: id, in: ModelContext(container))
     guard let bytes = DoodlePhoto.image(in: rows, role: .kept)?.data else { throw CocoaError(.fileReadCorruptFile) }
