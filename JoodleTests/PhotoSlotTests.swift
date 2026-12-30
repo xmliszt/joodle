@@ -114,8 +114,12 @@ import Testing
   }
 
   @Test func aPromotionDuringMoveKeepsTheSecondPictureOnItsOriginalDay() throws {
-    let store = try store()
-    let context = ModelContext(store)
+    let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let config = ModelConfiguration(url: folder.appending(path: "Journal.store"), cloudKitDatabase: .none)
+    let store = try ModelContainer(for: DayEntry.self, DoodlePhoto.self, configurations: config)
+    let context = store.mainContext
     let entry = DayEntry(body: "", calendarDate: day, drawingData: try drawing(kept))
     let second = try drawing(PhotoLink(role: .kept, ink: .white))
     #expect(entry.appendDoodle(drawingData: second, thumbnail20: nil, thumbnail200: nil))
