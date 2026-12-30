@@ -124,6 +124,8 @@ struct SharedCanvasView<TrailingHeader: View>: View {
 
   /// Optional tracing-reference image rendered as a 30% backdrop inside the canvas.
   var backdropImage: UIImage? = nil
+  var photoStrip: PhotoStrip?
+  @Environment(\.displayScale) private var pixelScale
   /// Zoom / translation / rotation applied to `backdropImage` so the user can
   /// position the reference for tracing. Identity values (1, .zero, .zero) render
   /// the photo centered and filling the square, unchanged from before.
@@ -265,6 +267,7 @@ struct SharedCanvasView<TrailingHeader: View>: View {
     displaySide: CGFloat = CANVAS_SIZE,
     strokeColor: Color = .appAccent,
     backdropImage: UIImage? = nil,
+    photoStrip: PhotoStrip? = nil,
     backdropZoom: CGFloat = 1.0,
     backdropOffset: CGSize = .zero,
     backdropRotation: Angle = .zero,
@@ -301,6 +304,7 @@ struct SharedCanvasView<TrailingHeader: View>: View {
     self.displaySide = displaySide
     self.strokeColor = strokeColor
     self.backdropImage = backdropImage
+    self.photoStrip = photoStrip
     self.backdropZoom = backdropZoom
     self.backdropOffset = backdropOffset
     self.backdropRotation = backdropRotation
@@ -594,7 +598,7 @@ struct SharedCanvasView<TrailingHeader: View>: View {
           // Tracing-reference backdrop: photo at 30% opacity over a fixed white
           // base so its appearance is identical in light/dark themes (opacity
           // would otherwise blend with the theme-dependent canvas background).
-          if !isCameraLive, let backdrop = backdropImage {
+          if !isCameraLive, let backdrop = backdropImage, photoStrip?.settled != .paper {
             ZStack {
               Color.white
               // Zoom / rotate / translate the reference so the user can position
@@ -613,7 +617,7 @@ struct SharedCanvasView<TrailingHeader: View>: View {
                 )
                 .rotationEffect(backdropRotation)
                 .offset(backdropOffset)
-                .opacity(0.3)
+                .opacity(photoStrip?.settled == .kept ? 1 : 0.3)
             }
             .allowsHitTesting(false)
           }
@@ -656,7 +660,7 @@ struct SharedCanvasView<TrailingHeader: View>: View {
         .id(placeholderID)
         // Hidden in camera mode.
         .opacity(isCameraLive ? 0 : 1)
-        .allowsHitTesting(!isCameraLive)
+        .allowsHitTesting(!isCameraLive && photoStrip?.moving != true)
         .gesture(
           DragGesture(minimumDistance: 0)
             .onChanged { value in
@@ -764,6 +768,20 @@ struct SharedCanvasView<TrailingHeader: View>: View {
             .position(touch)
             .frame(width: CANVAS_SIZE, height: CANVAS_SIZE)
             .allowsHitTesting(false)
+        }
+
+        if let photoStrip, let backdropImage, !isCameraLive {
+          let traits = UITraitCollection(userInterfaceStyle: colorScheme == .dark ? .dark : .light)
+          PhotoTurn(
+            strip: photoStrip,
+            input: .init(
+              image: backdropImage,
+              position: .init(zoom: backdropZoom, rotation: backdropRotation, offset: backdropOffset),
+              lines: paths, dots: pathMetadata.map(\.isDot),
+              paper: UIColor(Color.backgroundColor).resolvedColor(with: traits),
+              accent: UIColor(strokeColor).resolvedColor(with: traits), scale: pixelScale * displayScale),
+            wiggle: wiggleEnabled)
+          .frame(width: CANVAS_SIZE, height: CANVAS_SIZE)
         }
 
         // Live camera preview — only mounted while the shutter is fully closed
@@ -945,38 +963,38 @@ struct SharedCanvasView<TrailingHeader: View>: View {
       }
     }
 
-    // Draw all completed paths. Use the precomputed wiggle points only when the
-    // boil is active AND the cache is in sync with `paths` (a freshly committed
-    // stroke draws straight for the one frame before `wiggleSources` catches up).
     let boilFrame = wiggleSources.count == paths.count ? wiggleFrame : nil
-    for (index, path) in paths.enumerated() {
-      let isDot = index < pathMetadata.count ? pathMetadata[index].isDot : false
-      let basePath: Path = boilFrame.map {
-        WigglyStroke.path(points: wiggleSources[index], isDot: isDot, frame: $0)
-      } ?? path
+    let ink = photoStrip?.settled == .kept ? photoStrip?.cache.ink : nil
+    var outline = Path()
 
-      if isDot {
-        context.fill(basePath, with: .color(strokeColor))
+    func draw(_ path: Path, dot: Bool) {
+      let color = ink.map { Color(uiColor: $0.color) } ?? strokeColor
+      if ink != nil {
+        if dot {
+          outline.addEllipse(in: path.boundingRect.insetBy(dx: -1.25, dy: -1.25))
+        } else {
+          outline.addPath(path.strokedPath(StrokeStyle(lineWidth: 7.5, lineCap: .round, lineJoin: .round)))
+        }
+      }
+      if dot {
+        context.fill(path, with: .color(color))
       } else {
-        context.stroke(
-          basePath,
-          with: .color(strokeColor),
-          style: StrokeStyle(lineWidth: DRAWING_LINE_WIDTH, lineCap: .round, lineJoin: .round)
-        )
+        context.stroke(path, with: .color(color),
+                       style: StrokeStyle(lineWidth: DRAWING_LINE_WIDTH, lineCap: .round, lineJoin: .round))
       }
     }
 
-    // Draw current path being drawn — never wiggled so it tracks the finger.
-    if !currentPath.isEmpty {
-      if currentPathIsDot {
-        context.fill(currentPath, with: .color(strokeColor))
-      } else {
-        context.stroke(
-          currentPath,
-          with: .color(strokeColor),
-          style: StrokeStyle(lineWidth: DRAWING_LINE_WIDTH, lineCap: .round, lineJoin: .round)
-        )
-      }
+    for (index, path) in paths.enumerated() {
+      let dot = index < pathMetadata.count && pathMetadata[index].isDot
+      let line = boilFrame.map {
+        WigglyStroke.path(points: wiggleSources[index], isDot: dot, frame: $0)
+      } ?? path
+      draw(line, dot: dot)
+    }
+    if !currentPath.isEmpty { draw(currentPath, dot: currentPathIsDot) }
+    if let ink {
+      context.blendMode = .destinationOver
+      context.fill(outline, with: .color(Color(uiColor: ink.edge).opacity(0.55)))
     }
   }
 

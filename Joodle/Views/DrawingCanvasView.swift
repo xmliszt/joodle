@@ -23,6 +23,8 @@ enum JoodleAccessState {
 
 struct DrawingCanvasView: View {
   @Environment(\.modelContext) private var modelContext
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @AppStorage("keep_photos") private var keepPhotos = true
   @Environment(\.scenePhase) private var scenePhase
   @StateObject private var subscriptionManager = SubscriptionManager.shared
 
@@ -269,6 +271,17 @@ struct DrawingCanvasView: View {
   }
 
   private var cameraBackdropImage: UIImage? { isCameraFeatureActive ? cameraContext.backdropImage : nil }
+  private func installPhoto(_ image: UIImage) {
+    let strip = cameraContext.strip
+    guard keepPhotos else {
+      strip.reset()
+      return
+    }
+    strip.install(stop: .tracing, layout: PhotoStripLayout(), reduced: reduceMotion, animated: true)
+    strip.hasLines = !paths.isEmpty
+    strip.promptOpen = currentPrompt != nil
+  }
+
   private var cameraSession: AVCaptureSession? { isCameraFeatureActive ? cameraContext.session : nil }
   private var cameraDevice: AVCaptureDevice? { isCameraFeatureActive ? cameraContext.currentDevice : nil }
   private var cameraMirrored: Bool { isCameraFeatureActive && cameraContext.isFrontFacing }
@@ -438,6 +451,7 @@ struct DrawingCanvasView: View {
           displaySide: canvasDisplaySide,
           strokeColor: Color.appDrawingColor(for: date),
           backdropImage: cameraBackdropImage,
+          photoStrip: !isMockMode && cameraContext.strip.active ? cameraContext.strip : nil,
           backdropZoom: isCameraFeatureActive ? cameraContext.backdropZoom : 1.0,
           backdropOffset: isCameraFeatureActive ? cameraContext.backdropOffset : .zero,
           backdropRotation: isCameraFeatureActive ? cameraContext.backdropRotation : .zero,
@@ -456,7 +470,8 @@ struct DrawingCanvasView: View {
           cameraZoomRange: cameraZoomRange,
           onSetCameraZoom: { cameraContext.setZoom($0) },
           // Travel is zero while the photo exactly covers the canvas.
-          onBackdropPan: isCameraFeatureActive && cameraContext.backdropTranslationRange > 0 ? panBackdrop : nil,
+          onBackdropPan: isCameraFeatureActive && cameraContext.strip.showAdjustments
+            && cameraContext.backdropTranslationRange > 0 ? panBackdrop : nil,
           topButtonsVisible: topButtonsVisible,
           showsButtonsRow: !controlsInBar,
           strokeRevealDate: strokeRevealDate,
@@ -611,10 +626,18 @@ struct DrawingCanvasView: View {
         }
       }
     }
+    .onChange(of: cameraBackdropImage, initial: true) { _, image in
+      guard !isMockMode, let image else { return }
+      installPhoto(image)
+    }
+    .onChange(of: reduceMotion) { _, reduced in cameraContext.strip.reduced = reduced }
+    .onChange(of: isDrawing) { _, drawing in cameraContext.strip.drawing = drawing }
+    .onChange(of: currentPrompt) { _, prompt in cameraContext.strip.promptOpen = prompt != nil }
     .onChange(of: paths.isEmpty) { _, isEmpty in
       // The eraser pill is only present while strokes exist (same visibility as
       // the trash). Once the canvas empties — via erasing, undo, or clear — the
       // pill is replaced by the camera button, so drop erase mode too.
+      cameraContext.strip.hasLines = !isEmpty
       if isEmpty, isEraserActive {
         isEraserActive = false
       }
