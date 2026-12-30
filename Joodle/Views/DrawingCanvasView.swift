@@ -1306,7 +1306,7 @@ struct DrawingCanvasView: View {
     preparedTrace = nil
     let slot = DayEntry.DrawingSlot(date: .from(date), entry: entry, index: doodleIndex)
     drawingSlot = slot
-    restoredPhoto = photos.load(slot)
+    restoredPhoto = photos.load(slot, doodles: entry?.doodles.map(\.id) ?? [])
     if canEditOrCreate { restoreBackdrop() }
     savedPaths = []
     needsThumbnails = false
@@ -1596,53 +1596,53 @@ struct DrawingCanvasView: View {
     onSaved: (() -> Void)? = nil
   ) {
     guard canEditOrCreate, drawingStateLoaded, var slot = drawingSlot else { return }
-    let original = slot
-    if paths != savedPaths {
+    let strip = cameraContext.strip
+    let photo = CanvasPhoto.result(
+      hasLines: !paths.isEmpty, image: cameraBackdropImage,
+      position: .init(zoom: cameraContext.backdropZoom, rotation: cameraContext.backdropRotation,
+                      offset: cameraContext.backdropOffset),
+      stop: strip.active ? strip.settled : .tracing, ink: strip.cache.ink,
+      enabled: keepPhotos, existing: restoredPhoto)
+    let changed = paths != savedPaths
+    if changed || photo != restoredPhoto {
       do {
-        let pathsData = paths.enumerated().map { index, path in
-          let isDot = index < pathMetadata.count && pathMetadata[index].isDot
-          return PathData(points: path.extractPoints(), isDot: isDot)
+        var lines = slot.data
+        if changed {
+          var pathsData = paths.enumerated().map { index, path in
+            let isDot = index < pathMetadata.count && pathMetadata[index].isDot
+            return PathData(points: path.extractPoints(), isDot: isDot)
+          }
+          if !pathsData.isEmpty { pathsData[0].photo = slot.photo }
+          lines = pathsData.isEmpty ? nil : try JSONEncoder().encode(pathsData)
         }
-        guard let saved = try Self.persistDrawing(review: .shared, onSaved: onSaved, write: {
-          if let photo = slot.photo {
-            return try slot.save(paths: pathsData, photo: photo, in: modelContext.container)
-          }
-          let bytes = pathsData.isEmpty ? nil : try JSONEncoder().encode(pathsData)
-          if let target = preparedTrace, let bytes {
-            guard subscriptionManager.hasPremiumAccess,
-                  let result = try target.save(bytes, slot: slot, current: currentTraceTarget(), in: modelContext) else {
-              traceSaveFailed = true
-              return nil
+        let saved = try Self.persistDrawing(review: .shared, onSaved: onSaved) {
+          try photos.save(lines: lines, photo: photo, to: slot) { bytes in
+            if let target = preparedTrace, let bytes {
+              guard subscriptionManager.hasPremiumAccess else { return nil }
+              return try target.save(bytes, slot: slot, current: currentTraceTarget(), in: modelContext)
             }
-            preparedTrace = nil
-            return result
+            if bytes == slot.data { return slot }
+            return try slot.save(bytes, in: modelContext)
           }
-          return try slot.save(bytes, in: modelContext)
-        }) else { return }
+        }
+        guard let saved else {
+          traceSaveFailed = true
+          return
+        }
+        preparedTrace = nil
         slot = saved
         drawingSlot = saved
+        restoredPhoto = photo
         savedPaths = paths
         needsThumbnails = saved.data != nil
         if scheduleWidgetSync {
           WidgetHelper.shared.scheduleWidgetDataUpdate(in: modelContext)
         }
       } catch {
-        if preparedTrace != nil || slot.photo != nil || cameraContext.strip.active { traceSaveFailed = true }
+        if preparedTrace != nil || strip.active || restoredPhoto != nil || slot.photo != nil { traceSaveFailed = true }
         NSLog("Failed to save drawing: %@", error.localizedDescription)
         return
       }
-    }
-
-    if cameraBackdropImage != nil || restoredPhoto != nil {
-      let strip = cameraContext.strip
-      let photo = CanvasPhoto.result(
-        hasLines: !paths.isEmpty, image: cameraBackdropImage,
-        position: .init(zoom: cameraContext.backdropZoom, rotation: cameraContext.backdropRotation,
-                        offset: cameraContext.backdropOffset),
-        stop: strip.active ? strip.settled : .tracing, ink: strip.cache.ink,
-        enabled: keepPhotos, existing: restoredPhoto)
-      photos.save(lines: slot.data, photo: photo, from: original, to: slot)
-      restoredPhoto = photo
     }
 
     guard generateThumbnails, needsThumbnails, let data = slot.data else { return }
