@@ -11,9 +11,10 @@ struct DoodlePhotoJPEG {
       kCGImageSourceThumbnailMaxPixelSize: 1,
       kCGImageSourceShouldCacheImmediately: true
     ] as CFDictionary
-    guard let source = CGImageSourceCreateWithData(bytes as CFData, nil),
-          CGImageSourceCreateThumbnailAtIndex(source, 0, options) != nil else { return false }
-    return CGImageSourceGetStatusAtIndex(source, 0) == .statusComplete
+    // ImageIO can report a complete thumbnail even when half the JPEG is missing.
+    guard bytes.suffix(2) == Data([0xff, 0xd9]),
+          let source = CGImageSourceCreateWithData(bytes as CFData, nil) else { return false }
+    return CGImageSourceCreateThumbnailAtIndex(source, 0, options) != nil
   }
 
   /// Encode the upright square before the canvas applies its transform.

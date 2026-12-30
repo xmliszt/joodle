@@ -78,7 +78,7 @@ final class BackupManagerPhotoTests {
   func anUnavailableKeptPhotoIsNeverCopied(reason: String) throws {
     switch reason {
     case "missing": break
-    case "damaged": addPhoto(kept, data: Data([2]))
+    case "damaged": addPhoto(kept, data: jpeg.prefix(jpeg.count / 2) + jpeg.suffix(2))
     default: addPhoto(kept, role: reason)
     }
     try context.save()
@@ -389,7 +389,8 @@ final class BackupManagerPhotoTests {
     addPhoto(kept)
     let url = try backUp([kept])
     let file = files.url(for: kept.photoID)
-    try jpeg.prefix(jpeg.count / 2).write(to: file)
+    try jpeg.dropLast(2).write(to: file)
+    #expect(try manager.prepareRestore(from: url, into: journal()).missingPhotoCount == 1)
     #expect(throws: CocoaError.self) { try files.write([kept.photoID], from: nil) }
     _ = try backUp([kept], now: .now.addingTimeInterval(1))
     #expect(try Data(contentsOf: file) == jpeg)
