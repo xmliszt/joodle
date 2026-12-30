@@ -90,7 +90,12 @@ struct PhotoStripTests {
   @Test(arguments: [CGFloat(0), 2.75, 12, 23.5, 24])
   func theRingKeepsItsInnerEdgeOnTheGlassAsItsWidthChanges(width: CGFloat) {
     let frame = CGRect(x: -24, y: -24, width: 422, height: 527)
-    let band = RotationBand(bandWidth: width, innerCornerRadius: 56).path(in: frame)
+    let shape = RotationBand(bandWidth: width, innerCornerRadius: 56)
+    let band = shape.path(in: frame)
+    let outline = shape.paths(in: frame).outline
+    #expect(outline.boundingRect == CGRect(x: -width, y: -width, width: 374 + 2 * width, height: 479 + 2 * width))
+    #expect(outline.contains(CGPoint(x: 187, y: 240), eoFill: true))
+    #expect(!band.contains(CGPoint(x: 187, y: 240), eoFill: true))
     for edge in [
       (CGPoint(x: 0, y: 240), CGVector(dx: -1, dy: 0)),
       (CGPoint(x: 374, y: 240), CGVector(dx: 1, dy: 0)),

@@ -35,11 +35,16 @@ struct PhotoCanvasControls: View {
       }
     }
     .background {
-      if strip.active {
-        RotationBand(bandWidth: band, innerCornerRadius: radius)
-          .fill(.black, style: FillStyle(eoFill: true))
-          .padding(-PhotoRotationDial.defaultBandWidth)
-          .allowsHitTesting(false)
+      if strip.active, band > 0 {
+        let shape = RotationBand(bandWidth: band, innerCornerRadius: radius)
+        Canvas { context, size in
+          let frame = CGRect(origin: .zero, size: size).insetBy(dx: 1, dy: 1)
+          let paths = shape.paths(in: frame)
+          context.fill(paths.band, with: .color(.black), style: FillStyle(eoFill: true))
+          context.stroke(paths.outline, with: .color(.white.opacity(0.2)), lineWidth: 1)
+        }
+        .padding(-PhotoRotationDial.defaultBandWidth - 1)
+        .allowsHitTesting(false)
       }
     }
   }

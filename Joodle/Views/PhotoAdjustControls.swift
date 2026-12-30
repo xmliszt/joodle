@@ -162,11 +162,12 @@ struct PhotoRotationDial: View {
       if photoStrip?.active != true { band.fill(Color.black, style: FillStyle(eoFill: true)) }
     }
     .clipShape(band, style: FillStyle(eoFill: true))
-    .overlay(
-      RoundedRectangle(cornerRadius: innerCornerRadius + Self.defaultBandWidth, style: .continuous)
-        .inset(by: Self.defaultBandWidth - bandWidth)
-        .stroke(Color.white.opacity(0.2), lineWidth: 1)
-    )
+    .overlay {
+      if photoStrip?.active != true {
+        RoundedRectangle(cornerRadius: innerCornerRadius + bandWidth, style: .continuous)
+          .stroke(Color.white.opacity(0.2), lineWidth: 1)
+      }
+    }
     .contentShape(band, eoFill: true)
     .gesture(dialDrag)
     .onChange(of: lastAngle != nil) { _, held in photoStrip?.adjustmentChanged(held) }
@@ -330,6 +331,10 @@ struct RotationBand: Shape {
   var innerCornerRadius: CGFloat
 
   func path(in rect: CGRect) -> Path {
+    paths(in: rect).band
+  }
+
+  func paths(in rect: CGRect) -> (band: Path, outline: Path) {
     let margin = PhotoRotationDial.defaultBandWidth
     let glass = rect.insetBy(dx: margin, dy: margin)
     var path = Path()
@@ -337,10 +342,11 @@ struct RotationBand: Shape {
       in: glass.insetBy(dx: -bandWidth, dy: -bandWidth),
       cornerSize: CGSize(width: innerCornerRadius + bandWidth, height: innerCornerRadius + bandWidth),
       style: .continuous)
+    let outline = path
     path.addRoundedRect(
       in: glass,
       cornerSize: CGSize(width: innerCornerRadius, height: innerCornerRadius), style: .continuous)
-    return path
+    return (path, outline)
   }
 }
 
