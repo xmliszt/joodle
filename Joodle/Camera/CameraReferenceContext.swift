@@ -50,7 +50,7 @@ enum PhotoBackdropGeometry {
     return canvasSize / 2 * max(0, effective / cover - 1)
   }
 
-  /// The transform `SharedCanvasView` effectively applies to the reference
+  /// The transform `BackdropPhoto` effectively applies to the reference
   /// photo, expressed as a single affine map from "square photo laid 1:1 over
   /// the canvas" into final canvas coordinates.
   ///
@@ -86,7 +86,7 @@ final class BackdropPlacement {
 
 @MainActor
 final class CameraReferenceContext: ObservableObject {
-  private let placement = BackdropPlacement()
+  let placement = BackdropPlacement()
   let strip = PhotoStrip()
   @Published var mode: CameraReferenceMode = .idle
   @Published var backdropImage: UIImage? = nil

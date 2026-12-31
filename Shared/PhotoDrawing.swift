@@ -89,7 +89,7 @@ extension CGContext {
     strokeLines(strokes, width: PhotoDrawingStyle.outlineWidth(lineWidth: lineWidth))
   }
 
-  fileprivate func strokeLines(_ strokes: CGPath, width: CGFloat) {
+  func strokeLines(_ strokes: CGPath, width: CGFloat) {
     setLineCap(.round)
     setLineJoin(.round)
     setLineWidth(width)

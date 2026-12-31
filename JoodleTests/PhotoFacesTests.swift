@@ -160,7 +160,7 @@ struct PhotoFacesTests {
     #expect(cache.faces != nil)
     cache.discardFaces()
     #expect(cache.faces == nil)
-    #expect(cache.miniature?.sketch.width == 46 && cache.miniature?.kept.width == 80)
+    #expect(cache.miniature?.sketch.width == 44 && cache.miniature?.kept.width == 80)
     cache.prepare(nil)
     #expect(cache.miniature == nil)
   }
@@ -290,7 +290,7 @@ struct PhotoFacesTests {
     value.size = .shortest
     #expect(cache.preparing && cache.faces(matching: value, wiggling: false) != nil)
     while cache.preparing { await Task.yield() }
-    #expect(cache.miniature?.sketch.width == 46 && cache.miniature?.kept.width == 80)
+    #expect(cache.miniature?.sketch.width == 44 && cache.miniature?.kept.width == 80)
   }
 
   @MainActor
