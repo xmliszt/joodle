@@ -315,8 +315,7 @@ struct EntryEditingView: View {
     if dayButtons.contains(.sticker) && !isMockMode && !isEditingNote && showButtons, let entry,
       let selection = StickerSource(
         doodles: entry.doodles, index: carouselIndex,
-        ink: UIColor(Color.appDrawingColor(forMonth: entry.month))
-          .resolvedColor(with: UITraitCollection(userInterfaceStyle: colorScheme == .dark ? .dark : .light))
+        ink: UIColor(Color.appDrawingColor(forMonth: entry.month)), style: colorScheme == .dark ? .dark : .light
       )
     {
       Button {

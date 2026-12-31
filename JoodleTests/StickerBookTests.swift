@@ -151,7 +151,7 @@ struct StickerBookTests {
   @Test(arguments: [false, true])
   func shinyAnimationMasksFollowEachFrameWithinThePlaybackBudget(reduced: Bool) async throws {
     let doodle = Doodle(drawingData: try JSONEncoder().encode(shinyDrawing))
-    let source = try #require(StickerSource(doodles: [doodle], index: 0, ink: .black))
+    let source = try #require(StickerSource(doodles: [doodle], index: 0, ink: .black, style: .light))
     let full = try await StickerAnimation.render(source, finish: .shiny)
     let animation = reduced ? try await StickerAnimation.render(source, finish: .shiny, byteLimit: full.png.count) : full
     let url = FileManager.default.temporaryDirectory.appending(path: SavedSticker(finish: .shiny, number: 1).filename)
