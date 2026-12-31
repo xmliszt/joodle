@@ -8,7 +8,7 @@ final class BackupManagerPhotoTests {
   private let directory = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
   private let day: CalendarDate = "2026-12-30"
   private let manager = BackupManager.shared
-  private let kept = PhotoLink(role: .kept, zoom: 2, radians: 0.4, dx: 11, dy: -7, ink: .white)
+  private let kept = PhotoLink(role: .kept, zoom: 2, radians: 0.4, dx: 11, dy: -7)
   private let traced = PhotoLink(role: .traced)
   private let context: ModelContext
   private let jpeg: Data
@@ -130,8 +130,8 @@ final class BackupManagerPhotoTests {
   }
 
   @Test func partialBackupsKeepLinksAndRetryEachMissingPhotoOnce() throws {
-    let second = PhotoLink(role: .kept, ink: .white)
-    let third = PhotoLink(role: .kept, ink: .black)
+    let second = PhotoLink(role: .kept)
+    let third = PhotoLink(role: .kept)
     addPhoto(kept)
     let empty = DoodlePhoto(photoID: second.photoID, imageData: nil, createdAt: .now, role: "kept")
     context.insert(empty)
@@ -252,7 +252,7 @@ final class BackupManagerPhotoTests {
   @Test(arguments: [true, false])
   func missingOrDamagedPhotosNeedConsentAndLeaveOnlyLines(damaged: Bool) throws {
     addPhoto(kept)
-    let other = PhotoLink(role: .kept, ink: .black)
+    let other = PhotoLink(role: .kept)
     addPhoto(other)
     let url = try backUp([kept, kept, other])
     let file = files.url(for: kept.photoID)
@@ -424,11 +424,11 @@ final class BackupManagerPhotoTests {
 
   @Test(arguments: ["damaged", "no line"])
   func oneBadDrawingGoesThroughUnchangedAndTheGoodDaysKeepTheirPhotos(reason: String) throws {
-    let other = PhotoLink(role: .kept, ink: .black)
+    let other = PhotoLink(role: .kept)
     addPhoto(kept)
     addPhoto(other)
     var empty = PathData(points: [])
-    empty.photo = PhotoLink(role: .kept, ink: .white)
+    empty.photo = PhotoLink(role: .kept)
     let bad = try reason == "damaged" ? Data(drawing(kept).dropLast()) : JSONEncoder().encode([empty])
     let drawings = ["2026-12-28": try drawing(kept), "2026-12-29": bad, "2026-12-30": try drawing(other)]
     let entries = try drawings.map { DayEntry(body: "", calendarDate: try #require(CalendarDate(dateString: $0)), drawingData: $1) }
@@ -700,7 +700,7 @@ final class BackupManagerPhotoTests {
   }
 
   @Test func aRestoreWithSpaceForOnlyOnePhotoLeavesTheJournalUntouched() throws {
-    let second = PhotoLink(role: .kept, ink: .black)
+    let second = PhotoLink(role: .kept)
     addPhoto(kept)
     addPhoto(second)
     let url = try backUp([kept, second])
@@ -745,7 +745,7 @@ final class BackupManagerPhotoTests {
   }
 
   @Test func aLocalPhotoLostWhileStagingAnotherPhotoAbortsTheRestore() throws {
-    let other = PhotoLink(role: .kept, ink: .white)
+    let other = PhotoLink(role: .kept)
     addPhoto(kept)
     addPhoto(other)
     let url = try backUp([kept, other])
@@ -817,7 +817,7 @@ final class BackupManagerPhotoTests {
   }
 
   @Test func aFailedCloudDownloadCanBeRetriedOrRestoredAsLines() throws {
-    let missing = PhotoLink(role: .kept, ink: .black)
+    let missing = PhotoLink(role: .kept)
     addPhoto(kept)
     let url = try backUp([kept, kept, missing])
     let store = try journal()

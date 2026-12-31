@@ -75,7 +75,7 @@ extension MoodDayView where Doodle == GridDoodleView {
   /// A cell of the Week and Month widgets.
   init(mark: WidgetMoods.Mark, date: Date, cellSize: CGFloat, drawingData: Data?) {
     self.init(mark: mark, date: date, faceSide: cellSize * 0.8, dotSide: 6) { color in
-      GridDoodleView(drawingData: drawingData ?? Data(), color: color, moodSide: cellSize)
+      GridDoodleView(drawingData: drawingData ?? Data(), color: color, side: cellSize, showsMood: true)
     }
   }
 }

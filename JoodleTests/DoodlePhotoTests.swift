@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 struct DoodlePhotoTests {
   let day: CalendarDate = "2026-12-22"
   let line = PathData(points: [.zero, CGPoint(x: 31, y: 16)])
-  let kept = PhotoLink(role: .kept, zoom: 1.1, radians: .pi / 4, dx: 3, dy: -2, ink: .black)
+  let kept = PhotoLink(role: .kept, zoom: 1.1, radians: .pi / 4, dx: 3, dy: -2)
 
   func store() throws -> ModelContainer {
     let config = ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none)
@@ -62,10 +62,18 @@ struct DoodlePhotoTests {
     }
   }
 
-  @Test(arguments: [PhotoLink(version: 2, role: .traced), PhotoLink(role: .kept), PhotoLink(role: .traced, ink: .black)])
-  func invalidLinksLeaveTheLinesReadable(link: PhotoLink) throws {
+  @Test func aLinkWithTheInkOfATestBuildReadsAsBefore() throws {
+    let bytes = try drawing(kept)
+    var strokes = try #require(try JSONSerialization.jsonObject(with: bytes) as? [[String: Any]])
+    var link = try #require(strokes[0]["photo"] as? [String: Any])
+    link["ink"] = "white"
+    strokes[0]["photo"] = link
+    #expect(PhotoLink.read(try JSONSerialization.data(withJSONObject: strokes)) == kept)
+  }
+
+  @Test func anInvalidLinkLeavesTheLinesReadable() throws {
     var stroke = line
-    stroke.photo = link
+    stroke.photo = PhotoLink(version: 2, role: .traced)
     let bytes = try JSONEncoder().encode([stroke])
     #expect(PhotoLink.read(bytes) == nil)
     #expect(try JSONDecoder().decode([PathData].self, from: bytes).first?.points == line.points)

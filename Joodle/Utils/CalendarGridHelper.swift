@@ -22,6 +22,7 @@ enum CalendarGridHelper {
   static let columns = 7
   static let dotSize: CGFloat = 6
   static let drawingSize: CGFloat = 48
+  static let photoSide: CGFloat = 44
   /// How much larger a day's own square is than its doodle, room for today's line and gaps around it.
   static let dayPadding: CGFloat = 11
 

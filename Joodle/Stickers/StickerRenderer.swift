@@ -26,7 +26,7 @@ struct StickerRenderer {
 
     init(_ source: StickerSource, photo: Data? = nil, animationOnly: Bool = false) throws {
       try self.init(drawingData: source.drawingData, inkColor: source.ink, animationOnly: animationOnly)
-      picture = photo.flatMap { StickerPicture(source.drawingData, jpeg: $0) }
+      picture = photo.flatMap { StickerPicture(source.drawingData, jpeg: $0, color: source.photoInk) }
     }
 
     fileprivate init(drawingData: Data, inkColor: UIColor, animationOnly: Bool = false) throws {

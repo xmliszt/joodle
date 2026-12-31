@@ -305,7 +305,8 @@ struct MonthGridWidgetContentView: View {
                            let drawingData = dayEntry.drawingData {
                           GridDoodleView(
                             drawingData: drawingData,
-                            color: WidgetDataManager.shared.doodleStrokeColor(forMonth: month)
+                            color: WidgetDataManager.shared.doodleStrokeColor(forMonth: month),
+                            side: cellSize
                           )
                         }
                       }

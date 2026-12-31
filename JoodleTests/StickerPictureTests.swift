@@ -11,11 +11,11 @@ struct StickerPictureTests {
     PathData(points: [CGPoint(x: 250, y: 250)]),
   ]
 
-  private func source(_ lines: [PathData], photo link: PhotoLink? = PhotoLink(role: .kept, ink: .black)) throws -> StickerSource {
+  private func source(_ lines: [PathData], photo link: PhotoLink? = PhotoLink(role: .kept)) throws -> StickerSource {
     var lines = lines
     lines[0].photo = link
     let doodle = Doodle(drawingData: try JSONEncoder().encode(lines))
-    return try #require(StickerSource(doodles: [doodle], index: 0, ink: .blue))
+    return try #require(StickerSource(doodles: [doodle], index: 0, ink: .blue, style: .light))
   }
 
   private func image(color: (_ x: Int, _ y: Int) -> UInt32) throws -> CGImage {
@@ -116,9 +116,30 @@ struct StickerPictureTests {
     #expect(try color(.shiny, 183, 175)[0] > Int(pixel(previews.foil, x: 183, y: 175)[0]) + 30)
   }
 
+  /// The photo of a sticker with its lines in blue.
+  private func finished(_ source: StickerSource, photo: Data) throws -> CGImage {
+    let drawing = try #require(PhotoDrawing(source.drawingData))
+    let picture = try #require(drawing.picture(jpeg: photo, pixels: 384, lineWidth: 5))
+    let area = CGRect(x: 0, y: 0, width: 384, height: 384)
+    return try #require(StickerRenderer.imageRenderer.image { output in
+      UIImage(cgImage: picture.photo).draw(in: area)
+      UIImage(cgImage: picture.lines).withTintColor(.blue).draw(in: area)
+    }.cgImage)
+  }
+
+  @Test(arguments: StickerFinish.allCases)
+  func theLinesOnAPhotoHaveTheLightShadeInDarkMode(finish: StickerFinish) async throws {
+    let shades = UIColor { $0.userInterfaceStyle == .dark ? .green : .red }
+    let doodle = Doodle(drawingData: try source(crossing).drawingData)
+    let source = try #require(StickerSource(doodles: [doodle], index: 0, ink: shades, style: .dark))
+    let photo = try jpeg(image { _, _ in 0x646464 })
+    let line = try await pixel(#require(StickerPreviews.render(source, photo: photo).images[finish]), x: 204, y: 260)
+    #expect(line[0] > line[1])
+  }
+
   @Test func drawsTheLinesAsOnTheFinishedPicture() async throws {
     let source = try source(crossing), photo = try twoColors()
-    let picture = try #require(PhotoDrawing(source.drawingData)?.render(jpeg: photo, pixels: 384, cornerRadius: 0))
+    let picture = try finished(source, photo: photo)
     let sticker = try #require(try await StickerPreviews.render(source, photo: photo).images[.original]?.cgImage)
     let inside = CGRect(x: 100, y: 100, width: 250, height: 250)
     let shown = try pixels(#require(sticker.cropping(to: inside)))
@@ -140,7 +161,7 @@ struct StickerPictureTests {
     let store = try DoodlePhotoTests().store()
     let context = ModelContext(store)
     let photo = try twoColors()
-    let kept = PhotoLink(role: .kept, ink: .black), traced = PhotoLink(role: .traced)
+    let kept = PhotoLink(role: .kept), traced = PhotoLink(role: .traced)
     for link in [kept, traced] {
       context.insert(DoodlePhoto(photoID: link.photoID, imageData: photo, createdAt: .now, role: link.role.rawValue))
     }
