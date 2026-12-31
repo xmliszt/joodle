@@ -531,6 +531,9 @@ struct JoodleApp: App {
                         setupPresented: showPendingRestartAlert || remoteAlertService.currentAlert != nil)
               .frame(width: navProxy.size.width + safeArea.leading - stackSafeArea.leading, height: navProxy.size.height)
               .environment(\.userPreferences, UserPreferences.shared)
+              .transformEnvironment(\.layoutSpec) { [keepPhotos = UserPreferences.shared.keepPhotos] spec in
+                if !keepPhotos { spec.makesRoomForPhotoStrip = false }
+              }
               .modifier(PhotoSourcesReader())
               .environment(\.cloudSyncManager, CloudSyncManager.shared)
               .environment(\.networkMonitor, NetworkMonitor.shared)
