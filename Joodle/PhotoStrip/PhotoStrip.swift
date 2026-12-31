@@ -33,6 +33,9 @@ final class PhotoStrip {
   /// If `true`, the canvas edits a saved doodle, so saving without lines deletes it.
   var editsDoodle = false
   var hint = PhotoHint()
+  @ObservationIgnored var autoTraceLevelsOpen = false {
+    didSet { makeRoomForAutoTraceLevels() }
+  }
 
   private var fade: (time: Double, from: SIMD3<Double>, to: PhotoStop)?
   private var cold = false
@@ -125,6 +128,7 @@ final class PhotoStrip {
     layout = next
     guard !stays else {
       pull.outward = next.outward
+      makeRoomForAutoTraceLevels()
       return
     }
     let time = CACurrentMediaTime()
@@ -138,6 +142,14 @@ final class PhotoStrip {
     travel = pull.travel(rim: rim, time: time)
     if pull.moving { moving = true }
     run()
+  }
+
+  /// Slip the card in while the open Auto Trace levels are in its way.
+  private func makeRoomForAutoTraceLevels() {
+    // A crossed ruler has slipped the card in for itself.
+    guard layout.crossedRuler == nil else { return }
+    let first = layout.stopAtAutoTraceLevels
+    slipIn(autoTraceLevelsOpen && first.map { saveStop.rawValue >= $0.rawValue } ?? false)
   }
 
   /// Slip the card in, or let it out again at the same stop.
@@ -305,6 +317,7 @@ final class PhotoStrip {
     cold = false
     if !reduced { blend = nil }
     settled = pull.stop
+    makeRoomForAutoTraceLevels()
     let done = completion
     completion = nil
     done?()

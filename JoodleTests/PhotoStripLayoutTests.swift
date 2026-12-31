@@ -193,10 +193,14 @@ struct PhotoStripLayoutTests {
     }
   }
 
-  @Test func onlyAShortStripBelowTheCanvasMakesRoomForTheAutoTraceLevels() {
-    #expect(PhotoStripLayout(pitch: 57).yieldsToAutoTrace)
-    #expect(!PhotoStripLayout().yieldsToAutoTrace)
-    #expect(!PhotoStripLayout(edge: .leading, pitch: 57).yieldsToAutoTrace)
+  @Test(arguments: [
+    (LayoutFixture.iPhone17, .kept), (iPhone14, .kept), (iPhone13Mini, .kept),
+    (.iPhoneSE, .tracing), (.duoCover, .tracing), (.duoBook, .tracing), (window(320, 744), .tracing),
+    (window(320, 772), .kept), (window(524, 700), nil),
+    (.iPhone17ProMax, nil), (.duoInnerPortrait, nil), (.duoInnerLandscape, nil), (.iPadMini, nil),
+  ] as [(LayoutFixture, PhotoStop?)])
+  func theStripReachesTheAutoTraceLevelsAtTheLastStopAndOnAShortScreenAtBoth(fixture: LayoutFixture, stop: PhotoStop?) throws {
+    #expect(try #require(strip(fixture)).stopAtAutoTraceLevels == stop, "\(fixture.name)")
   }
 
   @Test(arguments: [Edge.bottom, .leading, .trailing, .top])

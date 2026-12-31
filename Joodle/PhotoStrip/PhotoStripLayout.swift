@@ -20,8 +20,8 @@ struct PhotoStripLayout: Equatable {
   /// The zoom ruler that the strip slips away from while it is used.
   var crossedRuler: HorizontalEdge?
 
-  /// If `true`, the strip slips in while the Auto Trace levels are open.
-  var yieldsToAutoTrace: Bool { edge == .bottom && pitch == Self.minimumPitch }
+  /// The first stop at which the strip reaches the open Auto Trace levels, or `nil` where it stays clear of them.
+  var stopAtAutoTraceLevels: PhotoStop?
 
   /// If `true`, the hint draws its shorter arrow.
   var short: Bool { pitch < 82 }
@@ -81,6 +81,7 @@ extension LayoutSpec {
         arrowEdge: .leading, crossedRuler: .leading)
     }
     if var below = photoStrip(room: roomBelowCanvas(in: context, container: container)) {
+      below.stopAtAutoTraceLevels = stopAtAutoTraceLevels(of: below, in: context, container: container)
       below.arrowEdge = below.short && rulerEdge == .trailing ? .leading : .trailing
       return below
     }
@@ -123,6 +124,24 @@ extension LayoutSpec {
     let bottom = container.expandedCenterY.map { $0 + height / 2 }
       ?? container.topOffset + container.topContentInset + height
     return context.size.height - context.safeArea.bottom - bottom
+  }
+
+  private func stopAtAutoTraceLevels(
+    of strip: PhotoStripLayout, in context: LayoutContext, container: CanvasContainerMetrics
+  ) -> PhotoStop? {
+    // A canvas that is not in the middle lies at the trailing side.
+    let side = context.size.width - context.safeArea.trailing - container.expandedCenterX - cornerButtonMinInset
+    let bottom = roomBelowCanvas(in: context, container: container) + context.safeArea.bottom - cornerButtonMinInset
+    return [.tracing, .kept].first { stop in
+      let end = PhotoStripLayout.tabLength + CGFloat(stop.rawValue) * strip.pitch
+      return AutoTraceButton.levelOffsets.contains { offset in
+        // Where the level's center lies from the middle of the strip's outer end.
+        let x = side - offset.width, y = bottom - offset.height - end
+        let fromSide = x - PhotoStripLayout.width / 2
+        let fromCorner = (fromSide + PhotoStripLayout.cut + y) / 2.squareRoot()
+        return max(fromSide, fromCorner, y) < AutoTraceButton.buttonDiameter / 2
+      }
+    }
   }
 
   private func photoStrip(room: CGFloat) -> PhotoStripLayout? {

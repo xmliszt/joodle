@@ -461,7 +461,7 @@ struct PhotoStripTests {
     #expect(strip.exposed == exposed && !strip.holdsFeatureTips)
     strip.adjustmentChanged(false, at: .trailing)
     strip.adjustmentChanged(true, at: .leading)
-    strip.advance(to: CACurrentMediaTime() + 1)
+    for _ in 0..<2 { strip.advance(to: CACurrentMediaTime() + 1) }
     #expect(strip.exposed == 0 && strip.band == 24 && strip.settled == .kept && strip.holdsFeatureTips)
     strip.drag(0)
     #expect(!strip.held)
@@ -472,12 +472,13 @@ struct PhotoStripTests {
 
   @Test func slippingInEndsAPullAndAStrokeCannotLeaveTheCardHalfway() async throws {
     let strip = strip()
-    strip.slipIn(false)
+    strip.place(PhotoStripLayout(stopAtAutoTraceLevels: .tracing))
+    strip.autoTraceLevelsOpen = false
     strip.drag(0)
     strip.drag(70)
-    strip.slipIn(false)
+    strip.autoTraceLevelsOpen = false
     #expect(strip.held)
-    strip.slipIn(true)
+    strip.autoTraceLevelsOpen = true
     #expect(!strip.held && strip.moving)
     strip.settleForDrawing()
     strip.drag(70)
@@ -488,9 +489,37 @@ struct PhotoStripTests {
     strip.advance(to: CACurrentMediaTime() + 1)
     #expect(strip.exposed == 114 && strip.settled == .kept)
     strip.reset()
-    strip.slipIn(true)
+    strip.autoTraceLevelsOpen = true
     strip.advance(to: CACurrentMediaTime() + 1)
     #expect(strip.slip == 0)
+  }
+
+  @Test func theAutoTraceLevelsSlipTheCardInOnlyAtAStopWhereItReachesThem() {
+    let strip = PhotoStrip()
+    func advance() { strip.advance(to: CACurrentMediaTime() + 1) }
+    strip.install(
+      stop: .tracing, layout: PhotoStripLayout(stopAtAutoTraceLevels: .kept), reduced: false, animated: false)
+    strip.autoTraceLevelsOpen = true
+    advance()
+    #expect(strip.slip == 0)
+    strip.adjust(by: 1)
+    advance()
+    advance()
+    #expect(strip.settled == .kept && strip.slip == 1)
+    strip.autoTraceLevelsOpen = false
+    advance()
+    #expect(strip.settled == .kept && strip.slip == 0)
+    strip.place(PhotoStripLayout())
+    strip.autoTraceLevelsOpen = true
+    advance()
+    #expect(strip.slip == 0)
+    strip.place(PhotoStripLayout(stopAtAutoTraceLevels: .kept))
+    advance()
+    #expect(strip.slip == 1)
+    strip.place(PhotoStripLayout())
+    advance()
+    #expect(strip.slip == 0)
+    strip.reset()
   }
 
   @Test func anotherStepLengthLetsTheCardOutAgain() {

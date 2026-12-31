@@ -940,9 +940,7 @@ struct ContentView: View {
             FeatureTipManager.shared.endInteraction(
               anchorID: FeatureTipDefinitions.AnchorID.autoTrace)
           },
-          onFanChanged: { open in
-            if cameraContext.strip.layout.yieldsToAutoTrace { cameraContext.strip.slipIn(open) }
-          },
+          onFanChanged: { open in cameraContext.strip.autoTraceLevelsOpen = open },
           screenWidth: geo.size.width
         )
         // Three-stage discovery sequence (tap → change detail → relocate),
