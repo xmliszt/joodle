@@ -1105,8 +1105,8 @@ struct ContentView: View {
       }
     }
     .onAppear {
-      // Sync widget data when app launches — batch subscription + entries into one reload pass
-      WidgetHelper.shared.updateSubscriptionStatus(reload: false)
+      // Sync widget data when app launches
+      WidgetHelper.shared.updateSubscriptionStatus()
       WidgetHelper.shared.updateWidgetData(in: modelContext)
     }
     .onMoodsChange { WidgetHelper.shared.scheduleWidgetDataUpdate(in: modelContext) }
@@ -1138,6 +1138,10 @@ struct ContentView: View {
       default:
         break
       }
+    }
+    // After a change of the time zone the widgets show another day.
+    .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+      WidgetHelper.shared.reloadAllWidgets()
     }
     .task(id: pendingNavigation) {
       await navigateToRequestedDate()
