@@ -5,13 +5,16 @@ struct StickerSource: Identifiable, Hashable {
   let id: UUID
   let drawingData: Data
   let ink: UIColor
+  /// The color of the lines on a kept photo.
+  let photoInk: UIColor
 
-  init?(doodles: [Doodle], index: Int, ink: UIColor) {
+  init?(doodles: [Doodle], index: Int, ink: UIColor, style: UIUserInterfaceStyle) {
     guard doodles.indices.contains(index), !doodles[index].drawingData.isEmpty else { return nil }
     let selected = doodles[index]
     id = selected.id
     drawingData = selected.drawingData
-    self.ink = ink
+    self.ink = ink.resolvedColor(with: UITraitCollection(userInterfaceStyle: style))
+    photoInk = ink.onPhoto
   }
 
   /// Read the photo this doodle keeps. A traced or missing photo gives `nil`.

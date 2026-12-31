@@ -55,7 +55,7 @@ class AnimatedDrawingRenderer {
   ///   - foregroundColor: Color for the strokes
   ///   - config: Animation configuration
   ///   - wiggleFrame: The boil frame, or nil to draw the strokes straight
-  ///   - picture: A `.replay` photo to draw under the strokes, which then take its ink; a finished picture is ignored
+  ///   - picture: A `.replay` photo to draw under the strokes, which then get a white outline; a finished picture is ignored
   /// - Returns: Rendered frame as UIImage
   func renderDrawingFrame(
     pathsWithMetadata: [PathWithMetadata],
@@ -82,10 +82,10 @@ class AnimatedDrawingRenderer {
     return renderer.image { context in
       let cgContext = context.cgContext
 
-      if case .replay(let drawing, let photo) = picture {
+      if case .replay(let photo) = picture {
         UIImage(cgImage: photo).draw(in: CGRect(origin: .zero, size: size))
         cgContext.scaleBy(x: canvasScale, y: canvasScale)
-        drawing.stroke(strokes, in: cgContext)
+        cgContext.strokeOnPhoto(Self.path(of: strokes), color: foregroundColor.cgColor)
         return
       }
 
@@ -244,9 +244,15 @@ class AnimatedDrawingRenderer {
     // Calculate frame count based on actual duration
     let frameCount = max(1, Int(ceil(actualDuration * Double(config.frameRate))))
 
-    // Get stroke color resolved for the provided color scheme. Keyed off the
-    // entry's month so a rainbow-theme doodle exports in its month's color.
-    let strokeColor = resolvedUIColor(for: .appDrawingColor(forMonth: entry.month), colorScheme: colorScheme)
+    // Get stroke color resolved for the provided color scheme, or for light mode on a photo. Keyed
+    // off the entry's month so a rainbow-theme doodle exports in its month's color.
+    let color = Color.appDrawingColor(forMonth: entry.month)
+    let picture = pictures[drawingData]
+    let strokeColor = if case .replay = picture {
+      UIColor(color).onPhoto
+    } else {
+      resolvedUIColor(for: color, colorScheme: colorScheme)
+    }
 
     let side = CGFloat(style.drawingPixels)
 
@@ -278,7 +284,7 @@ class AnimatedDrawingRenderer {
           foregroundColor: strokeColor,
           config: config,
           wiggleFrame: wiggleFrame,
-          picture: pictures[drawingData]
+          picture: picture
         )
         .map {
           self.renderCardFrame(
@@ -302,9 +308,9 @@ class AnimatedDrawingRenderer {
   }
 }
 
-extension PhotoDrawing {
-  /// Draw the strokes of a video frame in the photo's ink.
-  func stroke(_ strokes: [AnimatedDrawingRenderer.Stroke], in context: CGContext) {
+extension AnimatedDrawingRenderer {
+  /// Return the strokes of a video frame as one path.
+  static func path(of strokes: [Stroke]) -> CGPath {
     let path = CGMutablePath()
     for stroke in strokes {
       if stroke.isDot {
@@ -313,6 +319,6 @@ extension PhotoDrawing {
         path.addPath(stroke.path.cgPath)
       }
     }
-    self.stroke(path, in: context)
+    return path
   }
 }

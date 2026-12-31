@@ -302,7 +302,7 @@ struct DrawingCanvasView: View {
       return
     }
     strip.install(stop: restore?.stop ?? .tracing, layout: stripLayout ?? PhotoStripLayout(), reduced: reduceMotion,
-                  animated: true, ink: restore?.ink)
+                  animated: true)
     strip.visible = stripLayout != nil
     if strip.visible, restore == nil {
       strip.hint.begin(count: &hintDrawings, now: Date().addingTimeInterval(strip.entryDuration))
@@ -1667,7 +1667,7 @@ struct DrawingCanvasView: View {
       hasLines: !paths.isEmpty, image: cameraBackdropImage,
       position: .init(zoom: cameraContext.backdropZoom, rotation: cameraContext.backdropRotation,
                       offset: cameraContext.backdropOffset),
-      stop: stop, ink: strip.cache.inkForSave(at: stop),
+      stop: stop,
       enabled: keepPhotos, existing: restoredPhoto)
     let changed = paths != savedPaths
     if changed || photo != restoredPhoto {

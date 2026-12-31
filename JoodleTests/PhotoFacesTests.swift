@@ -81,21 +81,10 @@ struct PhotoFacesTests {
     let lines = x.map { [Path(ellipseIn: CGRect(x: $0 - 2.5, y: 90, width: 5, height: 5))] } ?? []
     return .init(
       image: image, position: .init(zoom: 1, rotation: .zero, offset: .zero),
-      lines: lines, dots: lines.map { _ in true }, paper: .black, accent: .red, scale: 1)
+      lines: lines, dots: lines.map { _ in true }, paper: .black, accent: .red, photoAccent: .blue, scale: 1)
   }
 
-  @Test func choosesInkUnderTheDrawingOrAcrossThePhotoWhenEmpty() throws {
-    #expect(try #require(input(x: nil).render()).ink == .black)
-    #expect(try #require(input(x: 20).render()).ink == .white)
-    #expect(try #require(input(x: 300).render()).ink == .black)
-    var rotated = input(x: 300)
-    rotated = .init(
-      image: rotated.image, position: .init(zoom: 1, rotation: .degrees(180), offset: .zero),
-      lines: rotated.lines, dots: rotated.dots, paper: .black, accent: .red, scale: 1)
-    #expect(try #require(rotated.render()).ink == .white)
-  }
-
-  @Test func retainsChosenInkAndDrawsTheSameLineOnEveryFace() throws {
+  @Test func aLineHasTheShadeForPhotosOnEveryFaceButThePaperAndAnOutlineOnlyWhenThePhotoIsKept() throws {
     let source = input(x: nil)
     let line = Path { path in
       path.move(to: CGPoint(x: 30, y: 60))
@@ -103,25 +92,19 @@ struct PhotoFacesTests {
     }
     let request = PhotoFaces.Input(
       image: source.image, position: source.position, lines: [line], dots: [false],
-      paper: .black, accent: .red, scale: 1)
-    #expect(try #require(request.render(ink: .black)).ink == .black)
+      paper: .black, accent: .red, photoAccent: .blue, scale: 1)
     let faces = try #require(request.render())
-    func rgb(_ image: CGImage) throws -> [UInt8] {
-      let pixel = try #require(image.cropping(to: CGRect(x: 30, y: 75, width: 1, height: 1)))
-      let context = try #require(CGContext(
-        data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
-        space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-      context.draw(pixel, in: CGRect(x: 0, y: 0, width: 1, height: 1))
-      let bytes = try #require(context.data?.assumingMemoryBound(to: UInt8.self))
-      return [bytes[0], bytes[1], bytes[2]]
-    }
-    #expect(try rgb(faces.paper) == [255, 0, 0])
-    #expect(try rgb(faces.tracing) == [255, 0, 0])
-    #expect(try rgb(faces.kept) == [255, 255, 255])
+    #expect(try faces.paper.pixel(atX: 30, y: 75) == [255, 0, 0, 255])
+    #expect(try faces.tracing.pixel(atX: 30, y: 75) == [0, 0, 255, 255])
+    #expect(try faces.kept.pixel(atX: 30, y: 75) == [0, 0, 255, 255])
+    // The outline is on the black part of the photo, which the tracing shows at 30%.
+    #expect(try faces.paper.pixel(atX: 33, y: 75)[0] == 0)
+    #expect(try (170...185).contains(faces.tracing.pixel(atX: 33, y: 75)[0]))
+    #expect(try (225...235).contains(faces.kept.pixel(atX: 33, y: 75)[0]))
   }
 
   @MainActor
-  @Test func theCanvasDrawsTheEdgesOfOverlappingLinesLikeTheSavedPicture() async throws {
+  @Test func theCanvasDrawsTheOutlineOfOverlappingLinesLikeTheSavedPicture() async throws {
     let photo = UIGraphicsImageRenderer(size: CGSize(width: 100, height: 100)).image { renderer in
       UIColor(white: 0.9, alpha: 1).setFill()
       renderer.fill(CGRect(x: 0, y: 0, width: 100, height: 100))
@@ -133,16 +116,16 @@ struct PhotoFacesTests {
     let back = Path { $0.addLines([CGPoint(x: 240, y: 190), CGPoint(x: 170, y: 160), CGPoint(x: 100, y: 180)]) }
     let request = PhotoFaces.Input(
       image: photo, position: .init(zoom: 1, rotation: .zero, offset: .zero), lines: [line, back] + dots,
-      dots: [false, false, true, true], paper: .white, accent: .red, scale: 3)
-    let saved = try #require(request.render(ink: .white)).kept
+      dots: [false, false, true, true], paper: .white, accent: .red, photoAccent: .blue, scale: 3)
+    let saved = try #require(request.render()).kept
     let strip = PhotoStrip()
-    strip.install(stop: .kept, layout: .init(), reduced: false, animated: false, ink: .white)
+    strip.install(stop: .kept, layout: .init(), reduced: false, animated: false)
     let host = try HostedView(
       SharedCanvasView(
         paths: .constant([line, back, dots[0]]),
         pathMetadata: .constant([false, false, true].map { PathMetadata(isDot: $0) }),
         currentPath: .constant(dots[1]), currentPathIsDot: .constant(true), isDrawing: .constant(true),
-        backdropImage: photo, photoStrip: strip, onCommitStroke: {}, trailingHeader: { EmptyView() }),
+        strokeColor: Color(uiColor: .blue), backdropImage: photo, photoStrip: strip, onCommitStroke: {}, trailingHeader: { EmptyView() }),
       size: CGSize(width: CANVAS_SIZE, height: CANVAS_SIZE))
     defer { host.close() }
     try await Task.sleep(for: .milliseconds(300))
@@ -168,34 +151,18 @@ struct PhotoFacesTests {
   }
 
   @MainActor
-  @Test func preservesThePrintAndInkOnMemoryPressureButDropsThemOnExit() async throws {
+  @Test func preservesThePrintOnMemoryPressureButDropsItOnExit() async throws {
     let cache = PhotoFaceCache()
     var value = input(x: 300)
     value.size = .shortest
-    cache.select(.kept, ink: .white)
     cache.prepare(value)
     while cache.preparing { await Task.yield() }
-    let faces = try #require(cache.faces)
-    #expect(faces.ink == .white && cache.ink == .white)
+    #expect(cache.faces != nil)
     cache.discardFaces()
-    #expect(cache.faces == nil && cache.ink == .white)
+    #expect(cache.faces == nil)
     #expect(cache.miniature?.sketch.width == 46 && cache.miniature?.kept.width == 80)
     cache.prepare(nil)
-    #expect(cache.miniature == nil && cache.ink == .black)
-  }
-
-  @MainActor
-  @Test(arguments: [true, false])
-  func resolvesInkEvenWhenBackgroundingBeforeTheFirstRenderedFrame(discard: Bool) {
-    let cache = PhotoFaceCache()
-    cache.prepare(input(x: 20))
-    if discard { cache.discardFaces() }
-    cache.select(.kept)
-    #expect(cache.inkForSave(at: .tracing) == .black)
-    #expect(cache.inkForSave(at: .kept) == .white)
-    cache.select(.kept, ink: .black)
-    #expect(cache.inkForSave(at: .kept) == .black)
-    cache.prepare(nil)
+    #expect(cache.miniature == nil)
   }
 
   @MainActor
@@ -214,7 +181,7 @@ struct PhotoFacesTests {
       position.rotation = .degrees(Double(step))
       position.offset.width += 1
       source = .init(image: source.image, position: position, lines: source.lines, dots: source.dots,
-                     paper: source.paper, accent: source.accent, scale: source.scale)
+                     paper: source.paper, accent: source.accent, photoAccent: source.photoAccent, scale: source.scale)
       PhotoTurn(strip: strip, input: source, wiggle: false).snapshot()
       #expect(!strip.cache.preparing && strip.cache.faces == nil)
       #expect(strip.cache.miniature?.kept === printImage)
@@ -236,38 +203,79 @@ struct PhotoFacesTests {
     while cache.preparing { await Task.yield() }
     var current = first
     current.wiggle = nil
-    #expect(cache.faces(matching: current, wiggling: true)?.ink == .white)
+    #expect(cache.faces(matching: current, wiggling: true) != nil)
     #expect(cache.faces(matching: current, wiggling: false) == nil)
     let edited = PhotoFaces.Input(
       image: first.image, position: first.position, lines: [], dots: [],
-      paper: first.paper, accent: first.accent, scale: first.scale)
+      paper: first.paper, accent: first.accent, photoAccent: first.photoAccent, scale: first.scale)
     #expect(cache.faces(matching: edited, wiggling: true) == nil)
     cache.prepare(edited)
     #expect(cache.faces(matching: current, wiggling: true) == nil && cache.faces == nil)
     while cache.preparing { await Task.yield() }
-    #expect(cache.faces(matching: edited, wiggling: false)?.ink == .black)
+    #expect(cache.faces(matching: edited, wiggling: false) != nil)
     #expect(cache.faces(matching: edited, wiggling: true) == nil)
   }
 
   @MainActor
-  @Test func interruptingATurnBeforeRenderingLocksTheNewInkAfterItArrives() async throws {
+  @Test func theStripKeepsItsPrintsUntilTheNewOnesAreReady() async throws {
     let cache = PhotoFaceCache()
     cache.prepare(input(x: 20))
-    cache.select(.kept)
-    cache.prepare(input(x: 24))
     while cache.preparing { await Task.yield() }
-    #expect(cache.ink == .white)
     let previous = try #require(cache.miniature)
     cache.prepare(input(x: 300))
     #expect(cache.miniature?.sketch === previous.sketch)
     #expect(cache.miniature?.kept === previous.kept)
     while cache.preparing { await Task.yield() }
     #expect(cache.miniature?.kept !== previous.kept)
-    #expect(cache.ink == .white)
-    cache.select(.paper)
-    cache.prepare(input(x: 300))
-    while cache.preparing { await Task.yield() }
-    #expect(cache.ink == .black)
+  }
+
+  @MainActor
+  @Test(arguments: [
+    (true, .paper, 0x00FF00), (true, .tracing, 0x0000FF), (true, .kept, 0x0000FF), (true, nil, 0x0000FF),
+    (false, .kept, 0x00FF00),
+  ] as [(Bool, PhotoStop?, Int)])
+  func aLineKeepsItsLightShadeInDarkModeOnlyWhileThePhotoShows(hasPhoto: Bool, stop: PhotoStop?, color: Int) async throws {
+    let host = try darkCanvas(hasPhoto: hasPhoto, strip: stop.map(strip))
+    defer { host.close() }
+    try await Task.sleep(for: .milliseconds(300))
+    let image = try host.image(scale: 3)
+    #expect(try image.pixel(atX: 510, y: 510).prefix(3).reduce(0) { $0 << 8 | Int($1) } == color)
+    // The outline below the line, on the black part of the photo.
+    let outline = Int(try image.pixel(atX: 210, y: 520)[0]), background = Int(try image.pixel(atX: 210, y: 300)[0])
+    #expect(abs(outline - (hasPhoto && stop == .kept ? 230 : background)) <= 5, "\(outline) on \(background)")
+  }
+
+  @MainActor
+  @Test func theTurningPageHasTheShadesOfTheCanvasInDarkMode() async throws {
+    let strip = strip(.kept)
+    let host = try darkCanvas(hasPhoto: true, strip: strip)
+    defer { host.close() }
+    try await Task.sleep(for: .milliseconds(300))
+    while strip.cache.preparing { await Task.yield() }
+    let faces = try #require(strip.cache.faces)
+    for (face, color) in [(faces.paper, [0, 255, 0]), (faces.tracing, [0, 0, 255]), (faces.kept, [0, 0, 255])] {
+      #expect(try face.pixel(atX: face.width / 2, y: face.height * 170 / 342).prefix(3).map(Int.init) == color)
+    }
+  }
+
+  @MainActor private func strip(_ stop: PhotoStop) -> PhotoStrip {
+    let strip = PhotoStrip()
+    strip.install(stop: stop, layout: .init(), reduced: false, animated: false)
+    return strip
+  }
+
+  /// A dark canvas with one line, which is green in dark mode and blue in light mode.
+  @MainActor private func darkCanvas(hasPhoto: Bool, strip: PhotoStrip?) throws -> HostedView {
+    let line = Path { $0.addLines([CGPoint(x: 50, y: 170), CGPoint(x: 240, y: 170)]) }
+    return try HostedView(
+      SharedCanvasView(
+        paths: .constant([line]), pathMetadata: .constant([PathMetadata(isDot: false)]),
+        currentPath: .constant(Path()), currentPathIsDot: .constant(false), isDrawing: .constant(false),
+        strokeColor: Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? .green : .blue }),
+        backdropImage: hasPhoto ? input(x: nil).image : nil, photoStrip: strip,
+        onCommitStroke: {}, trailingHeader: { EmptyView() })
+      .environment(\.colorScheme, .dark),
+      size: CGSize(width: CANVAS_SIZE, height: CANVAS_SIZE))
   }
 
   @MainActor
@@ -309,17 +317,6 @@ struct PhotoFacesTests {
     cache.resize(to: .shortest, scale: value.scale)
     cache.resize(to: value.size, scale: value.scale)
     #expect(!cache.preparing && cache.miniature?.kept === kept)
-  }
-
-  @MainActor
-  @Test func settlingAtKeptAgainWhileAPictureIsPendingKeepsTheInk() async throws {
-    let cache = PhotoFaceCache()
-    cache.select(.kept, ink: .black)
-    cache.prepare(input(x: 20), deferred: true)
-    cache.select(.kept)
-    cache.renderPending()
-    while cache.preparing { await Task.yield() }
-    #expect(cache.ink == .black)
   }
 
   @MainActor

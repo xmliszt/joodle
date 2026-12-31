@@ -276,6 +276,25 @@ extension StickerShredderTests {
     stage.reset()
   }
 
+  @Test(arguments: [CGSize(width: 167, height: 500.0 / 3), CGSize(width: 500.0 / 3, height: 167)])
+  func aShinyStickerShredsInATileThatIsOnePixelFromSquare(size: CGSize) throws {
+    let (window, stage, tile) = try stage()
+    defer { window.isHidden = true }
+    tile.bounds.size = size
+    tile.layoutIfNeeded()
+    tile.setReflection(mask: try #require(image().cgImage), moving: true)
+    let frozen = try #require(tile.frozenImage).size
+    #expect(frozen.width == frozen.height)
+    #expect(frozen.width >= size.width && frozen.height >= size.height)
+    var removals = 0
+    stage.remove = { _ in removals += 1; return true }
+    stage.lift(tile, at: tile.center)
+    stage.move(tile, to: stage.inlet)
+    stage.release(tile)
+    #expect(removals == 1)
+    stage.reset()
+  }
+
   @Test(arguments: [6, 12], [false, true])
   func onlyTheIncomingStickerFadesAfterTheLastVisibleSlotIsDeleted(capacity: Int, reduced: Bool) throws {
     let (window, stage, tile) = try stage()

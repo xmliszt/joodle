@@ -133,10 +133,11 @@ struct CanvasLines: View, Equatable {
     }
   }
 
-  func edge(_ color: Color) -> CanvasLines {
+  /// The white behind the lines on a photo.
+  var outline: CanvasLines {
     var lines = self
-    lines.color = color
-    lines.lineWidth = PhotoDrawingStyle.outlineWidth
+    lines.color = .white
+    lines.lineWidth = PhotoDrawingStyle.outlineWidth(lineWidth: lineWidth)
     return lines
   }
 }
@@ -384,6 +385,9 @@ struct SharedCanvasView<TrailingHeader: View>: View {
 
   /// `true` if a reference photo is in and the canvas is not showing the live camera.
   private var adjustsBackdrop: Bool { backdropImage != nil && !isCameraLive }
+
+  /// The photo behind the lines, or `nil` while the paper covers it or the camera is live.
+  private var shownPhoto: UIImage? { isCameraLive || photoStrip?.settled == .paper ? nil : backdropImage }
 
   /// Discard the first finger's draft stroke when the second finger takes over.
   private func handleBackdropPan(_ translation: CGSize?) {
@@ -647,7 +651,7 @@ struct SharedCanvasView<TrailingHeader: View>: View {
             .fill(isCameraLive ? Color.black : Color.backgroundColor)
 
           // A white base keeps the tracing photo identical across appearances.
-          if !isCameraLive, let backdrop = backdropImage, photoStrip?.settled != .paper {
+          if let shownPhoto {
             ZStack {
               Color.white
               // Zoom / rotate / translate the reference so the user can position
@@ -657,7 +661,7 @@ struct SharedCanvasView<TrailingHeader: View>: View {
               // rendered scale is the *effective* zoom — the user's zoom plus
               // the auto-cover boost that keeps a rotated photo covering the
               // canvas corners instead of revealing the white base.
-              Image(uiImage: backdrop)
+              Image(uiImage: shownPhoto)
                 .resizable()
                 .scaledToFill()
                 .frame(width: CANVAS_SIZE, height: CANVAS_SIZE)
@@ -838,7 +842,8 @@ struct SharedCanvasView<TrailingHeader: View>: View {
               position: .init(zoom: backdropZoom, rotation: backdropRotation, offset: backdropOffset),
               lines: paths, dots: pathMetadata.map(\.isDot),
               paper: UIColor(Color.backgroundColor).resolvedColor(with: traits),
-              accent: UIColor(strokeColor).resolvedColor(with: traits), scale: pixelScale * displayScale,
+              accent: UIColor(strokeColor).resolvedColor(with: traits), photoAccent: UIColor(strokeColor).onPhoto,
+              scale: pixelScale * displayScale,
               size: photoStrip.layout.size),
             wiggle: wiggleEnabled)
           .frame(width: CANVAS_SIZE, height: CANVAS_SIZE)
@@ -1003,8 +1008,8 @@ struct SharedCanvasView<TrailingHeader: View>: View {
   /// Show the drawing, its committed strokes jittered when `wiggleFrame` is non-nil.
   @ViewBuilder
   private func lines(wiggleFrame: Int?) -> some View {
-    let ink = photoStrip?.settled == .kept ? photoStrip?.cache.ink : nil
-    let color = ink.map { Color(uiColor: $0.color) } ?? strokeColor
+    // The photo looks the same in dark mode, so the lines on it do too.
+    let color = shownPhoto == nil ? strokeColor : strokeColor.onPhoto
     let committed = CanvasLines(
       paths: paths, dots: pathMetadata.map(\.isDot),
       sources: wiggleSources, wiggleFrame: wiggleFrame, color: color)
@@ -1014,14 +1019,14 @@ struct SharedCanvasView<TrailingHeader: View>: View {
       if paths.isEmpty && currentPath.isEmpty && !placeholderPaths.isEmpty {
         CanvasLines(paths: placeholderPaths.map(\.path), dots: placeholderPaths.map(\.isDot), color: .gray.opacity(0.2))
       }
-      if let ink {
-        // One group, so overlapping edges do not darken each other.
+      if shownPhoto != nil, photoStrip?.settled == .kept {
+        // One group, so overlapping outlines are not whiter.
         ZStack {
-          committed.edge(Color(uiColor: ink.edge))
-          current.edge(Color(uiColor: ink.edge))
+          committed.outline
+          current.outline
         }
         .compositingGroup()
-        .opacity(PhotoDrawingStyle.edgeOpacity)
+        .opacity(PhotoDrawingStyle.outlineOpacity)
       }
       committed
       current

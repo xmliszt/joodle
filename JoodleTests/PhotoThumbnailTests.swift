@@ -22,9 +22,9 @@ import Testing
     let saved = try #require(try slot.save(paths: [line, line], photo: link, in: store))
     let changed = try #require(saved.data)
     let edit = try await thumbnail(changed)
-    let late = PhotoThumbnail.Result(request: original, image: try square(12))
-    #expect(late.image(for: original) === late.image)
-    #expect(late.image(for: edit) == nil)
+    let late = PhotoThumbnail.Result(request: original, picture: PhotoPicture(photo: try square(12), lines: try square(12)))
+    #expect(late.picture(for: original)?.photo === late.picture.photo)
+    #expect(late.picture(for: edit) == nil)
     #expect(Set([original.name, bigger.name, edit.name]).count == 3)
     #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path) == [edit.name])
     let context = ModelContext(store)
@@ -59,27 +59,28 @@ import Testing
     let arrived = try #require(try await request())
     let cancelled = Task {
       withUnsafeCurrentTask { $0?.cancel() }
-      return await cache.image(for: arrived, in: store)
+      return await cache.picture(for: arrived, in: store)
     }
     #expect(await cancelled.value == nil)
-    let first = try #require(await cache.image(for: arrived, in: store))
-    #expect(first.width == 120)
-    let again = await cache.image(for: arrived, in: store)
-    #expect(first === again)
+    let first = try #require(await cache.picture(for: arrived, in: store))
+    #expect(first.photo.width == 120)
+    let again = await cache.picture(for: arrived, in: store)
+    #expect(first.photo === again?.photo)
     let path = folder.appending(path: arrived.name)
     let savedAt = Date(timeIntervalSince1970: 1000)
     try FileManager.default.setAttributes([.modificationDate: savedAt], ofItemAtPath: path.path)
     let fresh = PhotoThumbnailCache(directory: folder)
     let sources = try await fresh.prepare(in: store, pixels: 120)
-    let disk = try #require(await fresh.image(for: arrived, in: store))
-    #expect(disk.width == 120)
+    let disk = try #require(await fresh.picture(for: arrived, in: store))
+    #expect(disk.photo.width == 120 && disk.lines.width == 120)
     #expect(try path.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate == savedAt)
-    let before = try #require(first.dataProvider?.data) as Data
+    let before = try #require(first.photo.dataProvider?.data) as Data
     #expect(before[3] == 0)
     let card = try #require(PhotoThumbnail(bytes, sources: sources, size: .card(120)))
-    let detail = try #require(await cache.image(for: card, in: store))
-    let after = try #require(detail.dataProvider?.data) as Data
-    #expect(after[3] == 255)
+    let detail = try #require(await cache.picture(for: card, in: store))
+    let after = try #require(detail.photo.dataProvider?.data) as Data
+    // The turned photo covers only a part of this pixel.
+    #expect(after[3] > 0)
     #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path) == [arrived.name])
     context.delete(photo)
     try context.save()
@@ -104,10 +105,10 @@ import Testing
       try FileManager.default.removeItem(at: file)
     }
     let fresh = PhotoThumbnailCache(directory: folder)
-    #expect(await fresh.image(for: request, in: store) == nil)
+    #expect(await fresh.picture(for: request, in: store) == nil)
     #expect(!FileManager.default.fileExists(atPath: file.path))
     _ = try await fresh.prepare(in: store, pixels: 120)
-    #expect(await fresh.image(for: request, in: store) != nil)
+    #expect(await fresh.picture(for: request, in: store) != nil)
   }
 
   @Test func aFailedCacheWriteIsRetriedWhenTheFolderIsWritable() async throws {
@@ -218,17 +219,61 @@ import Testing
     let cache = PhotoThumbnailCache(directory: folder)
     let preview = try #require(try await cache.prepareSaved(picture, in: store, pixels: 120))
     let repeated = try await cache.prepareSaved(picture, in: store, pixels: 120)
-    #expect(repeated?.image === preview.image)
+    #expect(repeated?.calendar.photo === preview.calendar.photo)
     let sources = try await cache.prepare(in: store, pixels: 120)
     let request = try #require(PhotoThumbnail(data, sources: sources, size: .card(480)))
-    #expect(preview.image(for: request) === preview.image)
+    #expect(preview.picture(for: request)?.photo === preview.card.photo)
     let edited = try #require(try slot.save(paths: [line, line], photo: slot.photo, in: store))
     let changed = try #require(edited.data)
     let next = try await cache.prepare(in: store, pixels: 120)
     let other = try #require(PhotoThumbnail(changed, sources: next, size: .calendar))
-    #expect(preview.image(for: other) == nil)
+    #expect(preview.picture(for: other) == nil)
     try edited.deleteDoodle(in: store)
     #expect(try photos(store).isEmpty)
     #expect(try await cache.prepareSaved(picture, in: store, pixels: 120) == nil)
+  }
+
+  @Test func aCalendarFileWithLinesInItIsReplaced() async throws {
+    let store = try store()
+    let bytes = try #require(try first(store).data)
+    let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let sources = try await PhotoThumbnailCache(directory: folder).prepare(in: store, pixels: 120)
+    let name = try #require(PhotoThumbnail(bytes, sources: sources, size: .calendar)).name
+    let old = name.replacingOccurrences(of: "-outline", with: "")
+    try #require(old != name)
+    try FileManager.default.moveItem(at: folder.appending(path: name), to: folder.appending(path: old))
+    _ = try await PhotoThumbnailCache(directory: folder).prepare(in: store, pixels: 120)
+    #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path) == [name])
+  }
+
+  @Test func aCardHasThinnerLinesThanTheCalendarFromItsFirstPicture() async throws {
+    let store = try store()
+    let points = [CGPoint(x: 40, y: 100), CGPoint(x: 300, y: 100)]
+    let link = PhotoLink(role: .kept)
+    let bytes = try drawing(link, lines: [PathData(points: points)])
+    let context = ModelContext(store)
+    context.insert(DayEntry(body: "", calendarDate: day, drawingData: bytes))
+    let jpeg = try DoodlePhotoJPEG(square: square(100)).data
+    context.insert(DoodlePhoto(photoID: link.photoID, imageData: jpeg, createdAt: .now, role: "kept"))
+    try context.save()
+    let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let cache = PhotoThumbnailCache(directory: folder)
+    let photo = try #require(PhotoDrawing(bytes))
+    let preview = try #require(try await cache.prepareSaved(photo, in: store, pixels: 684))
+    let sources = try await cache.prepare(in: store, pixels: 684)
+    func ends(_ size: PhotoThumbnail.Size) async throws -> [Bool] {
+      let request = try #require(PhotoThumbnail(bytes, sources: sources, size: size))
+      let pictures = [preview.picture(for: request), await cache.picture(for: request, in: store)]
+      return try pictures.map { picture in
+        let lines = try #require(picture?.lines)
+        let alpha = try #require(lines.dataProvider?.data) as Data
+        // Three units from the middle of the line.
+        return alpha[lines.bytesPerRow * 206 + 340] == 0
+      }
+    }
+    #expect(try await ends(.card(684)) == [true, true])
+    #expect(try await ends(.calendar) == [false, false])
   }
 }

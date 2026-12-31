@@ -11,7 +11,7 @@ struct StickerMediaTests {
       PathData(points: [CGPoint(x: 0, y: y), CGPoint(x: 300, y: y)])
     }
     let doodle = Doodle(drawingData: try JSONEncoder().encode(lines))
-    let source = try #require(StickerSource(doodles: [doodle], index: 0, ink: .black))
+    let source = try #require(StickerSource(doodles: [doodle], index: 0, ink: .black, style: .light))
     let full = try await StickerAnimation.render(source, finish: .original)
     guard reduced else { return full }
     return try await StickerAnimation.render(source, finish: .original, byteLimit: full.png.count)

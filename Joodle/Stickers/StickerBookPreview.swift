@@ -123,7 +123,9 @@ struct StickerBookPreview: UIViewRepresentable {
       let opacity = art.layer.shadowOpacity
       art.layer.shadowOpacity = 0
       defer { art.layer.shadowOpacity = opacity }
-      return UIGraphicsImageRenderer(bounds: art.bounds).image { art.layer.render(in: $0.cgContext) }
+      // Screen pixels can make a tile a pixel wider than high. The shredder cuts only square images.
+      let side = max(art.bounds.width, art.bounds.height)
+      return UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { art.layer.render(in: $0.cgContext) }
     }
   }
 }

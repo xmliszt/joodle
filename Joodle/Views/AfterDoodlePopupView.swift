@@ -183,7 +183,10 @@ struct AfterDoodlePopupView: View {
   }
 
   private func doodlePreview(side: CGFloat) -> some View {
-    FinishedDoodle(drawing: doodle?.drawingData, side: side, size: .card(Int(side * 3))) {
+    FinishedDoodle(
+      drawing: doodle?.drawingData, side: side, size: .card(Int(side * 3)),
+      color: .appDrawingColor(forMonth: prompt.day.month)
+    ) {
       DoodleRendererView(
         size: side,
         hasEntry: true,

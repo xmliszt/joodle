@@ -370,7 +370,7 @@ struct TodayDoodleJoodleView: View {
   }
 
   var body: some View {
-    SinglePictureView(drawingData: drawingData) { lines }
+    SinglePictureView(drawingData: drawingData, color: themeColor) { lines }
   }
 
   private var lines: some View {

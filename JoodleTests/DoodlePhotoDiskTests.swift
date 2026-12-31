@@ -31,7 +31,6 @@ import Testing
     let slot = try fixture.first(store, photo: PhotoLink(role: .traced))
     var kept = try #require(slot.photo)
     kept.role = .kept
-    kept.ink = .white
     let size = try #require(fixture.photos(store).first?.imageData?.count)
     let minimum = 2 * size + 1_048_576
     for available: Int? in [nil, minimum - 1] {
@@ -52,7 +51,6 @@ import Testing
     let slot = try fixture.first(store, photo: PhotoLink(role: .traced))
     var kept = try #require(slot.photo)
     kept.role = .kept
-    kept.ink = .white
     try fixture.holdingDeletion {
       _ = try slot.save(paths: [fixture.line], photo: kept, in: store)
       let config = ModelConfiguration(url: folder.appendingPathComponent("Journal.store"), cloudKitDatabase: .none)

@@ -15,7 +15,7 @@ extension DoodlePhotoTests {
   @MainActor
   private func photoSave(_ slot: Slot) throws -> CanvasDrawingSave {
     let image = UIImage(cgImage: try square(8))
-    let photo = CanvasPhoto(image: image, position: .init(zoom: 1, rotation: .zero, offset: .zero), role: .kept(.white))
+    let photo = CanvasPhoto(image: image, position: .init(zoom: 1, rotation: .zero, offset: .zero), role: .kept)
     return CanvasDrawingSave(slot: slot, photo: photo, original: nil, encoded: nil)
   }
 
@@ -55,7 +55,7 @@ extension DoodlePhotoTests {
     #expect(result.first?.points == [.zero, CGPoint(x: 4, y: 0)])
     #expect(result.last?.points == [CGPoint(x: 2.5, y: 2.5)])
     #expect(result.last?.isDot == true)
-    #expect(saved.photo?.ink == .white)
+    #expect(saved.photo?.role == .kept)
   }
 
   @MainActor
@@ -78,7 +78,7 @@ extension DoodlePhotoTests {
     #expect(try context.fetchCount(FetchDescriptor<DayEntry>()) == 1)
     let saved = try #require(try first.write([line], via: store, in: context))
     #expect(saved.entryID != row.persistentModelID)
-    #expect(saved.photo?.ink == .white)
+    #expect(saved.photo?.role == .kept)
     #expect(try photos(store.container).count == 1)
     #expect(try context.fetchCount(FetchDescriptor<DayEntry>()) == 2)
     #expect(row.drawingData == remote)
@@ -111,7 +111,7 @@ extension DoodlePhotoTests {
     try context.save()
     let saved = try #require(try first.write([line], via: store, in: context))
     #expect(saved.entryID != note.persistentModelID)
-    #expect(saved.photo?.ink == .white)
+    #expect(saved.photo?.role == .kept)
     let rows = try DayEntry.records(on: day, in: ModelContext(store.container))
     #expect(rows.count == 2)
     #expect(rows.contains { $0.body == "memo" && $0.doodleCount == 0 })
@@ -140,7 +140,7 @@ extension DoodlePhotoTests {
     #expect(rows.first?.body == (remainder == "note" ? "note" : ""))
     #expect(restored.index == (remainder == "sibling" ? 1 : 0))
     if remainder == "sibling" { #expect(rows.first?.drawingData == sibling) }
-    #expect(restored.photo?.ink == .white)
+    #expect(restored.photo?.role == .kept)
   }
 
   @MainActor
@@ -209,7 +209,7 @@ extension DoodlePhotoTests {
     camera.lockEditing {
       let photo = CanvasPhoto.result(
         hasLines: true, image: camera.backdropImage, position: .init(zoom: 1, rotation: .zero, offset: .zero),
-        stop: camera.strip.saveStop, ink: .white, enabled: true, existing: nil)
+        stop: camera.strip.saveStop, enabled: true, existing: nil)
       let save = CanvasDrawingSave(slot: slot, photo: photo, original: nil, encoded: nil)
       saved = try? save.write([line], via: store, in: store.container.mainContext, premium: false)
       return saved != nil

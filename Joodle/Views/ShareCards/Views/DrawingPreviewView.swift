@@ -26,12 +26,12 @@ struct DrawingPreviewView: View {
         .resizable()
         .scaledToFit()
         .frame(width: actualSize, height: actualSize)
-    } else if let picture = entry?.drawingData.flatMap({ pictures[$0] }) {
+    } else if let drawing = entry?.drawingData, let picture = pictures[drawing] {
       switch picture {
-      case .finished(let image):
-        finished(image)
-      case .replay(let drawing, let photo):
-        PhotoReplayView(drawing: drawing, photo: photo, replays: animateDrawing)
+      case .finished(let picture):
+        finished(picture)
+      case .replay(let photo):
+        PhotoReplayView(drawing: drawing, photo: photo, color: lineColor, replays: animateDrawing)
           .frame(width: actualSize, height: actualSize)
       }
     } else if let entry = entry, let drawingData = entry.drawingData, !drawingData.isEmpty {
@@ -57,12 +57,15 @@ struct DrawingPreviewView: View {
     }
   }
 
-  private func finished(_ image: CGImage) -> some View {
+  private var lineColor: Color { tint ?? .appDrawingColor(forMonth: entry?.month) }
+
+  private func finished(_ picture: PhotoPicture) -> some View {
     let inset = tint == nil ? 0 : (moodBorder.width + moodBorder.gap) * scale
     let radius = tint == nil ? 0 : moodBorder.cornerRadius * scale
-    return Image(decorative: image, scale: 1)
+    return Image(decorative: picture.photo, scale: 1)
       .resizable()
       .interpolation(.high)
+      .overlay { PhotoLines(mask: picture.lines, color: lineColor) }
       .clipShape(RoundedRectangle(cornerRadius: radius - inset, style: .continuous))
       .padding(inset)
       .background(colorScheme == .dark ? Color.black : Color.white)

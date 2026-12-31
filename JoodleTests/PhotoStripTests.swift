@@ -81,7 +81,7 @@ struct PhotoStripTests {
     if timing == "waiting for faces" {
       strip.cache.prepare(.init(
         image: UIImage(), position: .init(zoom: 1, rotation: .zero, offset: .zero),
-        lines: [], dots: [], paper: .white, accent: .red, scale: 1))
+        lines: [], dots: [], paper: .white, accent: .red, photoAccent: .red, scale: 1))
     }
     if timing != "no tick" { strip.advance(to: CACurrentMediaTime() + 1) }
     if timing == "late tick" { #expect(dismissals == 1) }
@@ -202,7 +202,7 @@ struct PhotoStripTests {
     let strip = strip()
     strip.cache.prepare(.init(
       image: UIImage(), position: .init(zoom: 1, rotation: .zero, offset: .zero),
-      lines: [], dots: [], paper: .white, accent: .red, scale: 1))
+      lines: [], dots: [], paper: .white, accent: .red, photoAccent: .red, scale: 1))
     strip.adjust(by: 1)
     strip.waitForFaces()
     strip.advance(to: CACurrentMediaTime() + 1)
@@ -216,7 +216,7 @@ struct PhotoStripTests {
     strip.drag(20)
     strip.cache.prepare(.init(
       image: UIImage(), position: .init(zoom: 1, rotation: .zero, offset: .zero),
-      lines: [], dots: [], paper: .white, accent: .red, scale: 1))
+      lines: [], dots: [], paper: .white, accent: .red, photoAccent: .red, scale: 1))
     strip.waitForFaces()
     strip.drag(74)
     let distance = strip.travel
