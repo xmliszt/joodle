@@ -48,6 +48,29 @@ struct PhotoFacesTests {
     #expect(largestStep < 1.2)
   }
 
+  @MainActor
+  @Test(arguments: [(Edge.leading, CGFloat(171), CGFloat(1)), (.trailing, 0, -1)])
+  func aSidewaysPageLiftsFromTheFarSideAndLandsOnTheStrip(edge: Edge, far: CGFloat, towardStrip: CGFloat) throws {
+    let view = PhotoFlap.PageView()
+    let faces = try #require(input(x: nil).render())
+    view.turn(toward: edge)
+    let hinge = try #require(view.layer.sublayers?.first { $0 is CATransformLayer })
+    let pages = try #require(hinge.sublayers)
+    #expect(hinge.frame == CGRect(x: far, y: 0, width: 171, height: 342))
+    #expect(pages[0].contentsRect == CGRect(x: far / 342, y: 0, width: 0.5, height: 1))
+    #expect(pages[1].contentsRect == CGRect(x: 0.5 - far / 342, y: 0, width: 0.5, height: 1))
+    view.show(faces, progress: 0.5, blend: nil)
+    // The free edge stands up toward the viewer, over the middle.
+    let free = towardStrip * 171
+    #expect(abs(free * hinge.transform.m11) < 0.001 && free * hinge.transform.m13 > 170)
+    view.show(faces, progress: 0.999, blend: nil)
+    #expect(free * hinge.transform.m11 * towardStrip < -170)
+    let cast = try #require(view.layer.sublayers?.first { $0 is CAGradientLayer })
+    #expect(cast.frame.height == 342)
+    view.turn(toward: .bottom)
+    #expect(hinge.frame == CGRect(x: 0, y: 0, width: 342, height: 171))
+  }
+
   private func input(x: CGFloat?) -> PhotoFaces.Input {
     let image = UIGraphicsImageRenderer(size: CGSize(width: 100, height: 100)).image { renderer in
       UIColor.white.setFill()
@@ -148,8 +171,7 @@ struct PhotoFacesTests {
   @Test func preservesThePrintAndInkOnMemoryPressureButDropsThemOnExit() async throws {
     let cache = PhotoFaceCache()
     var value = input(x: 300)
-    value.layout.sketchSide = 42
-    value.layout.printSide = 78
+    value.size = .shortest
     cache.select(.kept, ink: .white)
     cache.prepare(value)
     while cache.preparing { await Task.yield() }
@@ -157,7 +179,7 @@ struct PhotoFacesTests {
     #expect(faces.ink == .white && cache.ink == .white)
     cache.discardFaces()
     #expect(cache.faces == nil && cache.ink == .white)
-    #expect(cache.miniature?.sketch.width == 42 && cache.miniature?.kept.width == 78)
+    #expect(cache.miniature?.sketch.width == 46 && cache.miniature?.kept.width == 80)
     cache.prepare(nil)
     #expect(cache.miniature == nil && cache.ink == .black)
   }
@@ -246,5 +268,79 @@ struct PhotoFacesTests {
     cache.prepare(input(x: 300))
     while cache.preparing { await Task.yield() }
     #expect(cache.ink == .black)
+  }
+
+  @MainActor
+  @Test func anotherStepLengthDrawsOnlyThePicturesOnTheStripAgain() async throws {
+    let cache = PhotoFaceCache()
+    var value = input(x: 300)
+    cache.prepare(value)
+    while cache.preparing { await Task.yield() }
+    cache.resize(to: .regular, scale: value.scale)
+    #expect(!cache.preparing)
+    cache.resize(to: .shortest, scale: value.scale)
+    value.size = .shortest
+    #expect(cache.preparing && cache.faces(matching: value, wiggling: false) != nil)
+    while cache.preparing { await Task.yield() }
+    #expect(cache.miniature?.sketch.width == 46 && cache.miniature?.kept.width == 80)
+  }
+
+  @MainActor
+  @Test func anotherCanvasSizeKeepsTheFacesUntilTheirSharperPicturesAreReady() async throws {
+    let cache = PhotoFaceCache()
+    var value = input(x: 300)
+    cache.prepare(value)
+    while cache.preparing { await Task.yield() }
+    let width = try #require(cache.faces?.kept.width)
+    value.scale *= 2
+    #expect(cache.faces(matching: value, wiggling: false) != nil)
+    cache.resize(to: value.size, scale: value.scale)
+    while cache.preparing { await Task.yield() }
+    #expect(cache.faces?.kept.width == width * 2)
+  }
+
+  @MainActor
+  @Test func goingBackToTheOldSizeStopsThePicturesOfTheOther() async throws {
+    let cache = PhotoFaceCache()
+    let value = input(x: 300)
+    cache.prepare(value)
+    while cache.preparing { await Task.yield() }
+    let kept = try #require(cache.miniature?.kept)
+    cache.resize(to: .shortest, scale: value.scale)
+    cache.resize(to: value.size, scale: value.scale)
+    #expect(!cache.preparing && cache.miniature?.kept === kept)
+  }
+
+  @MainActor
+  @Test func settlingAtKeptAgainWhileAPictureIsPendingKeepsTheInk() async throws {
+    let cache = PhotoFaceCache()
+    cache.select(.kept, ink: .black)
+    cache.prepare(input(x: 20), deferred: true)
+    cache.select(.kept)
+    cache.renderPending()
+    while cache.preparing { await Task.yield() }
+    #expect(cache.ink == .black)
+  }
+
+  @MainActor
+  @Test func thePageKeepsItsFacesWhenTheStripMovesToAnotherEdge() async throws {
+    let photo = input(x: 300).image
+    let strip = PhotoStrip()
+    strip.install(stop: .tracing, layout: .init(), reduced: false, animated: false)
+    let host = try HostedView(
+      SharedCanvasView(
+        paths: .constant([]), pathMetadata: .constant([]), currentPath: .constant(Path()),
+        currentPathIsDot: .constant(false), isDrawing: .constant(false),
+        backdropImage: photo, photoStrip: strip, onCommitStroke: {}, trailingHeader: { EmptyView() }),
+      size: CGSize(width: CANVAS_SIZE, height: CANVAS_SIZE))
+    defer { host.close() }
+    while strip.cache.faces == nil { try await Task.sleep(for: .milliseconds(10)) }
+    let previous = try #require(strip.cache.miniature?.kept)
+    strip.place(PhotoStripLayout(edge: .leading, size: .shortest))
+    for _ in 0..<400 where strip.cache.miniature?.kept === previous {
+      #expect(strip.cache.faces != nil)
+      try await Task.sleep(for: .milliseconds(5))
+    }
+    #expect(strip.cache.miniature?.kept !== previous)
   }
 }

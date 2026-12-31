@@ -1,0 +1,113 @@
+import SwiftUI
+import Testing
+
+@testable import Joodle
+
+struct PhotoStripLayoutTests {
+  private func strip(_ fixture: LayoutFixture, rulerEdge: HorizontalEdge = .trailing) -> PhotoStripLayout? {
+    let context = fixture.context
+    let spec = LayoutSpec.resolve(context)
+    let panel = CGRect(x: 479.5, y: 0, width: 387.5, height: 669)
+    return spec.photoStrip(
+      in: context, container: spec.canvasContainer(in: context, dockedTo: panel), rulerEdge: rulerEdge)
+  }
+
+  private static func window(_ width: CGFloat, _ height: CGFloat) -> LayoutFixture {
+    var fixture = LayoutFixture.iPadPro11
+    fixture = LayoutFixture(
+      name: "iPad window \(width) × \(height)", size: CGSize(width: width, height: height),
+      safeArea: fixture.safeArea, modelName: fixture.modelName, idiom: .pad, reportedCornerRadius: nil,
+      screenSize: fixture.size)
+    return fixture
+  }
+
+  private static let iPhone13Mini = LayoutFixture(
+    name: "iPhone 13 mini", size: CGSize(width: 375, height: 812),
+    safeArea: EdgeInsets(top: 50, leading: 0, bottom: 34, trailing: 0),
+    modelName: "iPhone 13 mini", idiom: .phone, reportedCornerRadius: 44)
+
+  @Test(arguments: [LayoutFixture.iPhone17, .iPhone17ProMax, iPhone13Mini])
+  func theOrdinaryIPhoneKeepsItsStrip(fixture: LayoutFixture) {
+    #expect(strip(fixture) == PhotoStripLayout(), "\(fixture.name)")
+    #expect(strip(fixture, rulerEdge: .leading) == PhotoStripLayout(), "\(fixture.name)")
+  }
+
+  @Test func threePromptLinesLeaveTheSETheShortestStepsAndNoRoomForAnOverpull() {
+    #expect(strip(.iPhoneSE) == PhotoStripLayout(size: .shortest, outward: 0, arrowEdge: .leading))
+    #expect(strip(.iPhoneSE, rulerEdge: .leading) == PhotoStripLayout(size: .shortest, outward: 0))
+  }
+
+  @Test(arguments: [(LayoutFixture.iPadPro11, CGFloat(1)), (.iPadMini, 7.5), (.iPadPro13, 12)])
+  func anUprightIPadPullsLongStepsDown(fixture: LayoutFixture, outward: CGFloat) {
+    #expect(strip(fixture) == PhotoStripLayout(size: .large, outward: outward), "\(fixture.name)")
+  }
+
+  @Test(arguments: [LayoutFixture.iPadPro11.landscape, .iPadMini.landscape, .iPadPro13.landscape])
+  func aSidewaysIPadPullsToTheSideWithoutTheRuler(fixture: LayoutFixture) {
+    let middle = LayoutSpec.resolve(fixture.context).canvasContainer(in: fixture.context).expandedCenterY
+    #expect(strip(fixture) == PhotoStripLayout(edge: .leading, size: .large, centerY: middle), "\(fixture.name)")
+    #expect(strip(fixture, rulerEdge: .leading)
+      == PhotoStripLayout(edge: .trailing, size: .large, centerY: middle), "\(fixture.name)")
+  }
+
+  @Test(arguments: [HorizontalEdge.leading, .trailing])
+  func anOpenDuoPullsAwayFromTheSensorsOnBothRulerSides(rulerEdge: HorizontalEdge) {
+    #expect(strip(.duoInnerLandscape, rulerEdge: rulerEdge)
+      == PhotoStripLayout(edge: .leading, size: .short, outward: 0, centerY: 317.5, arrowEdge: .leading))
+    var turned = LayoutFixture.duoInnerLandscape
+    turned.safeArea = EdgeInsets(top: 0, leading: ScreenHardware.Duo.sensorBarWidth, bottom: 34, trailing: 0)
+    turned.verticalBarEdge = .leading
+    #expect(strip(turned, rulerEdge: rulerEdge)
+      == PhotoStripLayout(edge: .trailing, size: .short, outward: 0, centerY: 317.5))
+  }
+
+  @Test func aHalfFoldedDuoPullsLeftAcrossTheRuler() {
+    #expect(strip(.duoTabletop) == PhotoStripLayout(
+      edge: .leading, size: .shortest, outward: 0, centerY: 669, arrowEdge: .leading, crossedRuler: .leading))
+  }
+
+  @Test(arguments: [(LayoutFixture.duoCover, PhotoStripSize.short), (.duoBook, .short), (.duoInnerPortrait, .regular)])
+  func otherDuoShapesPullDownAsFarAsTheirRoomAllows(fixture: LayoutFixture, size: PhotoStripSize) {
+    #expect(strip(fixture)?.edge == .bottom && strip(fixture)?.size == size, "\(fixture.name)")
+  }
+
+  @Test(arguments: [window(500, 380), window(620, 500)])
+  func aSmallWindowHasNoStrip(fixture: LayoutFixture) {
+    #expect(strip(fixture) == nil, "\(fixture.name)")
+  }
+
+  @Test func aStepAlwaysEndsInsideTheRoomItWasChosenFor() {
+    for width in stride(from: CGFloat(320), through: 1400, by: 20) {
+      for height in stride(from: CGFloat(380), through: 1400, by: 20) {
+        let fixture = Self.window(width, height), context = fixture.context
+        let spec = LayoutSpec.resolve(context), container = spec.canvasContainer(in: context)
+        guard let layout = strip(fixture) else { continue }
+        let end = layout.size.reach + layout.outward
+        #expect(layout.outward >= 0 && layout.outward <= 12)
+        if layout.edge == .bottom {
+          let chrome = spec.canvasTopSpace + spec.canvasBottomInset(in: container) + LayoutSpec.promptHeight
+          let glass = chrome + spec.canvasDisplaySide(in: container)
+          let bottom = container.expandedCenterY.map { $0 + glass / 2 } ?? container.topOffset + glass
+          #expect(bottom + end <= height - context.safeArea.bottom + 0.01, "\(fixture.name)")
+        } else {
+          #expect((width - container.expandedWidth) / 2 - end >= LayoutSpec.stretchedRulerWidth, "\(fixture.name)")
+        }
+      }
+    }
+  }
+
+  @Test func onlyAShortStripBelowTheCanvasMakesRoomForTheAutoTraceLevels() {
+    #expect(PhotoStripLayout(size: .shortest).yieldsToAutoTrace)
+    #expect(!PhotoStripLayout().yieldsToAutoTrace)
+    #expect(!PhotoStripLayout(edge: .leading, size: .shortest).yieldsToAutoTrace)
+  }
+
+  @Test(arguments: [Edge.bottom, .leading, .trailing, .top])
+  func shadowsFallDownOnTheScreenAtEveryEdge(edge: Edge) {
+    let layout = PhotoStripLayout(edge: edge)
+    let card = layout.onCard(x: 3, y: 14)
+    let screen = CGSize(width: card.width, height: card.height)
+      .applying(CGAffineTransform(rotationAngle: layout.angle.radians))
+    #expect(abs(screen.width - 3) < 0.001 && abs(screen.height - 14) < 0.001)
+  }
+}

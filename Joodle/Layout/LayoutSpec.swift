@@ -151,6 +151,8 @@ struct LayoutSpec: Equatable {
 
   /// Bottom inset of the edge-hugging camera and photo controls.
   var edgeControlBottomInset: CGFloat = 80
+  /// If `true`, the screen is too short for the photo's rulers under the rotation ring, so they take the space that is left.
+  var photoRulersFitUnderRing = false
   /// Bottom inset of the camera shutter.
   var shutterBottomInset: CGFloat = 32
   /// Bottom inset of the move-doodle instruction bar.
@@ -190,6 +192,35 @@ struct LayoutSpec: Equatable {
     return CGRect(x: bounds.width - right, y: 0, width: right, height: bounds.height)
   }
 
+  /// Added height of an inspiration prompt with three lines.
+  static let promptHeight: CGFloat = 78
+  /// Space above the canvas inside its container: the button row, or a margin when the buttons are in the sensor bar.
+  var canvasTopSpace: CGFloat { controlsInSensorBar ? 24 : 84 }
+
+  struct RulerPlacement: Equatable {
+    var height: CGFloat = CameraZoomSlider.tabHeight
+    var bottomInset: CGFloat
+
+    func top(in sceneHeight: CGFloat) -> CGFloat { sceneHeight - bottomInset - height }
+
+    /// Return the center of the Auto Trace button, which moves down with a short ruler.
+    func autoTraceY(in sceneHeight: CGFloat, inset: CGFloat) -> CGFloat {
+      max(sceneHeight - inset, top(in: sceneHeight) + 80)
+    }
+  }
+
+  /// Shortest zoom ruler that still shows ticks above and below its value.
+  private static let minimumRulerHeight: CGFloat = 100
+
+  /// Return the place of the photo's zoom rulers when the rotation ring ends at `ringBottom`.
+  func photoRulers(sceneHeight: CGFloat, ringBottom: CGFloat) -> RulerPlacement {
+    let usual = RulerPlacement(bottomInset: edgeControlBottomInset)
+    let top = ringBottom + 5
+    let height = sceneHeight - 1 - top
+    guard photoRulersFitUnderRing, top > usual.top(in: sceneHeight), height >= Self.minimumRulerHeight else { return usual }
+    return RulerPlacement(height: min(height, CameraZoomSlider.tabHeight), bottomInset: 1)
+  }
+
   static func resolve(_ context: LayoutContext) -> LayoutSpec {
     var spec = LayoutSpec()
     // The system lays a navigation bar's items out down the sensor bar.
@@ -203,8 +234,13 @@ struct LayoutSpec: Equatable {
     switch context.layoutClass {
     case .compact, .phone:
       // The shipped phone layout, except that a Duo scene this narrow is too
-      // short for the zoom ruler to clear the canvas from the usual height.
-      if spec.controlsInSensorBar { spec.edgeControlBottomInset = 8 }
+      // short for the zoom ruler to clear the canvas from the usual height, and
+      // other compact scenes fit the photo's rulers under the rotation ring.
+      if spec.controlsInSensorBar {
+        spec.edgeControlBottomInset = 8
+      } else {
+        spec.photoRulersFitUnderRing = context.layoutClass == .compact
+      }
     case .regular:
       // Stacked like a phone, but the grid stops spreading and the canvas
       // container floats instead of spanning the scene, with a larger canvas.
@@ -368,6 +404,10 @@ extension LayoutSpec {
     let expandedWidth = max(min(halfSpan * 2, max(heightBudget, minimumWidth)), 0)
     let center = CGPoint(x: centerX, y: (minY + maxY) / 2)
     let cornerRadii = RectangleCornerRadii(uniform: canvasContainerFloatingCornerRadius)
+    // An open Duo is so low that a prompt would push the rotation ring to the screen's edge.
+    let nearerEdge = min(center.y, context.size.height - center.y)
+    let budgetWithPrompt = 2 * (nearerEdge - PhotoRotationDial.defaultBandWidth)
+      - Self.promptHeight - canvasTopSpace - canvasMinSideInset
     return CanvasContainerMetrics(
       horizontalInset: centerX - context.safeArea.leading - expandedWidth / 2,
       topOffset: center.y - (min(expandedWidth, max(heightBudget, 0)) + canvasContainerChromeHeight) / 2,
@@ -379,7 +419,7 @@ extension LayoutSpec {
       expandedWidth: expandedWidth,
       expandedCenterX: center.x,
       expandedCenterY: center.y,
-      canvasHeightBudget: context.idiom == .pad ? max(heightBudget, 0) : .infinity
+      canvasHeightBudget: max(context.idiom == .pad ? heightBudget : budgetWithPrompt, 0)
     )
   }
 

@@ -37,8 +37,8 @@ struct PhotoFaces {
     let dots: [Bool]
     let paper: UIColor
     let accent: UIColor
-    let scale: CGFloat
-    var layout = PhotoStripLayout()
+    var scale: CGFloat
+    var size = PhotoStripSize.regular
     var wiggle: Int?
   }
 }
@@ -82,11 +82,11 @@ extension PhotoFaces.Input {
       path.lineCapStyle = .round
       path.stroke()
     }
-    let side = layout.sketchSide
+    let side = size.sketchSide
     let sketch = UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format).image { renderer in
       renderer.cgContext.scaleBy(x: side / CANVAS_SIZE, y: side / CANVAS_SIZE)
       renderer.cgContext.setStrokeColor(accent.cgColor)
-      renderer.cgContext.setLineWidth(6.5)
+      renderer.cgContext.setLineWidth(size.tight ? 7.5 : 6.5)
       renderer.cgContext.setLineCap(.round)
       renderer.cgContext.setLineJoin(.round)
       renderer.cgContext.addPath(strokes)
@@ -117,9 +117,9 @@ extension PhotoFaces.Input {
           let full = face(background: .white, alpha: 1, color: ink.color, edge: ink.edge),
           let sketchImage = sketch.cgImage
     else { return nil }
-    let size = CGSize(width: layout.printSide, height: layout.printSide)
-    let preview = UIGraphicsImageRenderer(size: size, format: format).image { _ in
-      UIImage(cgImage: full).draw(in: CGRect(origin: .zero, size: size))
+    let printSize = CGSize(width: size.printSide, height: size.printSide)
+    let preview = UIGraphicsImageRenderer(size: printSize, format: format).image { _ in
+      UIImage(cgImage: full).draw(in: CGRect(origin: .zero, size: printSize))
     }
     guard let thumbnail = preview.cgImage else { return nil }
     return PhotoFaces(paper: plain, tracing: guide, kept: full,

@@ -156,6 +156,38 @@ struct LayoutSpecTests {
     #expect(context.size.height - spec.edgeControlBottomInset - CameraZoomSlider.tabHeight > canvasBottom)
   }
 
+  @Test func rulersOnAShortPhoneFitUnderTheRing() {
+    let spec = LayoutSpec.resolve(LayoutFixture.iPhoneSE.context)
+    #expect(spec.photoRulers(sceneHeight: 667, ringBottom: 475) == .init(height: 186, bottomInset: 1))
+    #expect(spec.photoRulers(sceneHeight: 667, ringBottom: 553) == .init(height: 108, bottomInset: 1))
+    #expect(spec.photoRulers(sceneHeight: 667, ringBottom: 24) == .init(bottomInset: 80))
+  }
+
+  @Test func theAutoTraceButtonMovesDownWithAShortRuler() {
+    let usual = LayoutSpec.RulerPlacement(bottomInset: 80)
+    #expect(usual.autoTraceY(in: 667, inset: 80) == 587)
+    let short = LayoutSpec.RulerPlacement(height: 108, bottomInset: 1)
+    #expect(short.autoTraceY(in: 667, inset: 80) == 638)
+  }
+
+  @Test func rulersStayWhereTheyAreInAWindowWithoutRoomUnderTheRing() {
+    let spec = LayoutSpec.resolve(LayoutFixture.iPhoneSE.context)
+    #expect(spec.photoRulers(sceneHeight: 486, ringBottom: 470) == .init(bottomInset: 80))
+  }
+
+  @Test func aRulerUnderTheRingOfATallNarrowWindowIsNotLongerThanUsual() {
+    let spec = LayoutSpec.resolve(LayoutFixture.iPhoneSE.context)
+    #expect(spec.photoRulers(sceneHeight: 800, ringBottom: 490) == .init(bottomInset: 1))
+  }
+
+  @Test(arguments: [LayoutFixture.iPhone17, .duoCover, .iPadPro11])
+  func otherRulersStayWhereTheyAreWhenAPromptPushesTheRingDown(fixture: LayoutFixture) {
+    let spec = LayoutSpec.resolve(fixture.context)
+    let height = fixture.size.height
+    #expect(spec.photoRulers(sceneHeight: height, ringBottom: height - 120)
+      == .init(bottomInset: spec.edgeControlBottomInset), "\(fixture.name)")
+  }
+
   @Test func insetRadiiNeverGoNegative() {
     let radii = RectangleCornerRadii(topLeading: 8, bottomLeading: 8, bottomTrailing: 59, topTrailing: 59)
       .inset(by: 14)
@@ -169,7 +201,9 @@ struct LayoutSpecTests {
     for fixture in [LayoutFixture.iPhone17, .iPhone17ProMax, .iPhoneSE, .duoCover, .splitViewThird] {
       let spec = LayoutSpec.resolve(fixture.context)
       // The Duo cover alone moves its controls into the sensor bar, and its first row and zoom ruler down.
+      // The other short screens fit the photo's rulers under the rotation ring.
       var expected = LayoutSpec()
+      expected.photoRulersFitUnderRing = [.iPhoneSE, .splitViewThird].contains(fixture)
       if fixture == .duoCover {
         expected.sensorBarEdge = .trailing
         expected.gridTopPadding = 62
@@ -425,6 +459,15 @@ struct LayoutSpecTests {
     #expect(metrics.collapsedFrame == CGRect(x: 475.5, y: 317.5, width: 0, height: 0))
   }
 
+  @Test func threePromptLinesLeaveRoomForTheRingAboveTheOpenDuosCanvas() {
+    let context = LayoutFixture.duoInnerLandscape.context
+    let spec = LayoutSpec.resolve(context)
+    let metrics = spec.canvasContainer(in: context)
+    let side = spec.canvasDisplaySide(in: metrics), bottom = spec.canvasBottomInset(in: metrics)
+    #expect(side == 469 && bottom == 16)
+    #expect(317.5 - (24 + side + bottom + 78) / 2 == PhotoRotationDial.defaultBandWidth)
+  }
+
   @Test func bookFoldedDuoDocksInTheEntryPanelWithTighterPadding() {
     let context = LayoutFixture.duoBook.context
     let spec = LayoutSpec.resolve(context)
@@ -444,7 +487,7 @@ struct LayoutSpecTests {
     #expect(spec.canvasPlacement == .belowFold)
     let metrics = spec.canvasContainer(in: context)
     #expect(metrics.topOffset == 475.5 + 12)
-    #expect(metrics.expandedWidth == 331.5)  // 475.5 - 20 bottom - 2 × 12 - 100 chrome
+    #expect(metrics.expandedWidth == 317.5)  // 475.5 - 34 bottom - 2 × 12 - 100 chrome
     #expect(metrics.expandedCenterX == 334.5)
     #expect(LayoutSpec.resolve(LayoutFixture.duoInnerPortrait.context).canvasPlacement == .top)
   }
