@@ -3,8 +3,7 @@
 //  JoodleTests
 //
 
-import CoreGraphics
-import Foundation
+import SwiftUI
 import Testing
 
 extension CGImage {
@@ -46,5 +45,15 @@ extension CGImage {
       space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue))
     context.draw(try #require(cropping(to: area)), in: CGRect(origin: .zero, size: area.size))
     return Array(try Data(bytes: #require(context.data), count: Int(area.width * area.height)))
+  }
+}
+
+extension Color {
+  /// The red, green and blue bytes of the light shade.
+  var lightBytes: [UInt8] {
+    var (red, green, blue) = (CGFloat.zero, CGFloat.zero, CGFloat.zero)
+    UIColor(self).resolvedColor(with: UITraitCollection(userInterfaceStyle: .light))
+      .getRed(&red, green: &green, blue: &blue, alpha: nil)
+    return [red, green, blue].map { UInt8(($0 * 255).rounded()) }
   }
 }

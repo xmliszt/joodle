@@ -13,7 +13,7 @@ struct PhotoLink: Codable, Equatable {
   var dy = 0.0
   var ink: Ink?
 
-  var isValid: Bool { version == 1 && (role == .kept) == (ink != nil) }
+  var isValid: Bool { version == 1 }
 
   static func mayBePresent(in drawing: Data) -> Bool {
     // Escaped keys and UTF-16 or UTF-32 JSON need the decoder.
