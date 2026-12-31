@@ -360,7 +360,7 @@ struct ContentView: View {
       ScreenEdgePanCatcher(
         edge: tempEdge,
         onChanged: { inward in
-          strip?.adjustmentChanged(true)
+          strip?.adjustmentChanged(true, at: tempEdge)
           // Elastic past full emergence: the panel keeps stretching inward under
           // the finger with `UIScrollView`'s resistance curve, so pulling harder
           // gives progressively less and never runs away.
@@ -370,7 +370,7 @@ struct ContentView: View {
             panelWidth: CameraZoomSlider.panelWidth)
         },
         onEnded: { inward in
-          strip?.adjustmentChanged(false)
+          strip?.adjustmentChanged(false, at: tempEdge)
           let reveal = EdgeDragReveal.revealFraction(
             inwardTranslation: inward, pullDistance: pullDistance)
           let commit = EdgeDragReveal.shouldCommit(reveal: reveal)
@@ -933,6 +933,9 @@ struct ContentView: View {
           onPressEnded: {
             FeatureTipManager.shared.endInteraction(
               anchorID: FeatureTipDefinitions.AnchorID.autoTrace)
+          },
+          onFanChanged: { open in
+            if cameraContext.strip.layout.yieldsToAutoTrace { cameraContext.strip.retract(open) }
           },
           screenWidth: geo.size.width
         )

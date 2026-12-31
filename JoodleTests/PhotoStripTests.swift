@@ -253,4 +253,111 @@ struct PhotoStripTests {
     strip.cancelSave()
     #expect(!strip.saving && !strip.moving && strip.settled == .tracing)
   }
+
+  private static let sideways = PhotoStripLayout(
+    edge: .leading, size: .shortest, outward: 0, centerY: 300, crossedRuler: .leading)
+
+  @Test(arguments: [(CGFloat(64), PhotoStop.kept), (10, .tracing), (-70, .paper)])
+  func movingToAnotherEdgeEndsAPullAtItsNearestStopFromTheSameShareOfTheWay(pulled: CGFloat, stop: PhotoStop) {
+    let strip = strip()
+    strip.drag(0)
+    strip.drag(pulled)
+    let share = strip.travel / 84, band = strip.band
+    strip.place(Self.sideways)
+    #expect(!strip.held && strip.moving)
+    #expect(abs(strip.travel / 57 - share) < 0.02 && abs(strip.band - band) < 0.5)
+    strip.advance(to: CACurrentMediaTime() + 1)
+    #expect(strip.settled == stop && strip.travel == CGFloat(stop.rawValue) * 57 && !strip.moving)
+    #expect(strip.showAdjustments == (stop != .paper))
+  }
+
+  @Test func theFingerThatWasPullingCannotPullAtTheNewEdgeUntilItLifts() {
+    let strip = strip()
+    strip.drag(0)
+    strip.drag(20)
+    strip.place(Self.sideways)
+    strip.drag(-300)
+    #expect(!strip.held)
+    strip.cancel()
+    strip.drag(-300)
+    #expect(strip.held)
+    strip.reset()
+  }
+
+  @Test func aStripAtRestStaysAtItsStopWhenItsEdgeChanges() {
+    let strip = strip(.kept)
+    strip.place(Self.sideways)
+    #expect(strip.settled == .kept && strip.travel == 114 && strip.progress == 2 && !strip.moving)
+    strip.place(PhotoStripLayout())
+    #expect(strip.travel == 168 && strip.layout.edge == .bottom)
+  }
+
+  @Test func aSaveStillFinishesWhenTheEdgeChangesOnTheWay() {
+    let strip = strip()
+    var saves = 0
+    strip.prepareSave { saves += 1 }
+    strip.place(Self.sideways)
+    strip.advance(to: CACurrentMediaTime() + 1)
+    #expect(saves == 1 && strip.settled == .paper)
+  }
+
+  @Test func resizingAWindowKeepsThePullUnderTheFinger() {
+    let strip = strip()
+    strip.drag(0)
+    strip.drag(20)
+    var layout = PhotoStripLayout()
+    layout.outward = 0
+    strip.place(layout)
+    strip.drag(400)
+    #expect(strip.held && strip.travel == 168)
+    strip.reset()
+  }
+
+  @Test func noRoomHidesTheStripAtTheNearestStopAndRoomBringsItBack() {
+    let strip = strip()
+    strip.drag(0)
+    strip.drag(70)
+    strip.place(nil)
+    #expect(!strip.visible && !strip.held)
+    strip.advance(to: CACurrentMediaTime() + 1)
+    #expect(strip.settled == .kept && strip.active)
+    strip.place(PhotoStripLayout())
+    #expect(strip.visible && strip.settled == .kept)
+    strip.reset()
+    strip.place(nil)
+    #expect(!strip.active)
+  }
+
+  @Test func theCrossedRulerSlipsTheCardInWithoutTheRingAndLetsItOutAtTheSameStop() {
+    let strip = strip(.kept)
+    strip.place(Self.sideways)
+    let exposed = strip.exposed
+    strip.adjustmentChanged(true, at: .trailing)
+    strip.advance(to: CACurrentMediaTime() + 1)
+    #expect(strip.exposed == exposed && !strip.holdsFeatureTips)
+    strip.adjustmentChanged(false, at: .trailing)
+    strip.adjustmentChanged(true, at: .leading)
+    strip.advance(to: CACurrentMediaTime() + 1)
+    #expect(strip.exposed == 0 && strip.band == 24 && strip.settled == .kept && strip.holdsFeatureTips)
+    strip.drag(0)
+    #expect(!strip.held)
+    strip.adjustmentChanged(false, at: .leading)
+    strip.advance(to: CACurrentMediaTime() + 1)
+    #expect(strip.exposed == exposed && strip.settled == .kept && !strip.holdsFeatureTips)
+  }
+
+  @Test func slippingInEndsAPullAndAStrokeCannotLeaveTheCardHalfway() {
+    let strip = strip()
+    strip.drag(0)
+    strip.drag(70)
+    strip.retract(true)
+    #expect(!strip.held && strip.moving)
+    strip.settleForDrawing()
+    strip.drag(70)
+    #expect(!strip.held)
+    strip.advance(to: CACurrentMediaTime() + 1)
+    #expect(strip.settled == .kept && strip.exposed == 0)
+    strip.place(Self.sideways)
+    #expect(strip.exposed == 114 && strip.settled == .kept)
+  }
 }

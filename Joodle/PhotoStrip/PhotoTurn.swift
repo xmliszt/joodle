@@ -8,7 +8,7 @@ struct PhotoTurn: View {
   var body: some View {
     ZStack {
       if let faces = strip.cache.faces(matching: input, wiggling: wiggle) {
-        PhotoFlap(faces: faces, progress: strip.progress, blend: strip.blend)
+        PhotoFlap(faces: faces, progress: strip.progress, blend: strip.blend, edge: strip.layout.edge)
           .opacity(strip.moving ? 1 : 0)
       }
     }

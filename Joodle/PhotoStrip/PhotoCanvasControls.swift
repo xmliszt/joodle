@@ -13,11 +13,12 @@ struct PhotoCanvasControls: View {
         let center = CGPoint(x: geometry.size.width / 2, y: geometry.size.height / 2)
         let normal = CGVector(dx: -sin(strip.layout.angle.radians), dy: cos(strip.layout.angle.radians))
         let radius = abs(normal.dy) < 0.5 ? center.x : center.y
+        let across = strip.layout.centerY.map { CGPoint(x: center.x, y: $0 - frame.minY) } ?? center
         let axis = strip.layout.coordinate(CGPoint(x: frame.midX, y: frame.midY)) + radius
         PhotoStripCard(strip: strip)
           .rotationEffect(strip.layout.angle)
-          .position(x: center.x + (radius + band + 145) * normal.dx,
-                    y: center.y + (radius + band + 145) * normal.dy)
+          .position(x: across.x + (radius + band + 145) * normal.dx,
+                    y: across.y + (radius + band + 145) * normal.dy)
           .onChange(of: axis, initial: true) { _, rim in strip.setRim(rim) }
       }
       if band > 0 {

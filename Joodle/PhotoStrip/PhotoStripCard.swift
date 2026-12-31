@@ -32,7 +32,7 @@ struct PhotoStripCard: View {
       Color.clear
         .frame(width: 108, height: hitHeight)
         .anchorPreference(key: FeatureTipReservedArea.self, value: .bounds) { $0 }
-        .contentShape(StripTouch(exposed: height))
+        .contentShape(StripTouch(exposed: height, cut: strip.layout.size.cut))
         .gesture(drag)
         .onChange(of: touching) { _, held in
           if !held { strip.cancel() }
@@ -44,7 +44,7 @@ struct PhotoStripCard: View {
         .accessibilityAdjustableAction { direction in
           strip.adjust(by: direction == .increment ? 1 : -1)
         }
-        .allowsHitTesting(strip.feed == 1 && !strip.saving)
+        .allowsHitTesting(strip.feed == 1 && strip.retreat == 0 && !strip.saving)
     }
     .frame(width: 216, height: 290)
     .hidesFeatureTips(while: strip.holdsFeatureTips)
@@ -63,31 +63,37 @@ private struct StripFace: View {
   let strip: PhotoStrip
   @Environment(\.colorScheme) private var scheme
   private var dark: Bool { scheme == .dark }
+  private var size: PhotoStripSize { strip.layout.size }
 
   var body: some View {
     ZStack(alignment: .bottom) {
-      StripStock().fill(RainbowPalette.dynamicColor(light: 0xA4A29D, dark: 0x88898C))
-      StripStock().fill(StripPaper.gradient(dark: dark)).padding(.horizontal, 0.5).padding(.bottom, 1)
+      StripStock(cut: size.cut).fill(RainbowPalette.dynamicColor(light: 0xA4A29D, dark: 0x88898C))
+      StripStock(cut: size.cut).fill(StripPaper.gradient(dark: dark)).padding(.horizontal, 0.5).padding(.bottom, 1)
       PhotoPrint(strip: strip)
       PaperGrain()
-        .clipShape(StripStock())
+        .clipShape(StripStock(cut: size.cut))
         .padding(.horizontal, 0.5)
         .padding(.bottom, 1)
       ForEach(PhotoStop.allCases, id: \.rawValue) { stop in
         Capsule()
           .fill(ridge(stop))
-          .frame(width: 38, height: 2.65)
+          .frame(width: size.tight ? 30 : 38, height: 2.65)
           .shadow(color: .white.opacity(dark ? 0.3 : 0.85), radius: 0.35, y: 0.8)
           .shadow(color: .black.opacity(0.18), radius: 0.5, y: -0.35)
+          .offset(x: size.tight ? 21 : 0)
           .padding(.bottom, 17.3 - CGFloat(stop.rawValue) * 5.95)
       }
     }
     .frame(width: 108, height: 224)
-    .clipShape(StripStock())
-    .shadow(color: .black.opacity(dark ? 1 : 0.28), radius: 0.7, y: 1)
-    .shadow(color: .black.opacity(dark ? 0.66 : 0.25), radius: dark ? 5 : 4, x: 1, y: dark ? 6 : 4)
-    .shadow(color: .black.opacity(dark ? 0.53 : 0.25), radius: 13, x: 3, y: dark ? 18 : 14)
+    .clipShape(StripStock(cut: size.cut))
+    .shadow(color: .black.opacity(dark ? 1 : 0.28), radius: 0.7, x: near.width, y: near.height)
+    .shadow(color: .black.opacity(dark ? 0.66 : 0.25), radius: dark ? 5 : 4, x: middle.width, y: middle.height)
+    .shadow(color: .black.opacity(dark ? 0.53 : 0.25), radius: 13, x: far.width, y: far.height)
   }
+
+  private var near: CGSize { strip.layout.onCard(x: 0, y: 1) }
+  private var middle: CGSize { strip.layout.onCard(x: 1, y: dark ? 6 : 4) }
+  private var far: CGSize { strip.layout.onCard(x: 3, y: dark ? 18 : 14) }
 
   private func ridge(_ stop: PhotoStop) -> LinearGradient {
     let colors = [
@@ -160,14 +166,16 @@ private struct PaperGrain: View {
 }
 
 private struct StripStock: Shape {
+  let cut: CGFloat
+
   func path(in rect: CGRect) -> Path {
     var path = Path()
     path.move(to: .zero)
     path.addLine(to: CGPoint(x: rect.width, y: 0))
-    path.addLine(to: CGPoint(x: rect.width, y: rect.height - 22))
-    path.addLine(to: CGPoint(x: rect.width - 22, y: rect.height))
-    path.addLine(to: CGPoint(x: 22, y: rect.height))
-    path.addLine(to: CGPoint(x: 0, y: rect.height - 22))
+    path.addLine(to: CGPoint(x: rect.width, y: rect.height - cut))
+    path.addLine(to: CGPoint(x: rect.width - cut, y: rect.height))
+    path.addLine(to: CGPoint(x: cut, y: rect.height))
+    path.addLine(to: CGPoint(x: 0, y: rect.height - cut))
     path.closeSubpath()
     return path
   }
@@ -175,11 +183,12 @@ private struct StripStock: Shape {
 
 private struct StripTouch: Shape {
   let exposed: CGFloat
+  let cut: CGFloat
 
   func path(in rect: CGRect) -> Path {
-    var path = StripStock().path(in: CGRect(x: 0, y: 0, width: rect.width, height: max(22, exposed)))
+    var path = StripStock(cut: cut).path(in: CGRect(x: 0, y: 0, width: rect.width, height: max(cut, exposed)))
     if rect.height > exposed {
-      path.addRect(CGRect(x: 22, y: exposed, width: rect.width - 44, height: rect.height - exposed))
+      path.addRect(CGRect(x: cut, y: exposed, width: rect.width - 2 * cut, height: rect.height - exposed))
     }
     return path
   }

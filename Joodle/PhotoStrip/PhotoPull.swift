@@ -7,7 +7,7 @@ enum PhotoStop: Int, CaseIterable {
 }
 
 struct PhotoPull {
-  let pitch: CGFloat
+  private(set) var pitch: CGFloat
   var outward: CGFloat = 12
   private(set) var stop: PhotoStop
   private(set) var hold: Hold?
@@ -80,6 +80,18 @@ struct PhotoPull {
     hold = nil
     stop = target
     flight = Flight(time: time, from: start, speed: speed, duration: duration)
+  }
+
+  /// Change the step length. A pull or glide goes on to its nearest stop from the same share of the way.
+  mutating func resize(pitch: CGFloat, outward: CGFloat, rim: CGFloat, time: TimeInterval, reduced: Bool) {
+    let share = travel(rim: rim, time: time) / self.pitch
+    if moving {
+      stop = saveStop(rim: rim, time: time)
+      flight = Flight(time: time, from: share * pitch, speed: 0, duration: flight?.duration ?? (reduced ? 0.15 : nil))
+      hold = nil
+    }
+    self.pitch = pitch
+    self.outward = outward
   }
 
   mutating func finish(at time: TimeInterval) {

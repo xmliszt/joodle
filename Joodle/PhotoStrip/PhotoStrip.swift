@@ -1,31 +1,5 @@
 import SwiftUI
 
-struct PhotoStripLayout: Equatable {
-  var edge: Edge = .bottom
-  var pitch: CGFloat = 84
-  var sketchSide: CGFloat = 54
-  var printSide: CGFloat = 100
-  var outward: CGFloat = 12
-
-  func coordinate(_ point: CGPoint) -> CGFloat {
-    switch edge {
-    case .bottom: point.y
-    case .top: -point.y
-    case .trailing: point.x
-    case .leading: -point.x
-    }
-  }
-
-  var angle: Angle {
-    switch edge {
-    case .bottom: .zero
-    case .top: .degrees(180)
-    case .trailing: .degrees(-90)
-    case .leading: .degrees(90)
-    }
-  }
-}
-
 @MainActor @Observable
 final class PhotoStrip {
   private(set) var active = false
@@ -43,6 +17,8 @@ final class PhotoStrip {
   private(set) var feed: CGFloat = 1 {
     didSet { updateBand() }
   }
+  /// 1 while the card has slipped in to make room, without the ring following it.
+  private(set) var retreat: CGFloat = 0
   private(set) var saving = false
   var reduced = false {
     didSet {
@@ -60,6 +36,9 @@ final class PhotoStrip {
   private var cold = false
   private var landing: Double?
   private var closing: Double?
+  private var retreating: (time: Double, from: CGFloat, to: CGFloat)?
+  /// If `true`, the finger that pulled the strip before it moved to another edge is still down.
+  private var interrupted = false
   private var rim: CGFloat = 0
   private var link: CADisplayLink?
   private var completion: (() -> Void)?
@@ -68,16 +47,16 @@ final class PhotoStrip {
   private(set) var band: CGFloat = 24
   private(set) var showAdjustments = true
   var distance: CGFloat { (24 + travel) * feed }
-  var exposed: CGFloat { distance - band }
+  var exposed: CGFloat { (distance - band) * (1 - retreat) }
   var saveStop: PhotoStop { held ? selected : pull.stop }
   private(set) var moving = false
   private(set) var held = false
-  var holdsFeatureTips: Bool { hint.light || held || moving || saving || feed != 1 }
+  var holdsFeatureTips: Bool { hint.light || held || moving || saving || feed != 1 || retreat != 0 }
 
   var entryDuration: TimeInterval { reduced ? 0.15 : 0.4 }
 
   private func updateBand() {
-    let width = 24 * min(1, max(0, (distance - 24) / layout.pitch))
+    let width = 24 * min(1, max(0, (distance - 24) / layout.size.pitch))
     if band == 0, !held, pull.stop == .paper { return }
     if width != band { band = width }
   }
@@ -86,7 +65,7 @@ final class PhotoStrip {
     reset()
     active = true
     self.layout = layout
-    pull = PhotoPull(pitch: layout.pitch, stop: stop)
+    pull = PhotoPull(pitch: layout.size.pitch, stop: stop)
     pull.outward = layout.outward
     selected = stop
     settled = stop
@@ -117,6 +96,9 @@ final class PhotoStrip {
     cold = false
     landing = nil
     closing = nil
+    retreating = nil
+    retreat = 0
+    interrupted = false
     feed = 1
     showAdjustments = true
     blend = nil
@@ -125,12 +107,55 @@ final class PhotoStrip {
     dismiss?()
   }
 
+  /// Put the strip at the edge that has room, or hide it with `nil`. A pull ends at its nearest stop.
+  func place(_ next: PhotoStripLayout?) {
+    guard active else { return }
+    visible = next != nil
+    guard let next else {
+      if held { glide(to: saveStop) }
+      return
+    }
+    guard next != layout else { return }
+    let stays = next.edge == layout.edge && next.size == layout.size
+    layout = next
+    guard !stays else {
+      pull.outward = next.outward
+      return
+    }
+    retreating = nil
+    retreat = 0
+    interrupted = held
+    held = false
+    let time = CACurrentMediaTime()
+    pull.resize(pitch: next.size.pitch, outward: next.outward, rim: rim, time: time, reduced: reduced)
+    showAdjustments = pull.stop != .paper
+    travel = pull.travel(rim: rim, time: time)
+    if pull.moving {
+      moving = true
+      run()
+    }
+  }
+
+  /// Slip the card in, or let it out again at the same stop.
+  func retract(_ away: Bool) {
+    let target: CGFloat = away ? 1 : 0
+    guard active, (retreating?.to ?? retreat) != target else { return }
+    if held {
+      glide(to: saveStop)
+      interrupted = true
+    }
+    retreating = (CACurrentMediaTime(), retreat, target)
+    run()
+  }
+
   func setRim(_ value: CGFloat) {
     rim = value
     if pull.hold != nil { sample(CACurrentMediaTime()) }
   }
 
-  func adjustmentChanged(_ active: Bool) {
+  /// Report that a control for the photo is in use. `edge` is the side of a zoom ruler.
+  func adjustmentChanged(_ active: Bool, at edge: HorizontalEdge? = nil) {
+    if let edge, edge == layout.crossedRuler { retract(active) }
     guard self.active, adjusting != active else { return }
     adjusting = active
     if !active { cache.renderPending() }
@@ -138,7 +163,7 @@ final class PhotoStrip {
   }
 
   func drag(_ point: CGFloat) {
-    guard !drawing, !saving, feed == 1 else { return }
+    guard !drawing, !saving, feed == 1, retreat == 0, !interrupted else { return }
     held = true
     if !hint.used { hint.pause(now: Date(), touched: true) }
     let time = CACurrentMediaTime()
@@ -148,6 +173,7 @@ final class PhotoStrip {
   }
 
   func release(_ point: CGFloat) {
+    interrupted = false
     guard pull.hold != nil else { return }
     held = false
     pull.release(point, rim: rim, time: CACurrentMediaTime(), reduced: reduced)
@@ -157,6 +183,7 @@ final class PhotoStrip {
   }
 
   func cancel() {
+    interrupted = false
     guard pull.hold != nil else { return }
     glide(to: settled)
   }
@@ -176,6 +203,7 @@ final class PhotoStrip {
     blend = reduced ? weights(settled) : nil
     travel = pull.position
     progress = CGFloat(settled.rawValue)
+    if retreating != nil { run() }
   }
 
   func settleForBackground() {
@@ -259,7 +287,7 @@ final class PhotoStrip {
       feed = 1 - PhotoPull.smooth(elapsed / 0.15)
       if elapsed < (reduced ? 0.15 : 0.105) { return }
     }
-    guard pull.flight == nil, fade == nil, landing == nil else { return }
+    guard pull.flight == nil, fade == nil, landing == nil, retreating == nil else { return }
     if (cold || saving) && cache.preparing { return }
     if pull.stop == .kept, cache.preparing, settled != .kept {
       moving = true
@@ -282,6 +310,11 @@ final class PhotoStrip {
     if let landing {
       feed = PhotoPull.smooth((time - landing) / entryDuration)
       if feed == 1 { self.landing = nil }
+    }
+    if let retreating {
+      let t = min(1, max(0, (time - retreating.time) / 0.17))
+      retreat = retreating.from + (retreating.to - retreating.from) * (1 - pow(1 - t, 3))
+      if t == 1 { self.retreating = nil }
     }
     pull.finish(at: time)
     travel = pull.travel(rim: rim, time: time)

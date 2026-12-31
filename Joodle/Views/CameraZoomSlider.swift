@@ -532,7 +532,7 @@ struct CameraZoomSlider: View {
         let anchor = dragAnchorLog ?? logZoom(zoomFactor())
         if dragAnchorLog == nil {
           dragAnchorLog = anchor
-          photoStrip?.adjustmentChanged(true)
+          photoStrip?.adjustmentChanged(true, at: edge)
         }
         // Direct manipulation: the ruler follows the finger. Higher zoom ticks sit
         // above center, so dragging down brings them to center (zoom in) and
@@ -548,7 +548,7 @@ struct CameraZoomSlider: View {
   private func endZoomDrag() {
     dragAnchorLog = nil
     dragLog = nil
-    photoStrip?.adjustmentChanged(false)
+    photoStrip?.adjustmentChanged(false, at: edge)
   }
 
   /// Grid index of the tick nearest `logValue` (0 at the range minimum).
