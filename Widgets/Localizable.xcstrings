@@ -212,7 +212,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Joodle d'anniversaire avec compte a rebours."
+            "value": "Joodle d'anniversaire avec compte à rebours."
           }
         },
         "ja": {
@@ -295,7 +295,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Choisissez un anniversaire a afficher dans le widget."
+            "value": "Choisissez un anniversaire à afficher dans le widget."
           }
         },
         "ja": {
@@ -667,7 +667,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aucun anniversaire a venir"
+            "value": "Aucun anniversaire à venir"
           }
         },
         "ja": {
@@ -1407,7 +1407,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aucune note pour ce jour special."
+            "value": "Aucune note pour ce jour spécial."
           }
         },
         "ja": {
@@ -1570,7 +1570,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aleatoire"
+            "value": "Aléatoire"
           }
         },
         "ja": {
@@ -1612,7 +1612,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Joodle aleatoire"
+            "value": "Joodle aléatoire"
           }
         },
         "ja": {
@@ -1654,7 +1654,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Joodle aleatoire de votre collection. Actualise chaque jour."
+            "value": "Joodle aléatoire de votre collection. Actualisé chaque jour."
           }
         },
         "ja": {
@@ -1696,7 +1696,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Selectionnez un anniversaire a afficher."
+            "value": "Sélectionnez un anniversaire à afficher."
           }
         },
         "ja": {
@@ -1989,7 +1989,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Debloquer"
+            "value": "Débloquer"
           }
         },
         "ja": {
@@ -2031,7 +2031,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Passez a la version superieure pour debloquer les widgets"
+            "value": "Passez à la version supérieure pour débloquer les widgets"
           }
         },
         "ja": {
@@ -2073,7 +2073,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Apercu des Joodles de ce mois."
+            "value": "Aperçu des Joodles de ce mois."
           }
         },
         "ja": {
@@ -2115,7 +2115,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Apercu des Joodles de cette semaine."
+            "value": "Aperçu des Joodles de cette semaine."
           }
         },
         "ja": {
@@ -2157,7 +2157,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Apercu de votre progression annuelle."
+            "value": "Aperçu de votre progression annuelle."
           }
         },
         "ja": {
@@ -2199,7 +2199,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Apercu de votre progression annuelle avec des Joodles."
+            "value": "Aperçu de votre progression annuelle avec des Joodles."
           }
         },
         "ja": {
@@ -2241,7 +2241,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Apercu de votre progression annuelle avec des Joodles. Les jours vides sont masques."
+            "value": "Aperçu de votre progression annuelle avec des Joodles. Les jours vides sont masqués."
           }
         },
         "ja": {

@@ -527,6 +527,42 @@ extension TrialOfferFunnelTests {
     #expect(rows.first?.doodles.last?.drawingData == Data([3]))
   }
 
+  @Test func aPendingNoteIsSavedBeforeTheTrace() throws {
+    let context = try journal()
+    let date = CalendarDate.today()
+    let entry = DayEntry(body: "", calendarDate: date, drawingData: Data([1]))
+    context.insert(entry)
+    try context.save()
+    let slot = DayEntry.DrawingSlot(date: date, entry: entry, index: 1)
+    let target = try #require(TrialTraceTarget(scene: UUID(), date: date, year: date.year, entry: entry))
+    entry.body = "Note"
+    #expect(throws: CocoaError.self) {
+      try target.save(Data([2]), slot: slot, current: target, in: context, commit: { writer in
+        guard writer.hasChanges, entry.doodleCount == 1 else { throw CocoaError(.fileWriteOutOfSpace) }
+        try writer.save()
+      })
+    }
+    let stored = try #require(try DayEntry.records(on: date, in: ModelContext(context.container)).first)
+    #expect(stored.body == "Note")
+    #expect(stored.doodles.map(\.drawingData) == [Data([1])])
+  }
+
+  @Test func aFailedTraceSaveLeavesNothingPendingAndCanBeRepeated() throws {
+    let context = try journal()
+    let date = CalendarDate.today()
+    let slot = DayEntry.DrawingSlot(date: date, entry: nil, index: 0)
+    let target = try #require(TrialTraceTarget(scene: UUID(), date: date, year: date.year, entry: nil))
+    #expect(throws: CocoaError.self) {
+      try target.save(Data([1]), slot: slot, current: target, in: context, commit: { _ in
+        throw CocoaError(.fileWriteOutOfSpace)
+      })
+    }
+    #expect(!context.hasChanges)
+    #expect(try target.save(Data([1]), slot: slot, current: target, in: context) != nil)
+    let stored = try DayEntry.records(on: date, in: ModelContext(context.container))
+    #expect(stored.map(\.drawingData) == [Data([1])])
+  }
+
   @Test func switchingSourceOrCancellingRejectsThePriorPhoto() {
     var source = TrialTraceSource()
     let photo = source.id

@@ -126,8 +126,7 @@ struct CalendarGridTests {
     #expect(merged.count == 1)
     #expect(merged.first?.body == body)
     #expect(merged.first?.drawingData == drawing)
-    selected.body = ""
-    selected.saveOrDeleteIfEmpty(in: context)
+    try DayEntry.NoteDraft(date: date.displayDate, entry: selected, initialText: body).save("", in: context)
     let reopened = try ModelContext(container).fetch(FetchDescriptor<DayEntry>())
     #expect(reopened.count == 1)
     #expect(reopened.first?.body == "")
@@ -143,12 +142,86 @@ struct CalendarGridTests {
     try context.save()
     context.insert(DayEntry(body: "Imported", calendarDate: date, drawingData: drawing))
     try context.save()
-    text.body = ""
-    text.saveOrDeleteIfEmpty(in: context)
+    try DayEntry.NoteDraft(date: date.displayDate, entry: text, initialText: "Draft").save("", in: context)
     let saved = try ModelContext(container).fetch(FetchDescriptor<DayEntry>())
     #expect(saved.count == 1)
     #expect(saved.first?.body == "Imported")
     #expect(saved.first?.drawingData == drawing)
+  }
+
+  /// Save `context`, except on the call with the number `failing`.
+  private func commit(failing: Int) -> (ModelContext) throws -> Void {
+    var calls = 0
+    return { context in
+      calls += 1
+      if calls == failing { throw CocoaError(.fileWriteOutOfSpace) }
+      try context.save()
+    }
+  }
+
+  @Test(arguments: [true, false])
+  func aFailedNoteSaveDoesNotPutAReplacedDrawingBack(existingDay: Bool) throws {
+    let container = try makeContainer()
+    let context = ModelContext(container)
+    let date = CalendarDate(year: 2026, month: 7, day: 14)
+    let entry = existingDay ? DayEntry(body: "Old", calendarDate: date, drawingData: Data([1])) : nil
+    if let entry { context.insert(entry) }
+    try context.save()
+    let draft = DayEntry.NoteDraft(date: date.displayDate, entry: entry, initialText: entry?.body ?? "")
+    #expect(throws: CocoaError.self) { try draft.save("New", in: context, commit: commit(failing: 1)) }
+    #expect(!context.hasChanges)
+
+    let writer = ModelContext(container)
+    if let imported = try DayEntry.records(on: date, in: writer).first {
+      imported.updateDoodle(at: 0, drawingData: Data([2]), thumbnail20: nil, thumbnail200: nil)
+    }
+    try writer.save()
+    try context.save()
+    let kept = try DayEntry.records(on: date, in: ModelContext(container))
+    #expect(kept.map(\.body) == (existingDay ? ["Old"] : []))
+    #expect(kept.map(\.drawingData) == (existingDay ? [Data([2])] : []))
+
+    #expect(try draft.save("New", in: context))
+    let saved = try DayEntry.records(on: date, in: ModelContext(container))
+    #expect(saved.map(\.body) == ["New"])
+    #expect(saved.map(\.drawingData) == [existingDay ? Data([2]) : nil])
+  }
+
+  @Test func aFailedNoteSaveKeepsAnotherPendingChange() throws {
+    let container = try makeContainer()
+    let context = ModelContext(container)
+    let date = CalendarDate(year: 2026, month: 7, day: 14)
+    context.insert(DayEntry(body: "Other day", calendarDate: CalendarDate(year: 2026, month: 7, day: 15)))
+    let draft = DayEntry.NoteDraft(date: date.displayDate, entry: nil, initialText: "")
+    #expect(throws: CocoaError.self) { try draft.save("New", in: context, commit: commit(failing: 2)) }
+    #expect(try ModelContext(container).fetch(FetchDescriptor<DayEntry>()).map(\.body) == ["Other day"])
+  }
+
+  @Test func anUnchangedNoteClosesWhenNothingCanBeSaved() throws {
+    let context = ModelContext(try makeContainer())
+    let date = CalendarDate(year: 2026, month: 7, day: 14)
+    context.insert(DayEntry(body: "Other day", calendarDate: CalendarDate(year: 2026, month: 7, day: 15)))
+    let draft = DayEntry.NoteDraft(date: date.displayDate, entry: nil, initialText: "")
+    #expect(try !draft.save("", in: context, commit: commit(failing: 1)))
+  }
+
+  @Test func aFailedMergeLeavesTheEntriesApartAndKeepsAPendingChange() throws {
+    let container = try makeContainer()
+    let context = ModelContext(container)
+    let date = CalendarDate(year: 2026, month: 7, day: 14)
+    let entries = [Data([1]), Data([2])].map { DayEntry(body: "", calendarDate: date, drawingData: $0) }
+    for entry in entries { context.insert(entry) }
+    try context.save()
+    context.insert(DayEntry(body: "Other day", calendarDate: CalendarDate(year: 2026, month: 7, day: 15)))
+    #expect(!DayEntry.mergeSelectedDuplicates(entries, in: context, commit: commit(failing: 2)))
+    #expect(!context.hasChanges)
+    let stored = try ModelContext(container).fetch(FetchDescriptor<DayEntry>())
+    #expect(stored.filter { $0.body == "Other day" }.count == 1)
+    #expect(Set(stored.compactMap(\.drawingData)) == [Data([1]), Data([2])])
+
+    let rows = try DayEntry.records(on: date, in: context)
+    #expect(DayEntry.mergeSelectedDuplicates(rows, in: context))
+    #expect(try DayEntry.records(on: date, in: ModelContext(container)).map(\.doodleCount) == [2])
   }
 
   @Test func marginsAndWeekdayOffsets() {
@@ -226,14 +299,15 @@ struct CalendarGridTests {
     for entry in entries { context.insert(entry) }
     try context.save()
     DayEntry.mergeSelectedDuplicates(entries, in: context)
-    _ = DayEntry.findOrCreate(for: date, in: context)
     let saved = try context.fetch(FetchDescriptor<DayEntry>())
     #expect(saved.count == entries.count)
     #expect(Set(saved.compactMap(\.drawingData)) == Set(entries.compactMap(\.drawingData)))
-    let unknown = DayEntry(body: "", calendarDate: date)
+    let unknown = DayEntry(body: "Note", calendarDate: date)
     unknown.extraDoodlesData = Data([0xff])
     context.insert(unknown)
-    unknown.saveOrDeleteIfEmpty(in: context)
+    try context.save()
+    try DayEntry.NoteDraft(date: date.displayDate, entry: unknown, initialText: "Note").save("", in: context)
+    #expect(unknown.body.isEmpty)
     #expect(unknown.modelContext === context)
     #expect(!DayEntry.canMerge([unknown, entries[0]]))
   }
