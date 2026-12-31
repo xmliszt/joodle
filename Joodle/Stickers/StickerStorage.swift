@@ -136,8 +136,9 @@ extension StickerCollection {
   @MainActor
   func add(_ image: UIImage, finish: StickerFinish, strokeCount: Int? = nil,
            preferences: UserDefaults = .standard, access: StickerAccess.Reader = { .unresolved }) throws -> SavedSticker {
-    guard let png = image.pngData(),
-      let pixels = image.cgImage, pixels.width == StickerRenderer.side, pixels.height == StickerRenderer.side
+    guard let fullSize = image.pngData(),
+      let pixels = image.cgImage, pixels.width == StickerRenderer.side, pixels.height == StickerRenderer.side,
+      let png = fullSize.count < 500_000 ? fullSize : StickerRenderer.reduced(image).pngData()
     else { throw CocoaError(.fileWriteUnknown) }
     return try add(png: png, finish: finish, strokeCount: strokeCount, preferences: preferences,
                    access: access)

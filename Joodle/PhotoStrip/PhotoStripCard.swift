@@ -40,7 +40,7 @@ struct PhotoStripCard: View {
         .accessibilityElement()
         .accessibilityLabel("Photo strip")
         .accessibilityValue(strip.selected.name)
-        .accessibilityHint(strip.saveLabel)
+        .accessibilityHint(strip.saveHint)
         .accessibilityAdjustableAction { direction in
           strip.adjust(by: direction == .increment ? 1 : -1)
         }
@@ -206,7 +206,11 @@ extension PhotoStop {
 }
 
 extension PhotoStrip {
-  var saveLabel: Text {
+  /// The label of the checkmark.
+  var saveLabel: Text { editsDoodle && !hasLines ? Text("Delete Doodle") : saveHint }
+
+  /// What the strip keeps of the photo and the lines.
+  var saveHint: Text {
     guard hasLines else { return Text("Nothing to save") }
     return saveStop == .kept ? Text("Save photo and lines") : Text("Save lines only")
   }

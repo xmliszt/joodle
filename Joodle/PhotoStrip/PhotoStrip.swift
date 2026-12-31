@@ -30,6 +30,8 @@ final class PhotoStrip {
   private(set) var adjusting = false
   var promptOpen = false
   var hasLines = false
+  /// If `true`, the canvas edits a saved doodle, so saving without lines deletes it.
+  var editsDoodle = false
   var hint = PhotoHint()
 
   private var fade: (time: Double, from: SIMD3<Double>, to: PhotoStop)?

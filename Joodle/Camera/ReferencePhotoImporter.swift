@@ -40,11 +40,11 @@ enum ReferencePhotoImporter {
   private static func decodeSquare(from data: Data, keepPhotos: Bool) -> UIImage? {
     guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
     var limit = maxPixelDimension
-    if keepPhotos {
-      guard let info = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
-            let width = info[kCGImagePropertyPixelWidth] as? Int,
-            let height = info[kCGImagePropertyPixelHeight] as? Int,
-            min(width, height) > 0 else { return nil }
+    if keepPhotos,
+       let info = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+       let width = info[kCGImagePropertyPixelWidth] as? Int,
+       let height = info[kCGImagePropertyPixelHeight] as? Int,
+       min(width, height) > 0 {
       // ImageIO limits the long edge, while the square uses the short one.
       let long = max(width, height)
       let scale = min(1, Double(keptSide) / Double(min(width, height)))

@@ -7,6 +7,8 @@ struct StickerBookPreview: UIViewRepresentable {
   let shredder: StickerShredder
   var paused: Binding<Bool>?
   var reflectionMask: CGImage?
+  let holdsPhoto: Bool
+  var playing = true
 
   func makeUIView(context: Context) -> Tile {
     let view = Tile()
@@ -32,7 +34,8 @@ struct StickerBookPreview: UIViewRepresentable {
     view.shredder = shredder
     view.paused = paused
     if !view.lifted { view.art.image = image }
-    view.reflectionMask = context.environment.accessibilityReduceMotion ? nil : reflectionMask
+    view.holdsPhoto = holdsPhoto
+    view.setReflection(mask: reflectionMask, moving: playing && !context.environment.accessibilityReduceMotion)
     shredder.register(view)
   }
 
@@ -47,6 +50,11 @@ struct StickerBookPreview: UIViewRepresentable {
     var item: StickerBookItem?
     var paused: Binding<Bool>?
     private(set) var samples: GravitySamples?
+    /// If `true`, the image has no still shine, so its reflection stays when it does not move.
+    var holdsPhoto = false
+    private var moving = true {
+      didSet { if moving != oldValue { updateReflection() } }
+    }
     var reflectionMask: CGImage? {
       didSet {
         guard reflectionMask !== oldValue else { return }
@@ -77,12 +85,17 @@ struct StickerBookPreview: UIViewRepresentable {
       updateReflection()
     }
 
+    func setReflection(mask: CGImage?, moving: Bool) {
+      self.moving = moving
+      reflectionMask = moving || holdsPhoto ? mask : nil
+    }
+
     private func updateReflection() {
       if !lifted {
-        art.showReflection(mask: reflectionMask, foil: reflectionMask == nil ? nil : StickerRenderer.foil)
+        art.showReflection(mask: reflectionMask, foil: reflectionMask == nil || holdsPhoto ? nil : StickerRenderer.foil)
         if reflectionMask == nil { art.tilt = nil }
       }
-      let tracking = window != nil && reflectionMask != nil && !lifted
+      let tracking = window != nil && reflectionMask != nil && moving && !lifted
       guard tracking != (samples != nil) else { return }
       if tracking {
         let observer = GravitySamples { [weak self] gravity in

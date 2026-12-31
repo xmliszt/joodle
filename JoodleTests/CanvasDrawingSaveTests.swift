@@ -144,6 +144,39 @@ extension DoodlePhotoTests {
   }
 
   @MainActor
+  @Test(arguments: ["changed", "removed", "moved up"], [true, false])
+  func erasingADoodleIsDoneOnlyWhenItIsGoneFromTheDay(_ change: String, hasPhoto: Bool) throws {
+    let store = try canvas()
+    let context = store.container.mainContext
+    let above = try JSONEncoder().encode([line, line, line])
+    let row = DayEntry(body: "note", calendarDate: day, drawingData: above)
+    context.insert(row)
+    try context.save()
+    let empty = Slot(date: day, entry: row, index: 1)
+    let first = hasPhoto ? try photoSave(empty) : CanvasDrawingSave(slot: empty, photo: nil, original: nil, encoded: nil)
+    let slot = try #require(try first.write([line], via: store, in: context))
+    let original = try store.load(slot, enabled: true)
+    let remote = try JSONEncoder().encode([line, line])
+    switch change {
+    case "changed": row.updateDoodle(at: 1, drawingData: remote, thumbnail20: nil, thumbnail200: nil)
+    case "removed": row.removeDoodle(at: 1)
+    default: row.removeDoodle(at: 0)
+    }
+    try context.save()
+    let left = row.doodles.map(\.drawingData)
+
+    let erase = CanvasDrawingSave(slot: slot, photo: nil, original: original, encoded: nil)
+    let saved = try erase.write([], via: store, in: context)
+    #expect((saved == nil) == (change == "moved up"))
+    #expect(row.doodles.map(\.drawingData) == left)
+
+    guard let saved else { return }
+    let undone = CanvasDrawingSave(slot: saved, photo: nil, original: nil, encoded: nil)
+    #expect(try undone.write([line], via: store, in: context) != nil)
+    #expect(try DayEntry.records(on: day, in: context).map(\.doodleCount) == [left.count + 1])
+  }
+
+  @MainActor
   @Test func linesOnlyCanSaveAndClearWithNoPhotoOrTrial() throws {
     let store = try canvas()
     let context = store.container.mainContext

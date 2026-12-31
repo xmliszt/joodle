@@ -22,9 +22,11 @@ struct StickerRenderer {
     let paths: [Stroke]
     let ink: UIColor
     let supportsAnimation: Bool
+    private(set) var picture: StickerPicture?
 
-    init(_ source: StickerSource, animationOnly: Bool = false) throws {
+    init(_ source: StickerSource, photo: Data? = nil, animationOnly: Bool = false) throws {
       try self.init(drawingData: source.drawingData, inkColor: source.ink, animationOnly: animationOnly)
+      picture = photo.flatMap { StickerPicture(source.drawingData, jpeg: $0) }
     }
 
     fileprivate init(drawingData: Data, inkColor: UIColor, animationOnly: Bool = false) throws {
@@ -124,11 +126,21 @@ struct StickerRenderer {
     }
   }
 
-  private static var imageRenderer: UIGraphicsImageRenderer {
+  static var imageRenderer: UIGraphicsImageRenderer { imageRenderer(side: side) }
+
+  private static func imageRenderer(side: Int) -> UIGraphicsImageRenderer {
     let format = UIGraphicsImageRendererFormat()
     format.scale = 1
     format.preferredRange = .standard
     return UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format)
+  }
+
+  /// Draw a sticker at the size for a file that is too large at full size.
+  static func reduced(_ image: UIImage) -> UIImage {
+    imageRenderer(side: 300).image { context in
+      context.cgContext.interpolationQuality = .high
+      image.draw(in: context.format.bounds)
+    }
   }
 
   static let foil = imageRenderer.image { drawFoil(in: $0.cgContext, reflection: nil) }
@@ -136,7 +148,7 @@ struct StickerRenderer {
   static let reflectionColors = [0, 0.92, 0.08, 0.76, 0].map { UIColor.white.withAlphaComponent($0) }
   static let reflectionStops: [CGFloat] = [0.31, 0.45, 0.54, 0.59, 0.62]
 
-  private static func gradient(_ colors: [UIColor], _ stops: [CGFloat]) -> CGGradient? {
+  static func gradient(_ colors: [UIColor], _ stops: [CGFloat]) -> CGGradient? {
     CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors.map(\.cgColor) as CFArray, locations: stops)
   }
 
@@ -145,11 +157,14 @@ struct StickerRenderer {
     if let color = gradient(foil, [0, 0.22, 0.39, 0.55, 0.72, 1]) {
       context.drawLinearGradient(color, start: .zero, end: CGPoint(x: 347, y: 408), options: .drawsAfterEndLocation)
     }
-    if let reflection, let shine = gradient(reflectionColors, reflectionStops) {
-      let shift = reflection * CGFloat(side)
-      context.drawLinearGradient(shine, start: CGPoint(x: shift, y: 102),
-        end: CGPoint(x: shift + CGFloat(side), y: 265), options: [])
-    }
+    if let reflection { drawReflection(reflection, in: context) }
+  }
+
+  static func drawReflection(_ reflection: CGFloat, in context: CGContext) {
+    guard let shine = gradient(reflectionColors, reflectionStops) else { return }
+    let shift = reflection * CGFloat(side)
+    context.drawLinearGradient(shine, start: CGPoint(x: shift, y: 102),
+      end: CGPoint(x: shift + CGFloat(side), y: 265), options: [])
   }
 
   func reflectionMask() -> UIImage {
@@ -225,7 +240,7 @@ struct StickerRenderer {
   }
 }
 
-private extension UIColor {
+extension UIColor {
   convenience init(stickerRGB value: Int) {
     self.init(red: CGFloat(value >> 16) / 255, green: CGFloat(value >> 8 & 255) / 255,
       blue: CGFloat(value & 255) / 255, alpha: 1)

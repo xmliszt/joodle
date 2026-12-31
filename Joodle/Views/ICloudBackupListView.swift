@@ -137,7 +137,7 @@ struct ICloudBackupListView: View {
       backups = files
     case .failure(let error):
       if case BackupManager.BackupError.ubiquityUnavailable = error {
-        loadError = "iCloud Drive is not available."
+        loadError = String(localized: "iCloud Drive is not available for Joodle")
       } else {
         loadError = error.localizedDescription
       }
@@ -155,7 +155,7 @@ struct ICloudBackupListView: View {
         }
       } catch {
         await MainActor.run {
-          resultMessage = "Couldn't delete backup: \(error.localizedDescription)"
+          resultMessage = String(localized: "Couldn't delete backup: \(error.localizedDescription)")
           showResultAlert = true
         }
       }

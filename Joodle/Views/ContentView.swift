@@ -81,7 +81,7 @@ struct ContentView: View {
   @State private var afterDoodlePromptDue = false
   @State private var isNoteEditing: Bool = false
   @State private var noteEditingInitialText: String = ""
-  @State private var noteEditingSaveHandler: ((String) -> Void)?
+  @State private var noteEditingSaveHandler: ((String) -> Bool)?
   /// Tracks whether the entry had a doodle when the drawing canvas was opened (for the after-doodle popup)
   @State private var entryHadDoodleOnCanvasOpen: Bool = false
 

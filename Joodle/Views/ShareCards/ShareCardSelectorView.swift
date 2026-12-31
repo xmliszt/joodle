@@ -95,6 +95,7 @@ struct ShareCardSelectorView: View {
   // Animated export progress
   @State private var exportProgress: Double = 0.0
   @State private var isExportingAnimated: Bool = false
+  @State private var exportFailed: Bool = false
 
   // Anchor for the page-indicator pill clock. Reset whenever the active style
   // changes so the pill restarts in step with the preview's looping playback.
@@ -328,6 +329,11 @@ struct ShareCardSelectorView: View {
         await SubscriptionManager.shared.verifySubscriptionForAccess()
       }
       .interactiveDismissDisabled(isSharing || isExportingAnimated)
+      .alert("Error", isPresented: $exportFailed) {
+        Button("OK", role: .cancel) {}
+      } message: {
+        Text("A system error occurred. Please try again later.")
+      }
       .postHogScreenView("Share Card")
       // This screen is presented as a sheet, so the app-root feature-tip
       // overlay is occluded by it. Host a second overlay here (the manager is a
@@ -1285,8 +1291,8 @@ struct ShareCardSelectorView: View {
     let loading = loadPictures(for: style)
 
     Task.detached {
-      do {
-        let fileURL = try await ShareCardRenderer.shared.renderAnimatedVideo(
+      let fileURL = await Self.exportVideo(failed: $exportFailed) {
+        try await ShareCardRenderer.shared.renderAnimatedVideo(
           style: style,
           entry: entry,
           date: date,
@@ -1299,27 +1305,21 @@ struct ShareCardSelectorView: View {
             }
           }
         )
+      }
 
-        await MainActor.run {
-          self.isExportingAnimated = false
-          self.exportProgress = 0.0
-          guard let fileURL = fileURL else { return }
+      await MainActor.run {
+        self.isExportingAnimated = false
+        self.exportProgress = 0.0
+        guard let fileURL = fileURL else { return }
 
-          AnalyticsManager.shared.trackShareCardShared(
-            style: style.rawValue,
-            format: "instagram_stories_video",
-            includesWatermark: watermarkSetting,
-            colorScheme: colorScheme == .dark ? "dark" : "light"
-          )
+        AnalyticsManager.shared.trackShareCardShared(
+          style: style.rawValue,
+          format: "instagram_stories_video",
+          includesWatermark: watermarkSetting,
+          colorScheme: colorScheme == .dark ? "dark" : "light"
+        )
 
-          InstagramShareHelper.shareToStories(backgroundVideo: fileURL)
-        }
-      } catch {
-        print("Failed to export animated card for Instagram: \(error)")
-        await MainActor.run {
-          self.isExportingAnimated = false
-          self.exportProgress = 0.0
-        }
+        InstagramShareHelper.shareToStories(backgroundVideo: fileURL)
       }
     }
   }
@@ -1336,43 +1336,42 @@ struct ShareCardSelectorView: View {
     let loading = loadPictures(for: style)
 
     Task.detached {
-      do {
-        let fileURL: URL?
-
-        if style.isVideoStyle {
-          fileURL = try await ShareCardRenderer.shared.renderAnimatedVideo(
-            style: style,
-            entry: entry,
-            date: date,
-            colorScheme: colorScheme,
-            showWatermark: watermarkSetting,
-            pictures: await loading.value,
-            progressCallback: { progress in
-              Task { @MainActor in
-                self.exportProgress = progress
-              }
+      let fileURL = await Self.exportVideo(failed: $exportFailed) {
+        try await ShareCardRenderer.shared.renderAnimatedVideo(
+          style: style,
+          entry: entry,
+          date: date,
+          colorScheme: colorScheme,
+          showWatermark: watermarkSetting,
+          pictures: await loading.value,
+          progressCallback: { progress in
+            Task { @MainActor in
+              self.exportProgress = progress
             }
-          )
-        } else {
-          fileURL = nil
-        }
-
-        await MainActor.run {
-          if let fileURL = fileURL {
-            self.prepareAndPresentShareSheet(with: fileURL, watermark: watermarkSetting)
-          } else {
-            self.isExportingAnimated = false
-            self.exportProgress = 0.0
           }
-        }
-      } catch {
-        print("Failed to export animated card: \(error)")
-        await MainActor.run {
+        )
+      }
+
+      await MainActor.run {
+        if let fileURL = fileURL {
+          self.prepareAndPresentShareSheet(with: fileURL, watermark: watermarkSetting)
+        } else {
           self.isExportingAnimated = false
           self.exportProgress = 0.0
         }
       }
     }
+  }
+
+  /// Return the rendered video, or set `failed` and return `nil`.
+  nonisolated static func exportVideo(failed: Binding<Bool>, render: () async throws -> URL?) async -> URL? {
+    do {
+      if let url = try await render() { return url }
+    } catch {
+      print("Failed to export animated card: \(error)")
+    }
+    await MainActor.run { failed.wrappedValue = true }
+    return nil
   }
 }
 
