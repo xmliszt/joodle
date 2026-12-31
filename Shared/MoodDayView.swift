@@ -33,17 +33,18 @@ struct MoodDayView<Doodle: View>: View {
     switch mark {
     case .doodle(let mood):
       doodle(Mood.color(of: mood))
-        .widgetAccentable()
     case .face(let mood):
       DoodleCanvasView(
         paths: MoodFace.strokes(for: mood), size: faceSide, strokeColor: mood.color,
         strokeMultiplier: MoodFace.strokeMultiplier(side: faceSide), renderScale: 1
       )
       .widgetAccentable()
-    case .dot(let mood):
-      dot(Mood.color(of: mood))
+    case .dot(let mood?):
+      FullColorLayer(size: CGSize(width: dotSide, height: dotSide)) { dot(mood.color) }
+    case .dot(nil):
+      dot(Mood.color(of: nil)).inSystemTone()
     case .futureDot:
-      dot(Color.primary.opacity(DoodleDotStyle.future.opacity))
+      dot(Color.primary.opacity(DoodleDotStyle.future.opacity)).inSystemTone()
     }
   }
 

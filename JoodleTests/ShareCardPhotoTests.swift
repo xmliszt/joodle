@@ -335,7 +335,7 @@ extension DoodlePhotoTests {
   // MARK: - Fixtures
 
   /// Lines at the top and bottom with a dot between, on a photo of one color when there is one.
-  private func savedDrawing(_ role: PhotoLink.Role?, color: [Int]?, in store: ModelContainer) throws -> Data {
+  func savedDrawing(_ role: PhotoLink.Role?, color: [Int]?, in store: ModelContainer) throws -> Data {
     let strokes = [
       PathData(points: [CGPoint(x: 10, y: 40), CGPoint(x: 330, y: 40)]),
       PathData(points: [CGPoint(x: 170, y: 170)], isDot: true),

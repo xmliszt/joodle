@@ -1067,6 +1067,7 @@ private func deleteEntry() {
 
   textContent = ""
   self.entry = nil
+  WidgetHelper.shared.scheduleWidgetDataUpdate(in: modelContext)
 }
 
 /// Save note to mock store (tutorial mode)

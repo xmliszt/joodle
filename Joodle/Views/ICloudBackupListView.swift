@@ -190,6 +190,7 @@ struct ICloudBackupListView: View {
           try BackupManager.shared.restoreBackup(plan, into: container)
         }.value
         AnalyticsManager.shared.trackDataImported(entryCount: result.entryCount)
+        WidgetHelper.shared.updateWidgetData(in: container.mainContext)
         resultMessage = result.hasOnlyMoods
           ? String(localized: "This backup has only moods. Your doodles and notes were kept, and any newer moods were added.")
           : String(localized: "Restored \(result.entryCount) entries from backup.")

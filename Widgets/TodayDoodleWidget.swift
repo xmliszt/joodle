@@ -370,6 +370,10 @@ struct TodayDoodleJoodleView: View {
   }
 
   var body: some View {
+    SinglePictureView(drawingData: drawingData) { lines }
+  }
+
+  private var lines: some View {
     Canvas { context, size in
       let paths = decodePaths(from: drawingData)
 
@@ -379,8 +383,9 @@ struct TodayDoodleJoodleView: View {
       let offsetY = (size.height - DOODLE_CANVAS_SIZE * scale) / 2
 
       // Use consistent line width (5.0) that scales proportionally
-      // This ensures the doodle looks "normal" regardless of widget size
-      let lineWidth: CGFloat = 5.0 * scale
+      // This ensures the doodle looks "normal" regardless of widget size,
+      // but at least 1 pt, so that the lines stay visible in the round Lock Screen widget
+      let lineWidth: CGFloat = max(5.0 * scale, 1)
 
       for pathData in paths {
         var scaledPath = Path()
