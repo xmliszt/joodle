@@ -16,8 +16,8 @@ struct PhotoPrintTests {
   func thePrintShowsTheCanvasWithoutLinesWithLinesAndAfterErasingThem(
     stop: PhotoStop, layout: PhotoStripLayout, position: PhotoPosition
   ) async throws {
-    let scene = Scene(stop: stop, layout: layout, position: position)
-    let host = try HostedView(SceneView(scene: scene), size: SceneView.size)
+    let scene = PrintScene(stop: stop, layout: layout, position: position)
+    let host = try HostedView(PrintSceneView(scene: scene), size: PrintSceneView.size)
     defer { host.close() }
     try await scene.settle()
     try expectPrint(in: host, of: scene)
@@ -36,8 +36,8 @@ struct PhotoPrintTests {
 
   @Test(arguments: [PhotoStop.tracing, .kept])
   func thePrintFollowsThePhotoWhileItIsMoved(stop: PhotoStop) async throws {
-    let scene = Scene(stop: stop, layout: .init(), position: Self.turned)
-    let host = try HostedView(SceneView(scene: scene), size: SceneView.size)
+    let scene = PrintScene(stop: stop, layout: .init(), position: Self.turned)
+    let host = try HostedView(PrintSceneView(scene: scene), size: PrintSceneView.size)
     defer { host.close() }
     try await scene.settle()
     scene.strip.adjustmentChanged(true)
@@ -49,9 +49,9 @@ struct PhotoPrintTests {
 
   @Test(arguments: [false, true])
   func aPhotoShowsBeforeItsSmallCopyIsReady(replacesAnother: Bool) async throws {
-    let scene = Scene(stop: .kept, layout: .init(), position: Self.turned)
+    let scene = PrintScene(stop: .kept, layout: .init(), position: Self.turned)
     if replacesAnother {
-      scene.strip.cache.prepare(input(image: Scene.photo(blue: 0)))
+      scene.strip.cache.prepare(input(image: PrintScene.photo(blue: 0)))
       while scene.strip.cache.preparing { await Task.yield() }
     }
     let host = try HostedView(
@@ -59,19 +59,20 @@ struct PhotoPrintTests {
         .frame(width: 108, height: 224, alignment: .bottom),
       size: CGSize(width: 108, height: 224))
     defer { host.close() }
-    #expect(try host.image().pixel(atX: 54, y: 224 - 97)[2] > 90)
+    // Above the line, where only this photo has some blue.
+    #expect(try host.image().pixel(atX: 54, y: 224 - 117)[2] > 90)
   }
 
   @Test func thePrintsAreReadyBeforeTheFacesOfThePage() async throws {
     let cache = PhotoFaceCache()
-    cache.prepare(input(image: Scene.photo(blue: 100), scale: 8))
+    cache.prepare(input(image: PrintScene.photo(blue: 100), scale: 8))
     while cache.miniature == nil { await Task.yield() }
     #expect(cache.preparing && cache.faces == nil)
   }
 
   @Test func aRemovedPhotoDoesNotComeBackWithPrintsThatWereOnTheirWay() async throws {
     let cache = PhotoFaceCache()
-    cache.prepare(input(image: Scene.photo(blue: 100)))
+    cache.prepare(input(image: PrintScene.photo(blue: 100)))
     // The pictures finish while the main thread is busy.
     Thread.sleep(forTimeInterval: 0.3)
     cache.prepare(nil)
@@ -79,20 +80,54 @@ struct PhotoPrintTests {
     #expect(cache.miniature == nil)
   }
 
-  @Test(arguments: [(pixels: 600, zoom: 1, side: 100), (600, 2, 200), (150, 2, 150)])
-  func theSmallCopyHasThePixelsThatThePrintShows(pixels: CGFloat, zoom: CGFloat, side: CGFloat) throws {
-    let photo = Scene.photo(blue: 100, side: pixels)
-    let copy = try #require(input(image: photo, zoom: zoom).miniature()?.photo)
-    #expect(copy.size.width == side)
+  @Test(arguments: [
+    (pixels: 600, scale: 1, zoom: 2, turn: 0, side: 200), (150, 1, 2, 0, 150), (300, 3, 2, 0, 100), (600, 1, 1, 45, 142),
+  ] as [(CGFloat, CGFloat, CGFloat, Double, CGFloat)])
+  func theSmallCopyHasThePixelsThatThePrintShows(
+    pixels: CGFloat, scale: CGFloat, zoom: CGFloat, turn: Double, side: CGFloat
+  ) throws {
+    let position = PhotoPosition(zoom: zoom, rotation: .degrees(turn), offset: .zero)
+    let photo = PrintScene.photo(blue: 100, side: pixels)
+    let copy = try #require(input(image: photo, position: position, scale: scale).miniature()?.photo)
+    #expect(abs(copy.size.width - side) < 1)
   }
 
-  @Test func onlyTheLinesOnTheKeptPrintHaveAnOutline() throws {
-    let miniature = try #require(input(image: Scene.photo(blue: 100), scale: 10).miniature())
-    func alpha(_ image: CGImage) throws -> UInt8 {
-      try image.pixel(atX: image.width / 2, y: Int(CGFloat(image.height) * (171 + 3.6) / 342))[3]
+  @Test func theLinesHaveTheShadeForPhotosAndAnOutlineOnlyOnTheKeptPrint() throws {
+    let miniature = try #require(input(image: PrintScene.photo(blue: 100), scale: 10).miniature())
+    func pixel(_ image: CGImage, below: CGFloat) throws -> [UInt8] {
+      try image.pixel(atX: image.width / 2, y: Int(CGFloat(image.height) * (171 + below) / 342))
     }
-    #expect(try alpha(miniature.sketch) == 0)
-    #expect(try alpha(miniature.kept) > 200)
+    for image in [miniature.sketch, miniature.kept] { #expect(try pixel(image, below: 0) == [0, 0, 255, 255]) }
+    #expect(try pixel(miniature.sketch, below: 3.6)[3] == 0)
+    #expect(try pixel(miniature.kept, below: 3.6)[3] > 200)
+  }
+
+  @Test func anotherSizeKeepsBothPrintsUntilTheFacesAreReady() async throws {
+    let cache = PhotoFaceCache()
+    cache.prepare(input(image: PrintScene.photo(blue: 100), scale: 8))
+    while cache.preparing { await Task.yield() }
+    let kept = try #require(cache.miniature?.kept)
+    cache.resize(to: .shortest, scale: 8)
+    var early = false
+    while cache.preparing {
+      if cache.miniature?.kept !== kept { early = true }
+      await Task.yield()
+    }
+    #expect(!early && cache.miniature?.kept !== kept)
+  }
+
+  @Test(arguments: [PhotoStop.paper, .tracing])
+  func withReduceMotionTheSmallPrintShowsOnlyAtTheMiddleStop(stop: PhotoStop) throws {
+    let strip = PhotoStrip()
+    strip.install(stop: stop, layout: Self.besideFold, reduced: true, animated: false)
+    let host = try HostedView(
+      PhotoPrint(strip: strip, photo: PrintScene.photo(blue: 100), placement: BackdropPlacement())
+        .frame(width: 108, height: 224, alignment: .bottom),
+      size: CGSize(width: 108, height: 224))
+    defer { host.close() }
+    let center = PhotoStripSize.shortest.sketchFrame
+    let color = try host.image().pixel(atX: Int(center.midX), y: Int(224 - center.midY))
+    #expect((color == [255, 255, 255, 255]) == (stop == .paper))
   }
 
   @Test(arguments: [PhotoStripSize.large, .regular, .short, .shortest])
@@ -112,15 +147,17 @@ struct PhotoPrintTests {
   private static let onLine = 12
   private static let besideLine = 25
 
-  private func input(image: UIImage, zoom: CGFloat = 1, scale: CGFloat = 1) -> PhotoFaces.Input {
-    .init(image: image, position: .init(zoom: zoom, rotation: .zero, offset: .zero), lines: [Self.line], dots: [false],
+  private func input(
+    image: UIImage, position: PhotoPosition = .init(zoom: 1, rotation: .zero, offset: .zero), scale: CGFloat = 1
+  ) -> PhotoFaces.Input {
+    .init(image: image, position: position, lines: [Self.line], dots: [false],
           paper: .white, accent: .red, photoAccent: .blue, scale: scale)
   }
 
   /// Compare the print with the canvas at the same places, and return the colors on the print.
   @discardableResult
   private func expectPrint(
-    in host: HostedView, of scene: Scene, sourceLocation: SourceLocation = #_sourceLocation
+    in host: HostedView, of scene: PrintScene, sourceLocation: SourceLocation = #_sourceLocation
   ) throws -> [[UInt8]] {
     let image = try host.image(scale: 3)
     let size = scene.strip.layout.size
@@ -129,24 +166,24 @@ struct PhotoPrintTests {
       ? CGPoint(x: 54, y: 224 - (size.tight ? 26 : 47) - side / 2)
       : CGPoint(x: size.sketchFrame.midX, y: 224 - size.sketchFrame.midY)
     let turn = CGAffineTransform(rotationAngle: -scene.strip.layout.angle.radians)
-    func print(at point: CGPoint) throws -> [UInt8] {
+    func color(at point: CGPoint) throws -> [UInt8] {
       let place = point.applying(turn)
       return Array(try image.pixel(
         atX: Int((center.x + place.x * side / 342) * 3), y: Int((342 + center.y + place.y * side / 342) * 3)).prefix(3))
     }
     let colors = try Self.points.map { point in
       let canvas = try image.pixel(atX: Int((point.x + 171) * 3), y: Int((point.y + 171) * 3)).prefix(3)
-      let print = try print(at: point)
-      #expect(zip(canvas, print).allSatisfy { abs(Int($0) - Int($1)) <= 8 },
-              "\(point): \(Array(canvas)) on the canvas, \(print) on the print", sourceLocation: sourceLocation)
-      return print
+      let shown = try color(at: point)
+      #expect(zip(canvas, shown).allSatisfy { abs(Int($0) - Int($1)) <= 8 },
+              "\(point): \(Array(canvas)) on the canvas, \(shown) on the print", sourceLocation: sourceLocation)
+      return shown
     }
-    return colors + [try print(at: CGPoint(x: 0, y: scene.strip.settled == .kept ? 2.9 : 3.56))]
+    return colors + [try color(at: CGPoint(x: 0, y: scene.strip.settled == .kept ? 2.9 : 3.56))]
   }
 }
 
 @MainActor @Observable
-private final class Scene {
+private final class PrintScene {
   let strip = PhotoStrip()
   let placement = BackdropPlacement()
   let photo = photo(blue: 100)
@@ -189,9 +226,9 @@ private final class Scene {
 }
 
 /// The canvas with the print of its strip below it.
-private struct SceneView: View {
+private struct PrintSceneView: View {
   static let size = CGSize(width: CANVAS_SIZE, height: CANVAS_SIZE + 224)
-  let scene: Scene
+  let scene: PrintScene
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {

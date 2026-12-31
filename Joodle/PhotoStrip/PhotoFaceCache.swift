@@ -55,20 +55,23 @@ final class PhotoFaceCache {
     let prints = Task.detached(priority: .userInitiated) { input.miniature() }
     let render = Task.detached(priority: .userInitiated) { input.render() }
     renderTask = Task {
-      let result = await withTaskCancellationHandler {
+      let (result, drawn) = await withTaskCancellationHandler {
+        let drawn = await prints.value
         // The prints are ready first, and a strip that comes out with a photo already shows them.
-        if let prints = await prints.value, !Task.isCancelled { miniature = prints }
-        return await render.value
+        // For another size they wait for the faces, because going back to the old size stops both.
+        if faces == nil, let drawn, !Task.isCancelled { miniature = drawn }
+        return (await render.value, drawn)
       } onCancel: {
         prints.cancel()
         render.cancel()
       }
       guard !Task.isCancelled else { return }
       renderTask = nil
-      guard let result else { return }
+      guard let result, let drawn else { return }
       pending = nil
       rendered = input
       faces = result
+      miniature = drawn
     }
   }
 }

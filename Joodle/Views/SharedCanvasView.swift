@@ -158,10 +158,10 @@ struct BackdropPhoto: View {
       // Zoom / rotate / translate the reference so the user can position
       // it for tracing. scaleEffect + rotationEffect + offset are pure
       // geometry effects (no layout change), and the container's mask
-      // clips whatever spills past the square. The
-      // rendered scale is the *effective* zoom — the user's zoom plus
-      // the auto-cover boost that keeps a rotated photo covering the
-      // canvas corners instead of revealing the white base.
+      // clips whatever spills past the square. The rendered scale is the
+      // *effective* zoom — the user's zoom plus the auto-cover boost that
+      // keeps a rotated photo covering the canvas corners instead of
+      // revealing the white base.
       Image(uiImage: image)
         .resizable()
         .scaledToFill()

@@ -19,7 +19,7 @@ struct PhotoPrint: View {
       let far = strip.layout.onCard(x: 0, y: 3)
       ZStack(alignment: .bottom) {
         PrintPicture(strip: strip, photo: photo, placement: placement, kept: false, side: size.sketchSide)
-          .opacity(strip.reduced ? 1 - fraction : (fraction < 1 ? 1 : 0))
+          .opacity(strip.reduced ? strip.blend?.y ?? (strip.settled == .tracing ? 1 : 0) : (fraction < 1 ? 1 : 0))
           .offset(x: size.sketchFrame.midX - 54, y: push + margin - size.sketchFrame.minY)
         Color.clear
           .frame(width: size.tight ? 104 : size.printSide + 2, height: size.printSide + (size.tight ? 23 : 21))
@@ -53,10 +53,11 @@ private struct PrintPicture: View {
 
   var body: some View {
     let miniature = strip.cache.miniature
+    // A new photo shows at once, before its small copy is ready.
+    let image = if let miniature, miniature.source === photo { miniature.photo } else { photo }
     ZStack {
       BackdropPhoto(
-        // A new photo shows at once, before its small copy is ready.
-        image: miniature?.source === photo ? miniature?.photo ?? photo : photo,
+        image: image,
         zoom: placement.zoom, rotation: placement.rotation, offset: placement.offset, kept: kept)
         .scaleEffect(side / CANVAS_SIZE)
         .frame(width: side, height: side)
@@ -68,6 +69,7 @@ private struct PrintPicture: View {
     }
     .rotationEffect(-strip.layout.angle)
     .clipShape(RoundedRectangle(cornerRadius: 1.5))
+    .accessibilityHidden(true)
   }
 }
 

@@ -11,7 +11,7 @@ struct PhotoStripSize: Equatable {
   static let short = PhotoStripSize(pitch: 61, sketchSide: 46, printSide: 88)
   static let shortest = PhotoStripSize(pitch: 57, sketchSide: 44, printSide: 80)
 
-  /// If `true`, a step is too short to show the sketch above the grip, so the sketch sits beside it.
+  /// If `true`, a step is too short to show the small print above the grip, so it sits beside it.
   var tight: Bool { pitch < 82 }
 
   /// Side of the card's cut corners.

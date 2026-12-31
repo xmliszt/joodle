@@ -18,6 +18,7 @@ struct PhotoFaces {
 
   /// The pictures for the prints on the strip.
   struct Miniature {
+    /// The photo that the pictures were drawn for.
     let source: UIImage
     /// A small copy of `source`.
     let photo: UIImage
