@@ -39,7 +39,9 @@ struct ContentView: View {
   // --- GESTURE STATE ---
   // Tracks what the user is currently doing
   @State private var isScrubbing = false
-  @State private var highlightedId: String?
+  /// Changes with every scrub step, which must render only the header and the calendar again.
+  @Observable fileprivate final class Highlight { var id: String? }
+  @State private var highlight = Highlight()
   // --- END GESTURE STATE ---
 
   // --- MOVE DRAWING STATE ---
@@ -170,7 +172,7 @@ struct ContentView: View {
   // MARK: Computed
 
   private var currentHighlightedItem: DateItem? {
-    highlightedId.flatMap { dataProvider.getItem(from: $0) }
+    highlight.id.flatMap { dataProvider.getItem(from: $0) }
   }
 
   private var currentHighlightedEntry: DayEntry? {
@@ -212,7 +214,7 @@ struct ContentView: View {
           entries: entries,
           geometry: geometry,
           isScrubbing: $isScrubbing,
-          highlightedId: highlightedId,
+          highlightedId: highlight.id,
           callbacks: createGridCallbacks(geometry: geometry, scrollProxy: scrollProxy),
           minimumPressDuration: 0.3,
           allowsHitTesting: true,
@@ -433,7 +435,7 @@ struct ContentView: View {
   }
 
   private var calendarContent: some View {
-    // Built once here, because every scrub step renders this view again.
+    // Built once here, because every scrub step renders the calendar again.
     let calendarMoods = CalendarMoods(allMoodsByDate: DayMood.moodsByDate(moods), isMovingDrawing: isMovingDrawing)
     return ZStack {
       GeometryReader { geometry in
@@ -1325,26 +1327,26 @@ struct ContentView: View {
     GridInteractionCallbacks(
       onScrubbingBegan: { location in
         if isMovingDrawing { return }
-        highlightedId = nil
+        highlight.id = nil
         isScrubbing = true
         dataProvider.clearSelection()
 
         let newId = getItemId(at: location, for: geometry)
-        if highlightedId == nil { Haptic.play(with: .medium) }
-        highlightedId = newId
+        if highlight.id == nil { Haptic.play(with: .medium) }
+        highlight.id = newId
       },
       onScrubbingChanged: { location in
         if isMovingDrawing { return }
         let newId = getItemId(at: location, for: geometry)
-        if newId != highlightedId { Haptic.play() }
-        highlightedId = newId
+        if newId != highlight.id { Haptic.play() }
+        highlight.id = newId
       },
       onScrubbingEnded: { _ in
         if isMovingDrawing { return }
-        if let highlightedId, let item = dataProvider.getItem(from: highlightedId) {
+        if let highlightedId = highlight.id, let item = dataProvider.getItem(from: highlightedId) {
           selectDateItem(item: item, scrollProxy: scrollProxy)
         }
-        highlightedId = nil
+        highlight.id = nil
         isScrubbing = false
       },
       onTap: { location in
@@ -1642,7 +1644,7 @@ extension AppDataProvider {
   }
 }
 
-/// Counts in its own body, because the calendar's body runs again with every scrub step.
+/// Counts in its own body, because the calendar's body runs again with every change of its state.
 struct DrawnDayCounter: View {
   let entries: [DayEntry]
 
