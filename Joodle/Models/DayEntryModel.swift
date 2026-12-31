@@ -220,8 +220,24 @@ final class DayEntry {
 
   private var decodedExtras: [Doodle]? {
     guard let data = extraDoodlesData, !data.isEmpty else { return [] }
-    return try? JSONDecoder().decode([Doodle].self, from: data)
+    if let decoded = Self.extrasCache.object(forKey: data as NSData) { return decoded.doodles }
+    guard let doodles = try? JSONDecoder().decode([Doodle].self, from: data) else { return nil }
+    Self.extrasCache.setObject(DecodedExtras(doodles: doodles), forKey: data as NSData)
+    return doodles
   }
+
+  private final class DecodedExtras: Sendable {
+    let doodles: [Doodle]
+    init(doodles: [Doodle]) { self.doodles = doodles }
+  }
+
+  /// The decoded extra doodles of the days read last, by their stored bytes.
+  // The day on screen is read many times per frame while its sheet is dragged.
+  private static let extrasCache: NSCache<NSData, DecodedExtras> = {
+    let cache = NSCache<NSData, DecodedExtras>()
+    cache.countLimit = 20
+    return cache
+  }()
 
   var editableExtras: [Doodle]? {
     guard let extras = decodedExtras,
@@ -361,66 +377,14 @@ final class DayEntry {
     ))
   }
 
-  // MARK: - Find or Create Entry
-
-  /// Finds an existing entry for the given calendar date, or creates a new one if none exists.
-  /// This is the preferred method to get/create entries to avoid duplicates.
-  /// - Parameters:
-  ///   - calendarDate: The calendar date to find or create an entry for
-  ///   - modelContext: The SwiftData model context
-  /// - Returns: The single entry for this date (existing or newly created)
-  static func findOrCreate(for calendarDate: CalendarDate, in modelContext: ModelContext) -> DayEntry {
-    let targetDateString = calendarDate.dateString
-    let predicate = #Predicate<DayEntry> { entry in
-      entry.dateString == targetDateString
-    }
-    let descriptor = FetchDescriptor<DayEntry>(predicate: predicate)
-
-    do {
-      let existingEntries = try modelContext.fetch(descriptor)
-
-      if existingEntries.isEmpty {
-        // No entry exists - create new one
-        let newEntry = DayEntry(body: "", calendarDate: calendarDate)
-        modelContext.insert(newEntry)
-        try? modelContext.save()
-        return newEntry
-      } else if existingEntries.count == 1 {
-        // Exactly one entry - return it
-        return existingEntries[0]
-      } else {
-        // Multiple entries exist - merge and return the primary one
-        return mergeAndCleanup(entries: existingEntries, in: modelContext)
-      }
-    } catch {
-      print("DayEntry.findOrCreate: Failed to fetch entries: \(error)")
-      // Fallback: create new entry
-      let newEntry = DayEntry(body: "", calendarDate: calendarDate)
-      modelContext.insert(newEntry)
-      try? modelContext.save()
-      return newEntry
-    }
-  }
-
-  /// Finds an existing entry for the given date, or creates a new one if none exists.
-  /// This is the preferred method to get/create entries to avoid duplicates.
-  /// - Parameters:
-  ///   - date: The date to find or create an entry for (converted to CalendarDate using current timezone)
-  ///   - modelContext: The SwiftData model context
-  /// - Returns: The single entry for this date (existing or newly created)
-  /// - Note: Prefer using `findOrCreate(for:CalendarDate, in:)` for new code
-  static func findOrCreate(for date: Date, in modelContext: ModelContext) -> DayEntry {
-    findOrCreate(for: CalendarDate.from(date), in: modelContext)
-  }
+  // MARK: - Merge Entries
 
   /// Merges multiple entries for the same date into one, deleting duplicates
   /// - Parameters:
   ///   - entries: Array of entries to merge (must have same dateString)
   ///   - modelContext: The SwiftData model context
   /// - Returns: The merged primary entry
-  static func mergeAndCleanup(
-    entries: [DayEntry], in modelContext: ModelContext, save: Bool = true
-  ) -> DayEntry {
+  static func mergeAndCleanup(entries: [DayEntry], in modelContext: ModelContext) -> DayEntry {
     // Sort by content priority: drawing > text > empty
     let sortedEntries = entries.sorted(by: prefers)
 
@@ -447,11 +411,6 @@ final class DayEntry {
 
       // Delete the duplicate
       modelContext.delete(duplicate)
-    }
-
-    if save && !duplicates.isEmpty {
-      try? modelContext.save()
-      print("DayEntry.mergeAndCleanup: Merged \(duplicates.count) duplicate(s) for \(primaryEntry.dateString)")
     }
 
     return primaryEntry
@@ -501,20 +460,23 @@ final class DayEntry {
   }
 
   @discardableResult
-  static func mergeSelectedDuplicates(_ entries: [DayEntry], in context: ModelContext) -> Bool {
+  static func mergeSelectedDuplicates(
+    _ entries: [DayEntry], in context: ModelContext,
+    commit: (ModelContext) throws -> Void = { try $0.save() }
+  ) -> Bool {
     guard entries.count > 1, let first = entries.first,
       entries.allSatisfy({ $0.modelContext === context && !$0.isDeleted && $0.dateString == first.dateString }),
       canMerge(entries)
     else { return false }
-    _ = mergeAndCleanup(entries: entries, in: context)
-    return true
-  }
-
-  func saveOrDeleteIfEmpty(in context: ModelContext) {
-    if isEmpty {
-      context.delete(self)
+    do {
+      if context.hasChanges { try commit(context) }
+      defer { if context.hasChanges { context.rollback() } }
+      _ = mergeAndCleanup(entries: entries, in: context)
+      try commit(context)
+      return true
+    } catch {
+      return false
     }
-    try? context.save()
   }
 
   @MainActor
@@ -553,10 +515,16 @@ extension DayEntry {
     }
 
     @discardableResult
-    func save(_ text: String, in context: ModelContext) throws -> Bool {
+    func save(
+      _ text: String, in context: ModelContext,
+      commit: (ModelContext) throws -> Void = { try $0.save() }
+    ) throws -> Bool {
+      guard text != initialText else { return false }
+      if context.hasChanges { try commit(context) }
+      defer { if context.hasChanges { context.rollback() } }
       guard let entry = try write(text, in: context) else { return false }
       if entry.isEmpty { context.delete(entry) }
-      try context.save()
+      try commit(context)
       return true
     }
 
