@@ -218,7 +218,7 @@ struct LayoutSpec: Equatable {
     let top = ringBottom + 5
     let height = sceneHeight - 1 - top
     guard photoRulersFitUnderRing, top > usual.top(in: sceneHeight), height >= Self.minimumRulerHeight else { return usual }
-    return RulerPlacement(height: height, bottomInset: 1)
+    return RulerPlacement(height: min(height, CameraZoomSlider.tabHeight), bottomInset: 1)
   }
 
   static func resolve(_ context: LayoutContext) -> LayoutSpec {

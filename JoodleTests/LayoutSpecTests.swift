@@ -175,6 +175,11 @@ struct LayoutSpecTests {
     #expect(spec.photoRulers(sceneHeight: 486, ringBottom: 470) == .init(bottomInset: 80))
   }
 
+  @Test func aRulerUnderTheRingOfATallNarrowWindowIsNotLongerThanUsual() {
+    let spec = LayoutSpec.resolve(LayoutFixture.iPhoneSE.context)
+    #expect(spec.photoRulers(sceneHeight: 800, ringBottom: 490) == .init(bottomInset: 1))
+  }
+
   @Test(arguments: [LayoutFixture.iPhone17, .duoCover, .iPadPro11])
   func otherRulersStayWhereTheyAreWhenAPromptPushesTheRingDown(fixture: LayoutFixture) {
     let spec = LayoutSpec.resolve(fixture.context)
