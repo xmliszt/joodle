@@ -230,6 +230,7 @@ struct CameraZoomSlider: View {
   /// temporary edge-pull ruler drives it from the drag so the panel grows out of
   /// the edge under the finger. See `EdgeMorphGeometry`.
   var reveal: CGFloat = 1
+  /// Height of the panel and of the area that takes its touches.
   var height: CGFloat = CameraZoomSlider.tabHeight
   var photoStrip: PhotoStrip?
   var onChange: (CGFloat) -> Void

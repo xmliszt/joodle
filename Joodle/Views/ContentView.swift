@@ -935,7 +935,7 @@ struct ContentView: View {
               anchorID: FeatureTipDefinitions.AnchorID.autoTrace)
           },
           onFanChanged: { open in
-            if cameraContext.strip.layout.yieldsToAutoTrace { cameraContext.strip.retract(open) }
+            if cameraContext.strip.layout.yieldsToAutoTrace { cameraContext.strip.slipIn(open) }
           },
           screenWidth: geo.size.width
         )

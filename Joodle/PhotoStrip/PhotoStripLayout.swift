@@ -92,7 +92,6 @@ extension LayoutSpec {
         size: size, outward: min(12, below - size.reach),
         arrowEdge: size.tight && rulerEdge == .trailing ? .leading : .trailing)
     }
-    guard canvasPlacement == .centered else { return nil }
     let side: HorizontalEdge = (sensorBarEdge ?? rulerEdge) == .leading ? .trailing : .leading
     let left = container.expandedCenterX - container.expandedWidth / 2 - context.safeArea.leading
     let right = context.size.width - context.safeArea.trailing - container.expandedCenterX - container.expandedWidth / 2

@@ -44,9 +44,10 @@ struct PhotoStripCard: View {
         .accessibilityAdjustableAction { direction in
           strip.adjust(by: direction == .increment ? 1 : -1)
         }
-        .allowsHitTesting(strip.feed == 1 && strip.retreat == 0 && !strip.saving)
+        .allowsHitTesting(strip.feed == 1 && strip.slip == 0 && !strip.saving)
     }
     .frame(width: 216, height: 290)
+    .opacity(strip.slip == 1 ? 0 : 1)
     .hidesFeatureTips(while: strip.holdsFeatureTips)
   }
 

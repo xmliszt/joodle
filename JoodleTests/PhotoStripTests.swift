@@ -276,6 +276,7 @@ struct PhotoStripTests {
     strip.drag(0)
     strip.drag(20)
     strip.place(Self.sideways)
+    strip.advance(to: CACurrentMediaTime() + 1)
     strip.drag(-300)
     #expect(!strip.held)
     strip.cancel()
@@ -284,12 +285,85 @@ struct PhotoStripTests {
     strip.reset()
   }
 
+  @Test func aFoldThatMovesTheStripTwiceStillWaitsForTheFingerToLift() {
+    let strip = strip()
+    strip.drag(0)
+    strip.drag(20)
+    strip.place(Self.sideways)
+    strip.place(PhotoStripLayout())
+    strip.advance(to: CACurrentMediaTime() + 1)
+    strip.drag(300)
+    #expect(!strip.held)
+    strip.release(300)
+    strip.drag(300)
+    #expect(strip.held)
+    strip.reset()
+  }
+
+  @Test func aPullWorksAgainAfterTheStripWasHiddenUnderTheFinger() {
+    let strip = strip()
+    strip.drag(0)
+    strip.drag(20)
+    strip.place(Self.sideways)
+    strip.place(nil)
+    strip.place(Self.sideways)
+    strip.advance(to: CACurrentMediaTime() + 1)
+    strip.drag(0)
+    #expect(strip.held)
+    strip.reset()
+  }
+
+  @Test func aFailedSaveLetsTheCardOutAgain() {
+    let strip = strip(.kept)
+    strip.slipIn(true)
+    strip.advance(to: CACurrentMediaTime() + 1)
+    strip.prepareSave {}
+    strip.cancelSave()
+    strip.advance(to: CACurrentMediaTime() + 1)
+    #expect(strip.slip == 0 && strip.settled == .kept)
+  }
+
   @Test func aStripAtRestStaysAtItsStopWhenItsEdgeChanges() {
     let strip = strip(.kept)
     strip.place(Self.sideways)
     #expect(strip.settled == .kept && strip.travel == 114 && strip.progress == 2 && !strip.moving)
     strip.place(PhotoStripLayout())
     #expect(strip.travel == 168 && strip.layout.edge == .bottom)
+  }
+
+  @Test(arguments: [
+    PhotoStripLayout(edge: .leading), PhotoStripLayout(size: .shortest),
+  ])
+  func aPullEndsWhenOnlyTheEdgeOrOnlyTheStepChanges(layout: PhotoStripLayout) {
+    let strip = strip()
+    strip.drag(0)
+    strip.drag(20)
+    strip.place(layout)
+    #expect(!strip.held)
+    strip.reset()
+  }
+
+  @Test func reducedMotionReachesTheNearestStopOfAnotherEdgeInAShortFade() {
+    let strip = PhotoStrip()
+    strip.install(stop: .tracing, layout: .init(), reduced: true, animated: false)
+    strip.drag(0)
+    strip.drag(70)
+    strip.place(Self.sideways)
+    strip.advance(to: CACurrentMediaTime() + 0.2)
+    #expect(strip.settled == .kept && !strip.moving)
+  }
+
+  @Test func theCardHidesUntilTheCanvasHasTurnedAndThenComesOutAtTheNewEdge() {
+    let strip = strip(.kept)
+    strip.place(Self.sideways)
+    strip.advance(to: CACurrentMediaTime() + 0.3)
+    #expect(strip.slip == 1)
+    strip.advance(to: CACurrentMediaTime() + 1)
+    #expect(strip.slip == 0 && strip.exposed == 114)
+    var longer = Self.sideways
+    longer.size = .short
+    strip.place(longer)
+    #expect(strip.slip == 0)
   }
 
   @Test func aSaveStillFinishesWhenTheEdgeChangesOnTheWay() {
@@ -324,13 +398,15 @@ struct PhotoStripTests {
     strip.place(PhotoStripLayout())
     #expect(strip.visible && strip.settled == .kept)
     strip.reset()
+    strip.visible = true
     strip.place(nil)
-    #expect(!strip.active)
+    #expect(strip.visible)
   }
 
   @Test func theCrossedRulerSlipsTheCardInWithoutTheRingAndLetsItOutAtTheSameStop() {
     let strip = strip(.kept)
     strip.place(Self.sideways)
+    strip.advance(to: CACurrentMediaTime() + 1)
     let exposed = strip.exposed
     strip.adjustmentChanged(true, at: .trailing)
     strip.advance(to: CACurrentMediaTime() + 1)
@@ -346,18 +422,35 @@ struct PhotoStripTests {
     #expect(strip.exposed == exposed && strip.settled == .kept && !strip.holdsFeatureTips)
   }
 
-  @Test func slippingInEndsAPullAndAStrokeCannotLeaveTheCardHalfway() {
+  @Test func slippingInEndsAPullAndAStrokeCannotLeaveTheCardHalfway() async throws {
     let strip = strip()
+    strip.slipIn(false)
     strip.drag(0)
     strip.drag(70)
-    strip.retract(true)
+    strip.slipIn(false)
+    #expect(strip.held)
+    strip.slipIn(true)
     #expect(!strip.held && strip.moving)
     strip.settleForDrawing()
     strip.drag(70)
     #expect(!strip.held)
-    strip.advance(to: CACurrentMediaTime() + 1)
+    try await Task.sleep(for: .milliseconds(500))
     #expect(strip.settled == .kept && strip.exposed == 0)
     strip.place(Self.sideways)
+    strip.advance(to: CACurrentMediaTime() + 1)
     #expect(strip.exposed == 114 && strip.settled == .kept)
+    strip.reset()
+    strip.slipIn(true)
+    strip.advance(to: CACurrentMediaTime() + 1)
+    #expect(strip.slip == 0)
+  }
+
+  @Test func theCardKeepsSlippingAfterTheStripHasSettled() {
+    let strip = strip(.kept)
+    strip.slipIn(true)
+    strip.advance(to: CACurrentMediaTime() + 0.08)
+    #expect(strip.slip > 0 && strip.slip < 1)
+    strip.advance(to: CACurrentMediaTime() + 1)
+    #expect(strip.slip == 1)
   }
 }

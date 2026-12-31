@@ -38,12 +38,18 @@ struct PhotoHintView: View {
           ZStack(alignment: .topLeading) {
             channel(time: time, top: top)
             if hint.arrow {
-              arrow(time: time, top: top)
+              let arrow = arrow(time: time, top: top)
                 .stroke(scheme == .dark ? .white : .black,
                         style: StrokeStyle(lineWidth: 2.15, lineCap: .round, lineJoin: .round))
-                .shadow(color: outline, radius: 1)
-                .shadow(color: outline, radius: 2)
-                .opacity(0.85)
+              if strip.layout.edge == .bottom {
+                arrow.opacity(0.85)
+              } else {
+                // Beside the canvas the arrow lies on the calendar and needs a soft edge.
+                arrow
+                  .shadow(color: outline, radius: 1)
+                  .shadow(color: outline, radius: 2)
+                  .opacity(0.85)
+              }
             }
           }
         }
@@ -60,11 +66,7 @@ struct PhotoHintView: View {
     }
   }
 
-  /// Beside the canvas the arrow lies on the calendar and needs a soft edge.
-  private var outline: Color {
-    guard strip.layout.edge != .bottom else { return .clear }
-    return scheme == .dark ? Color(white: 0.03) : Color(white: 0.5)
-  }
+  private var outline: Color { Color(white: scheme == .dark ? 0.03 : 0.5) }
 
   private func channel(time: Double, top: Bool) -> some View {
     let t = min(1, time.truncatingRemainder(dividingBy: 2.5) / 1.2)
@@ -117,7 +119,7 @@ struct PhotoHintView: View {
     p.addLine(to: CGPoint(x: 65, y: 221.5))
   }
 
-  /// Start of the arrow and the way to its tip.
+  /// Return the start of the arrow and the way to its tip.
   private func arrowLine(top: Bool) -> (start: CGPoint, way: CGVector) {
     let layout = strip.layout
     guard layout.size != .regular else {

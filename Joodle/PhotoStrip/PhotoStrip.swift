@@ -18,7 +18,7 @@ final class PhotoStrip {
     didSet { updateBand() }
   }
   /// 1 while the card has slipped in to make room, without the ring following it.
-  private(set) var retreat: CGFloat = 0
+  private(set) var slip: CGFloat = 0
   private(set) var saving = false
   var reduced = false {
     didSet {
@@ -36,7 +36,7 @@ final class PhotoStrip {
   private var cold = false
   private var landing: Double?
   private var closing: Double?
-  private var retreating: (time: Double, from: CGFloat, to: CGFloat)?
+  private var slipping: (time: Double, from: CGFloat, to: CGFloat)?
   /// If `true`, the finger that pulled the strip before it moved to another edge is still down.
   private var interrupted = false
   private var rim: CGFloat = 0
@@ -47,11 +47,11 @@ final class PhotoStrip {
   private(set) var band: CGFloat = 24
   private(set) var showAdjustments = true
   var distance: CGFloat { (24 + travel) * feed }
-  var exposed: CGFloat { (distance - band) * (1 - retreat) }
+  var exposed: CGFloat { (distance - band) * (1 - slip) }
   var saveStop: PhotoStop { held ? selected : pull.stop }
   private(set) var moving = false
   private(set) var held = false
-  var holdsFeatureTips: Bool { hint.light || held || moving || saving || feed != 1 || retreat != 0 }
+  var holdsFeatureTips: Bool { hint.light || held || moving || saving || feed != 1 || slip != 0 }
 
   var entryDuration: TimeInterval { reduced ? 0.15 : 0.4 }
 
@@ -96,8 +96,8 @@ final class PhotoStrip {
     cold = false
     landing = nil
     closing = nil
-    retreating = nil
-    retreat = 0
+    slipping = nil
+    slip = 0
     interrupted = false
     feed = 1
     showAdjustments = true
@@ -112,39 +112,38 @@ final class PhotoStrip {
     guard active else { return }
     visible = next != nil
     guard let next else {
+      interrupted = false
       if held { glide(to: saveStop) }
       return
     }
-    guard next != layout else { return }
-    let stays = next.edge == layout.edge && next.size == layout.size
+    let turns = next.edge != layout.edge
+    let stays = !turns && next.size == layout.size
     layout = next
     guard !stays else {
       pull.outward = next.outward
       return
     }
-    retreating = nil
-    retreat = 0
-    interrupted = held
-    held = false
     let time = CACurrentMediaTime()
+    // While the canvas turns or folds the card is hidden. It comes out at the new edge afterwards.
+    slip = turns ? 1 : 0
+    slipping = turns ? (time + 0.35, 1, 0) : nil
+    interrupted = interrupted || held
+    held = false
     pull.resize(pitch: next.size.pitch, outward: next.outward, rim: rim, time: time, reduced: reduced)
-    showAdjustments = pull.stop != .paper
     travel = pull.travel(rim: rim, time: time)
-    if pull.moving {
-      moving = true
-      run()
-    }
+    if pull.moving { moving = true }
+    run()
   }
 
   /// Slip the card in, or let it out again at the same stop.
-  func retract(_ away: Bool) {
+  func slipIn(_ away: Bool) {
     let target: CGFloat = away ? 1 : 0
-    guard active, (retreating?.to ?? retreat) != target else { return }
+    guard active, (slipping?.to ?? slip) != target else { return }
     if held {
       glide(to: saveStop)
       interrupted = true
     }
-    retreating = (CACurrentMediaTime(), retreat, target)
+    slipping = (CACurrentMediaTime(), slip, target)
     run()
   }
 
@@ -155,7 +154,7 @@ final class PhotoStrip {
 
   /// Report that a control for the photo is in use. `edge` is the side of a zoom ruler.
   func adjustmentChanged(_ active: Bool, at edge: HorizontalEdge? = nil) {
-    if let edge, edge == layout.crossedRuler { retract(active) }
+    if let edge, edge == layout.crossedRuler { slipIn(active) }
     guard self.active, adjusting != active else { return }
     adjusting = active
     if !active { cache.renderPending() }
@@ -163,7 +162,7 @@ final class PhotoStrip {
   }
 
   func drag(_ point: CGFloat) {
-    guard !drawing, !saving, feed == 1, retreat == 0, !interrupted else { return }
+    guard !drawing, !saving, feed == 1, slip == 0, !interrupted else { return }
     held = true
     if !hint.used { hint.pause(now: Date(), touched: true) }
     let time = CACurrentMediaTime()
@@ -203,7 +202,7 @@ final class PhotoStrip {
     blend = reduced ? weights(settled) : nil
     travel = pull.position
     progress = CGFloat(settled.rawValue)
-    if retreating != nil { run() }
+    if slipping != nil { run() }
   }
 
   func settleForBackground() {
@@ -247,6 +246,7 @@ final class PhotoStrip {
 
   func cancelSave() {
     saving = false
+    slipIn(false)
     if let saveTarget, saveTarget != settled {
       glide(to: saveTarget)
       settleForDrawing()
@@ -287,7 +287,7 @@ final class PhotoStrip {
       feed = 1 - PhotoPull.smooth(elapsed / 0.15)
       if elapsed < (reduced ? 0.15 : 0.105) { return }
     }
-    guard pull.flight == nil, fade == nil, landing == nil, retreating == nil else { return }
+    guard pull.flight == nil, fade == nil, landing == nil, slipping == nil else { return }
     if (cold || saving) && cache.preparing { return }
     if pull.stop == .kept, cache.preparing, settled != .kept {
       moving = true
@@ -311,10 +311,10 @@ final class PhotoStrip {
       feed = PhotoPull.smooth((time - landing) / entryDuration)
       if feed == 1 { self.landing = nil }
     }
-    if let retreating {
-      let t = min(1, max(0, (time - retreating.time) / 0.17))
-      retreat = retreating.from + (retreating.to - retreating.from) * (1 - pow(1 - t, 3))
-      if t == 1 { self.retreating = nil }
+    if let slipping {
+      let t = min(1, max(0, (time - slipping.time) / 0.17))
+      slip = slipping.from + (slipping.to - slipping.from) * (1 - pow(1 - t, 3))
+      if t == 1 { self.slipping = nil }
     }
     pull.finish(at: time)
     travel = pull.travel(rim: rim, time: time)

@@ -85,15 +85,21 @@ struct PhotoStripLayoutTests {
         let end = layout.size.reach + layout.outward
         #expect(layout.outward >= 0 && layout.outward <= 12)
         if layout.edge == .bottom {
-          let chrome = 84 + spec.canvasBottomInset(in: container) + 78
+          let chrome = spec.canvasTopSpace + spec.canvasBottomInset(in: container) + LayoutSpec.promptHeight
           let glass = chrome + spec.canvasDisplaySide(in: container)
           let bottom = container.expandedCenterY.map { $0 + glass / 2 } ?? container.topOffset + glass
           #expect(bottom + end <= height - context.safeArea.bottom + 0.01, "\(fixture.name)")
         } else {
-          #expect((width - container.expandedWidth) / 2 - end >= 74, "\(fixture.name)")
+          #expect((width - container.expandedWidth) / 2 - end >= LayoutSpec.stretchedRulerWidth, "\(fixture.name)")
         }
       }
     }
+  }
+
+  @Test func onlyAShortStripBelowTheCanvasMakesRoomForTheAutoTraceLevels() {
+    #expect(PhotoStripLayout(size: .shortest).yieldsToAutoTrace)
+    #expect(!PhotoStripLayout().yieldsToAutoTrace)
+    #expect(!PhotoStripLayout(edge: .leading, size: .shortest).yieldsToAutoTrace)
   }
 
   @Test(arguments: [Edge.bottom, .leading, .trailing, .top])
