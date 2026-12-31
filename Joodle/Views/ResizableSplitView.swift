@@ -111,12 +111,13 @@ struct ResizableSplitView<Top: View, Bottom: View, Seam: View>: View {
             .frame(width: secondarySize.width, height: secondarySize.height, alignment: .topLeading)
             .clipShape(secondaryClipShape)
             // Published so the floating canvas can dock inside this panel on
-            // a side-by-side split. Nil while the panel is collapsed away.
+            // a side-by-side split. Nil while the panel is collapsed away, and
+            // on a stacked split, where it would change with every frame of a pull.
             .background(
               GeometryReader { proxy in
                 Color.clear.preference(
                   key: SplitEntryPanelFramePreferenceKey.self,
-                  value: hasBottomView && secondaryExtent > 0
+                  value: axis == .horizontal && hasBottomView && secondaryExtent > 0
                     ? proxy.frame(in: .named(LayoutSceneSpace.name)) : nil)
               }
             )
@@ -324,7 +325,7 @@ struct ResizableSplitView<Top: View, Bottom: View, Seam: View>: View {
   }
 }
 
-/// Global frame of the entry panel while it is showing; nil otherwise.
+/// Global frame of the entry panel while it is showing in a side-by-side split; nil otherwise.
 struct SplitEntryPanelFramePreferenceKey: PreferenceKey {
   static var defaultValue: CGRect? = nil
   static func reduce(value: inout CGRect?, nextValue: () -> CGRect?) {
