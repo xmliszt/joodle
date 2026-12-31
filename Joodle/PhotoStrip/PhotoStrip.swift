@@ -53,6 +53,7 @@ final class PhotoStrip {
   var distance: CGFloat { (24 + travel) * feed }
   var exposed: CGFloat { (distance - band) * (1 - slip) }
   var saveStop: PhotoStop { held ? selected : pull.stop }
+  private var touchedStop: PhotoStop { pull.saveStop(rim: touchedRim, time: CACurrentMediaTime()) }
   private(set) var moving = false
   private(set) var held = false
   var holdsFeatureTips: Bool { hint.light || held || moving || saving || feed != 1 || slip != 0 }
@@ -117,7 +118,7 @@ final class PhotoStrip {
     visible = next != nil
     guard let next else {
       interrupted = false
-      if held { glide(to: pull.saveStop(rim: touchedRim, time: CACurrentMediaTime())) }
+      if held { glide(to: touchedStop) }
       return
     }
     let turns = next.edge != layout.edge
@@ -189,7 +190,7 @@ final class PhotoStrip {
   func cancel() {
     interrupted = false
     guard pull.hold != nil else { return }
-    glide(to: settled)
+    glide(to: touchedStop)
   }
 
   func settleForDrawing() {

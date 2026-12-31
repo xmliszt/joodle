@@ -295,6 +295,17 @@ struct PhotoStripTests {
     #expect(strip.settled == .kept)
   }
 
+  @Test func aPullTheSystemInterruptsEndsAtTheStopTheFingerWasAt() {
+    let strip = strip()
+    strip.setRim(-500)
+    strip.drag(0)
+    strip.drag(60)
+    strip.setRim(-280)
+    strip.cancel()
+    strip.advance(to: CACurrentMediaTime() + 1)
+    #expect(strip.settled == .kept)
+  }
+
   @Test func theFingerThatWasPullingCannotPullAtTheNewEdgeUntilItLifts() {
     let strip = strip()
     strip.drag(0)
