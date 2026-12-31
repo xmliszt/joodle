@@ -4,6 +4,8 @@ import WidgetKit
 /// The only picture of a widget. Without a kept photo it shows `lines`.
 struct SinglePictureView<Lines: View>: View {
   let drawingData: Data
+  /// The color of the lines on a photo.
+  let color: Color
   @ViewBuilder let lines: Lines
 
   @Environment(\.widgetFamily) private var family
@@ -22,6 +24,7 @@ struct SinglePictureView<Lines: View>: View {
           ) {
             Image(decorative: image, scale: 1).photoStyle()
               .frame(width: side, height: side)
+              .overlay { ToneLinesOnPhoto(drawing: drawingData, color: color, side: side) }
               .clipShape(RoundedRectangle(cornerRadius: min(side * 0.15, 20), style: .continuous))
           } else {
             lines
@@ -37,24 +40,30 @@ struct SinglePictureView<Lines: View>: View {
 struct GridDoodleView: View {
   let drawingData: Data
   let color: Color
-  /// The side of a cell that shows a mood. The doodle then keeps `color`, and a photo gets a border in it.
-  var moodSide: CGFloat?
+  let side: CGFloat
+  /// If `true`, the cell shows a mood. The doodle then keeps `color`, and a photo gets a border in it.
+  var showsMood = false
 
   var body: some View {
     if let image = WidgetDataManager.shared.loadPicture(.cell, for: drawingData, pixels: WidgetPicture.cell.rawValue) {
       Image(decorative: image, scale: 1).photoStyle()
-        .clipShape(RoundedRectangle(cornerRadius: moodSide == nil ? 0 : 1.5))
+        .clipShape(RoundedRectangle(cornerRadius: showsMood ? 1.5 : 0))
         .inSystemTone()
-        .padding(moodSide == nil ? 0 : 3)
+        .padding(showsMood ? 3 : 0)
         .overlay {
-          if let moodSide {
-            FullColorLayer(size: CGSize(width: moodSide, height: moodSide)) {
-              RoundedRectangle(cornerRadius: 4).strokeBorder(color, lineWidth: 2)
+          if showsMood {
+            FullColorLayer(size: CGSize(width: side, height: side)) {
+              LinesOnPhoto(drawing: drawingData, color: color, side: side - 6)
+                .clipShape(RoundedRectangle(cornerRadius: 1.5))
+                .padding(3)
+                .overlay { RoundedRectangle(cornerRadius: 4).strokeBorder(color, lineWidth: 2) }
             }
+          } else {
+            ToneLinesOnPhoto(drawing: drawingData, color: color, side: side)
           }
         }
-    } else if let moodSide {
-      FullColorLayer(size: CGSize(width: moodSide, height: moodSide)) { lines }
+    } else if showsMood {
+      FullColorLayer(size: CGSize(width: side, height: side)) { lines }
     } else {
       lines.widgetAccentable()
     }
@@ -62,6 +71,56 @@ struct GridDoodleView: View {
 
   private var lines: some View {
     WidgetGridDoodleCanvas(drawingData: drawingData, themeColor: color)
+  }
+}
+
+/// The lines of a doodle with their white outline, to lie on its photo.
+private struct LinesOnPhoto: View {
+  let drawing: Data
+  /// The color of the lines, or `nil` for the outline alone.
+  let color: Color?
+  let side: CGFloat
+
+  var body: some View {
+    Canvas { context, _ in
+      guard let strokes = PhotoDrawing(drawing)?.strokes else { return }
+      let lineWidth = PhotoDrawingStyle.lineWidth(side: side)
+      func stroke(_ color: Color, width: CGFloat) {
+        context.stroke(Path(strokes), with: .color(color),
+                       style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))
+      }
+      context.scaleBy(x: side / DOODLE_CANVAS_SIZE, y: side / DOODLE_CANVAS_SIZE)
+      stroke(.white.opacity(PhotoDrawingStyle.outlineOpacity), width: PhotoDrawingStyle.outlineWidth(lineWidth: lineWidth))
+      if let color { stroke(color.onPhoto, width: lineWidth) }
+    }
+    .frame(width: side, height: side)
+  }
+}
+
+/// `LinesOnPhoto` in the theme color, or in black where the system takes the theme color away.
+private struct ToneLinesOnPhoto: View {
+  let drawing: Data
+  let color: Color
+  let side: CGFloat
+
+  @Environment(\.widgetRenderingMode) private var renderingMode
+  @Environment(\.displayScale) private var displayScale
+
+  var body: some View {
+    if #available(iOS 18, *), renderingMode == .accented {
+      // The system fills everything but pictures with white. A mask is a picture in black,
+      // and a quarter of the size of one in color.
+      LinesOnPhoto(drawing: drawing, color: nil, side: side)
+        .overlay {
+          if let mask = PhotoDrawing(drawing)?.lines(
+            pixels: Int(side * displayScale), cornerRadius: 0, lineWidth: PhotoDrawingStyle.lineWidth(side: side)
+          ) {
+            Image(decorative: mask, scale: 1).resizable().widgetAccentedRenderingMode(.fullColor)
+          }
+        }
+    } else {
+      LinesOnPhoto(drawing: drawing, color: color, side: side)
+    }
   }
 }
 
