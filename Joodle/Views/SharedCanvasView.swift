@@ -142,6 +142,39 @@ struct CanvasLines: View, Equatable {
   }
 }
 
+/// The photo behind the lines, on the canvas and on the strip.
+struct BackdropPhoto: View {
+  let image: UIImage
+  let zoom: CGFloat
+  let rotation: Angle
+  let offset: CGSize
+  /// If `true`, the photo shows in full color instead of faded for tracing.
+  let kept: Bool
+
+  var body: some View {
+    // A white base keeps the tracing photo identical across appearances.
+    ZStack {
+      Color.white
+      // Zoom / rotate / translate the reference so the user can position
+      // it for tracing. scaleEffect + rotationEffect + offset are pure
+      // geometry effects (no layout change), and the container's mask
+      // clips whatever spills past the square. The
+      // rendered scale is the *effective* zoom — the user's zoom plus
+      // the auto-cover boost that keeps a rotated photo covering the
+      // canvas corners instead of revealing the white base.
+      Image(uiImage: image)
+        .resizable()
+        .scaledToFill()
+        .frame(width: CANVAS_SIZE, height: CANVAS_SIZE)
+        .scaleEffect(PhotoBackdropGeometry.effectiveZoom(zoom: zoom, rotation: rotation))
+        .rotationEffect(rotation)
+        .offset(offset)
+        .opacity(kept ? 1 : 0.3)
+    }
+    .frame(width: CANVAS_SIZE, height: CANVAS_SIZE)
+  }
+}
+
 /// A reusable canvas view that handles drawing logic, rendering, and gestures.
 /// It is designed to be stateless regarding the data persistence, delegating that to the parent view.
 struct SharedCanvasView<TrailingHeader: View>: View {
@@ -650,29 +683,11 @@ struct SharedCanvasView<TrailingHeader: View>: View {
           Rectangle()
             .fill(isCameraLive ? Color.black : Color.backgroundColor)
 
-          // A white base keeps the tracing photo identical across appearances.
           if let shownPhoto {
-            ZStack {
-              Color.white
-              // Zoom / rotate / translate the reference so the user can position
-              // it for tracing. scaleEffect + rotationEffect + offset are pure
-              // geometry effects (no layout change), and the container's mask
-              // (applied below) clips whatever spills past the square. The
-              // rendered scale is the *effective* zoom — the user's zoom plus
-              // the auto-cover boost that keeps a rotated photo covering the
-              // canvas corners instead of revealing the white base.
-              Image(uiImage: shownPhoto)
-                .resizable()
-                .scaledToFill()
-                .frame(width: CANVAS_SIZE, height: CANVAS_SIZE)
-                .scaleEffect(
-                  PhotoBackdropGeometry.effectiveZoom(zoom: backdropZoom, rotation: backdropRotation)
-                )
-                .rotationEffect(backdropRotation)
-                .offset(backdropOffset)
-                .opacity(photoStrip?.settled == .kept ? 1 : 0.3)
-            }
-            .allowsHitTesting(false)
+            BackdropPhoto(
+              image: shownPhoto, zoom: backdropZoom, rotation: backdropRotation, offset: backdropOffset,
+              kept: photoStrip?.settled == .kept)
+              .allowsHitTesting(false)
           }
 
         // Drawing area. While `strokeRevealDate` is set (just after the
