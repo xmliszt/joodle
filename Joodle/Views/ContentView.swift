@@ -39,7 +39,9 @@ struct ContentView: View {
   // --- GESTURE STATE ---
   // Tracks what the user is currently doing
   @State private var isScrubbing = false
-  @State private var highlightedId: String?
+  /// Changes with every scrub step, which must render only the header and the calendar again.
+  @Observable fileprivate final class Highlight { var id: String? }
+  @State private var highlight = Highlight()
   // --- END GESTURE STATE ---
 
   // --- MOVE DRAWING STATE ---
@@ -64,7 +66,10 @@ struct ContentView: View {
   }
   // --- END MOVE DRAWING STATE ---
 
-  @State private var yearGridViewSize: CGSize = .zero
+  /// Changes with every frame of a pull, so it lives in an object that does not render this view again.
+  private final class GridHeight { var value: CGFloat = 0 }
+  @State private var yearGridHeight = GridHeight()
+  @State private var yearGridWidth: CGFloat = 0
   /// Entry panel frame in scene coordinates, from the split. On a
   /// side-by-side layout the floating canvas docks inside it.
   @State private var entryPanelFrame: CGRect?
@@ -167,7 +172,7 @@ struct ContentView: View {
   // MARK: Computed
 
   private var currentHighlightedItem: DateItem? {
-    highlightedId.flatMap { dataProvider.getItem(from: $0) }
+    highlight.id.flatMap { dataProvider.getItem(from: $0) }
   }
 
   private var currentHighlightedEntry: DayEntry? {
@@ -209,7 +214,7 @@ struct ContentView: View {
           entries: entries,
           geometry: geometry,
           isScrubbing: $isScrubbing,
-          highlightedId: highlightedId,
+          highlightedId: highlight.id,
           callbacks: createGridCallbacks(geometry: geometry, scrollProxy: scrollProxy),
           minimumPressDuration: 0.3,
           allowsHitTesting: true,
@@ -238,10 +243,12 @@ struct ContentView: View {
         }
       }
       .onChange(of: geometry.size) { _, newSize in
-        yearGridViewSize = newSize
+        yearGridWidth = newSize.width
+        yearGridHeight.value = newSize.height
       }
       .onAppear {
-        yearGridViewSize = geometry.size
+        yearGridWidth = geometry.size.width
+        yearGridHeight.value = geometry.size.height
         self.scrollProxy = scrollProxy
 
         DispatchQueue.main.async {
@@ -428,7 +435,7 @@ struct ContentView: View {
   }
 
   private var calendarContent: some View {
-    // Built once here, because every scrub step renders this view again.
+    // Built once here, because every scrub step renders the calendar again.
     let calendarMoods = CalendarMoods(allMoodsByDate: DayMood.moodsByDate(moods), isMovingDrawing: isMovingDrawing)
     return ZStack {
       GeometryReader { geometry in
@@ -552,8 +559,8 @@ struct ContentView: View {
           // follows the column's rounded trailing corner so the panel reads
           // the same at the top as at the bottom.
           .frame(
-            width: layoutSpec.splitAxis == .horizontal && yearGridViewSize.width > 0
-              ? yearGridViewSize.width : nil)
+            width: layoutSpec.splitAxis == .horizontal && yearGridWidth > 0
+              ? yearGridWidth : nil)
           .clipShape(
             UnevenRoundedRectangle(
               topTrailingRadius: layoutSpec.splitAxis == .horizontal
@@ -1320,26 +1327,26 @@ struct ContentView: View {
     GridInteractionCallbacks(
       onScrubbingBegan: { location in
         if isMovingDrawing { return }
-        highlightedId = nil
+        highlight.id = nil
         isScrubbing = true
         dataProvider.clearSelection()
 
         let newId = getItemId(at: location, for: geometry)
-        if highlightedId == nil { Haptic.play(with: .medium) }
-        highlightedId = newId
+        if highlight.id == nil { Haptic.play(with: .medium) }
+        highlight.id = newId
       },
       onScrubbingChanged: { location in
         if isMovingDrawing { return }
         let newId = getItemId(at: location, for: geometry)
-        if newId != highlightedId { Haptic.play() }
-        highlightedId = newId
+        if newId != highlight.id { Haptic.play() }
+        highlight.id = newId
       },
       onScrubbingEnded: { _ in
         if isMovingDrawing { return }
-        if let highlightedId, let item = dataProvider.getItem(from: highlightedId) {
+        if let highlightedId = highlight.id, let item = dataProvider.getItem(from: highlightedId) {
           selectDateItem(item: item, scrollProxy: scrollProxy)
         }
-        highlightedId = nil
+        highlight.id = nil
         isScrubbing = false
       },
       onTap: { location in
@@ -1539,8 +1546,8 @@ struct ContentView: View {
   }
 
   private var selectedRowAnchor: UnitPoint {
-    guard yearGridViewSize.height > 0 else { return .center }
-    return UnitPoint(x: 0.5, y: 0.5 + (headerHeight - 40) / (2 * yearGridViewSize.height))
+    guard yearGridHeight.value > 0 else { return .center }
+    return UnitPoint(x: 0.5, y: 0.5 + (headerHeight - 40) / (2 * yearGridHeight.value))
   }
 
   /// Scrolls to today's date or first day of year
@@ -1637,7 +1644,7 @@ extension AppDataProvider {
   }
 }
 
-/// Counts in its own body, because the calendar's body runs again with every scrub step.
+/// Counts in its own body, because the calendar's body runs again with every change of its state.
 struct DrawnDayCounter: View {
   let entries: [DayEntry]
 

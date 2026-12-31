@@ -51,6 +51,18 @@ struct DayEntryDoodleTests {
 
   // MARK: - Primary mirror / storage split
 
+  @Test func readingTheDoodlesAgainDoesNotDecodeThemAgain() throws {
+    let entry = makeEntry()
+    // Large enough that the bytes have an address of their own.
+    entry.setDoodles([bytes("a"), Data(repeating: 7, count: 1000)].map { Doodle(drawingData: $0) })
+    func address(of doodle: Doodle) -> Int {
+      doodle.drawingData.withUnsafeBytes { Int(bitPattern: $0.baseAddress) }
+    }
+    let first = try #require(entry.doodles[safe: 1])
+    let second = try #require(entry.doodles[safe: 1])
+    #expect(address(of: first) == address(of: second))
+  }
+
   @Test func firstDoodleBacksScalarFieldsAndExtrasSpillToBlob() {
     let entry = makeEntry()
     entry.appendDoodle(drawingData: bytes("primary"), thumbnail20: bytes("t20"), thumbnail200: bytes("t200"))
