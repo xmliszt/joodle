@@ -19,6 +19,8 @@ struct DoodleCarouselCell: View {
   var skipAppearAnimation = false
   var tint: Color?
   var photoSide: CGFloat?
+  /// The color of the lines on a photo where it differs from `tint`.
+  var photoLineColor: Color?
   var moving = false
 
   /// Seconds each doodle stays fully visible before cross-fading to the next.
@@ -55,7 +57,8 @@ struct DoodleCarouselCell: View {
   private func picture(_ doodle: Doodle?) -> some View {
     FinishedDoodle(
       drawing: doodle?.drawingData, side: photoSide ?? displaySize,
-      size: .calendar, moving: moving, tint: tint
+      size: .calendar, color: photoLineColor ?? tint ?? .appDrawingColor(forMonth: entry?.month),
+      moving: moving, tint: tint
     ) {
       DrawingDisplayView(
         entry: entry,

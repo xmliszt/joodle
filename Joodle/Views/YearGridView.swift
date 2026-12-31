@@ -349,7 +349,7 @@ struct YearGridDotCell: View, Equatable {
   }
 
   var photoSide: CGFloat {
-    isRaised ? CalendarGridHelper.drawingSize : min(44, pitch - 1, doodleSide)
+    isRaised ? CalendarGridHelper.drawingSize : min(CalendarGridHelper.photoSide, pitch - 1, doodleSide)
   }
 
   var body: some View {
@@ -377,6 +377,7 @@ struct YearGridDotCell: View, Equatable {
         skipAppearAnimation: hasAnimated,
         tint: moodStyle?.color,
         photoSide: photoSide,
+        photoLineColor: moodStyle?.doodleColor,
         moving: isSourceDate
       )
       .frame(width: CalendarGridHelper.dotSize, height: CalendarGridHelper.dotSize)

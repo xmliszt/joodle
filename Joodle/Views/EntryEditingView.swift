@@ -1113,7 +1113,10 @@ private struct DoodleCardView: View {
         }
         .frame(width: size, height: size)
       } else {
-        FinishedDoodle(drawing: doodle?.drawingData, side: size, size: .card(Int(CANVAS_SIZE * 3)), tint: tint) {
+        FinishedDoodle(
+          drawing: doodle?.drawingData, side: size, size: .card(Int(CANVAS_SIZE * 3)),
+          color: tint ?? .appDrawingColor(forMonth: entry?.month), tint: tint
+        ) {
           DrawingDisplayView(
             entry: entry,
             doodle: doodle,

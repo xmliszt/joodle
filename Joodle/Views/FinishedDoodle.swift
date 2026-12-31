@@ -79,7 +79,7 @@ struct PhotoSourcesReader: ViewModifier {
 enum DoodlePicture {
   case lines
   case pending
-  case photo(CGImage)
+  case photo(PhotoPicture)
 }
 
 struct DoodlePictureReader<Content: View>: View {
@@ -94,13 +94,13 @@ struct DoodlePictureReader<Content: View>: View {
   var body: some View {
     if let drawing, let sources, !sources.names.isEmpty,
        let request = PhotoThumbnail(drawing, sources: sources.names, size: size) {
-      let image = loaded?.image(for: request) ?? sources.preview?.image(for: request)
-      content(image.map(DoodlePicture.photo) ?? .lines)
+      let picture = loaded?.picture(for: request) ?? sources.preview?.picture(for: request)
+      content(picture.map(DoodlePicture.photo) ?? .lines)
         .task(id: request) {
-          let image = await sources.cache.image(for: request, in: context.container)
+          let picture = await sources.cache.picture(for: request, in: context.container)
           guard !Task.isCancelled else { return }
-          loaded = image.map { PhotoThumbnail.Result(request: request, image: $0) }
-          if image == nil, size == .calendar { sources.retry(request) }
+          loaded = picture.map { PhotoThumbnail.Result(request: request, picture: $0) }
+          if picture == nil, size == .calendar { sources.retry(request) }
         }
     } else if let drawing, sources?.pending == drawing {
       content(.pending)
@@ -110,30 +110,47 @@ struct DoodlePictureReader<Content: View>: View {
   }
 }
 
+/// The lines on a kept photo, to lie over it.
+struct PhotoLines: View {
+  let mask: CGImage
+  let color: Color
+
+  var body: some View {
+    // A template picture lets a change of color animate.
+    Image(decorative: mask, scale: 1).resizable().interpolation(.high)
+      .renderingMode(.template)
+      .foregroundStyle(color.onPhoto)
+  }
+}
+
 struct FinishedDoodle<Lines: View>: View {
   let drawing: Data?
   let side: CGFloat
   let size: PhotoThumbnail.Size
+  /// The color of the lines on a photo.
+  let color: Color
   var moving = false
+  /// The color of the border around a photo.
   var tint: Color?
   @ViewBuilder let lines: Lines
 
   var body: some View {
     DoodlePictureReader(drawing: drawing, size: size) { display in
       switch display {
-      case .photo(let image): picture(image)
+      case .photo(let picture): photo(picture)
       case .pending: Color.clear.frame(width: side, height: side)
       case .lines: fallback
       }
     }
   }
 
-  private func picture(_ image: CGImage) -> some View {
+  private func photo(_ picture: PhotoPicture) -> some View {
     let border = moving ? Color.appAccent : tint
     let width: CGFloat = size == .calendar ? 2 : 3
     let radius: CGFloat = size == .calendar ? 9 : 20
     let inset = border == nil ? 0 : width + 1
-    let photo = Image(image, scale: 1, label: Text("Doodle on a photo")).resizable()
+    let photo = Image(picture.photo, scale: 1, label: Text("Doodle on a photo")).resizable()
+      .overlay { PhotoLines(mask: picture.lines, color: color) }
     return Group {
       if size == .calendar {
         photo

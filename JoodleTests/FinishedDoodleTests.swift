@@ -41,11 +41,11 @@ extension DoodlePhotoTests {
     let store = try store()
     let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: folder) }
-    let bytes = try drawing(PhotoLink(photoID: kept.photoID, role: .kept, ink: .black))
+    let bytes = try drawing(PhotoLink(photoID: kept.photoID, role: .kept))
     let writer = ModelContext(store)
     writer.insert(DayEntry(body: "", calendarDate: day, drawingData: bytes))
     try writer.save()
-    let view = FinishedDoodle(drawing: bytes, side: 80, size: .card(240), tint: .blue) {
+    let view = FinishedDoodle(drawing: bytes, side: 80, size: .card(240), color: .red, tint: .blue) {
       Color(.sRGB, red: 1, green: 0, blue: 0).frame(width: 80, height: 80)
     }
     .modifier(PhotoSourcesReader(cache: PhotoThumbnailCache(directory: folder)))
@@ -80,7 +80,7 @@ extension DoodlePhotoTests {
     let store = try store()
     let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: folder) }
-    let slot = try first(store, photo: PhotoLink(role: .kept, ink: .black))
+    let slot = try first(store, photo: PhotoLink(role: .kept))
     let data = try #require(slot.data)
     let gray = MoodDayStyle(day: day.displayDate, moodsByDate: [:])?.doodleColor
     let view = HStack(alignment: .top, spacing: 0) {
@@ -89,7 +89,7 @@ extension DoodlePhotoTests {
           entry: nil, doodles: [Doodle(drawingData: data)], displaySize: 44, dotStyle: .past,
           highlighted: false, scale: 1, tint: tint)
       }
-      FinishedDoodle(drawing: data, side: 160, size: .card(480), tint: Mood.good.color) { Color.red }
+      FinishedDoodle(drawing: data, side: 160, size: .card(480), color: .red, tint: Mood.good.color) { Color.red }
       DoodleCarouselCell(
         entry: nil, doodles: [Doodle(drawingData: data)], displaySize: 44, dotStyle: .past,
         highlighted: false, scale: 1, moving: true)
@@ -126,6 +126,73 @@ extension DoodlePhotoTests {
   }
 }
 
+extension DoodlePhotoTests {
+  @MainActor @Test func theLinesOnAPhotoHaveTheLightShadeOfTheThemeOrTheMoodInDarkMode() async throws {
+    let store = try store()
+    let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let data = try savedDrawing(.kept, color: [0, 0, 255], in: store)
+    let entry = DayEntry(body: "", calendarDate: "2026-07-06", drawingData: data)
+    store.mainContext.insert(entry)
+    try store.mainContext.save()
+    func day(mood: Mood?, isFuture: Bool) -> YearGridDotCell {
+      let date: CalendarDate = "2026-07-06"
+      return YearGridDotCell(
+        dotStyle: .past, hasEntry: true, hasDrawing: true, entry: entry, entryID: nil, isHighlighted: false,
+        isSelected: false, scale: 1, hasAnimated: true, animationDelay: 0, isInMoveMode: false,
+        isAvailableForMove: false, isSourceDate: false, month: 7, daySide: 55, showsTodayLine: false,
+        moodStyle: MoodDayStyle(
+          date: date, today: isFuture ? "2026-07-01" : date, moodsByDate: mood.map { [date.dateString: $0] } ?? [:]))
+    }
+    func header(tint: Color?) -> DoodleCarouselCell {
+      DoodleCarouselCell(
+        entry: entry, doodles: entry.doodles, displaySize: 60, dotStyle: .past, highlighted: false, scale: 1, tint: tint)
+    }
+    let view = HStack(spacing: 0) {
+      ForEach(Array([
+        AnyView(header(tint: nil)), AnyView(header(tint: Mood.good.color)), AnyView(day(mood: .good, isFuture: false)),
+        AnyView(day(mood: nil, isFuture: false)), AnyView(day(mood: nil, isFuture: true)),
+      ].enumerated()), id: \.offset) { $0.element.frame(width: 60, height: 60) }
+    }
+    .modifier(PhotoSourcesReader(cache: PhotoThumbnailCache(directory: folder)))
+    .modelContainer(store)
+    .environment(\.colorScheme, .dark)
+    let host = try HostedView(view, size: CGSize(width: 300, height: 60))
+    defer { host.close() }
+    try await Task.sleep(for: .seconds(1))
+    let image = try host.image(scale: 3)
+    let expected: [Color] = [
+      .appDrawingColor(forMonth: 7), Mood.good.color, Mood.good.color, Mood.color(of: nil), Mood.color(of: nil),
+    ]
+    for (index, color) in expected.map(\.lightBytes).enumerated() {
+      let shown = try #require(image.cropping(to: CGRect(x: index * 180, y: 0, width: 180, height: 180)))
+      #expect(try shown.pixelCount(of: color.map(Int.init)) > 20, "day \(index) has no \(color)")
+    }
+  }
+
+  @MainActor @Test func theDayDrawsTheLinesOnAPhotoInTheColorOfItsMood() async throws {
+    let store = try store()
+    let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let entry = DayEntry(
+      body: "", calendarDate: "2026-07-06", drawingData: try savedDrawing(.kept, color: [0, 0, 255], in: store))
+    store.mainContext.insert(entry)
+    try store.mainContext.save()
+    let date: CalendarDate = "2026-07-06"
+    let view = EntryEditingView(
+      date: entry.displayDate, entry: entry,
+      moodStyle: MoodDayStyle(date: date, today: date, moodsByDate: [date.dateString: .good]))
+      .modifier(PhotoSourcesReader(cache: PhotoThumbnailCache(directory: folder)))
+      .modelContainer(store)
+      // The border has the dark shade, so the light one is only in the lines.
+      .environment(\.colorScheme, .dark)
+    let host = try HostedView(view, size: CGSize(width: 390, height: 460))
+    defer { host.close() }
+    try await Task.sleep(for: .seconds(1))
+    #expect(try host.image().pixelCount(of: Mood.good.color.lightBytes.map(Int.init)) > 200)
+  }
+}
+
 private final class ScrubbedDay: ObservableObject {
   @Published var index = 0
 }
@@ -140,7 +207,7 @@ extension DoodlePhotoTests {
     let store = try store()
     let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: folder) }
-    let link = PhotoLink(role: .kept, ink: .white)
+    let link = PhotoLink(role: .kept)
     let bytes = try drawing(link)
     let entry = DayEntry(body: "", calendarDate: day, drawingData: bytes)
     let lines = try JSONEncoder().encode([line])
@@ -232,8 +299,8 @@ private struct SavedDay: View {
   var body: some View {
     HStack(spacing: 0) {
       if let data = entries.first?.drawingData {
-        FinishedDoodle(drawing: data, side: 160, size: .card(480)) { fallback }
-        FinishedDoodle(drawing: data, side: 44, size: .calendar) { fallback }
+        FinishedDoodle(drawing: data, side: 160, size: .card(480), color: .red) { fallback }
+        FinishedDoodle(drawing: data, side: 44, size: .calendar, color: .red) { fallback }
       }
     }
     .frame(width: 204, height: 160)
@@ -258,7 +325,7 @@ extension DoodlePhotoTests {
     defer { host.close() }
     try await Task.sleep(for: .milliseconds(150))
     let show = try #require(picture.show)
-    let slot = try first(store, photo: PhotoLink(role: .kept, ink: .black))
+    let slot = try first(store, photo: PhotoLink(role: .kept))
     show(slot.data)
     for _ in 0..<60 {
       try await Task.sleep(for: .milliseconds(30))
@@ -287,7 +354,7 @@ extension DoodlePhotoTests {
     let store = try store()
     let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: folder) }
-    _ = try first(store, photo: PhotoLink(role: .kept, ink: .black))
+    _ = try first(store, photo: PhotoLink(role: .kept))
     var updates = 0
     let view = SavingView { updates += 1 }
       .modifier(PhotoSourcesReader(cache: PhotoThumbnailCache(directory: folder)))

@@ -10,16 +10,25 @@ struct PhotoThumbnail: Equatable {
 
   struct Result {
     let request: PhotoThumbnail
-    let image: CGImage
+    let picture: PhotoPicture
 
-    func image(for current: PhotoThumbnail) -> CGImage? {
-      current == request ? image : nil
+    func picture(for current: PhotoThumbnail) -> PhotoPicture? {
+      current == request ? picture : nil
     }
   }
 
   enum Size: Equatable {
     case calendar
     case card(Int)
+
+    /// The width of a line in canvas units.
+    var lineWidth: CGFloat {
+      switch self {
+      // A mood border and its gap take 3 points on each side.
+      case .calendar: PhotoDrawingStyle.lineWidth(side: CalendarGridHelper.photoSide - 6)
+      case .card: DOODLE_LINE_WIDTH
+      }
+    }
   }
 
   let drawing: Data
@@ -59,7 +68,7 @@ struct PhotoThumbnail: Equatable {
 actor PhotoThumbnailCache {
   static let shared = PhotoThumbnailCache()
   private let directory: URL
-  private let memory = NSCache<NSString, CGImage>()
+  private let memory = NSCache<NSString, CachedPicture>()
 
   init(directory: URL = URL.cachesDirectory.appending(path: "PhotoThumbnails")) {
     self.directory = directory
@@ -67,13 +76,21 @@ actor PhotoThumbnailCache {
     memory.totalCostLimit = 40 * 1024 * 1024
   }
 
+  private final class CachedPicture {
+    let picture: PhotoPicture
+    init(_ picture: PhotoPicture) { self.picture = picture }
+  }
+
   struct Preview {
     let key: SHA256.Digest
     let source: String
-    let image: CGImage
+    let calendar: PhotoPicture
+    /// Small, and shown until the card's own picture is ready.
+    let card: PhotoPicture
 
-    func image(for request: PhotoThumbnail) -> CGImage? {
-      request.source == source ? image : nil
+    func picture(for request: PhotoThumbnail) -> PhotoPicture? {
+      guard request.source == source else { return nil }
+      return request.size == .calendar ? calendar : card
     }
   }
 
@@ -89,7 +106,7 @@ actor PhotoThumbnailCache {
     hash.update(data: try encoder.encode(copies.sorted()))
     hash.update(data: Data(key))
     let version = hash.finalize().map { String(format: "%02x", $0) }.joined()
-    return "\(picture.photoID)-\(version)-\(pixels).png"
+    return "\(picture.photoID)-\(version)-\(pixels)-outline.png"
   }
 
   func prepareSaved(_ picture: PhotoDrawing, in container: ModelContainer, pixels: Int) throws -> Preview? {
@@ -101,9 +118,10 @@ actor PhotoThumbnailCache {
     let copies = try ModelContext(container).fetchIdentifiers(descriptor)
     let key = SHA256.hash(data: picture.drawing)
     let source = try Self.name(for: picture, key: key, copies: copies, pixels: pixels)
-    let hit = memory.object(forKey: source as NSString)
-    guard let image = hit ?? makeCalendarImage(picture, name: source, pixels: pixels, in: container) else { return nil }
-    return Preview(key: key, source: source, image: image)
+    let hit = memory.object(forKey: source as NSString)?.picture
+    guard let calendar = hit ?? makeCalendarPicture(picture, name: source, pixels: pixels, in: container),
+          let card = render(picture, size: .card(pixels), pixels: pixels, in: container) else { return nil }
+    return Preview(key: key, source: source, calendar: calendar, card: card)
   }
 
   @concurrent
@@ -155,7 +173,7 @@ actor PhotoThumbnailCache {
       try Task.checkCancellation()
       let (picture, name) = item.value
       let ready = autoreleasepool {
-        makeCalendarImage(picture, name: name, pixels: pixels, in: container) != nil
+        makeCalendarPicture(picture, name: name, pixels: pixels, in: container) != nil
       }
       if ready { sources[item.key] = name }
       if let publish, index.isMultiple(of: 24) { await publish(sources) }
@@ -163,12 +181,14 @@ actor PhotoThumbnailCache {
     return sources
   }
 
-  private func makeCalendarImage(_ picture: PhotoDrawing, name: String, pixels: Int, in container: ModelContainer) -> CGImage? {
+  private func makeCalendarPicture(
+    _ drawing: PhotoDrawing, name: String, pixels: Int, in container: ModelContainer
+  ) -> PhotoPicture? {
     let data = NSMutableData()
-    guard let image = render(picture, pixels: pixels, radius: CGFloat(pixels) / 5, in: container),
+    guard let picture = render(drawing, size: .calendar, pixels: pixels, in: container),
           let destination = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil)
     else { return nil }
-    CGImageDestinationAddImage(destination, image, nil)
+    CGImageDestinationAddImage(destination, picture.photo, nil)
     guard CGImageDestinationFinalize(destination) else { return nil }
     do {
       try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -176,14 +196,15 @@ actor PhotoThumbnailCache {
     } catch {
       return nil
     }
-    store(image, name: name)
-    return image
+    store(picture, name: name)
+    return picture
   }
 
-  func image(for request: PhotoThumbnail, in container: ModelContainer) -> CGImage? {
+  func picture(for request: PhotoThumbnail, in container: ModelContainer) -> PhotoPicture? {
     guard !Task.isCancelled else { return nil }
-    if let hit = memory.object(forKey: request.name as NSString) { return hit }
-    let image: CGImage
+    if let hit = memory.object(forKey: request.name as NSString) { return hit.picture }
+    guard let drawing = PhotoDrawing(request.drawing) else { return nil }
+    let picture: PhotoPicture
     switch request.size {
     case .calendar:
       let file = directory.appending(path: request.name)
@@ -191,26 +212,37 @@ actor PhotoThumbnailCache {
             let source = CGImageSourceCreateWithData(png as CFData, nil),
             let cached = CGImageSourceCreateImageAtIndex(source, 0,
               [kCGImageSourceShouldCacheImmediately: true] as CFDictionary),
-            CGImageSourceGetStatusAtIndex(source, 0) == .statusComplete else {
+            CGImageSourceGetStatusAtIndex(source, 0) == .statusComplete,
+            let lines = drawing.lines(
+              pixels: cached.width, cornerRadius: Self.cornerRadius(.calendar, pixels: cached.width),
+              lineWidth: request.size.lineWidth) else {
         try? FileManager.default.removeItem(at: file)
         return nil
       }
-      image = cached
+      picture = PhotoPicture(photo: cached, lines: lines)
     case .card(let pixels):
-      guard let picture = PhotoDrawing(request.drawing),
-            let rendered = render(picture, pixels: pixels, radius: 0, in: container) else { return nil }
-      image = rendered
+      guard let rendered = render(drawing, size: request.size, pixels: pixels, in: container) else { return nil }
+      picture = rendered
     }
-    store(image, name: request.name)
-    return image
+    store(picture, name: request.name)
+    return picture
   }
 
-  private func store(_ image: CGImage, name: String) {
-    memory.setObject(image, forKey: name as NSString, cost: image.bytesPerRow * image.height)
+  private func store(_ picture: PhotoPicture, name: String) {
+    let cost = [picture.photo, picture.lines].map { $0.bytesPerRow * $0.height }.reduce(0, +)
+    memory.setObject(CachedPicture(picture), forKey: name as NSString, cost: cost)
   }
 
-  private func render(_ picture: PhotoDrawing, pixels: Int, radius: CGFloat, in container: ModelContainer) -> CGImage? {
-    guard let resolved = try? DoodlePhoto.resolve(picture.drawing, in: ModelContext(container)) else { return nil }
-    return picture.render(jpeg: resolved.imageData, pixels: pixels, cornerRadius: radius)
+  private func render(
+    _ drawing: PhotoDrawing, size: PhotoThumbnail.Size, pixels: Int, in container: ModelContainer
+  ) -> PhotoPicture? {
+    guard let resolved = try? DoodlePhoto.resolve(drawing.drawing, in: ModelContext(container)) else { return nil }
+    return drawing.picture(
+      jpeg: resolved.imageData, pixels: pixels, cornerRadius: Self.cornerRadius(size, pixels: pixels),
+      lineWidth: size.lineWidth)
+  }
+
+  private static func cornerRadius(_ size: PhotoThumbnail.Size, pixels: Int) -> CGFloat {
+    size == .calendar ? CGFloat(pixels) / 5 : 0
   }
 }
