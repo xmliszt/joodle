@@ -24,6 +24,19 @@ extension DoodlePhotoTests {
     #expect(!PhotoThumbnail.drawingsChanged(other, in: store))
   }
 
+  @MainActor @Test func aSaveOfAJournalThatIsGoneDoesNotRefreshTheIndex() async throws {
+    var refreshes = 0
+    let changes = PhotoThumbnail.drawingChanges(in: try store()).sink { _ in refreshes += 1 }
+    defer { changes.cancel() }
+    do {
+      let gone = try store()
+      gone.mainContext.insert(DayEntry(body: "note", calendarDate: day))
+      try gone.mainContext.save()
+    }
+    try await Task.sleep(for: .milliseconds(100))
+    #expect(refreshes == 0)
+  }
+
   @MainActor @Test func anOpenDayFollowsAPhotoSavedAndDeletedByAnotherContext() async throws {
     let store = try store()
     let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)

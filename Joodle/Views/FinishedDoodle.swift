@@ -37,9 +37,7 @@ struct PhotoSourcesReader: ViewModifier {
         pending = data.flatMap(PhotoDrawing.init)
         revision += 1
       }
-      .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave).receive(on: RunLoop.main)) { save in
-        if PhotoThumbnail.drawingsChanged(save, in: context.container) { revision += 1 }
-      }
+      .onReceive(PhotoThumbnail.drawingChanges(in: context.container)) { _ in revision += 1 }
       .onChange(of: sync.lastObservedImport) { revision += 1 }
       .task(id: revision) {
         let pixels = Int(DrawingThumbnailCache.maxSide)

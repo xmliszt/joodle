@@ -1,3 +1,4 @@
+import Combine
 import CryptoKit
 import Foundation
 import ImageIO
@@ -30,6 +31,14 @@ struct PhotoThumbnail: Equatable {
     self.drawing = drawing
     self.source = source
     self.size = size
+  }
+
+  /// Publish the saves that can change a picture, on the main thread.
+  static func drawingChanges(in container: ModelContainer) -> some Publisher<Notification, Never> {
+    NotificationCenter.default.publisher(for: ModelContext.didSave)
+      // Checked before moving to the main thread, because the saving context and its container can be gone by then.
+      .filter { drawingsChanged($0, in: container) }
+      .receive(on: RunLoop.main)
   }
 
   static func drawingsChanged(_ notification: Notification, in container: ModelContainer) -> Bool {
