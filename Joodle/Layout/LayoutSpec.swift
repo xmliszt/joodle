@@ -111,7 +111,7 @@ struct LayoutSpec: Equatable {
   /// Height of the container's chrome around the canvas (button row, top and
   /// bottom insets), used to keep a docked container inside its column.
   var canvasContainerChromeHeight: CGFloat = 100
-  private static let minimumCanvasToolbarContainerWidth: CGFloat = 300
+  static let minimumCanvasToolbarContainerWidth: CGFloat = 300
   /// On a side-by-side split the container docks inside the entry column,
   /// this far from the column's edges.
   var canvasDockInset: CGFloat = 12
@@ -138,6 +138,7 @@ struct LayoutSpec: Equatable {
   }
 
   func canvasBottomInset(in container: CanvasContainerMetrics) -> CGFloat {
+    if let inset = container.canvasBottomInset { return inset }
     let side = canvasDisplaySide(in: container)
     let sideInset = (container.expandedWidth - side) / 2
     return min(sideInset, container.canvasHeightBudget - side + canvasMinSideInset)
@@ -328,6 +329,8 @@ struct CanvasContainerMetrics: Equatable {
   /// coordinates; nil when it hangs from `topOffset`.
   var expandedCenterY: CGFloat? = nil
   var canvasHeightBudget: CGFloat = .infinity
+  /// Space below the canvas; `nil` derives it from the width and the height budget.
+  var canvasBottomInset: CGFloat? = nil
 
   var collapsedSize: CGSize { collapsedFrame?.size ?? .zero }
 }
@@ -337,6 +340,11 @@ extension LayoutSpec {
   /// frame in scene coordinates; without it an `.entryPanel` container opens
   /// at the top instead.
   func canvasContainer(in context: LayoutContext, dockedTo dock: CGRect? = nil) -> CanvasContainerMetrics {
+    makingRoomForPhotoStrip(in: context, container: largestCanvasContainer(in: context, dockedTo: dock))
+  }
+
+  /// Container geometry before an iPad window makes room for the photo strip.
+  func largestCanvasContainer(in context: LayoutContext, dockedTo dock: CGRect? = nil) -> CanvasContainerMetrics {
     switch canvasPlacement {
     case .entryPanel:
       if let dock, dock.width > canvasDockInset * 2 {
