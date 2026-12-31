@@ -14,7 +14,6 @@ struct ContentView: View {
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.userPreferences) private var userPreferences
-  @Environment(\.cloudSyncManager) private var cloudSyncManager
   @Environment(\.layoutContext) private var layoutContext
   @Environment(\.layoutSpec) private var layoutSpec
   @Environment(\.requestReview) private var requestReview
@@ -1106,8 +1105,8 @@ struct ContentView: View {
       }
     }
     .onAppear {
-      // Sync widget data when app launches — batch subscription + entries into one reload pass
-      WidgetHelper.shared.updateSubscriptionStatus(reload: false)
+      // Sync widget data when app launches
+      WidgetHelper.shared.updateSubscriptionStatus()
       WidgetHelper.shared.updateWidgetData(in: modelContext)
     }
     .onMoodsChange { WidgetHelper.shared.scheduleWidgetDataUpdate(in: modelContext) }
@@ -1129,14 +1128,8 @@ struct ContentView: View {
       switch newPhase {
       case .background:
         requestedMoodDay = nil
-        // Avoid extra fetch/write contention if CloudKit is actively syncing while backgrounding.
-        if cloudSyncManager.isSyncing {
-          print("ContentView: Skipping background widget sync during active iCloud sync")
-          WidgetHelper.shared.markWidgetDataOutdated()
-        } else {
-          // App went to background - sync data one final time
-          WidgetHelper.shared.updateWidgetData(in: modelContext)
-        }
+        // iOS may suspend the app before a scheduled update runs.
+        WidgetHelper.shared.updateWidgetData(in: modelContext, reload: .ifChanged)
       case .active:
         WidgetHelper.shared.updateOutdatedWidgetData(in: modelContext.container)
         // iOS may never wake the BGProcessingTask if the user rarely opens the
@@ -1145,6 +1138,13 @@ struct ContentView: View {
       default:
         break
       }
+    }
+    // The widgets may still show the day before the change.
+    .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+      WidgetHelper.shared.reloadAllWidgets()
+    }
+    .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange)) { _ in
+      WidgetHelper.shared.reloadAllWidgets()
     }
     .task(id: pendingNavigation) {
       await navigateToRequestedDate()

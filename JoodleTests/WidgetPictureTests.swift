@@ -283,19 +283,21 @@ extension DoodlePhotoTests {
     }
   }
 
-  @MainActor @Test func anUpdateWithoutBackgroundTimeWaitsForTheNextTry() async throws {
+  @MainActor @Test func anUpdateWithoutBackgroundTimeRunsOnceOnTheNextTry() async throws {
     try await withManyPictures { files, drawings in
       let log = Log(initialState: [])
-      var isGranted = false
+      let isGranted = OSAllocatedUnfairLock(initialState: false)
       let helper = files.helper(log: log, backgroundTime: { _ in
-        guard isGranted else { return nil }
+        guard isGranted.withLock({ $0 }) else { return nil }
+        log.withLock { $0.append("begin") }
         return { log.withLock { $0.append("end") } }
       })
       helper.updateWidgetData(in: files.store.mainContext)
-      isGranted = true
+      isGranted.withLock { $0 = true }
+      helper.updateOutdatedWidgetData(in: files.store)
       helper.updateOutdatedWidgetData(in: files.store)
       try await log.wait(for: "end")
-      #expect(log.withLock { $0 }.count { $0 == "read" } == 1)
+      #expect(log.withLock { $0 }.count { $0 == "begin" } == 1)
       #expect(drawings.allSatisfy { files.has(.cell, for: $0) })
     }
   }
@@ -368,6 +370,25 @@ extension DoodlePhotoTests {
       helper.updateWidgetData(in: files.store.mainContext)
       try await Task.sleep(for: .milliseconds(500))
       #expect(log.withLock { $0 }.count { $0 == "begin" } == 1)
+    }
+  }
+
+  @MainActor @Test func anUpdateIfChangedReloadsTheWidgetsOnlyAfterAChange() async throws {
+    try await withManyPictures { files, _ in
+      let log = Log(initialState: [])
+      let helper = files.helper(log: log)
+      let context = files.store.mainContext
+      helper.updateWidgetData(in: context)
+      try await log.wait(for: "end")
+      log.withLock { $0 = [] }
+      helper.updateWidgetData(in: context, reload: .ifChanged)
+      try await log.wait(for: "end")
+      #expect(log.withLock { $0 } == ["begin", "read", "end"])
+      let first = CalendarDate(year: 2026, month: 3, day: 1)
+      try #require(try DayEntry.records(on: first, in: context).first).deleteAllForSameDate(in: files.store)
+      helper.updateWidgetData(in: context, reload: .ifChanged)
+      try await log.wait(for: "end", count: 2)
+      #expect(log.withLock { $0 }.count { $0 == "reload" } == 1)
     }
   }
 

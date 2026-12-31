@@ -436,8 +436,7 @@ class SubscriptionManager: ObservableObject {
         let currentColor = UserPreferences.shared.accentColor
         if currentColor.isPremium {
             UserPreferences.shared.accentColor = ThemeColor.defaultColor
-            // Save theme data without reloading — the subscription status update below will reload all widgets
-            WidgetHelper.shared.updateThemeColor(reload: false)
+            WidgetHelper.shared.updateThemeColor()
         }
 
         // Reset watermark to enabled for free users (they can't disable it)
@@ -445,7 +444,7 @@ class SubscriptionManager: ObservableObject {
             UserPreferences.shared.shareCardWatermarkEnabled = true
         }
 
-        // Update widget subscription status — this reloads all widgets once
+        // Update widget subscription status — this reloads the widgets only when the access changed
         WidgetHelper.shared.updateSubscriptionStatus()
     }
 

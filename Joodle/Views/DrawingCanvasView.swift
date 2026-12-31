@@ -726,8 +726,13 @@ struct DrawingCanvasView: View {
       if newPhase == .background, canSaveOpenDrawing {
         cameraContext.strip.settleForBackground()
         beginBackgroundSaveTaskIfNeeded()
-        saveDrawingToStore(generateThumbnails: false, scheduleWidgetSync: false)
-        endBackgroundSaveTaskIfNeeded()
+        saveDrawingToStore(scheduleWidgetSync: false)
+        // The update in `ContentView` may have read the journal before this save. The year widgets show the thumbnails.
+        Task {
+          await thumbnailTask?.value
+          WidgetHelper.shared.updateWidgetData(in: modelContext, reload: .ifChanged)
+          endBackgroundSaveTaskIfNeeded()
+        }
       }
     }
   }
