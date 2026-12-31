@@ -156,6 +156,20 @@ struct LayoutSpecTests {
     #expect(context.size.height - spec.edgeControlBottomInset - CameraZoomSlider.tabHeight > canvasBottom)
   }
 
+  @Test func rulersOnAShortPhoneFitUnderTheRing() {
+    let spec = LayoutSpec.resolve(LayoutFixture.iPhoneSE.context)
+    #expect(spec.photoRulers(sceneHeight: 667, ringBottom: 475) == .init(height: 186, bottomInset: 1))
+    #expect(spec.photoRulers(sceneHeight: 667, ringBottom: 24) == .init(bottomInset: 80))
+  }
+
+  @Test(arguments: [LayoutFixture.iPhone17, .duoCover, .iPadPro11])
+  func otherRulersStayWhereTheyAreWhenAPromptPushesTheRingDown(fixture: LayoutFixture) {
+    let spec = LayoutSpec.resolve(fixture.context)
+    let height = fixture.size.height
+    #expect(spec.photoRulers(sceneHeight: height, ringBottom: height - 120)
+      == .init(bottomInset: spec.edgeControlBottomInset), "\(fixture.name)")
+  }
+
   @Test func insetRadiiNeverGoNegative() {
     let radii = RectangleCornerRadii(topLeading: 8, bottomLeading: 8, bottomTrailing: 59, topTrailing: 59)
       .inset(by: 14)
@@ -169,7 +183,9 @@ struct LayoutSpecTests {
     for fixture in [LayoutFixture.iPhone17, .iPhone17ProMax, .iPhoneSE, .duoCover, .splitViewThird] {
       let spec = LayoutSpec.resolve(fixture.context)
       // The Duo cover alone moves its controls into the sensor bar, and its first row and zoom ruler down.
+      // The other short screens fit the photo's rulers under the rotation ring.
       var expected = LayoutSpec()
+      expected.photoRulersFitUnderRing = [.iPhoneSE, .splitViewThird].contains(fixture)
       if fixture == .duoCover {
         expected.sensorBarEdge = .trailing
         expected.gridTopPadding = 62

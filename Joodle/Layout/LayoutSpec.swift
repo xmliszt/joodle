@@ -151,6 +151,8 @@ struct LayoutSpec: Equatable {
 
   /// Bottom inset of the edge-hugging camera and photo controls.
   var edgeControlBottomInset: CGFloat = 80
+  /// If `true`, the screen is too short for the photo's rulers under the rotation ring, so they take the space that is left.
+  var photoRulersFitUnderRing = false
   /// Bottom inset of the camera shutter.
   var shutterBottomInset: CGFloat = 32
   /// Bottom inset of the move-doodle instruction bar.
@@ -190,6 +192,26 @@ struct LayoutSpec: Equatable {
     return CGRect(x: bounds.width - right, y: 0, width: right, height: bounds.height)
   }
 
+  /// Added height of an inspiration prompt with three lines.
+  static let promptHeight: CGFloat = 78
+  /// Space above the canvas inside its container: the button row, or a margin when the buttons are in the sensor bar.
+  var canvasTopSpace: CGFloat { controlsInSensorBar ? 24 : 84 }
+
+  struct RulerPlacement: Equatable {
+    var height: CGFloat = CameraZoomSlider.tabHeight
+    var bottomInset: CGFloat
+
+    func top(in sceneHeight: CGFloat) -> CGFloat { sceneHeight - bottomInset - height }
+  }
+
+  /// Return the place of the photo's zoom rulers when the rotation ring ends at `ringBottom`.
+  func photoRulers(sceneHeight: CGFloat, ringBottom: CGFloat) -> RulerPlacement {
+    let usual = RulerPlacement(bottomInset: edgeControlBottomInset)
+    let top = ringBottom + 5
+    guard photoRulersFitUnderRing, top > usual.top(in: sceneHeight) else { return usual }
+    return RulerPlacement(height: max(0, sceneHeight - 1 - top), bottomInset: 1)
+  }
+
   static func resolve(_ context: LayoutContext) -> LayoutSpec {
     var spec = LayoutSpec()
     // The system lays a navigation bar's items out down the sensor bar.
@@ -204,7 +226,11 @@ struct LayoutSpec: Equatable {
     case .compact, .phone:
       // The shipped phone layout, except that a Duo scene this narrow is too
       // short for the zoom ruler to clear the canvas from the usual height.
-      if spec.controlsInSensorBar { spec.edgeControlBottomInset = 8 }
+      if spec.controlsInSensorBar {
+        spec.edgeControlBottomInset = 8
+      } else {
+        spec.photoRulersFitUnderRing = context.layoutClass == .compact
+      }
     case .regular:
       // Stacked like a phone, but the grid stops spreading and the canvas
       // container floats instead of spanning the scene, with a larger canvas.

@@ -145,6 +145,11 @@ struct ContentView: View {
       width: metrics.expandedWidth, height: height)
   }
 
+  private var photoRulers: LayoutSpec.RulerPlacement {
+    layoutSpec.photoRulers(
+      sceneHeight: layoutContext.size.height, ringBottom: canvasFrame.maxY + PhotoRotationDial.defaultBandWidth)
+  }
+
   /// Transient override for the auto-trace button's corner. `nil` follows the
   /// handedness preference; a press dragged across the screen flips it to the
   /// opposite corner for the session. Reset when a new reference photo appears,
@@ -288,6 +293,8 @@ struct ContentView: View {
   ) -> some View {
     let isShowing = context != .inactive
     let strip = context == .referencePhoto ? cameraContext.strip : nil
+    let placement = context == .referencePhoto
+      ? photoRulers : LayoutSpec.RulerPlacement(bottomInset: layoutSpec.edgeControlBottomInset)
     let tempEdge: HorizontalEdge = defaultEdge == .trailing ? .leading : .trailing
     // Inward drag distance (points) for the ruler to fully emerge.
     let pullDistance: CGFloat = 120
@@ -311,6 +318,7 @@ struct ContentView: View {
             keyFactors: keyFactors,
             edge: .leading,
             reveal: tempZoomReveal,
+            height: placement.height,
             photoStrip: strip,
             onChange: onChange
           )
@@ -323,13 +331,14 @@ struct ContentView: View {
             keyFactors: keyFactors,
             edge: .trailing,
             reveal: tempZoomReveal,
+            height: placement.height,
             photoStrip: strip,
             onChange: onChange
           )
         }
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-      .padding(.bottom, layoutSpec.edgeControlBottomInset)
+      .padding(.bottom, placement.bottomInset)
       .ignoresSafeArea(edges: layoutSpec.edgeControlUnsafeEdges)
       .opacity(isShowing && tempZoomReveal > 0.001 ? 1 : 0)
       // The emerged ruler owns its own zoom drag only once committed; until
@@ -385,10 +394,10 @@ struct ContentView: View {
           }
         }
       )
-      .frame(width: 44, height: CameraZoomSlider.tabHeight)
+      .frame(width: 44, height: placement.height)
       .frame(maxWidth: .infinity, maxHeight: .infinity,
              alignment: tempEdge == .leading ? .bottomLeading : .bottomTrailing)
-      .padding(.bottom, layoutSpec.edgeControlBottomInset)
+      .padding(.bottom, placement.bottomInset)
       .ignoresSafeArea(edges: layoutSpec.edgeControlUnsafeEdges)
       .allowsHitTesting(isShowing && !tempZoomCommitted)
 
@@ -404,14 +413,14 @@ struct ContentView: View {
       // above/below math read a negative `spaceAbove`/`spaceBelow` and park the
       // bubble off the top of the screen, clipped by the notch (JOO-148 review).
       Color.clear
-        .frame(width: 48, height: 275)
+        .frame(width: 48, height: placement.height)
         .featureTip(
           tipAnchorID,
           isEnabled: strip?.showAdjustments == true && !tempZoomCommitted,
           resolution: .none)
         .frame(maxWidth: .infinity, maxHeight: .infinity,
                alignment: tempEdge == .leading ? .bottomLeading : .bottomTrailing)
-        .padding(.bottom, layoutSpec.edgeControlBottomInset)
+        .padding(.bottom, placement.bottomInset)
         .ignoresSafeArea(edges: layoutSpec.edgeControlUnsafeEdges)
         .allowsHitTesting(false)
     }
@@ -851,6 +860,7 @@ struct ContentView: View {
             keyFactors: CameraReferenceContext.photoZoomKeyFactors,
             edge: .leading,
             reveal: showPhotoAdjust ? 1 : 0,
+            height: photoRulers.height,
             photoStrip: cameraContext.strip,
             onChange: { cameraContext.setBackdropZoom($0) }
           )
@@ -867,6 +877,7 @@ struct ContentView: View {
             keyFactors: CameraReferenceContext.photoZoomKeyFactors,
             edge: .trailing,
             reveal: showPhotoAdjust ? 1 : 0,
+            height: photoRulers.height,
             photoStrip: cameraContext.strip,
             onChange: { cameraContext.setBackdropZoom($0) }
           )
@@ -876,7 +887,7 @@ struct ContentView: View {
         }
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-      .padding(.bottom, layoutSpec.edgeControlBottomInset)
+      .padding(.bottom, photoRulers.bottomInset)
       .ignoresSafeArea(edges: layoutSpec.edgeControlUnsafeEdges)
       .opacity(showPhotoAdjust ? 1 : 0)
       .allowsHitTesting(showPhotoAdjust)
@@ -936,7 +947,7 @@ struct ContentView: View {
         .position(
           x: resolvedCorner == .bottomTrailing
             ? safeTrailingX - inset : layoutContext.safeArea.leading + inset,
-          y: geo.size.height - inset
+          y: max(geo.size.height - inset, photoRulers.top(in: geo.size.height) + 80)
         )
         .animation(.spring(response: 0.42, dampingFraction: 0.78), value: resolvedCorner)
       }
