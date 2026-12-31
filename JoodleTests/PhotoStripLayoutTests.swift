@@ -76,6 +76,94 @@ struct PhotoStripLayoutTests {
     #expect(strip(fixture) == nil, "\(fixture.name)")
   }
 
+  @Test(arguments: [
+    (LayoutFixture.iPadMini.landscape, CGFloat(755), CGFloat(404), CGFloat(363)),
+    (.iPadPro11.landscape, 798.5, 494, 453), (.iPadPro13.landscape, 917, 700, 659),
+  ])
+  func twoThirdsOfASidewaysIPadGive41PointsToTheStrip(
+    screen: LayoutFixture, width: CGFloat, largest: CGFloat, side: CGFloat
+  ) {
+    var fixture = Self.window(width, screen.size.height)
+    fixture.safeArea = screen.safeArea
+    let context = fixture.context, spec = LayoutSpec.resolve(context)
+    let before = spec.largestCanvasContainer(in: context), after = spec.canvasContainer(in: context)
+    #expect(spec.canvasDisplaySide(in: before) == largest, "\(screen.name)")
+    #expect(spec.canvasDisplaySide(in: after) == side, "\(screen.name)")
+    #expect(after.expandedWidth == before.expandedWidth - 41, "\(screen.name)")
+    #expect(after.horizontalInset == before.horizontalInset + 20.5, "\(screen.name)")
+    #expect(strip(fixture) == PhotoStripLayout(size: .shortest, outward: 0, arrowEdge: .leading), "\(screen.name)")
+  }
+
+  @Test func onlyAWindowWithoutAStripMakesRoomAndOnlyFromBelow() {
+    var changed = 0, withoutStrip = 0
+    for width in stride(from: CGFloat(320), through: 1400, by: 20) {
+      for height in stride(from: CGFloat(380), through: 1400, by: 20) {
+        let fixture = Self.window(width, height), context = fixture.context
+        let spec = LayoutSpec.resolve(context)
+        let before = spec.largestCanvasContainer(in: context), after = spec.canvasContainer(in: context)
+        guard spec.photoStrip(in: context, container: before, rulerEdge: .trailing) == nil else {
+          #expect(after == before && !after.madeRoomForPhotoStrip, "\(fixture.name)")
+          continue
+        }
+        let old = canvas(before, in: spec), new = canvas(after, in: spec)
+        let promptBelow = LayoutSpec.promptHeight / (before.expandedCenterY == nil ? 1 : 2)
+        let missing = 138 - (height - context.safeArea.bottom - old.bottom - promptBelow)
+        let spare = min(max(spec.canvasBottomInset(in: before) - 16, 0), missing)
+        guard missing - spare <= 41 else {
+          withoutStrip += 1
+          #expect(after == before && strip(fixture) == nil, "\(fixture.name)")
+          continue
+        }
+        changed += 1
+        #expect(after.madeRoomForPhotoStrip, "\(fixture.name)")
+        #expect(new.top == old.top && new.bottom == old.bottom - missing, "\(fixture.name)")
+        #expect(new.side == old.side - (missing - spare), "\(fixture.name)")
+        let width = before.expandedCenterY == nil
+          ? before.expandedWidth : max(before.expandedWidth - (missing - spare), LayoutSpec.minimumCanvasToolbarContainerWidth)
+        #expect(after.expandedWidth == width, "\(fixture.name)")
+        #expect(after.horizontalInset * 2 + after.expandedWidth == before.horizontalInset * 2 + before.expandedWidth)
+        for edge in [HorizontalEdge.leading, .trailing] {
+          #expect(strip(fixture, rulerEdge: edge)?.edge == .bottom, "\(fixture.name)")
+          #expect(strip(fixture, rulerEdge: edge)?.size == .shortest, "\(fixture.name)")
+        }
+      }
+    }
+    #expect(changed > 0 && withoutStrip > 0)
+  }
+
+  @Test func halfOfASidewaysIPadMiniGivesOnlySpaceBelowTheCanvasToTheStrip() {
+    let fixture = Self.window(561.5, 744), context = fixture.context
+    let spec = LayoutSpec.resolve(context), container = spec.canvasContainer(in: context)
+    #expect(spec.canvasDisplaySide(in: container) == 342)
+    #expect(spec.canvasBottomInset(in: spec.largestCanvasContainer(in: context)) == 99.75)
+    #expect(spec.canvasBottomInset(in: container) == 50)
+    #expect(strip(fixture) == PhotoStripLayout(size: .shortest, outward: 0, arrowEdge: .leading))
+  }
+
+  @Test func aTutorialCanvasKeepsItsSizeWithoutRoomForAStrip() {
+    let context = Self.window(798.5, 834).context
+    var spec = LayoutSpec.resolve(context)
+    spec.makesRoomForPhotoStrip = false
+    #expect(spec.canvasContainer(in: context) == spec.largestCanvasContainer(in: context))
+  }
+
+  @Test func aPhoneWithoutRoomForAStripKeepsItsCanvas() {
+    var context = LayoutFixture.iPhoneSE.context
+    context.size.height = 640
+    let spec = LayoutSpec.resolve(context), container = spec.canvasContainer(in: context)
+    #expect(spec.photoStrip(in: context, container: container, rulerEdge: .trailing) == nil)
+    #expect(spec.canvasDisplaySide(in: container) == 339)
+  }
+
+  private func canvas(
+    _ container: CanvasContainerMetrics, in spec: LayoutSpec
+  ) -> (side: CGFloat, top: CGFloat, bottom: CGFloat) {
+    let side = spec.canvasDisplaySide(in: container)
+    let height = spec.canvasTopSpace + side + spec.canvasBottomInset(in: container)
+    let top = container.expandedCenterY.map { $0 - height / 2 } ?? container.topOffset
+    return (side, top, top + height)
+  }
+
   @Test func aStepAlwaysEndsInsideTheRoomItWasChosenFor() {
     for width in stride(from: CGFloat(320), through: 1400, by: 20) {
       for height in stride(from: CGFloat(380), through: 1400, by: 20) {

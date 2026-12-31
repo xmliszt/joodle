@@ -72,6 +72,8 @@ extension LayoutSpec {
   static let stretchedRulerWidth = CameraZoomSlider.panelWidth + EdgeDragReveal.overpullDimension
   /// Distance of the strip's middle from the top of a canvas below the fold.
   private static let photoStripOffsetBelowFold: CGFloat = 181.5
+  /// Most that the canvas shrinks for the strip: what a centered canvas as tall as its window allows lacks.
+  private static let maximumCanvasReduction: CGFloat = 41
 
   /// Return where the photo strip comes out and how long its steps are, or `nil` where no edge has room for it.
   func photoStrip(
@@ -83,10 +85,7 @@ extension LayoutSpec {
         centerY: container.topOffset + Self.photoStripOffsetBelowFold,
         arrowEdge: .leading, crossedRuler: .leading)
     }
-    let height = canvasTopSpace + canvasDisplaySide(in: container) + canvasBottomInset(in: container) + Self.promptHeight
-    let bottom = container.expandedCenterY.map { $0 + height / 2 }
-      ?? container.topOffset + container.topContentInset + height
-    let below = context.size.height - context.safeArea.bottom - bottom
+    let below = roomBelowCanvas(in: context, container: container)
     if let size = photoStripSize(room: below) {
       return PhotoStripLayout(
         size: size, outward: min(12, below - size.reach),
@@ -101,6 +100,36 @@ extension LayoutSpec {
       edge: side == .leading ? .leading : .trailing, size: size, outward: min(12, beside - size.reach),
       centerY: container.expandedCenterY,
       arrowEdge: controlsInSensorBar && side == .leading ? .leading : .trailing)
+  }
+
+  /// Return `container` with room below it for the shortest strip, where no edge has room for a strip.
+  /// The space below the canvas gives first, then the canvas.
+  func makingRoomForPhotoStrip(in context: LayoutContext, container: CanvasContainerMetrics) -> CanvasContainerMetrics {
+    guard makesRoomForPhotoStrip,
+          photoStrip(in: context, container: container, rulerEdge: .trailing) == nil else { return container }
+    let missing = PhotoStripSize.shortest.reach - roomBelowCanvas(in: context, container: container)
+    let inset = canvasBottomInset(in: container)
+    let spare = min(max(inset - canvasMinSideInset, 0), missing)
+    let reduction = missing - spare
+    guard reduction <= Self.maximumCanvasReduction else { return container }
+    var smaller = container
+    smaller.canvasHeightBudget = canvasDisplaySide(in: container) - reduction
+    smaller.canvasBottomInset = inset - spare
+    if let centerY = container.expandedCenterY {
+      // The upper edge stays where it is.
+      smaller.expandedCenterY = centerY - missing / 2
+      smaller.expandedWidth = max(container.expandedWidth - reduction, Self.minimumCanvasToolbarContainerWidth)
+      smaller.horizontalInset += (container.expandedWidth - smaller.expandedWidth) / 2
+    }
+    return smaller
+  }
+
+  /// Return the height left between a container with a three-line prompt and the bottom of the safe region.
+  private func roomBelowCanvas(in context: LayoutContext, container: CanvasContainerMetrics) -> CGFloat {
+    let height = canvasTopSpace + canvasDisplaySide(in: container) + canvasBottomInset(in: container) + Self.promptHeight
+    let bottom = container.expandedCenterY.map { $0 + height / 2 }
+      ?? container.topOffset + container.topContentInset + height
+    return context.size.height - context.safeArea.bottom - bottom
   }
 
   private func photoStripSize(room: CGFloat) -> PhotoStripSize? {

@@ -111,7 +111,9 @@ struct LayoutSpec: Equatable {
   /// Height of the container's chrome around the canvas (button row, top and
   /// bottom insets), used to keep a docked container inside its column.
   var canvasContainerChromeHeight: CGFloat = 100
-  private static let minimumCanvasToolbarContainerWidth: CGFloat = 300
+  static let minimumCanvasToolbarContainerWidth: CGFloat = 300
+  /// If `true`, the canvas and the space below it give up height where the photo strip has no room.
+  var makesRoomForPhotoStrip = false
   /// On a side-by-side split the container docks inside the entry column,
   /// this far from the column's edges.
   var canvasDockInset: CGFloat = 12
@@ -138,6 +140,7 @@ struct LayoutSpec: Equatable {
   }
 
   func canvasBottomInset(in container: CanvasContainerMetrics) -> CGFloat {
+    if let inset = container.canvasBottomInset { return inset }
     let side = canvasDisplaySide(in: container)
     let sideInset = (container.expandedWidth - side) / 2
     return min(sideInset, container.canvasHeightBudget - side + canvasMinSideInset)
@@ -167,7 +170,8 @@ struct LayoutSpec: Equatable {
   var readableContentMaxWidth: CGFloat = 0
 
   /// Spring every layout-class change rides: a fold, an unfold, a rotation
-  /// into a different class. Same-class resizes (a multitasking drag) snap.
+  /// into a different class. Same-class resizes (a multitasking drag) snap,
+  /// except where the canvas makes room for the photo strip.
   var transitionResponse: CGFloat = 0.36
   var transitionDampingFraction: CGFloat = 0.8
 
@@ -223,6 +227,7 @@ struct LayoutSpec: Equatable {
 
   static func resolve(_ context: LayoutContext) -> LayoutSpec {
     var spec = LayoutSpec()
+    spec.makesRoomForPhotoStrip = context.idiom == .pad
     // The system lays a navigation bar's items out down the sensor bar.
     if sensorBarInset(context.safeArea.trailing) > 0 {
       spec.sensorBarEdge = .trailing
@@ -328,6 +333,11 @@ struct CanvasContainerMetrics: Equatable {
   /// coordinates; nil when it hangs from `topOffset`.
   var expandedCenterY: CGFloat? = nil
   var canvasHeightBudget: CGFloat = .infinity
+  /// Space below the canvas; `nil` derives it from the width and the height budget.
+  var canvasBottomInset: CGFloat? = nil
+
+  /// If `true`, the canvas and the space below it gave up height for the photo strip.
+  var madeRoomForPhotoStrip: Bool { canvasBottomInset != nil }
 
   var collapsedSize: CGSize { collapsedFrame?.size ?? .zero }
 }
@@ -337,6 +347,11 @@ extension LayoutSpec {
   /// frame in scene coordinates; without it an `.entryPanel` container opens
   /// at the top instead.
   func canvasContainer(in context: LayoutContext, dockedTo dock: CGRect? = nil) -> CanvasContainerMetrics {
+    makingRoomForPhotoStrip(in: context, container: largestCanvasContainer(in: context, dockedTo: dock))
+  }
+
+  /// Container geometry before an iPad window makes room for the photo strip.
+  func largestCanvasContainer(in context: LayoutContext, dockedTo dock: CGRect? = nil) -> CanvasContainerMetrics {
     switch canvasPlacement {
     case .entryPanel:
       if let dock, dock.width > canvasDockInset * 2 {

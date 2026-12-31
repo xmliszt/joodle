@@ -171,6 +171,7 @@ struct InteractiveTutorialView: View {
                             // canvas out of band and wedge the flow.
                             dismissOnTapOutside: false
                         )
+                        .transformEnvironment(\.layoutSpec) { $0.makesRoomForPhotoStrip = false }
                         .transformEnvironment(\.layoutContext) { context in
                             if context.idiom == .pad && layoutSpec.canvasPlacement == .top {
                                 let tutorialControlsHeight: CGFloat = 120
