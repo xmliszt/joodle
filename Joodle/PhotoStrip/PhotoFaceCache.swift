@@ -52,11 +52,15 @@ final class PhotoFaceCache {
 
   func renderPending() {
     guard !preparing, let input = pending else { return }
+    let prints = Task.detached(priority: .userInitiated) { input.miniature() }
     let render = Task.detached(priority: .userInitiated) { input.render() }
     renderTask = Task {
       let result = await withTaskCancellationHandler {
-        await render.value
+        // The prints are ready first, and a strip that comes out with a photo already shows them.
+        if let prints = await prints.value, !Task.isCancelled { miniature = prints }
+        return await render.value
       } onCancel: {
+        prints.cancel()
         render.cancel()
       }
       guard !Task.isCancelled else { return }
@@ -65,7 +69,6 @@ final class PhotoFaceCache {
       pending = nil
       rendered = input
       faces = result
-      miniature = result.miniature
     }
   }
 }

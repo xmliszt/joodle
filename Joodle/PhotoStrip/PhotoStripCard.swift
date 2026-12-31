@@ -2,6 +2,8 @@ import SwiftUI
 
 struct PhotoStripCard: View {
   let strip: PhotoStrip
+  let photo: UIImage?
+  let placement: BackdropPlacement
   @GestureState private var touching = false
 
   var body: some View {
@@ -11,7 +13,7 @@ struct PhotoStripCard: View {
       Color.clear
         .frame(width: 216, height: 290)
         .overlay(alignment: .top) {
-          StripFace(strip: strip).offset(y: height - 224)
+          StripFace(strip: strip, photo: photo, placement: placement).offset(y: height - 224)
         }
         .overlay(alignment: .top) {
           PhotoHintView(strip: strip).offset(x: 9, y: height - 224)
@@ -62,6 +64,8 @@ struct PhotoStripCard: View {
 /// Does not read the strip's travel, so a pull moves the card without drawing its gradients again.
 private struct StripFace: View {
   let strip: PhotoStrip
+  let photo: UIImage?
+  let placement: BackdropPlacement
   @Environment(\.colorScheme) private var scheme
   private var dark: Bool { scheme == .dark }
   private var size: PhotoStripSize { strip.layout.size }
@@ -70,7 +74,7 @@ private struct StripFace: View {
     ZStack(alignment: .bottom) {
       StripStock(cut: size.cut).fill(RainbowPalette.dynamicColor(light: 0xA4A29D, dark: 0x88898C))
       StripStock(cut: size.cut).fill(StripPaper.gradient(dark: dark)).padding(.horizontal, 0.5).padding(.bottom, 1)
-      PhotoPrint(strip: strip)
+      PhotoPrint(strip: strip, photo: photo, placement: placement)
       PaperGrain()
         .clipShape(StripStock(cut: size.cut))
         .padding(.horizontal, 0.5)

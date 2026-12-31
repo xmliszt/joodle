@@ -86,7 +86,7 @@ final class BackdropPlacement {
 
 @MainActor
 final class CameraReferenceContext: ObservableObject {
-  private let placement = BackdropPlacement()
+  let placement = BackdropPlacement()
   let strip = PhotoStrip()
   @Published var mode: CameraReferenceMode = .idle
   @Published var backdropImage: UIImage? = nil

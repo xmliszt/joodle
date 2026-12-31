@@ -1,21 +1,27 @@
 import SwiftUI
 
-/// Step length of the strip and the size of the two pictures on it.
+/// Step length of the strip and the size of the two prints on it.
 struct PhotoStripSize: Equatable {
   var pitch: CGFloat
   var sketchSide: CGFloat
   var printSide: CGFloat
 
-  static let large = PhotoStripSize(pitch: 95, sketchSide: 64, printSide: 100)
-  static let regular = PhotoStripSize(pitch: 84, sketchSide: 54, printSide: 100)
-  static let short = PhotoStripSize(pitch: 61, sketchSide: 50, printSide: 88)
-  static let shortest = PhotoStripSize(pitch: 57, sketchSide: 46, printSide: 80)
+  static let large = PhotoStripSize(pitch: 95, sketchSide: 57, printSide: 100)
+  static let regular = PhotoStripSize(pitch: 84, sketchSide: 48, printSide: 100)
+  static let short = PhotoStripSize(pitch: 61, sketchSide: 46, printSide: 88)
+  static let shortest = PhotoStripSize(pitch: 57, sketchSide: 44, printSide: 80)
 
   /// If `true`, a step is too short to show the sketch above the grip, so the sketch sits beside it.
   var tight: Bool { pitch < 82 }
 
   /// Side of the card's cut corners.
   var cut: CGFloat { tight ? 13 : 22 }
+
+  /// The small print from the lower left corner of the 108 pt wide card, just below the canvas at the middle stop.
+  var sketchFrame: CGRect {
+    CGRect(x: tight ? 55.5 - sketchSide : 54 - sketchSide / 2, y: pitch - 5 - sketchSide,
+           width: sketchSide, height: sketchSide)
+  }
 
   /// Length of the strip at the last stop: the tab and two steps.
   var reach: CGFloat { PhotoStripLayout.tabLength + 2 * pitch }

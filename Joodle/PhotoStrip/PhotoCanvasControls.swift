@@ -15,7 +15,7 @@ struct PhotoCanvasControls: View {
         let radius = abs(normal.dy) < 0.5 ? center.x : center.y
         let across = strip.layout.centerY.map { CGPoint(x: center.x, y: $0 - frame.minY) } ?? center
         let axis = strip.layout.coordinate(CGPoint(x: frame.midX, y: frame.midY)) + radius
-        PhotoStripCard(strip: strip)
+        PhotoStripCard(strip: strip, photo: camera.backdropImage, placement: camera.placement)
           .rotationEffect(strip.layout.angle)
           .position(x: across.x + (radius + band + 145) * normal.dx,
                     y: across.y + (radius + band + 145) * normal.dy)

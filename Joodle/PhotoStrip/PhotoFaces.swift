@@ -15,10 +15,15 @@ struct PhotoFaces {
   let paper: CGImage
   let tracing: CGImage
   let kept: CGImage
-  let miniature: Miniature
 
+  /// The pictures for the prints on the strip.
   struct Miniature {
+    let source: UIImage
+    /// A small copy of `source`.
+    let photo: UIImage
+    /// The lines alone, for the print that shows the tracing.
     let sketch: CGImage
+    /// The lines and their outline alone, for the print that shows the kept photo.
     let kept: CGImage
   }
 
@@ -47,8 +52,7 @@ extension PhotoFaces.Input {
     context.restoreGState()
   }
 
-  func render() -> PhotoFaces? {
-    guard !Task.isCancelled else { return nil }
+  private var strokes: CGPath {
     let strokes = CGMutablePath()
     for (index, path) in lines.enumerated() {
       let dot = index < dots.count && dots[index]
@@ -61,10 +65,48 @@ extension PhotoFaces.Input {
         strokes.addPath(line.cgPath)
       }
     }
-    guard !Task.isCancelled else { return nil }
+    return strokes
+  }
+
+  private var format: UIGraphicsImageRendererFormat {
     let format = UIGraphicsImageRendererFormat()
     format.scale = scale
     format.preferredRange = .standard
+    return format
+  }
+
+  func miniature() -> PhotoFaces.Miniature? {
+    guard !Task.isCancelled else { return nil }
+    let strokes = strokes, format = format
+    func lines(side: CGFloat, width: CGFloat, outlined: Bool) -> CGImage? {
+      UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format).image { renderer in
+        let context = renderer.cgContext
+        context.scaleBy(x: side / CANVAS_SIZE, y: side / CANVAS_SIZE)
+        if outlined { context.strokeOutline(of: strokes) }
+        context.setStrokeColor(photoAccent.cgColor)
+        context.strokeLines(strokes, width: width)
+      }.cgImage
+    }
+    guard let sketch = lines(side: size.sketchSide, width: size.tight ? 7.5 : 6.5, outlined: false),
+          let kept = lines(side: size.printSide, width: DRAWING_LINE_WIDTH, outlined: true),
+          !Task.isCancelled
+    else { return nil }
+    let zoom = PhotoBackdropGeometry.effectiveZoom(zoom: position.zoom, rotation: position.rotation)
+    let side = min(image.size.width * image.scale / scale, size.printSide * zoom)
+    let opaque = self.format
+    opaque.opaque = true
+    let photo = UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: opaque).image { renderer in
+      renderer.cgContext.interpolationQuality = .high
+      image.draw(in: CGRect(x: 0, y: 0, width: side, height: side))
+    }
+    return .init(source: image, photo: photo, sketch: sketch, kept: kept)
+  }
+
+  func render() -> PhotoFaces? {
+    guard !Task.isCancelled else { return nil }
+    let strokes = strokes
+    guard !Task.isCancelled else { return nil }
+    let format = format
     let mask = UIGraphicsImageRenderer(bounds: square, format: format).image { _ in
       UIColor.white.setStroke()
       let path = UIBezierPath(cgPath: strokes)
@@ -72,16 +114,6 @@ extension PhotoFaces.Input {
       path.lineJoinStyle = .round
       path.lineCapStyle = .round
       path.stroke()
-    }
-    let side = size.sketchSide
-    let sketch = UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format).image { renderer in
-      renderer.cgContext.scaleBy(x: side / CANVAS_SIZE, y: side / CANVAS_SIZE)
-      renderer.cgContext.setStrokeColor(accent.cgColor)
-      renderer.cgContext.setLineWidth(size.tight ? 7.5 : 6.5)
-      renderer.cgContext.setLineCap(.round)
-      renderer.cgContext.setLineJoin(.round)
-      renderer.cgContext.addPath(strokes)
-      renderer.cgContext.strokePath()
     }
     format.opaque = true
     let renderer = UIGraphicsImageRenderer(bounds: square, format: format)
@@ -98,15 +130,8 @@ extension PhotoFaces.Input {
     }
     guard let plain = face(background: paper, alpha: 0, color: accent),
           let guide = face(background: .white, alpha: 0.3, color: photoAccent),
-          let full = face(background: .white, alpha: 1, color: photoAccent, outlined: true),
-          let sketchImage = sketch.cgImage
+          let full = face(background: .white, alpha: 1, color: photoAccent, outlined: true)
     else { return nil }
-    let printSize = CGSize(width: size.printSide, height: size.printSide)
-    let preview = UIGraphicsImageRenderer(size: printSize, format: format).image { _ in
-      UIImage(cgImage: full).draw(in: CGRect(origin: .zero, size: printSize))
-    }
-    guard let thumbnail = preview.cgImage else { return nil }
-    return PhotoFaces(paper: plain, tracing: guide, kept: full,
-                      miniature: .init(sketch: sketchImage, kept: thumbnail))
+    return PhotoFaces(paper: plain, tracing: guide, kept: full)
   }
 }
