@@ -8,10 +8,10 @@ import SwiftUI
 
 /// What a share card shows for a drawing whose kept photo is on the device.
 enum ShareCardPicture {
-  /// The photo with its lines.
-  case finished(CGImage)
+  /// The photo with the outline of its lines, and the lines.
+  case finished(PhotoPicture)
   /// The photo alone, for a video that draws the lines itself.
-  case replay(PhotoDrawing, photo: CGImage)
+  case replay(photo: CGImage)
 }
 
 /// The pictures of a card by drawing. A drawing that is missing here shows its lines.
@@ -28,16 +28,16 @@ extension ShareCardPicture {
     _ drawings: [Data], for style: ShareCardStyle, in container: ModelContainer
   ) async -> ShareCardPictures {
     var pictures = ShareCardPictures()
-    let showsLines = !style.isVideoStyle
     let context = ModelContext(container)
     for drawing in drawings where !Task.isCancelled {
       pictures[drawing] = autoreleasepool {
-        guard let picture = PhotoDrawing(drawing),
-              let photo = try? DoodlePhoto.resolve(drawing, in: context),
-              let image = picture.render(
-                jpeg: photo.imageData, pixels: style.drawingPixels, cornerRadius: 0, showsLines: showsLines)
-        else { return nil }
-        return showsLines ? .finished(image) : .replay(picture, photo: image)
+        guard let doodle = PhotoDrawing(drawing),
+              let jpeg = try? DoodlePhoto.resolve(drawing, in: context)?.imageData else { return nil }
+        let pixels = style.drawingPixels
+        if style.isVideoStyle {
+          return doodle.render(jpeg: jpeg, pixels: pixels, cornerRadius: 0, outlining: nil).map { .replay(photo: $0) }
+        }
+        return doodle.picture(jpeg: jpeg, pixels: pixels, lineWidth: style.photoLineWidth).map { .finished($0) }
       }
     }
     return pictures
