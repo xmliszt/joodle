@@ -1,8 +1,6 @@
 import SwiftUI
 
 enum PhotoDrawingStyle {
-  /// How far the white outline reaches past a line on each side, in canvas units.
-  static let outlineReach: CGFloat = 2
   static let outlineOpacity = 0.9
 
   /// Return the width of a line in canvas units for a picture `side` points wide, at least 1 pt on the screen.
@@ -10,7 +8,8 @@ enum PhotoDrawingStyle {
     max(DOODLE_LINE_WIDTH, DOODLE_CANVAS_SIZE / side)
   }
 
-  static func outlineWidth(lineWidth: CGFloat) -> CGFloat { lineWidth + 2 * outlineReach }
+  /// Return the width of the white outline from edge to edge, in proportion to its line.
+  static func outlineWidth(lineWidth: CGFloat) -> CGFloat { lineWidth * 1.8 }
 
   static func coverZoom(radians: Double) -> Double {
     abs(cos(radians)) + abs(sin(radians))

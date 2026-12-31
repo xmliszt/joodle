@@ -83,8 +83,8 @@ extension DoodlePhotoTests {
     return rows.map { pixels[image.bytesPerRow * 2 * $0 + 800] }
   }
 
-  @Test(arguments: [(5, 103, 105), (9, 105, 107)] as [(CGFloat, Int, Int)])
-  func theWhiteOutlineReachesTwoUnitsPastALine(lineWidth: CGFloat, inside: Int, outside: Int) throws {
+  @Test(arguments: [(5, 103, 105), (9, 107, 109)] as [(CGFloat, Int, Int)])
+  func theWhiteOutlineIsWiderAroundAWiderLine(lineWidth: CGFloat, inside: Int, outside: Int) throws {
     let shades = try column(outlining: lineWidth, rows: [60, 100, inside, outside, 290])
     #expect(shades[0] < 15 && shades[3] < 15 && shades[4] > 240)
     #expect((225...235).contains(shades[1]) && (225...235).contains(shades[2]))
