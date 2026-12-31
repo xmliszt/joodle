@@ -94,7 +94,7 @@ struct PhotoStripLayoutTests {
     #expect(strip(fixture) == PhotoStripLayout(size: .shortest, outward: 0, arrowEdge: .leading), "\(screen.name)")
   }
 
-  @Test func onlyAWindowWithoutAStripMakesItsCanvasSmallerAndOnlyFromBelow() {
+  @Test func onlyAWindowWithoutAStripMakesRoomAndOnlyFromBelow() {
     var changed = 0, withoutStrip = 0
     for width in stride(from: CGFloat(320), through: 1400, by: 20) {
       for height in stride(from: CGFloat(380), through: 1400, by: 20) {
@@ -117,7 +117,9 @@ struct PhotoStripLayoutTests {
         changed += 1
         #expect(new.top == old.top && new.bottom == old.bottom - missing, "\(fixture.name)")
         #expect(new.side == old.side - (missing - spare), "\(fixture.name)")
-        #expect(after.expandedWidth >= LayoutSpec.minimumCanvasToolbarContainerWidth, "\(fixture.name)")
+        let width = before.expandedCenterY == nil
+          ? before.expandedWidth : max(before.expandedWidth - (missing - spare), LayoutSpec.minimumCanvasToolbarContainerWidth)
+        #expect(after.expandedWidth == width, "\(fixture.name)")
         #expect(after.horizontalInset * 2 + after.expandedWidth == before.horizontalInset * 2 + before.expandedWidth)
         for edge in [HorizontalEdge.leading, .trailing] {
           #expect(strip(fixture, rulerEdge: edge)?.edge == .bottom, "\(fixture.name)")
