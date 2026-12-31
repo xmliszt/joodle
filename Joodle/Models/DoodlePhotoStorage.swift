@@ -131,9 +131,11 @@ extension DoodlePhoto {
 
   /// Ask iOS to keep the app running after it leaves the screen.
   @MainActor
-  static func backgroundTime(expired: @escaping @MainActor @Sendable () -> Void) -> (@Sendable () -> Void)? {
+  static func backgroundTime(
+    named name: String, expired: @escaping @MainActor @Sendable () -> Void
+  ) -> (@Sendable () -> Void)? {
     let app = UIApplication.shared
-    let task = app.beginBackgroundTask(withName: "DeleteReplacedPhoto", expirationHandler: expired)
+    let task = app.beginBackgroundTask(withName: name, expirationHandler: expired)
     guard task != .invalid else { return nil }
     return { app.endBackgroundTask(task) }
   }
@@ -142,7 +144,7 @@ extension DoodlePhoto {
   @MainActor
   static func deleteUnlinkedInBackground(
     _ drawing: Data, keeping replacement: Data?, in container: ModelContainer,
-    backgroundTime: BackgroundTime = backgroundTime
+    backgroundTime: BackgroundTime = { backgroundTime(named: "DeleteReplacedPhoto", expired: $0) }
   ) {
     let expired = OSAllocatedUnfairLock(initialState: false)
     guard let end = backgroundTime({ expired.withLock { $0 = true } }) else { return }

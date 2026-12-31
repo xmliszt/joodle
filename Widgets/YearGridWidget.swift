@@ -85,7 +85,7 @@ struct YearGridProvider: TimelineProvider {
   private func loadEntries() -> [WidgetDayEntry] {
     let widgetEntries = WidgetDataManager.shared.loadEntries()
 
-    // YearGrid only uses thumbnails for dot rendering (via DoodleRendererView).
+    // YearGrid only uses thumbnails.
     // Drawing data is NOT needed here — skip loading it to save memory.
     return widgetEntries.map { entry in
       WidgetDayEntry(
@@ -251,11 +251,7 @@ struct YearGridWidgetView: View {
             if let moods = entry.moods, moods.display != .doodles {
               moodGrid(moods, dotsPerRow: dotsPerRow, spacing: spacing, lookup: lookup)
             } else {
-              LazyVStack(alignment: .leading, spacing: spacing) {
-                ForEach(0..<numberOfRows(dotsPerRow: dotsPerRow), id: \.self) { rowIndex in
-                  createRow(for: rowIndex, dotsPerRow: dotsPerRow, spacing: spacing, lookup: lookup)
-                }
-              }
+              doodleGrid(dotsPerRow: dotsPerRow, spacing: spacing, lookup: lookup)
             }
           }
           .padding(.horizontal, horizontalPadding)
@@ -270,80 +266,97 @@ struct YearGridWidgetView: View {
     }
   }
 
-  @ViewBuilder
-  private func createRow(for rowIndex: Int, dotsPerRow: Int, spacing: CGFloat, lookup: [String: WidgetDayEntry]) -> some View {
-    let rowStart = rowIndex * dotsPerRow
-    let rowEnd = min(rowStart + dotsPerRow, dateItems.count)
+  /// The size of the grid and the frames of its doodles, which are twice as wide as their days.
+  private func layout(dotsPerRow: Int, spacing: CGFloat) -> (size: CGSize, frames: [CGRect]) {
+    let step = dotSize + spacing
+    return (
+      CGSize(
+        width: CGFloat(dotsPerRow) * step - spacing + dotSize,
+        height: CGFloat(numberOfRows(dotsPerRow: dotsPerRow)) * step - spacing + dotSize),
+      dateItems.indices.map {
+        CGRect(
+          x: CGFloat($0 % dotsPerRow) * step, y: CGFloat($0 / dotsPerRow) * step,
+          width: dotSize * 2, height: dotSize * 2)
+      }
+    )
+  }
 
-    if rowStart < dateItems.count {
-      HStack(alignment: .top, spacing: spacing) {
-        ForEach(rowStart..<rowEnd, id: \.self) { index in
-          let item = dateItems[index]
-          let dotStyle = getDotStyle(for: item.date)
-          let dayEntry = getEntryForDate(item.date, using: lookup)
-          let hasEntry = dayEntry?.hasEntry ?? false
+  /// Move the edges of `frame` to whole pixels of the screen, as the system does with a view.
+  /// - Parameter origin: Where the canvas of `frame` is on the screen.
+  private func aligned(_ frame: CGRect, in origin: CGPoint) -> CGRect {
+    func edge(_ value: CGFloat, _ origin: CGFloat) -> CGFloat {
+      (((origin + value) * displayScale).rounded() - (origin * displayScale).rounded()) / displayScale
+    }
+    let x = edge(frame.minX, origin.x)
+    let y = edge(frame.minY, origin.y)
+    return CGRect(
+      x: x, y: y, width: edge(frame.maxX, origin.x) - x, height: edge(frame.maxY, origin.y) - y)
+  }
+
+  /// The days of a year without moods. One canvas holds all days, because a view
+  /// for each day takes the widget over its memory limit.
+  private func doodleGrid(dotsPerRow: Int, spacing: CGFloat, lookup: [String: WidgetDayEntry]) -> some View {
+    let (size, frames) = layout(dotsPerRow: dotsPerRow, spacing: spacing)
+    return GeometryReader { geometry in
+      let origin = geometry.frame(in: .global).origin
+      Canvas { context, _ in
+        for (item, frame) in zip(dateItems, frames) {
+          let day = getEntryForDate(item.date, using: lookup)
           let month = Calendar.current.component(.month, from: item.date)
-          // Rainbow tints empty days by month too; future keeps its faded opacity
-          // (applied by the renderer's `dotStyle.opacity`) as a faint month tint.
-          let emptyDotColor = WidgetDataManager.shared.emptyDotColor(forMonth: month)
-
-          DoodleRendererView(
-            size: dotSize,
-            hasEntry: hasEntry,
-            dotStyle: dotStyle,
-            thumbnail: showJoodles ? dayEntry?.thumbnail : nil,
-            strokeColor: WidgetDataManager.shared.doodleStrokeColor(forMonth: month),
-            strokeMultiplier: 1.0,
-            renderScale: showJoodles ? 2.0 : 3.0,
-            showEmptyDot: showEmptyDots,
-            emptyDotColor: emptyDotColor
-          )
-          .frame(width: dotSize, height: dotSize)
-        }
-
-        // Add spacer for the last row if it's not full
-        if rowEnd < rowStart + dotsPerRow {
-          Spacer(minLength: 0)
+          let opacity = getDotStyle(for: item.date).opacity
+          let color = WidgetDataManager.shared.doodleStrokeColor(forMonth: month).opacity(opacity)
+          if showJoodles, let thumbnail = day?.thumbnail, let image = UIImage(data: thumbnail)?.cgImage {
+            draw(image, in: aligned(frame, in: origin), color: color, context: context)
+          } else if showEmptyDots {
+            // Rainbow tints empty days by month too.
+            let empty = (WidgetDataManager.shared.emptyDotColor(forMonth: month) ?? .primary).opacity(opacity)
+            let inset = dotSize * (showJoodles ? 0.75 : 0.625)
+            context.fill(
+              Circle().path(in: aligned(frame.insetBy(dx: inset, dy: inset), in: origin)),
+              with: .color(day?.hasEntry == true ? color : empty))
+          }
         }
       }
     }
+    .frame(width: size.width, height: size.height)
+    .padding(-dotSize / 2)
   }
 
   /// The days of a year with moods. One canvas holds all days, because a view
-  /// for each day takes the widget over its memory limit. Doodles, faces and dots
-  /// have their own, because the tinted style colors each of them differently.
+  /// for each day takes the widget over its memory limit. Faces have their own,
+  /// because the tinted style gives them its accent color.
   private func moodGrid(
     _ moods: WidgetMoods, dotsPerRow: Int, spacing: CGFloat, lookup: [String: WidgetDayEntry]
   ) -> some View {
-    let step = dotSize + spacing
-    // A doodle is twice as wide as its day.
-    let margin = dotSize / 2
-    func offset(_ index: Int) -> CGFloat {
-      ((CGFloat(index) * step - margin) * displayScale).rounded() / displayScale
-        - (-margin * displayScale).rounded() / displayScale
-    }
-    let days = dateItems.enumerated().compactMap { index, item -> MoodDay? in
+    let (size, frames) = layout(dotsPerRow: dotsPerRow, spacing: spacing)
+    let days = zip(dateItems, frames).compactMap { item, frame -> MoodDay? in
       let entry = getEntryForDate(item.date, using: lookup)
       guard let mark = moods.mark(
         on: WidgetDataManager.dateString(from: item.date),
         hasDrawing: entry?.thumbnail != nil || entry?.drawingData != nil,
-        fullColor: widgetRenderingMode == .fullColor
+        fullColor: widgetRenderingMode.keepsMoodColors
       ), !mark.isEmptyDot || showEmptyDots else { return nil }
       return MoodDay(
         mark: mark, entry: entry, isFuture: item.date > todayStart,
-        frame: CGRect(
-          x: offset(index % dotsPerRow), y: offset(index / dotsPerRow), width: dotSize * 2, height: dotSize * 2))
+        frame: aligned(frame, in: CGPoint(x: -dotSize / 2, y: -dotSize / 2)))
     }
 
     return ZStack {
-      Canvas { context, _ in days.forEach { drawDoodle(of: $0, in: context) } }
-        .widgetAccentable()
+      if moods.display == .coloredDoodles {
+        FullColorLayer(size: size) {
+          Canvas { context, _ in
+            days.forEach { drawDoodle(of: $0, in: context) }
+            days.forEach { drawDot(of: $0, in: context) }
+          }
+        }
+      } else {
+        Canvas { context, _ in days.forEach { drawDot(of: $0, in: context) } }
+      }
       Canvas { context, _ in drawFaces(of: days, in: context) }
         .widgetAccentable()
-      Canvas { context, _ in days.forEach { drawDot(of: $0, in: context) } }
     }
-    .frame(height: CGFloat(numberOfRows(dotsPerRow: dotsPerRow)) * step - spacing + margin * 2)
-    .padding(-margin)
+    .frame(width: size.width, height: size.height)
+    .padding(-dotSize / 2)
   }
 
   private struct MoodDay {
@@ -359,10 +372,14 @@ struct YearGridWidgetView: View {
     if let data = day.entry?.drawingData, let paths = try? JSONDecoder().decode([DoodlePathData].self, from: data) {
       context.stroke(outline(of: paths, in: day.frame), with: .color(color), style: strokeStyle())
     } else if let image = day.entry?.thumbnail.flatMap(UIImage.init(data:))?.cgImage {
-      var doodle = context.resolve(Image(decorative: image, scale: 1).renderingMode(.template))
-      doodle.shading = .color(color)
-      context.draw(doodle, in: day.frame)
+      draw(image, in: day.frame, color: color, context: context)
     }
+  }
+
+  private func draw(_ image: CGImage, in frame: CGRect, color: Color, context: GraphicsContext) {
+    var doodle = context.resolve(Image(decorative: image, scale: 1).renderingMode(.template))
+    doodle.shading = .color(color)
+    context.draw(doodle, in: frame)
   }
 
   /// Draw all faces of a mood as one path, which takes less memory than a path

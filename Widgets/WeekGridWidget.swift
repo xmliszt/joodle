@@ -294,19 +294,18 @@ struct WeekGridWidgetContentView: View {
                   )
 
                 if let mark = moods?.mark(
-                  on: dateString, hasDrawing: dayEntry?.drawingData != nil, fullColor: widgetRenderingMode == .fullColor
+                  on: dateString, hasDrawing: dayEntry?.drawingData != nil, fullColor: widgetRenderingMode.keepsMoodColors
                 ) {
                   MoodDayView(
                     mark: mark, date: dateFromString(dateString), cellSize: cellSize, drawingData: dayEntry?.drawingData)
                 } else if let dayEntry = dayEntry, dayEntry.hasDrawing,
                    let drawingData = dayEntry.drawingData {
-                  WidgetGridDoodleCanvas(
+                  GridDoodleView(
                     drawingData: drawingData,
-                    themeColor: WidgetDataManager.shared.doodleStrokeColor(
+                    color: WidgetDataManager.shared.doodleStrokeColor(
                       forMonth: WidgetDataManager.shared.month(fromDateString: dateString)
                     )
                   )
-                  .widgetAccentable()
                 }
               }
               .frame(width: cellSize, height: cellSize)
