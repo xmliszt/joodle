@@ -487,7 +487,7 @@ struct LayoutSpecTests {
     #expect(spec.canvasPlacement == .belowFold)
     let metrics = spec.canvasContainer(in: context)
     #expect(metrics.topOffset == 475.5 + 12)
-    #expect(metrics.expandedWidth == 331.5)  // 475.5 - 20 bottom - 2 × 12 - 100 chrome
+    #expect(metrics.expandedWidth == 317.5)  // 475.5 - 34 bottom - 2 × 12 - 100 chrome
     #expect(metrics.expandedCenterX == 334.5)
     #expect(LayoutSpec.resolve(LayoutFixture.duoInnerPortrait.context).canvasPlacement == .top)
   }

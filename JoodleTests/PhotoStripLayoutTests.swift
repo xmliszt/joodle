@@ -66,7 +66,7 @@ struct PhotoStripLayoutTests {
       edge: .leading, size: .shortest, outward: 0, centerY: 669, arrowEdge: .leading, crossedRuler: .leading))
   }
 
-  @Test(arguments: [(LayoutFixture.duoCover, PhotoStripSize.short), (.duoBook, .short), (.duoInnerPortrait, .large)])
+  @Test(arguments: [(LayoutFixture.duoCover, PhotoStripSize.short), (.duoBook, .short), (.duoInnerPortrait, .regular)])
   func otherDuoShapesPullDownAsFarAsTheirRoomAllows(fixture: LayoutFixture, size: PhotoStripSize) {
     #expect(strip(fixture)?.edge == .bottom && strip(fixture)?.size == size, "\(fixture.name)")
   }

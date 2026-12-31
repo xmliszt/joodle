@@ -292,7 +292,7 @@ struct PhotoStripTests {
     strip.setRim(-280)
     strip.place(layout)
     strip.advance(to: CACurrentMediaTime() + 1)
-    #expect(strip.settled == .kept)
+    #expect(strip.settled == .kept && strip.showAdjustments)
   }
 
   @Test func aPullTheSystemInterruptsEndsAtTheStopTheFingerWasAt() {

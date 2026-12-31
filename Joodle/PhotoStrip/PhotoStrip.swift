@@ -135,6 +135,7 @@ final class PhotoStrip {
     interrupted = interrupted || held
     held = false
     pull.resize(pitch: next.size.pitch, outward: next.outward, rim: touchedRim, time: time, reduced: reduced)
+    showAdjustments = pull.stop != .paper
     travel = pull.travel(rim: rim, time: time)
     if pull.moving { moving = true }
     run()

@@ -23,7 +23,7 @@ private struct LayoutContextProviderModifier: ViewModifier {
   /// geometry; `onGeometryChange` takes over from there.
   @State private var probe = LayoutProbe.fromKeyWindow()
   @State private var hingePosture: DisplayHinge.Posture = .flat
-  /// Evaluates the body once more after launch. Without it, SwiftUI loses the size of the first rotation.
+  /// If `true`, the body was evaluated again after launch. Without that, SwiftUI loses the size of the first rotation.
   @State private var appeared = false
 
   func body(content: Content) -> some View {
