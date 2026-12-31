@@ -202,14 +202,23 @@ struct LayoutSpec: Equatable {
     var bottomInset: CGFloat
 
     func top(in sceneHeight: CGFloat) -> CGFloat { sceneHeight - bottomInset - height }
+
+    /// Return the center of the Auto Trace button, which moves down with a short ruler.
+    func autoTraceY(in sceneHeight: CGFloat, inset: CGFloat) -> CGFloat {
+      max(sceneHeight - inset, top(in: sceneHeight) + 80)
+    }
   }
+
+  /// Shortest zoom ruler that still shows ticks above and below its value.
+  private static let minimumRulerHeight: CGFloat = 100
 
   /// Return the place of the photo's zoom rulers when the rotation ring ends at `ringBottom`.
   func photoRulers(sceneHeight: CGFloat, ringBottom: CGFloat) -> RulerPlacement {
     let usual = RulerPlacement(bottomInset: edgeControlBottomInset)
     let top = ringBottom + 5
-    guard photoRulersFitUnderRing, top > usual.top(in: sceneHeight) else { return usual }
-    return RulerPlacement(height: max(0, sceneHeight - 1 - top), bottomInset: 1)
+    let height = sceneHeight - 1 - top
+    guard photoRulersFitUnderRing, top > usual.top(in: sceneHeight), height >= Self.minimumRulerHeight else { return usual }
+    return RulerPlacement(height: height, bottomInset: 1)
   }
 
   static func resolve(_ context: LayoutContext) -> LayoutSpec {
@@ -225,7 +234,8 @@ struct LayoutSpec: Equatable {
     switch context.layoutClass {
     case .compact, .phone:
       // The shipped phone layout, except that a Duo scene this narrow is too
-      // short for the zoom ruler to clear the canvas from the usual height.
+      // short for the zoom ruler to clear the canvas from the usual height, and
+      // other compact scenes fit the photo's rulers under the rotation ring.
       if spec.controlsInSensorBar {
         spec.edgeControlBottomInset = 8
       } else {

@@ -950,7 +950,7 @@ struct ContentView: View {
         .position(
           x: resolvedCorner == .bottomTrailing
             ? safeTrailingX - inset : layoutContext.safeArea.leading + inset,
-          y: max(geo.size.height - inset, photoRulers.top(in: geo.size.height) + 80)
+          y: photoRulers.autoTraceY(in: geo.size.height, inset: inset)
         )
         .animation(.spring(response: 0.42, dampingFraction: 0.78), value: resolvedCorner)
       }

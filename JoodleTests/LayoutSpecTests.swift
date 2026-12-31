@@ -159,7 +159,20 @@ struct LayoutSpecTests {
   @Test func rulersOnAShortPhoneFitUnderTheRing() {
     let spec = LayoutSpec.resolve(LayoutFixture.iPhoneSE.context)
     #expect(spec.photoRulers(sceneHeight: 667, ringBottom: 475) == .init(height: 186, bottomInset: 1))
+    #expect(spec.photoRulers(sceneHeight: 667, ringBottom: 553) == .init(height: 108, bottomInset: 1))
     #expect(spec.photoRulers(sceneHeight: 667, ringBottom: 24) == .init(bottomInset: 80))
+  }
+
+  @Test func theAutoTraceButtonMovesDownWithAShortRuler() {
+    let usual = LayoutSpec.RulerPlacement(bottomInset: 80)
+    #expect(usual.autoTraceY(in: 667, inset: 80) == 587)
+    let short = LayoutSpec.RulerPlacement(height: 108, bottomInset: 1)
+    #expect(short.autoTraceY(in: 667, inset: 80) == 638)
+  }
+
+  @Test func rulersStayWhereTheyAreInAWindowWithoutRoomUnderTheRing() {
+    let spec = LayoutSpec.resolve(LayoutFixture.iPhoneSE.context)
+    #expect(spec.photoRulers(sceneHeight: 486, ringBottom: 470) == .init(bottomInset: 80))
   }
 
   @Test(arguments: [LayoutFixture.iPhone17, .duoCover, .iPadPro11])
