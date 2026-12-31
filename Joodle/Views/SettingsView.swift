@@ -2136,33 +2136,27 @@ struct BackupRestoreSettingsView: View {
     }
   }
 
-  private static func relativeBackupDate(from timeInterval: Double) -> String {
-    let date = Date(timeIntervalSince1970: timeInterval)
-    let formatter = RelativeDateTimeFormatter()
-    formatter.unitsStyle = .full
-    return formatter.localizedString(for: date, relativeTo: Date())
-  }
-
   /// Subtitle for the automatic backup row.
   /// - For the first hour after a backup, shows how long ago the last backup ran.
   /// - After that, shows the remaining duration until the next scheduled backup.
-  private static func autoBackupSubtitle(lastBackupAt: Double) -> String {
+  static func autoBackupSubtitle(lastBackupAt: Double, now: Date = Date()) -> String {
     guard lastBackupAt > 0 else {
       return String(localized: "No backup yet", comment: "Subtitle on Automatic iCloud Backup row when no backup has run yet.")
     }
-    let now = Date()
     let lastDate = Date(timeIntervalSince1970: lastBackupAt)
-    let elapsed = now.timeIntervalSince(lastDate)
+    let elapsed = max(0, now.timeIntervalSince(lastDate))
     let oneHour: TimeInterval = 60 * 60
+    let formatter = RelativeDateTimeFormatter()
+    formatter.unitsStyle = .full
 
     if elapsed < oneHour {
-      let relative = relativeBackupDate(from: lastBackupAt)
+      // The named style says "now" instead of "in 0 seconds".
+      formatter.dateTimeStyle = .named
+      let relative = formatter.localizedString(fromTimeInterval: -elapsed)
       return String(localized: "Last backup: \(relative)", comment: "Subtitle showing how long ago the last automatic iCloud backup ran.")
     }
 
     let remaining = BackupScheduler.intervalSeconds - elapsed
-    let formatter = RelativeDateTimeFormatter()
-    formatter.unitsStyle = .full
     if remaining <= 0 {
       // Backup is overdue but hasn't run yet (e.g. iOS hasn't woken the BGTask).
       return String(localized: "Next backup soon", comment: "Subtitle on Automatic iCloud Backup row when the next backup is overdue but hasn't run.")
@@ -2175,7 +2169,7 @@ struct BackupRestoreSettingsView: View {
   private func saveToICloudDrive() {
     // Avoid running while CloudKit is actively syncing
     if CloudSyncManager.shared.isSyncing {
-      activity.backupMessage = "iCloud sync is active. Please try again later."
+      activity.backupMessage = String(localized: "iCloud sync is active. Please try again later.")
       return
     }
     activity.isBackingUp = true
@@ -2193,7 +2187,7 @@ struct BackupRestoreSettingsView: View {
           : String(localized: "Backup saved", comment: "Confirmation shown after a manual iCloud backup completes successfully.")
         AnalyticsManager.shared.trackDataExported(entryCount: backup.entryCount)
       } catch BackupManager.BackupError.ubiquityUnavailable {
-        activity.backupMessage = "iCloud Drive is not available. Make sure you're signed into iCloud and iCloud Drive is enabled."
+        activity.backupMessage = String(localized: "iCloud Drive is not available. Make sure you're signed into iCloud and iCloud Drive is enabled.")
       } catch {
         activity.backupMessage = String(localized: "Failed to save backup: \(error.localizedDescription)")
       }

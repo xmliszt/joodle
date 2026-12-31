@@ -36,12 +36,11 @@ struct BackupDrawings {
     var rows = entries
     for index in rows.indices {
       try rows[index].updateDrawings(keepUnreadableExtras: true) { bytes in
-        guard bytes.mayContainPhoto else { return bytes }
-        guard var strokes = try JSONSerialization.jsonObject(with: bytes) as? [[String: Any]],
-              let photo = strokes.first?["photo"] as? [String: Any] else { return bytes }
-        guard strokes.contains(where: { ($0["points"] as? [Any])?.isEmpty == false }) else {
-          throw CocoaError(.fileReadCorruptFile)
-        }
+        // One damaged drawing must not stop the other days.
+        guard bytes.mayContainPhoto,
+              var strokes = try? JSONSerialization.jsonObject(with: bytes) as? [[String: Any]],
+              let photo = strokes.first?["photo"] as? [String: Any],
+              strokes.contains(where: { ($0["points"] as? [Any])?.isEmpty == false }) else { return bytes }
         if photo["role"] as? String != "traced" {
           guard let id = (photo["photoID"] as? String).flatMap(UUID.init(uuidString:)) else { return bytes }
           if !missing.contains(id) {

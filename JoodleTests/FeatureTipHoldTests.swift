@@ -123,7 +123,7 @@ private struct PopupHost: View {
         case .moodSheet:
           EmptyView()
         case .noteEditor:
-          NoteEditingPopupView(initialText: "", onSave: { _ in }, onDismiss: {})
+          NoteEditingPopupView(initialText: "", onSave: { _ in true }, onDismiss: {})
         case .afterDoodle:
           if let prompt = AfterDoodlePrompt(
             day: .today(), isFirstDoodle: true, settings: .init(asksMood: true, asksNote: true),

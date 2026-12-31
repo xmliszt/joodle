@@ -137,7 +137,7 @@ struct ICloudBackupListView: View {
       backups = files
     case .failure(let error):
       if case BackupManager.BackupError.ubiquityUnavailable = error {
-        loadError = "iCloud Drive is not available."
+        loadError = String(localized: "iCloud Drive is not available for Joodle")
       } else {
         loadError = error.localizedDescription
       }
@@ -155,7 +155,7 @@ struct ICloudBackupListView: View {
         }
       } catch {
         await MainActor.run {
-          resultMessage = "Couldn't delete backup: \(error.localizedDescription)"
+          resultMessage = String(localized: "Couldn't delete backup: \(error.localizedDescription)")
           showResultAlert = true
         }
       }
@@ -190,6 +190,7 @@ struct ICloudBackupListView: View {
           try BackupManager.shared.restoreBackup(plan, into: container)
         }.value
         AnalyticsManager.shared.trackDataImported(entryCount: result.entryCount)
+        WidgetHelper.shared.updateWidgetData(in: container.mainContext)
         resultMessage = result.hasOnlyMoods
           ? String(localized: "This backup has only moods. Your doodles and notes were kept, and any newer moods were added.")
           : String(localized: "Restored \(result.entryCount) entries from backup.")

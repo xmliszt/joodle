@@ -56,13 +56,16 @@ struct TrialTraceTarget: Equatable {
   }
 
   @MainActor
-  func save(_ bytes: Data, slot: DayEntry.DrawingSlot, current: Self?, in context: ModelContext) throws -> DayEntry.DrawingSlot? {
+  func save(
+    _ bytes: Data, slot: DayEntry.DrawingSlot, current: Self?, in context: ModelContext,
+    commit: (ModelContext) throws -> Void = { try $0.save() }
+  ) throws -> DayEntry.DrawingSlot? {
     guard self == current, matches(slot) else { return nil }
-    if context.hasChanges { try context.save() }
+    if context.hasChanges { try commit(context) }
     let rows = try DayEntry.records(on: date, in: ModelContext(context.container))
     guard rows.count <= 1, self == Self(scene: scene, date: date, year: date.year, entry: rows.first) else { return nil }
     defer { if context.hasChanges { context.rollback() } }
-    return try slot.save(bytes, in: context, requireEmptySlot: true)
+    return try slot.save(bytes, in: context, requireEmptySlot: true, commit: commit)
   }
 
   func matches(_ slot: DayEntry.DrawingSlot) -> Bool {

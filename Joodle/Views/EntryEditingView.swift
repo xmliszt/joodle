@@ -27,9 +27,10 @@ struct EntryEditingView: View {
   private let onEntryModalChange: ((Bool) -> Void)?
   private let showReminderSheetBinding: Binding<Bool>?
   /// Called when the user taps the note area to begin editing. Provides initial text and a save
-  /// handler. The parent is responsible for presenting NoteEditingPopupView so it can be overlaid
-  /// on the full screen for a proper blur effect.
-  private let onNoteEditRequested: ((String, @escaping (String) -> Void) -> Void)?
+  /// handler, which returns `false` if the text could not be saved. The parent is responsible for
+  /// presenting NoteEditingPopupView so it can be overlaid on the full screen for a proper blur
+  /// effect.
+  private let onNoteEditRequested: ((String, @escaping (String) -> Bool) -> Void)?
   /// Called when EntryEditingView wants to proactively close the note-editing popup (e.g. on date
   /// change). The parent should dismiss NoteEditingPopupView in response.
   private let onNoteEditDismissed: (() -> Void)?
@@ -57,7 +58,7 @@ struct EntryEditingView: View {
     tutorialMode: Bool = false,
     showReminderSheetBinding: Binding<Bool>? = nil,
     onEntryModalChange: ((Bool) -> Void)? = nil,
-    onNoteEditRequested: ((String, @escaping (String) -> Void) -> Void)? = nil,
+    onNoteEditRequested: ((String, @escaping (String) -> Bool) -> Void)? = nil,
     onNoteEditDismissed: (() -> Void)? = nil,
     onMoveDrawingRequested: ((DayEntry.DrawingSlot?) -> Void)? = nil,
     onDisplayedDoodleChange: ((Int) -> Void)? = nil,
@@ -271,13 +272,18 @@ struct EntryEditingView: View {
           textContent = text
           saveMockNote(text: text, for: date)
         } else {
-          if (try? draft.save(text, in: modelContext)) == true {
-            WidgetHelper.shared.scheduleWidgetDataUpdate(in: modelContext)
+          do {
+            if try draft.save(text, in: modelContext) {
+              WidgetHelper.shared.scheduleWidgetDataUpdate(in: modelContext)
+            }
+          } catch {
+            return false
           }
           entry = fetchEntry(for: date)
           textContent = entry?.body ?? ""
         }
         setEditingNotePresented(false)
+        return true
       }
     } else {
       onNoteEditDismissed?()
@@ -1061,6 +1067,7 @@ private func deleteEntry() {
 
   textContent = ""
   self.entry = nil
+  WidgetHelper.shared.scheduleWidgetDataUpdate(in: modelContext)
 }
 
 /// Save note to mock store (tutorial mode)

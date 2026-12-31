@@ -222,6 +222,18 @@ extension DoodlePhotoTests {
     #expect(seen > 5_000)
   }
 
+  @MainActor @Test(arguments: ["finished", "nothing to draw", "writer stopped"])
+  func aVideoExportThatGivesNoFileReportsTheFailure(_ outcome: String) async {
+    var failed = false
+    let file = URL.temporaryDirectory.appendingPathComponent("video.mp4")
+    let url = await ShareCardSelectorView.exportVideo(failed: Binding { failed } set: { failed = $0 }) {
+      if outcome == "writer stopped" { throw CocoaError(.fileWriteUnknown) }
+      return outcome == "finished" ? file : nil
+    }
+    #expect(url == (outcome == "finished" ? file : nil))
+    #expect(failed == (outcome != "finished"))
+  }
+
   @MainActor @Test(arguments: [true, false])
   func aVideoPreviewReplaysTheLinesOnTheStillPhotoOrShowsThemAll(replays: Bool) async throws {
     let host = try await videoPreview(replays: replays, wiggles: false)
@@ -323,7 +335,7 @@ extension DoodlePhotoTests {
   // MARK: - Fixtures
 
   /// Lines at the top and bottom with a dot between, on a photo of one color when there is one.
-  private func savedDrawing(_ role: PhotoLink.Role?, color: [Int]?, in store: ModelContainer) throws -> Data {
+  func savedDrawing(_ role: PhotoLink.Role?, color: [Int]?, in store: ModelContainer) throws -> Data {
     let strokes = [
       PathData(points: [CGPoint(x: 10, y: 40), CGPoint(x: 330, y: 40)]),
       PathData(points: [CGPoint(x: 170, y: 170)], isDot: true),
