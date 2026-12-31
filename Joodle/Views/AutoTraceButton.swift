@@ -63,7 +63,7 @@ struct AutoTraceButton: View {
 
   /// Diameter of the glass button — `circularGlassButton` renders 40pt of content
   /// plus 2pt of padding all round.
-  private static let buttonDiameter: CGFloat = 44
+  static let buttonDiameter: CGFloat = 44
   /// Distance from the button center to each fanned-out level.
   private static let fanRadius: CGFloat = 68
   /// Hold this long, without moving, to bloom the fan. Dragging out into the
@@ -97,7 +97,10 @@ struct AutoTraceButton: View {
   /// most vertical slot sits topmost; angles rake toward the interior as the
   /// level rises.
   private static let fanLevels: [AutoTraceDetail] = [.simple, .balanced, .detailed]
-  private static let anglesFromVertical: [CGFloat] = [0, 45, 90]
+  /// Distance of each open level's center from the button's center, away from its side of the screen and up.
+  static let levelOffsets = [CGFloat(0), 45, 90].map { angle in
+    CGSize(width: sin(angle * .pi / 180) * fanRadius, height: cos(angle * .pi / 180) * fanRadius)
+  }
 
   // MARK: - State
 
@@ -278,11 +281,8 @@ struct AutoTraceButton: View {
   /// Offset from the button center to a level's resting spot in the fan.
   private func offset(for level: AutoTraceDetail) -> CGSize {
     let index = Self.fanLevels.firstIndex(of: level) ?? 0
-    let radians = Self.anglesFromVertical[index] * .pi / 180
-    return CGSize(
-      width: corner.fanSign * sin(radians) * Self.fanRadius,
-      height: -cos(radians) * Self.fanRadius
-    )
+    let offset = Self.levelOffsets[index]
+    return CGSize(width: corner.fanSign * offset.width, height: -offset.height)
   }
 
   // MARK: - Gesture

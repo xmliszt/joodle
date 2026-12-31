@@ -864,8 +864,7 @@ struct SharedCanvasView<TrailingHeader: View>: View {
               dots: ((pendingStrokes?.metadata ?? []) + pathMetadata).map(\.isDot),
               paper: UIColor(Color.backgroundColor).resolvedColor(with: traits),
               accent: UIColor(strokeColor).resolvedColor(with: traits), photoAccent: UIColor(strokeColor).onPhoto,
-              scale: pixelScale * displayScale,
-              size: photoStrip.layout.size),
+              scale: pixelScale * displayScale),
             wiggle: wiggleEnabled)
           .frame(width: CANVAS_SIZE, height: CANVAS_SIZE)
         }

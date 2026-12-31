@@ -16,15 +16,15 @@ struct PhotoFaces {
   let tracing: CGImage
   let kept: CGImage
 
-  /// The pictures for the prints on the strip.
+  /// The parts of the two pictures on the strip.
   struct Miniature {
     /// The photo that the pictures were drawn for.
     let source: UIImage
     /// A small copy of `source`.
     let photo: UIImage
-    /// The lines alone, for the print that shows the tracing.
+    /// The lines alone, for the picture with the tracing photo.
     let sketch: CGImage
-    /// The lines and their outline alone, for the print that shows the kept photo.
+    /// The lines and their outline alone, for the picture with the kept photo.
     let kept: CGImage
   }
 
@@ -38,7 +38,6 @@ struct PhotoFaces {
     /// The shade of `accent` for lines on the photo.
     let photoAccent: UIColor
     var scale: CGFloat
-    var size = PhotoStripSize.regular
     var wiggle: Int?
   }
 }
@@ -79,22 +78,20 @@ extension PhotoFaces.Input {
   func miniature() -> PhotoFaces.Miniature? {
     guard !Task.isCancelled else { return nil }
     let strokes = strokes, format = format
-    func lines(side: CGFloat, width: CGFloat, outlined: Bool) -> CGImage? {
-      UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format).image { renderer in
+    let width = PhotoStripLayout.width
+    func lines(outlined: Bool) -> CGImage? {
+      UIGraphicsImageRenderer(size: CGSize(width: width, height: width), format: format).image { renderer in
         let context = renderer.cgContext
-        context.scaleBy(x: side / CANVAS_SIZE, y: side / CANVAS_SIZE)
+        context.scaleBy(x: width / CANVAS_SIZE, y: width / CANVAS_SIZE)
         if outlined { context.strokeOutline(of: strokes) }
         context.setStrokeColor(photoAccent.cgColor)
-        context.strokeLines(strokes, width: width)
+        context.strokeLines(strokes, width: DRAWING_LINE_WIDTH)
       }.cgImage
     }
-    guard let sketch = lines(side: size.sketchSide, width: size.tight ? 7.5 : 6.5, outlined: false),
-          let kept = lines(side: size.printSide, width: DRAWING_LINE_WIDTH, outlined: true),
-          !Task.isCancelled
-    else { return nil }
+    guard let sketch = lines(outlined: false), let kept = lines(outlined: true), !Task.isCancelled else { return nil }
     let zoom = PhotoBackdropGeometry.effectiveZoom(zoom: position.zoom, rotation: position.rotation)
     // Whole pixels, because a part of a pixel at the edge mixes with the black below the photo.
-    let side = min(image.size.width * image.scale, (size.printSide * zoom * scale).rounded(.up))
+    let side = min(image.size.width * image.scale, (width * zoom * scale).rounded(.up))
     let opaque = self.format
     opaque.opaque = true
     opaque.scale = 1

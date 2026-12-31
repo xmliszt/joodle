@@ -22,6 +22,9 @@ struct PhotoHint {
 }
 
 struct PhotoHintView: View {
+  /// Y of the strip's outer end in the hint.
+  static let stripEnd: CGFloat = 224
+
   let strip: PhotoStrip
   @State private var start: Date?
   @Environment(\.colorScheme) private var scheme
@@ -70,15 +73,15 @@ struct PhotoHintView: View {
 
   private func channel(time: Double, top: Bool) -> some View {
     let t = min(1, time.truncatingRemainder(dividingBy: 2.5) / 1.2)
-    let pitch = strip.layout.size.pitch
+    let pitch = strip.layout.pitch
     let length = top ? 32.0 : pitch + 8
     let spread = length * 0.9
-    let peak = (top ? 200.0 : 224 - pitch) + length * (1.14 * (0.8 * t + 0.2 * t * t) - 0.07)
+    let peak = (top ? 200 : Self.stripEnd - pitch) + length * (1.14 * (0.8 * t + 0.2 * t * t) - 0.07)
     let light = strip.reduced ? 0 : PhotoPull.smooth(t / 0.18) * PhotoPull.smooth((1 - t) / 0.16)
     return ZStack {
       ForEach([false, true], id: \.self) { mirrored in
-        let edge = strip.layout.size.tight ? Self.tightEdge : Path { p in
-          p.move(to: CGPoint(x: 47, y: 135))
+        let edge = Path { p in
+          p.move(to: CGPoint(x: 47, y: Self.stripEnd - pitch - 5))
           p.addLine(to: CGPoint(x: 47, y: 199.5))
           p.addQuadCurve(to: CGPoint(x: 48, y: 201.5), control: CGPoint(x: 47, y: 200.5))
           p.addLine(to: CGPoint(x: 66.4, y: 219.9))
@@ -110,26 +113,17 @@ struct PhotoHintView: View {
     .opacity(0.74)
   }
 
-  private static let tightEdge = Path { p in
-    p.move(to: CGPoint(x: 47, y: 135))
-    p.addLine(to: CGPoint(x: 47, y: 209.5))
-    p.addQuadCurve(to: CGPoint(x: 48, y: 211.5), control: CGPoint(x: 47, y: 210.5))
-    p.addLine(to: CGPoint(x: 57.5, y: 221))
-    p.addQuadCurve(to: CGPoint(x: 60, y: 221.5), control: CGPoint(x: 58.5, y: 221.5))
-    p.addLine(to: CGPoint(x: 65, y: 221.5))
-  }
-
   /// Return the start of the arrow and the way to its tip.
   private func arrowLine(top: Bool) -> (start: CGPoint, way: CGVector) {
     let layout = strip.layout
-    guard layout.size != .regular else {
+    guard layout.edge != .bottom || layout.short else {
       let besideDate = top && !strip.promptOpen
       return (CGPoint(x: besideDate ? 164 : 187, y: top ? 208 : 180),
               CGVector(dx: besideDate ? 4 : 8, dy: top ? 56 : 69))
     }
     let leading = layout.arrowEdge == .leading
-    return (CGPoint(x: leading ? 14 : 184, y: top ? 207 : 238 - layout.size.pitch),
-            CGVector(dx: leading ? -4 : 5, dy: top ? 50 : min(72, layout.size.pitch + 6)))
+    return (CGPoint(x: leading ? 14 : 184, y: top ? 207 : 238 - layout.pitch),
+            CGVector(dx: leading ? -4 : 5, dy: top ? 50 : min(72, layout.pitch + 6)))
   }
 
   private func arrow(time: Double, top: Bool) -> Path {
@@ -143,7 +137,7 @@ struct PhotoHintView: View {
     func at(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
       CGPoint(x: center + length * x, y: wobble + length * y)
     }
-    let tail = !top && !strip.promptOpen && !strip.layout.size.tight
+    let tail = !top && !strip.promptOpen && !strip.layout.short
     var path = Path()
     path.move(to: tail ? CGPoint(x: -length * 0.16, y: length * 0.3) : .zero)
     path.addCurve(to: at(0.055, -0.098),
