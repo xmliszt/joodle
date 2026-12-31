@@ -269,40 +269,52 @@ struct YearGridWidgetView: View {
   /// The size of the grid and the frames of its doodles, which are twice as wide as their days.
   private func layout(dotsPerRow: Int, spacing: CGFloat) -> (size: CGSize, frames: [CGRect]) {
     let step = dotSize + spacing
-    let margin = dotSize / 2
-    func offset(_ index: Int) -> CGFloat {
-      ((CGFloat(index) * step - margin) * displayScale).rounded() / displayScale
-        - (-margin * displayScale).rounded() / displayScale
-    }
     return (
       CGSize(
-        width: CGFloat(dotsPerRow) * step - spacing + margin * 2,
-        height: CGFloat(numberOfRows(dotsPerRow: dotsPerRow)) * step - spacing + margin * 2),
+        width: CGFloat(dotsPerRow) * step - spacing + dotSize,
+        height: CGFloat(numberOfRows(dotsPerRow: dotsPerRow)) * step - spacing + dotSize),
       dateItems.indices.map {
-        CGRect(x: offset($0 % dotsPerRow), y: offset($0 / dotsPerRow), width: dotSize * 2, height: dotSize * 2)
+        CGRect(
+          x: CGFloat($0 % dotsPerRow) * step, y: CGFloat($0 / dotsPerRow) * step,
+          width: dotSize * 2, height: dotSize * 2)
       }
     )
+  }
+
+  /// Move the edges of `frame` to whole pixels of the screen, as the system does with a view.
+  /// - Parameter origin: Where the canvas of `frame` is on the screen.
+  private func aligned(_ frame: CGRect, in origin: CGPoint) -> CGRect {
+    func edge(_ value: CGFloat, _ origin: CGFloat) -> CGFloat {
+      (((origin + value) * displayScale).rounded() - (origin * displayScale).rounded()) / displayScale
+    }
+    let x = edge(frame.minX, origin.x)
+    let y = edge(frame.minY, origin.y)
+    return CGRect(
+      x: x, y: y, width: edge(frame.maxX, origin.x) - x, height: edge(frame.maxY, origin.y) - y)
   }
 
   /// The days of a year without moods. One canvas holds all days, because a view
   /// for each day takes the widget over its memory limit.
   private func doodleGrid(dotsPerRow: Int, spacing: CGFloat, lookup: [String: WidgetDayEntry]) -> some View {
     let (size, frames) = layout(dotsPerRow: dotsPerRow, spacing: spacing)
-    return Canvas { context, _ in
-      for (item, frame) in zip(dateItems, frames) {
-        let day = getEntryForDate(item.date, using: lookup)
-        let month = Calendar.current.component(.month, from: item.date)
-        let opacity = getDotStyle(for: item.date).opacity
-        let color = WidgetDataManager.shared.doodleStrokeColor(forMonth: month).opacity(opacity)
-        if showJoodles, let thumbnail = day?.thumbnail, let image = UIImage(data: thumbnail)?.cgImage {
-          draw(image, in: frame, color: color, context: context)
-        } else if showEmptyDots {
-          // Rainbow tints empty days by month too.
-          let empty = (WidgetDataManager.shared.emptyDotColor(forMonth: month) ?? .primary).opacity(opacity)
-          let inset = dotSize * (showJoodles ? 0.75 : 0.625)
-          context.fill(
-            Path(ellipseIn: frame.insetBy(dx: inset, dy: inset)),
-            with: .color(day?.hasEntry == true ? color : empty))
+    return GeometryReader { geometry in
+      let origin = geometry.frame(in: .global).origin
+      Canvas { context, _ in
+        for (item, frame) in zip(dateItems, frames) {
+          let day = getEntryForDate(item.date, using: lookup)
+          let month = Calendar.current.component(.month, from: item.date)
+          let opacity = getDotStyle(for: item.date).opacity
+          let color = WidgetDataManager.shared.doodleStrokeColor(forMonth: month).opacity(opacity)
+          if showJoodles, let thumbnail = day?.thumbnail, let image = UIImage(data: thumbnail)?.cgImage {
+            draw(image, in: aligned(frame, in: origin), color: color, context: context)
+          } else if showEmptyDots {
+            // Rainbow tints empty days by month too.
+            let empty = (WidgetDataManager.shared.emptyDotColor(forMonth: month) ?? .primary).opacity(opacity)
+            let inset = dotSize * (showJoodles ? 0.75 : 0.625)
+            context.fill(
+              Circle().path(in: aligned(frame.insetBy(dx: inset, dy: inset), in: origin)),
+              with: .color(day?.hasEntry == true ? color : empty))
+          }
         }
       }
     }
@@ -325,7 +337,8 @@ struct YearGridWidgetView: View {
         fullColor: widgetRenderingMode.keepsMoodColors
       ), !mark.isEmptyDot || showEmptyDots else { return nil }
       return MoodDay(
-        mark: mark, entry: entry, isFuture: item.date > todayStart, frame: frame)
+        mark: mark, entry: entry, isFuture: item.date > todayStart,
+        frame: aligned(frame, in: CGPoint(x: -dotSize / 2, y: -dotSize / 2)))
     }
 
     return ZStack {
