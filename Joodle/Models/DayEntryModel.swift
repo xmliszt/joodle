@@ -220,8 +220,24 @@ final class DayEntry {
 
   private var decodedExtras: [Doodle]? {
     guard let data = extraDoodlesData, !data.isEmpty else { return [] }
-    return try? JSONDecoder().decode([Doodle].self, from: data)
+    if let decoded = Self.extrasCache.object(forKey: data as NSData) { return decoded.doodles }
+    guard let doodles = try? JSONDecoder().decode([Doodle].self, from: data) else { return nil }
+    Self.extrasCache.setObject(DecodedExtras(doodles: doodles), forKey: data as NSData)
+    return doodles
   }
+
+  private final class DecodedExtras: Sendable {
+    let doodles: [Doodle]
+    init(doodles: [Doodle]) { self.doodles = doodles }
+  }
+
+  /// The decoded extra doodles of the days read last, by their stored bytes.
+  // The day on screen is read many times per frame while its sheet is dragged.
+  private static let extrasCache: NSCache<NSData, DecodedExtras> = {
+    let cache = NSCache<NSData, DecodedExtras>()
+    cache.countLimit = 20
+    return cache
+  }()
 
   var editableExtras: [Doodle]? {
     guard let extras = decodedExtras,

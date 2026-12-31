@@ -230,6 +230,8 @@ struct CameraZoomSlider: View {
   /// temporary edge-pull ruler drives it from the drag so the panel grows out of
   /// the edge under the finger. See `EdgeMorphGeometry`.
   var reveal: CGFloat = 1
+  /// Height of the panel and of the area that takes its touches.
+  var height: CGFloat = CameraZoomSlider.tabHeight
   var photoStrip: PhotoStrip?
   var onChange: (CGFloat) -> Void
 
@@ -242,7 +244,7 @@ struct CameraZoomSlider: View {
   static let tabHeight: CGFloat = 275
 
   private let containerWidth = CameraZoomSlider.panelWidth
-  private var containerHeight: CGFloat { Self.tabHeight }
+  private var containerHeight: CGFloat { height }
   /// Inset of the ruler's outer (edge-side) end from the container edge.
   private let outerInset: CGFloat = 10
   /// Width of the value label's pill. Kept just wide enough for "0.5x" so it
@@ -250,7 +252,7 @@ struct CameraZoomSlider: View {
   private let labelWidth: CGFloat = 40
   /// Vertical span of each ogee that sweeps the panel from its straight inner
   /// edge out to the screen edge. Taller = a longer, gentler S-curve.
-  private let flareHeight: CGFloat = 64
+  private var flareHeight: CGFloat { min(64, height * 0.33) }
   /// Points of travel per natural-log unit of zoom — sets how far apart the
   /// octaves (0.5→1→2) sit. Log spacing makes them evenly spaced.
   private let pointsPerLogUnit: CGFloat = 104
@@ -531,7 +533,7 @@ struct CameraZoomSlider: View {
         let anchor = dragAnchorLog ?? logZoom(zoomFactor())
         if dragAnchorLog == nil {
           dragAnchorLog = anchor
-          photoStrip?.adjustmentChanged(true)
+          photoStrip?.adjustmentChanged(true, at: edge)
         }
         // Direct manipulation: the ruler follows the finger. Higher zoom ticks sit
         // above center, so dragging down brings them to center (zoom in) and
@@ -547,7 +549,7 @@ struct CameraZoomSlider: View {
   private func endZoomDrag() {
     dragAnchorLog = nil
     dragLog = nil
-    photoStrip?.adjustmentChanged(false)
+    photoStrip?.adjustmentChanged(false, at: edge)
   }
 
   /// Grid index of the tick nearest `logValue` (0 at the range minimum).

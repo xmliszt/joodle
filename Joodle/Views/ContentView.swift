@@ -39,7 +39,9 @@ struct ContentView: View {
   // --- GESTURE STATE ---
   // Tracks what the user is currently doing
   @State private var isScrubbing = false
-  @State private var highlightedId: String?
+  /// Changes with every scrub step, which must render only the header and the calendar again.
+  @Observable fileprivate final class Highlight { var id: String? }
+  @State private var highlight = Highlight()
   // --- END GESTURE STATE ---
 
   // --- MOVE DRAWING STATE ---
@@ -64,7 +66,10 @@ struct ContentView: View {
   }
   // --- END MOVE DRAWING STATE ---
 
-  @State private var yearGridViewSize: CGSize = .zero
+  /// Changes with every frame of a pull, so it lives in an object that does not render this view again.
+  private final class GridHeight { var value: CGFloat = 0 }
+  @State private var yearGridHeight = GridHeight()
+  @State private var yearGridWidth: CGFloat = 0
   /// Entry panel frame in scene coordinates, from the split. On a
   /// side-by-side layout the floating canvas docks inside it.
   @State private var entryPanelFrame: CGRect?
@@ -145,6 +150,11 @@ struct ContentView: View {
       width: metrics.expandedWidth, height: height)
   }
 
+  private var photoRulers: LayoutSpec.RulerPlacement {
+    layoutSpec.photoRulers(
+      sceneHeight: layoutContext.size.height, ringBottom: canvasFrame.maxY + PhotoRotationDial.defaultBandWidth)
+  }
+
   /// Transient override for the auto-trace button's corner. `nil` follows the
   /// handedness preference; a press dragged across the screen flips it to the
   /// opposite corner for the session. Reset when a new reference photo appears,
@@ -167,7 +177,7 @@ struct ContentView: View {
   // MARK: Computed
 
   private var currentHighlightedItem: DateItem? {
-    highlightedId.flatMap { dataProvider.getItem(from: $0) }
+    highlight.id.flatMap { dataProvider.getItem(from: $0) }
   }
 
   private var currentHighlightedEntry: DayEntry? {
@@ -209,7 +219,7 @@ struct ContentView: View {
           entries: entries,
           geometry: geometry,
           isScrubbing: $isScrubbing,
-          highlightedId: highlightedId,
+          highlightedId: highlight.id,
           callbacks: createGridCallbacks(geometry: geometry, scrollProxy: scrollProxy),
           minimumPressDuration: 0.3,
           allowsHitTesting: true,
@@ -238,10 +248,12 @@ struct ContentView: View {
         }
       }
       .onChange(of: geometry.size) { _, newSize in
-        yearGridViewSize = newSize
+        yearGridWidth = newSize.width
+        yearGridHeight.value = newSize.height
       }
       .onAppear {
-        yearGridViewSize = geometry.size
+        yearGridWidth = geometry.size.width
+        yearGridHeight.value = geometry.size.height
         self.scrollProxy = scrollProxy
 
         DispatchQueue.main.async {
@@ -288,6 +300,8 @@ struct ContentView: View {
   ) -> some View {
     let isShowing = context != .inactive
     let strip = context == .referencePhoto ? cameraContext.strip : nil
+    let placement = context == .referencePhoto
+      ? photoRulers : LayoutSpec.RulerPlacement(bottomInset: layoutSpec.edgeControlBottomInset)
     let tempEdge: HorizontalEdge = defaultEdge == .trailing ? .leading : .trailing
     // Inward drag distance (points) for the ruler to fully emerge.
     let pullDistance: CGFloat = 120
@@ -311,6 +325,7 @@ struct ContentView: View {
             keyFactors: keyFactors,
             edge: .leading,
             reveal: tempZoomReveal,
+            height: placement.height,
             photoStrip: strip,
             onChange: onChange
           )
@@ -323,13 +338,14 @@ struct ContentView: View {
             keyFactors: keyFactors,
             edge: .trailing,
             reveal: tempZoomReveal,
+            height: placement.height,
             photoStrip: strip,
             onChange: onChange
           )
         }
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-      .padding(.bottom, layoutSpec.edgeControlBottomInset)
+      .padding(.bottom, placement.bottomInset)
       .ignoresSafeArea(edges: layoutSpec.edgeControlUnsafeEdges)
       .opacity(isShowing && tempZoomReveal > 0.001 ? 1 : 0)
       // The emerged ruler owns its own zoom drag only once committed; until
@@ -351,7 +367,7 @@ struct ContentView: View {
       ScreenEdgePanCatcher(
         edge: tempEdge,
         onChanged: { inward in
-          strip?.adjustmentChanged(true)
+          strip?.adjustmentChanged(true, at: tempEdge)
           // Elastic past full emergence: the panel keeps stretching inward under
           // the finger with `UIScrollView`'s resistance curve, so pulling harder
           // gives progressively less and never runs away.
@@ -361,7 +377,7 @@ struct ContentView: View {
             panelWidth: CameraZoomSlider.panelWidth)
         },
         onEnded: { inward in
-          strip?.adjustmentChanged(false)
+          strip?.adjustmentChanged(false, at: tempEdge)
           let reveal = EdgeDragReveal.revealFraction(
             inwardTranslation: inward, pullDistance: pullDistance)
           let commit = EdgeDragReveal.shouldCommit(reveal: reveal)
@@ -385,10 +401,10 @@ struct ContentView: View {
           }
         }
       )
-      .frame(width: 44, height: CameraZoomSlider.tabHeight)
+      .frame(width: 44, height: placement.height)
       .frame(maxWidth: .infinity, maxHeight: .infinity,
              alignment: tempEdge == .leading ? .bottomLeading : .bottomTrailing)
-      .padding(.bottom, layoutSpec.edgeControlBottomInset)
+      .padding(.bottom, placement.bottomInset)
       .ignoresSafeArea(edges: layoutSpec.edgeControlUnsafeEdges)
       .allowsHitTesting(isShowing && !tempZoomCommitted)
 
@@ -404,14 +420,14 @@ struct ContentView: View {
       // above/below math read a negative `spaceAbove`/`spaceBelow` and park the
       // bubble off the top of the screen, clipped by the notch (JOO-148 review).
       Color.clear
-        .frame(width: 48, height: 275)
+        .frame(width: 48, height: placement.height)
         .featureTip(
           tipAnchorID,
           isEnabled: strip?.showAdjustments == true && !tempZoomCommitted,
           resolution: .none)
         .frame(maxWidth: .infinity, maxHeight: .infinity,
                alignment: tempEdge == .leading ? .bottomLeading : .bottomTrailing)
-        .padding(.bottom, layoutSpec.edgeControlBottomInset)
+        .padding(.bottom, placement.bottomInset)
         .ignoresSafeArea(edges: layoutSpec.edgeControlUnsafeEdges)
         .allowsHitTesting(false)
     }
@@ -428,7 +444,7 @@ struct ContentView: View {
   }
 
   private var calendarContent: some View {
-    // Built once here, because every scrub step renders this view again.
+    // Built once here, because every scrub step renders the calendar again.
     let calendarMoods = CalendarMoods(allMoodsByDate: DayMood.moodsByDate(moods), isMovingDrawing: isMovingDrawing)
     return ZStack {
       GeometryReader { geometry in
@@ -552,8 +568,8 @@ struct ContentView: View {
           // follows the column's rounded trailing corner so the panel reads
           // the same at the top as at the bottom.
           .frame(
-            width: layoutSpec.splitAxis == .horizontal && yearGridViewSize.width > 0
-              ? yearGridViewSize.width : nil)
+            width: layoutSpec.splitAxis == .horizontal && yearGridWidth > 0
+              ? yearGridWidth : nil)
           .clipShape(
             UnevenRoundedRectangle(
               topTrailingRadius: layoutSpec.splitAxis == .horizontal
@@ -851,6 +867,7 @@ struct ContentView: View {
             keyFactors: CameraReferenceContext.photoZoomKeyFactors,
             edge: .leading,
             reveal: showPhotoAdjust ? 1 : 0,
+            height: photoRulers.height,
             photoStrip: cameraContext.strip,
             onChange: { cameraContext.setBackdropZoom($0) }
           )
@@ -867,6 +884,7 @@ struct ContentView: View {
             keyFactors: CameraReferenceContext.photoZoomKeyFactors,
             edge: .trailing,
             reveal: showPhotoAdjust ? 1 : 0,
+            height: photoRulers.height,
             photoStrip: cameraContext.strip,
             onChange: { cameraContext.setBackdropZoom($0) }
           )
@@ -876,7 +894,7 @@ struct ContentView: View {
         }
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-      .padding(.bottom, layoutSpec.edgeControlBottomInset)
+      .padding(.bottom, photoRulers.bottomInset)
       .ignoresSafeArea(edges: layoutSpec.edgeControlUnsafeEdges)
       .opacity(showPhotoAdjust ? 1 : 0)
       .allowsHitTesting(showPhotoAdjust)
@@ -923,6 +941,9 @@ struct ContentView: View {
             FeatureTipManager.shared.endInteraction(
               anchorID: FeatureTipDefinitions.AnchorID.autoTrace)
           },
+          onFanChanged: { open in
+            if cameraContext.strip.layout.yieldsToAutoTrace { cameraContext.strip.slipIn(open) }
+          },
           screenWidth: geo.size.width
         )
         // Three-stage discovery sequence (tap → change detail → relocate),
@@ -936,7 +957,7 @@ struct ContentView: View {
         .position(
           x: resolvedCorner == .bottomTrailing
             ? safeTrailingX - inset : layoutContext.safeArea.leading + inset,
-          y: geo.size.height - inset
+          y: photoRulers.autoTraceY(in: geo.size.height, inset: inset)
         )
         .animation(.spring(response: 0.42, dampingFraction: 0.78), value: resolvedCorner)
       }
@@ -1320,26 +1341,26 @@ struct ContentView: View {
     GridInteractionCallbacks(
       onScrubbingBegan: { location in
         if isMovingDrawing { return }
-        highlightedId = nil
+        highlight.id = nil
         isScrubbing = true
         dataProvider.clearSelection()
 
         let newId = getItemId(at: location, for: geometry)
-        if highlightedId == nil { Haptic.play(with: .medium) }
-        highlightedId = newId
+        if highlight.id == nil { Haptic.play(with: .medium) }
+        highlight.id = newId
       },
       onScrubbingChanged: { location in
         if isMovingDrawing { return }
         let newId = getItemId(at: location, for: geometry)
-        if newId != highlightedId { Haptic.play() }
-        highlightedId = newId
+        if newId != highlight.id { Haptic.play() }
+        highlight.id = newId
       },
       onScrubbingEnded: { _ in
         if isMovingDrawing { return }
-        if let highlightedId, let item = dataProvider.getItem(from: highlightedId) {
+        if let highlightedId = highlight.id, let item = dataProvider.getItem(from: highlightedId) {
           selectDateItem(item: item, scrollProxy: scrollProxy)
         }
-        highlightedId = nil
+        highlight.id = nil
         isScrubbing = false
       },
       onTap: { location in
@@ -1539,8 +1560,8 @@ struct ContentView: View {
   }
 
   private var selectedRowAnchor: UnitPoint {
-    guard yearGridViewSize.height > 0 else { return .center }
-    return UnitPoint(x: 0.5, y: 0.5 + (headerHeight - 40) / (2 * yearGridViewSize.height))
+    guard yearGridHeight.value > 0 else { return .center }
+    return UnitPoint(x: 0.5, y: 0.5 + (headerHeight - 40) / (2 * yearGridHeight.value))
   }
 
   /// Scrolls to today's date or first day of year
@@ -1637,7 +1658,7 @@ extension AppDataProvider {
   }
 }
 
-/// Counts in its own body, because the calendar's body runs again with every scrub step.
+/// Counts in its own body, because the calendar's body runs again with every change of its state.
 struct DrawnDayCounter: View {
   let entries: [DayEntry]
 

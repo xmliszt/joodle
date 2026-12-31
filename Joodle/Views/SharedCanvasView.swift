@@ -844,7 +844,7 @@ struct SharedCanvasView<TrailingHeader: View>: View {
               paper: UIColor(Color.backgroundColor).resolvedColor(with: traits),
               accent: UIColor(strokeColor).resolvedColor(with: traits), photoAccent: UIColor(strokeColor).onPhoto,
               scale: pixelScale * displayScale,
-              layout: photoStrip.layout),
+              size: photoStrip.layout.size),
             wiggle: wiggleEnabled)
           .frame(width: CANVAS_SIZE, height: CANVAS_SIZE)
         }

@@ -54,6 +54,8 @@ struct AutoTraceButton: View {
   /// dismissed fan or a relocation — pairing with `onPressBegan` so a feature
   /// tip can resolve the stage it hid and advance to the next.
   var onPressEnded: () -> Void = {}
+  /// Called when the detail levels open or close.
+  var onFanChanged: (Bool) -> Void = { _ in }
   /// Available width, for sizing the "drag to the opposite side" threshold.
   var screenWidth: CGFloat
 
@@ -199,6 +201,7 @@ struct AutoTraceButton: View {
             .onTapGesture { collapse() }
         }
       }
+      .onChange(of: fanOpen) { _, open in onFanChanged(open) }
       .onChange(of: isTouching) { _, touching in
         guard !touching else { return }
         // Next turn, so a normal release's `onEnded` has already run its phase

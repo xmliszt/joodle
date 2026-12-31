@@ -286,6 +286,14 @@ struct DrawingCanvasView: View {
     return image
   }
 
+  /// Where the strip comes out, or `nil` when it does not show.
+  private var stripLayout: PhotoStripLayout? {
+    guard keepPhotos else { return nil }
+    return layoutSpec.photoStrip(
+      in: layoutContext, container: containerMetrics,
+      rulerEdge: userPreferences.cameraZoomSliderHandedness == .right ? .trailing : .leading)
+  }
+
   private func installPhoto(_ image: UIImage) {
     let strip = cameraContext.strip
     let restore = restoredPhoto?.image === image ? restoredPhoto : nil
@@ -293,10 +301,10 @@ struct DrawingCanvasView: View {
       strip.reset()
       return
     }
-    strip.install(stop: restore?.stop ?? .tracing, layout: PhotoStripLayout(), reduced: reduceMotion,
+    strip.install(stop: restore?.stop ?? .tracing, layout: stripLayout ?? PhotoStripLayout(), reduced: reduceMotion,
                   animated: true)
-    strip.visible = keepPhotos
-    if keepPhotos, restore == nil {
+    strip.visible = stripLayout != nil
+    if strip.visible, restore == nil {
       strip.hint.begin(count: &hintDrawings, now: Date().addingTimeInterval(strip.entryDuration))
     }
     strip.hasLines = !paths.isEmpty
@@ -547,6 +555,7 @@ struct DrawingCanvasView: View {
       // reveal the white surface behind it).
       .animation(.easeInOut(duration: 0.2), value: isCameraLive)
     }
+    .onChange(of: stripLayout) { _, layout in cameraContext.strip.place(layout) }
   }
 
   private var decoratedCanvas: some View {
