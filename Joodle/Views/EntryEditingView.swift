@@ -98,6 +98,8 @@ struct EntryEditingView: View {
   /// Currently displayed page in the doodle carousel. Equals `doodleCount` when
   /// the trailing "+" placeholder page is showing.
   @State private var carouselIndex: Int = 0
+  /// Counts the changes from or to a day with a photo. Each one gets a pager of its own.
+  @State private var photoDayChanges = 0
   @State private var stickerSource: StickerSource?
   @State private var showButtons = true
   @State private var _showReminderSheetInternal = false
@@ -359,6 +361,11 @@ struct EntryEditingView: View {
     }
   }
 
+  /// If `true`, the day has a doodle that shows its photo.
+  private var showsPhoto: Bool {
+    entry?.drawingBytes.contains { PhotoLink.read($0)?.role == .kept } ?? false
+  }
+
   private func isCurrentDoodle(_ slot: DayEntry.DrawingSlot?) -> Bool {
     isMockMode || (try? slot?.moveSource(in: ModelContext(modelContext.container))) != nil
   }
@@ -372,58 +379,67 @@ struct EntryEditingView: View {
     let canAdd = entry?.canAddDoodle ?? true
     let placeholderIndex = doodles.count
     let pageCount = doodles.count + (canAdd ? 1 : 0)
+    // A pager that fades out keeps its page.
+    let page = carouselIndex
 
     VStack(spacing: 12) {
-      TabView(selection: $carouselIndex) {
-        ForEach(Array(doodles.enumerated()), id: \.element.id) { index, doodle in
-          let slot = entry?.calendarDate.map { DayEntry.DrawingSlot(date: $0, entry: entry, index: index) }
-          DoodleCardView(
-            entry: entry,
-            doodle: doodle,
-            isPlaceholder: false,
-            size: drawingDisplaySize,
-            tint: moodStyle?.doodleColor,
-            onTap: { onOpenDrawingCanvas?(index) }
-          )
-          .overlay(alignment: .bottomTrailing) { moodFaceBesideDoodle }
-          .contextMenu {
-            Button {
-              guard isCurrentDoodle(slot) else { return }
-              onOpenDrawingCanvas?(index)
-            } label: {
-              Label("Edit Doodle", systemImage: "pencil")
+      ZStack {
+        TabView(selection: Binding(get: { page }, set: { carouselIndex = $0 })) {
+          ForEach(Array(doodles.enumerated()), id: \.element.id) { index, doodle in
+            let slot = entry?.calendarDate.map { DayEntry.DrawingSlot(date: $0, entry: entry, index: index) }
+            DoodleCardView(
+              entry: entry,
+              doodle: doodle,
+              isPlaceholder: false,
+              size: drawingDisplaySize,
+              tint: moodStyle?.doodleColor,
+              onTap: { onOpenDrawingCanvas?(index) }
+            )
+            .overlay(alignment: .bottomTrailing) { moodFaceBesideDoodle }
+            .contextMenu {
+              Button {
+                guard isCurrentDoodle(slot) else { return }
+                onOpenDrawingCanvas?(index)
+              } label: {
+                Label("Edit Doodle", systemImage: "pencil")
+              }
+              Button {
+                guard isCurrentDoodle(slot) else { return }
+                onMoveDrawingRequested?(slot)
+              } label: {
+                Label("Move to Another Date", systemImage: "arrow.up.right.square")
+              }
+              Button(role: .destructive) {
+                doodlePendingDeletion = slot
+              } label: {
+                Label(String(localized: "Delete Doodle"), systemImage: "trash")
+              }
             }
-            Button {
-              guard isCurrentDoodle(slot) else { return }
-              onMoveDrawingRequested?(slot)
-            } label: {
-              Label("Move to Another Date", systemImage: "arrow.up.right.square")
-            }
-            Button(role: .destructive) {
-              doodlePendingDeletion = slot
-            } label: {
-              Label(String(localized: "Delete Doodle"), systemImage: "trash")
-            }
+            .frame(maxWidth: .infinity)
+            .tag(index)
           }
-          .frame(maxWidth: .infinity)
-          .tag(index)
-        }
 
-        if canAdd {
-          DoodleCardView(
-            entry: entry,
-            doodle: nil,
-            isPlaceholder: true,
-            size: drawingDisplaySize,
-            tint: nil,
-            onTap: { onOpenDrawingCanvas?(placeholderIndex) }
-          )
-          .frame(maxWidth: .infinity)
-          .tag(placeholderIndex)
+          if canAdd {
+            DoodleCardView(
+              entry: entry,
+              doodle: nil,
+              isPlaceholder: true,
+              size: drawingDisplaySize,
+              tint: nil,
+              onTap: { onOpenDrawingCanvas?(placeholderIndex) }
+            )
+            .frame(maxWidth: .infinity)
+            .tag(placeholderIndex)
+          }
         }
+        .tabViewStyle(.page(indexDisplayMode: .never))
+        // The old day fades out over the new one. A pager that changes its pages itself shows an empty card first.
+        .id(photoDayChanges)
+        .zIndex(-Double(photoDayChanges))
+        .transition(.asymmetric(insertion: .identity, removal: .opacity.combined(with: .withoutTaps)))
       }
       .frame(height: drawingDisplaySize)
-      .tabViewStyle(.page(indexDisplayMode: .never))
+      .animation(.easeOut(duration: 0.2), value: photoDayChanges)
       .animation(.springFkingSatifying, value: drawingDisplaySize)
       // Nudge the user to swipe past their first doodle to add another. Only
       // eligible once the day has at least one doodle and can still hold more;
@@ -657,7 +673,9 @@ struct EntryEditingView: View {
             // Load from mock store
             textContent = mockStore?.getEntry(for: newDate)?.body ?? ""
           } else {
+            let hadPhoto = showsPhoto
             refreshEntryState(for: newDate, preserveUserInput: false)
+            if hadPhoto || showsPhoto { photoDayChanges += 1 }
           }
         }
       }
@@ -1133,6 +1151,21 @@ private struct DoodleCardView: View {
     .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 20))
     .animation(.springFkingSatifying, value: size)
     .onTapGesture { onTap() }
+  }
+}
+
+// MARK: - WithoutTaps
+
+private struct WithoutTaps: ViewModifier {
+  let active: Bool
+
+  func body(content: Content) -> some View { content.allowsHitTesting(!active) }
+}
+
+private extension AnyTransition {
+  /// A view that leaves takes no more taps, because it would open its doodle under the new date.
+  static var withoutTaps: AnyTransition {
+    .modifier(active: WithoutTaps(active: true), identity: WithoutTaps(active: false))
   }
 }
 

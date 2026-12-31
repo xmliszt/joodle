@@ -9,7 +9,7 @@ import Testing
 /// A view on screen, so that glass, scroll views and tasks run as they do in the app.
 @MainActor
 final class HostedView {
-  private let window: UIWindow
+  let window: UIWindow
   private let size: CGSize
 
   init(_ content: some View, size: CGSize, style: UIUserInterfaceStyle = .light) throws {
