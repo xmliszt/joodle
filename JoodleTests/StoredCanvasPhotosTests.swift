@@ -21,7 +21,7 @@ extension DoodlePhotoTests {
     let slot = try first(store.container)
     let restored = try #require(try store.load(slot, enabled: true))
     let result = CanvasPhoto.result(hasLines: true, image: nil, position: pose, stop: .tracing,
-                                    ink: .white, enabled: true, existing: restored)
+                                    enabled: true, existing: restored)
     #expect(result == restored)
     let save = CanvasDrawingSave(slot: slot, photo: result, original: restored, encoded: nil)
     #expect(try save.write(nil, via: store, in: store.container.mainContext) == nil)
@@ -35,7 +35,7 @@ extension DoodlePhotoTests {
     store.encode = { _ in throw CocoaError(.fileWriteUnknown) }
     let image = UIImage(cgImage: try square(32))
     let photo = try #require(CanvasPhoto.result(
-      hasLines: true, image: image, position: pose, stop: stop, ink: .white,
+      hasLines: true, image: image, position: pose, stop: stop,
       enabled: true, existing: nil))
     let slot = Slot(date: day, entry: nil, index: 0)
     let saved = try #require(try store.save(slot, paths: [line], photo: photo, replacing: nil,
@@ -43,7 +43,6 @@ extension DoodlePhotoTests {
     let loaded = try #require(try store.load(saved, enabled: true))
     #expect(loaded.position == pose)
     #expect(loaded.stop == (stop == .kept ? .kept : .paper))
-    #expect(loaded.ink == (stop == .kept ? .white : nil))
     let hidden = try store.load(saved, enabled: false)
     #expect((hidden != nil) == (stop == .kept))
     #expect(try store.save(saved, paths: nil, photo: loaded, replacing: loaded) == nil)
@@ -61,15 +60,15 @@ extension DoodlePhotoTests {
     let original = try photos(store.container).first?.imageData
     let traced = CanvasPhoto(image: moved.image, position: moved.position, role: .traced)
     let saved = try #require(try store.save(positioned, paths: nil, photo: traced, replacing: moved))
-    #expect(saved.photo?.role == .traced && saved.photo?.ink == nil)
+    #expect(saved.photo?.role == .traced)
     #expect(saved.photo?.photoID != positioned.photo?.photoID)
     let rows = try photos(store.container)
     #expect(rows.count == 1 && rows.first?.imageData == original)
     let data = try #require(saved.data)
     #expect(try JSONDecoder().decode([PathData].self, from: data).first?.points == line.points)
-    let kept = CanvasPhoto(image: moved.image, position: pose, role: .kept(.white))
+    let kept = CanvasPhoto(image: moved.image, position: pose, role: .kept)
     let restored = try #require(try store.save(saved, paths: nil, photo: kept, replacing: traced))
-    #expect(try store.load(restored, enabled: false)?.ink == .white)
+    #expect(try store.load(restored, enabled: false)?.role == .kept)
   }
 
   @MainActor
@@ -80,11 +79,11 @@ extension DoodlePhotoTests {
     let writer = ModelContext(store.container)
     try writer.fetch(FetchDescriptor<DoodlePhoto>()).forEach(writer.delete)
     try writer.save()
-    let photo = CanvasPhoto(image: original.image, position: original.position, role: .kept(.white))
+    let photo = CanvasPhoto(image: original.image, position: original.position, role: .kept)
     let saved = try #require(try store.save(slot, paths: nil, photo: photo, replacing: original))
     #expect(saved.photo?.photoID != slot.photo?.photoID)
     #expect(try photos(store.container).count == 1)
-    #expect(try store.load(saved, enabled: false)?.ink == .white)
+    #expect(try store.load(saved, enabled: false)?.role == .kept)
   }
 
   @MainActor
@@ -134,7 +133,7 @@ extension DoodlePhotoTests {
     let jpeg = try DoodlePhotoJPEG(square: square(32))
     context.insert(DoodlePhoto(photoID: kept.photoID, imageData: jpeg.data, createdAt: .now, role: "kept"))
     try context.save()
-    #expect(try store.load(updated, enabled: true)?.ink == .black)
+    #expect(try store.load(updated, enabled: true)?.role == .kept)
   }
 
   @MainActor

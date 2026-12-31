@@ -4,8 +4,6 @@ enum PhotoDrawingStyle {
   /// How far the white outline reaches past a line on each side, in canvas units.
   static let outlineReach: CGFloat = 2
   static let outlineOpacity = 0.9
-  static let edgeOpacity = 0.55
-  static let outlineWidth = DOODLE_LINE_WIDTH + 2.5
 
   /// Return the width of a line in canvas units for a picture `side` points wide, at least 1 pt on the screen.
   static func lineWidth(side: CGFloat) -> CGFloat {

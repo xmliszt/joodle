@@ -146,7 +146,7 @@ import os
     let slot = try first(store)
     var link = try #require(slot.photo)
     #expect(link.zoom == kept.zoom && link.radians == kept.radians)
-    #expect(link.ink == .black && link.dx == 3 && link.dy == -2)
+    #expect(link.dx == 3 && link.dy == -2)
     link.dx = 5
     let adjusted = try #require(try slot.save(paths: [line], photo: link, in: store))
     #expect(adjusted.photo == link)
@@ -166,7 +166,6 @@ import os
       let previous = try #require(slot.photo)
       var next = previous
       next.role = role
-      next.ink = role == .kept ? .white : nil
       slot = try #require(try slot.save(paths: [line], photo: next, in: store))
       #expect(slot.photo?.photoID != previous.photoID)
       #expect(try photos(store).map(\.role) == [role.rawValue])
@@ -207,7 +206,7 @@ import os
     let edited = try #require(try slot.save(paths: [line, line], photo: slot.photo, in: store))
     #expect(edited.photo == slot.photo)
     let link = try #require(edited.photo)
-    for invalid in [kept, PhotoLink(photoID: link.photoID, role: .kept), PhotoLink(photoID: link.photoID, role: .traced)] {
+    for invalid in [kept, PhotoLink(photoID: link.photoID, role: .traced)] {
       #expect(throws: Slot.PhotoError.self) { try edited.save(paths: [line], photo: invalid, in: store) }
     }
   }

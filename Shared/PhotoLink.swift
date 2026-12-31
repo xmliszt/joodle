@@ -2,7 +2,6 @@ import Foundation
 
 struct PhotoLink: Codable, Equatable {
   enum Role: String, Codable { case kept, traced }
-  enum Ink: String, Codable { case black, white }
 
   var version = 1
   var photoID = UUID()
@@ -11,7 +10,6 @@ struct PhotoLink: Codable, Equatable {
   var radians = 0.0
   var dx = 0.0
   var dy = 0.0
-  var ink: Ink?
 
   var isValid: Bool { version == 1 }
 

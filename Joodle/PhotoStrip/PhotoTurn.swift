@@ -17,9 +17,6 @@ struct PhotoTurn: View {
     .onChange(of: wiggle) { _, enabled in
       if (strip.cache.wiggle != nil) != enabled { snapshot() }
     }
-    .onChange(of: strip.settled) { previous, _ in
-      if previous == .kept { snapshot() }
-    }
     .onChange(of: strip.moving) { _, moving in
       guard moving, strip.cache.faces == nil else { return }
       if strip.cache.preparing { strip.waitForFaces() } else { snapshot() }

@@ -10,7 +10,7 @@ import Testing
     let store = try store()
     let context = ModelContext(store)
     let first = try drawing(kept)
-    let second = try drawing(PhotoLink(role: .kept, ink: .white))
+    let second = try drawing(PhotoLink(role: .kept))
     let entry = DayEntry(body: "", calendarDate: day, drawingData: first)
     let target = DayEntry(body: "", calendarDate: next, drawingData: first)
     context.insert(entry)
@@ -108,7 +108,7 @@ import Testing
     let store = try ModelContainer(for: DayEntry.self, DoodlePhoto.self, configurations: config)
     let context = store.mainContext
     let entry = DayEntry(body: "", calendarDate: day, drawingData: try drawing(kept))
-    let second = try drawing(PhotoLink(role: .kept, ink: .white))
+    let second = try drawing(PhotoLink(role: .kept))
     #expect(entry.appendDoodle(drawingData: second, thumbnail20: nil, thumbnail200: nil))
     context.insert(entry)
     try context.save()

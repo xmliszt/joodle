@@ -30,7 +30,7 @@ struct DoodlePhotoCompatibilityTests {
 
   @Test func editingInkIn215DropsOnlyTheEditedDoodlesPhotoLink() throws {
     var original = PathData(points: [CGPoint(x: 12, y: 14), CGPoint(x: 62, y: 72)])
-    original.photo = PhotoLink(role: .kept, zoom: 2, radians: 0.4, dx: 7, dy: 2, ink: .white)
+    original.photo = PhotoLink(role: .kept, zoom: 2, radians: 0.4, dx: 7, dy: 2)
     let bytes = try JSONEncoder().encode([original])
     let extras = try JSONEncoder().encode([Doodle(drawingData: bytes), Doodle(drawingData: bytes)])
     var legacy = try JSONDecoder().decode([Doodle215].self, from: extras)

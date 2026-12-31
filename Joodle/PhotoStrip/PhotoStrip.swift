@@ -84,7 +84,7 @@ final class PhotoStrip {
     if width != band { band = width }
   }
 
-  func install(stop: PhotoStop, layout: PhotoStripLayout, reduced: Bool, animated: Bool, ink: PhotoInk? = nil) {
+  func install(stop: PhotoStop, layout: PhotoStripLayout, reduced: Bool, animated: Bool) {
     reset()
     active = true
     self.layout = layout
@@ -94,7 +94,6 @@ final class PhotoStrip {
     settled = stop
     showAdjustments = stop != .paper
     self.reduced = reduced
-    cache.select(stop, ink: ink)
     travel = pull.position
     progress = CGFloat(stop.rawValue)
     if animated {
@@ -174,7 +173,6 @@ final class PhotoStrip {
     selected = pull.stop
     settled = pull.stop
     showAdjustments = settled != .paper
-    cache.select(settled)
     blend = reduced ? weights(settled) : nil
     travel = pull.position
     progress = CGFloat(settled.rawValue)
@@ -274,7 +272,6 @@ final class PhotoStrip {
     cold = false
     if !reduced { blend = nil }
     settled = pull.stop
-    cache.select(settled)
     let done = completion
     completion = nil
     done?()

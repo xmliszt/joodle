@@ -5,30 +5,16 @@ final class PhotoFaceCache {
   private(set) var faces: PhotoFaces?
   private(set) var miniature: PhotoFaces.Miniature?
   private(set) var wiggle: Int?
-  private(set) var ink: PhotoInk = .black
-  private var keepsInk = false
-  private var lockedInk: PhotoInk?
   private var pending: PhotoFaces.Input?
   private var renderTask: Task<Void, Never>?
   private var rendered: PhotoFaces.Input?
   var preparing: Bool { renderTask != nil }
-
-  func inkForSave(at stop: PhotoStop) -> PhotoInk {
-    guard stop == .kept, lockedInk == nil, let pending else { return ink }
-    return pending.automaticInk()
-  }
 
   func faces(matching input: PhotoFaces.Input, wiggling: Bool) -> PhotoFaces? {
     guard let rendered, (rendered.wiggle != nil) == wiggling else { return nil }
     var match = input
     match.wiggle = rendered.wiggle
     return match == rendered ? faces : nil
-  }
-
-  func select(_ stop: PhotoStop, ink savedInk: PhotoInk? = nil) {
-    keepsInk = stop == .kept
-    if let savedInk { ink = savedInk }
-    lockedInk = keepsInk ? savedInk ?? (pending == nil ? ink : nil) : nil
   }
 
   func discardFaces() {
@@ -44,9 +30,6 @@ final class PhotoFaceCache {
     wiggle = input?.wiggle
     guard input != nil else {
       miniature = nil
-      ink = .black
-      keepsInk = false
-      lockedInk = nil
       return
     }
     if !deferred { renderPending() }
@@ -54,8 +37,7 @@ final class PhotoFaceCache {
 
   func renderPending() {
     guard !preparing, let input = pending else { return }
-    let fixedInk = lockedInk
-    let render = Task.detached(priority: .userInitiated) { input.render(ink: fixedInk) }
+    let render = Task.detached(priority: .userInitiated) { input.render() }
     renderTask = Task {
       let result = await withTaskCancellationHandler {
         await render.value
@@ -69,8 +51,6 @@ final class PhotoFaceCache {
       rendered = input
       faces = result
       miniature = result.miniature
-      ink = result.ink
-      if keepsInk { lockedInk = result.ink }
     }
   }
 }
