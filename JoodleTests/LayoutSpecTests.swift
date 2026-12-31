@@ -441,6 +441,15 @@ struct LayoutSpecTests {
     #expect(metrics.collapsedFrame == CGRect(x: 475.5, y: 317.5, width: 0, height: 0))
   }
 
+  @Test func threePromptLinesLeaveRoomForTheRingAboveTheOpenDuosCanvas() {
+    let context = LayoutFixture.duoInnerLandscape.context
+    let spec = LayoutSpec.resolve(context)
+    let metrics = spec.canvasContainer(in: context)
+    let side = spec.canvasDisplaySide(in: metrics), bottom = spec.canvasBottomInset(in: metrics)
+    #expect(side == 469 && bottom == 16)
+    #expect(317.5 - (24 + side + bottom + 78) / 2 == PhotoRotationDial.defaultBandWidth)
+  }
+
   @Test func bookFoldedDuoDocksInTheEntryPanelWithTighterPadding() {
     let context = LayoutFixture.duoBook.context
     let spec = LayoutSpec.resolve(context)

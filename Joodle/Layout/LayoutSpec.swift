@@ -394,6 +394,10 @@ extension LayoutSpec {
     let expandedWidth = max(min(halfSpan * 2, max(heightBudget, minimumWidth)), 0)
     let center = CGPoint(x: centerX, y: (minY + maxY) / 2)
     let cornerRadii = RectangleCornerRadii(uniform: canvasContainerFloatingCornerRadius)
+    // An open Duo is so low that a prompt would push the rotation ring to the screen's edge.
+    let nearerEdge = min(center.y, context.size.height - center.y)
+    let budgetWithPrompt = 2 * (nearerEdge - PhotoRotationDial.defaultBandWidth)
+      - Self.promptHeight - canvasTopSpace - canvasMinSideInset
     return CanvasContainerMetrics(
       horizontalInset: centerX - context.safeArea.leading - expandedWidth / 2,
       topOffset: center.y - (min(expandedWidth, max(heightBudget, 0)) + canvasContainerChromeHeight) / 2,
@@ -405,7 +409,7 @@ extension LayoutSpec {
       expandedWidth: expandedWidth,
       expandedCenterX: center.x,
       expandedCenterY: center.y,
-      canvasHeightBudget: context.idiom == .pad ? max(heightBudget, 0) : .infinity
+      canvasHeightBudget: max(context.idiom == .pad ? heightBudget : budgetWithPrompt, 0)
     )
   }
 
