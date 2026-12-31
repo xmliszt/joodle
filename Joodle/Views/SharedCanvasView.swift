@@ -282,6 +282,9 @@ struct SharedCanvasView<TrailingHeader: View>: View {
   /// draws the strokes statically at full.
   var strokeRevealDate: Date? = nil
 
+  /// Strokes of a reopened doodle that the canvas does not draw yet. The print on the photo strip shows them already.
+  var pendingStrokes: (paths: [Path], metadata: [PathMetadata])?
+
   /// Pins the action-buttons row to the dark-theme foreground colors regardless
   /// of the app's appearance. Set by the floating drawing canvas: that row sits
   /// on the Dynamic Island container's backdrop, which is always black so it can
@@ -374,6 +377,7 @@ struct SharedCanvasView<TrailingHeader: View>: View {
     topButtonsVisible: Bool = true,
     showsButtonsRow: Bool = true,
     strokeRevealDate: Date? = nil,
+    pendingStrokes: (paths: [Path], metadata: [PathMetadata])? = nil,
     pinsDarkChrome: Bool = false,
     onCommitStroke: @escaping () -> Void,
     @ViewBuilder trailingHeader: @escaping () -> TrailingHeader
@@ -411,6 +415,7 @@ struct SharedCanvasView<TrailingHeader: View>: View {
     self.topButtonsVisible = topButtonsVisible
     self.showsButtonsRow = showsButtonsRow
     self.strokeRevealDate = strokeRevealDate
+    self.pendingStrokes = pendingStrokes
     self.pinsDarkChrome = pinsDarkChrome
     self.onCommitStroke = onCommitStroke
     self.TrailingHeaderView = trailingHeader
@@ -855,7 +860,8 @@ struct SharedCanvasView<TrailingHeader: View>: View {
             input: .init(
               image: backdropImage,
               position: .init(zoom: backdropZoom, rotation: backdropRotation, offset: backdropOffset),
-              lines: paths, dots: pathMetadata.map(\.isDot),
+              lines: (pendingStrokes?.paths ?? []) + paths,
+              dots: ((pendingStrokes?.metadata ?? []) + pathMetadata).map(\.isDot),
               paper: UIColor(Color.backgroundColor).resolvedColor(with: traits),
               accent: UIColor(strokeColor).resolvedColor(with: traits), photoAccent: UIColor(strokeColor).onPhoto,
               scale: pixelScale * displayScale,

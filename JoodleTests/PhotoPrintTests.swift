@@ -34,6 +34,24 @@ struct PhotoPrintTests {
     #expect(stop == .kept ? change > 40 : change < -40)
   }
 
+  @Test func thePrintShowsTheLinesOfAReopenedDoodleBeforeTheCanvasDoes() async throws {
+    let scene = PrintScene(stop: .kept, layout: .init(), position: Self.turned)
+    let drawnMeanwhile = Path { $0.addLines([CGPoint(x: 60, y: 300), CGPoint(x: 282, y: 300)]) }
+    scene.pendingLines = [Self.line]
+    scene.lines = [drawnMeanwhile]
+    let host = try HostedView(PrintSceneView(scene: scene), size: PrintSceneView.size)
+    defer { host.close() }
+    try await scene.settle()
+    let image = try host.image(scale: 3)
+    #expect(try image.pixel(atX: 171 * 3, y: 171 * 3)[1] > 90)
+    #expect(try image.pixel(atX: 54 * 3, y: (342 + 224 - 47 - 50) * 3) == [0, 0, 255, 255])
+    let print = try #require(scene.strip.cache.miniature?.kept)
+    scene.pendingLines = nil
+    scene.lines = [Self.line, drawnMeanwhile]
+    try await scene.settle()
+    #expect(scene.strip.cache.miniature?.kept === print)
+  }
+
   @Test(arguments: [PhotoStop.tracing, .kept])
   func thePrintFollowsThePhotoWhileItIsMoved(stop: PhotoStop) async throws {
     let scene = PrintScene(stop: stop, layout: .init(), position: Self.turned)
@@ -192,6 +210,7 @@ private final class PrintScene {
   let placement = BackdropPlacement()
   let photo = photo(blue: 100)
   var lines: [Path] = []
+  var pendingLines: [Path]?
 
   var position: PhotoPosition {
     get { .init(zoom: placement.zoom, rotation: placement.rotation, offset: placement.offset) }
@@ -241,7 +260,8 @@ private struct PrintSceneView: View {
         currentPath: .constant(Path()), currentPathIsDot: .constant(false), isDrawing: .constant(false),
         strokeColor: Color(uiColor: .blue), backdropImage: scene.photo, photoStrip: scene.strip,
         backdropZoom: scene.placement.zoom, backdropOffset: scene.placement.offset,
-        backdropRotation: scene.placement.rotation, onCommitStroke: {}, trailingHeader: { EmptyView() })
+        backdropRotation: scene.placement.rotation,
+        pendingStrokes: scene.pendingLines.map { ($0, $0.map { _ in PathMetadata(isDot: false) }) }, onCommitStroke: {}, trailingHeader: { EmptyView() })
         .frame(width: CANVAS_SIZE, height: CANVAS_SIZE)
       PhotoPrint(strip: scene.strip, photo: scene.photo, placement: scene.placement)
         .frame(width: 108, height: 224, alignment: .bottom)

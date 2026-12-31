@@ -508,6 +508,7 @@ struct DrawingCanvasView: View {
           topButtonsVisible: topButtonsVisible,
           showsButtonsRow: !controlsInBar,
           strokeRevealDate: strokeRevealDate,
+          pendingStrokes: pendingStrokes,
           // The floating container paints an always-black backdrop behind this
           // row (it has to, so it blends into the Dynamic Island cutout), so the
           // buttons and icons stay on the dark-theme foreground whatever the
