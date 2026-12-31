@@ -2,7 +2,7 @@ import CryptoKit
 import Foundation
 import ImageIO
 
-/// A kept photo with its lines, which the app writes for the widgets. The value is the side in pixels.
+/// A kept photo without its lines, which the app writes for the widgets. The value is the side in pixels.
 enum WidgetPicture: Int, CaseIterable {
   /// A day of the Week and Month widgets.
   case cell = 128
@@ -16,7 +16,7 @@ enum WidgetPicture: Int, CaseIterable {
   /// Return the file name, which changes with the drawing.
   func name(for drawing: Data) -> String {
     let hash = SHA256.hash(data: drawing).map { String(format: "%02x", $0) }.joined()
-    return "\(hash)-\(rawValue).jpg"
+    return "\(hash)-\(rawValue)-photo.jpg"
   }
 
   /// Read the picture of `drawing` for a view that is `pixels` wide.

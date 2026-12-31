@@ -304,7 +304,8 @@ struct WeekGridWidgetContentView: View {
                     drawingData: drawingData,
                     color: WidgetDataManager.shared.doodleStrokeColor(
                       forMonth: WidgetDataManager.shared.month(fromDateString: dateString)
-                    )
+                    ),
+                    side: cellSize
                   )
                 }
               }

@@ -72,7 +72,7 @@ struct WidgetPictureWriter {
     let context = ModelContext(container)
     let bytes = NSMutableData()
     guard let photo = try? DoodlePhoto.resolve(picture.drawing, in: context),
-          let image = picture.render(jpeg: photo.imageData, pixels: pixels, cornerRadius: 0),
+          let image = picture.render(jpeg: photo.imageData, pixels: pixels, cornerRadius: 0, outlining: nil),
           let destination = CGImageDestinationCreateWithData(bytes, UTType.jpeg.identifier as CFString, 1, nil)
     else { return false }
     CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: 0.8] as CFDictionary)

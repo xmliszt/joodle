@@ -10,7 +10,7 @@ import Testing
 
 @testable import Joodle
 
-/// Pure blue and pure red are on no card and in no ink.
+/// Pure blue and pure red are on no card and in no line.
 private let blue: [Int] = [0, 0, 255]
 private let red: [Int] = [255, 0, 0]
 
@@ -113,6 +113,28 @@ extension DoodlePhotoTests {
     #expect(try near(blue, image.pixel(atX: place.x + Int(place.width) + 6, y: y)))
   }
 
+  @MainActor @Test func aDarkCardDrawsTheLinesInTheLightShadeOfTheThemeOrTheMood() async throws {
+    let store = try store()
+    let drawing = try savedDrawing(.kept, color: blue, in: store)
+    let plain = try await card(.minimal, drawing: drawing, mood: nil, in: store, colorScheme: .dark)
+    #expect(try plain.pixelCount(of: theme) > 1_000)
+    let mood = try await card(.dayMoodDoodle, drawing: drawing, mood: .good, in: store, colorScheme: .dark)
+    #expect(try mood.pixelCount(of: [0x1E, 0x9A, 0x78]) > 1_000)
+  }
+
+  @Test(arguments: [(.minimal, false), (.weekGrid, true), (.monthMoodDoodles, true)] as [(ShareCardStyle, Bool)])
+  func onlyTheSmallCellsHaveTheThickLinesOfTheCalendar(style: ShareCardStyle, thick: Bool) async throws {
+    let store = try store()
+    let drawing = try savedDrawing(.kept, color: blue, in: store)
+    let pictures = await ShareCardPicture.load([drawing], for: style, in: store)
+    guard case .finished(let picture) = pictures[drawing] else { throw CocoaError(.featureUnsupported) }
+    let alpha = try #require(picture.lines.dataProvider?.data) as Data
+    let unit = Double(picture.lines.width) / 342
+    // Four units below the middle of a line, which reaches 2.5 units or 4.5 units.
+    let row = Int(304 * unit), column = Int(170 * unit)
+    #expect((alpha[picture.lines.bytesPerRow * row + column] > 0) == thick)
+  }
+
   @MainActor @Test func aCardWithoutMoodsHasNoBorder() async throws {
     let store = try store()
     let image = try await card(.weekGrid, drawing: savedDrawing(.kept, color: blue, in: store), on: "2026-03-09", in: store)
@@ -160,7 +182,7 @@ extension DoodlePhotoTests {
 
   @MainActor @Test func aPhotoThatArrivesWhileTheCardIsOpenIsLoaded() async throws {
     let store = try store()
-    let link = PhotoLink(role: .kept, ink: .black)
+    let link = PhotoLink(role: .kept)
     let entry = DayEntry(body: "", calendarDate: day, drawingData: try drawing(link))
     let shown = Shown(drawings: [try #require(entry.drawingData)])
     let host = try HostedView(OpenCard(shown: shown).modelContainer(store), size: CGSize(width: 10, height: 10))
@@ -202,7 +224,7 @@ extension DoodlePhotoTests {
       var width: Int?
       for _ in 0..<40 where width != style.drawingPixels {
         try await Task.sleep(for: .milliseconds(50))
-        if case .finished(let image) = shown.pictures[drawing] { width = image.width }
+        if case .finished(let picture) = shown.pictures[drawing] { width = picture.photo.width }
       }
       #expect(width == style.drawingPixels)
     }
@@ -243,7 +265,7 @@ extension DoodlePhotoTests {
       try await Task.sleep(for: .milliseconds(100))
       let image = try host.image()
       #expect(try near(blue, image.pixel(atX: 10, y: 170)))
-      last.append(try near([0, 0, 0], image.pixel(atX: 170, y: 300)))
+      last.append(try near(theme, image.pixel(atX: 170, y: 300)))
     }
     #expect(last.contains(true))
     #expect(last.contains(false) == replays)
@@ -272,7 +294,7 @@ extension DoodlePhotoTests {
       animateDrawing: replays, looping: replays)
       .environment(\.shareCardPictures, pictures)
       .environment(\.forcesWiggleAnimation, wiggles)
-    return try HostedView(view, size: CGSize(width: 342, height: 342))
+    return try HostedView(view, size: CGSize(width: 342, height: 342), style: .dark)
   }
 
   // MARK: - Video
@@ -292,12 +314,21 @@ extension DoodlePhotoTests {
     #expect(try start.pixelCount(of: blue) == start.width * start.height)
     let finished = await ShareCardPicture.load([drawing], for: still, in: store)
     guard case .finished(let picture) = finished[drawing] else { throw CocoaError(.featureUnsupported) }
-    let expected = try #require(picture.cropping(to: CGRect(x: 60, y: 60, width: side - 120, height: side - 120)))
+    let expected = try #require(flat(picture).cropping(to: CGRect(x: 60, y: 60, width: side - 120, height: side - 120)))
     #expect(try difference(#require(last.cropping(to: square)), expected) < 0.5)
-    // 5.2 canvas points beside the center of the dot, whose ink and edge end at 3.75.
+    // 5.2 canvas points beside the center of the dot, whose outline ends at 4.5.
     let unit = CGFloat(side) / 342
     let beside = CGPoint(x: CGFloat(1080 - side) / 2 + 175.2 * unit, y: (style.includesExcerpt ? 160 : 140) + 170 * unit)
     #expect(try near(blue, last.pixel(atX: Int(beside.x), y: Int(beside.y))))
+  }
+
+  @MainActor @Test func aDarkVideoDrawsTheLinesInTheLightShadeOfTheTheme() async throws {
+    let store = try store()
+    let drawing = try savedDrawing(.kept, color: blue, in: store)
+    let entry = DayEntry(body: "", calendarDate: day, drawingData: drawing)
+    let frames = try #require(await frames(.animatedMinimalVideo, entry: entry, in: store, colorScheme: .dark))
+    let last = try #require(frames.image(frames.count - 1)?.cgImage)
+    #expect(try near(theme, last.pixel(atX: 140 + 170 * 800 / 342, y: 140 + 300 * 800 / 342)))
   }
 
   @MainActor @Test func aWigglyVideoMovesTheLinesButNotThePhoto() async throws {
@@ -342,7 +373,7 @@ extension DoodlePhotoTests {
       PathData(points: [CGPoint(x: 10, y: 300), CGPoint(x: 330, y: 300)]),
     ]
     guard let role else { return try JSONEncoder().encode(strokes) }
-    let link = PhotoLink(role: role, ink: role == .kept ? .black : nil)
+    let link = PhotoLink(role: role)
     let context = ModelContext(store)
     context.insert(DoodlePhoto(
       photoID: link.photoID, imageData: try color.map(jpeg), createdAt: .now, role: role.rawValue))
@@ -352,7 +383,7 @@ extension DoodlePhotoTests {
 
   /// A photo that is different everywhere, moved and turned as a person would.
   private func gradientDrawing(side: Int = 600, in store: ModelContainer) throws -> Data {
-    let link = PhotoLink(role: .kept, zoom: 1.4, radians: 0.4, dx: 20, dy: -12, ink: .white)
+    let link = PhotoLink(role: .kept, zoom: 1.4, radians: 0.4, dx: 20, dy: -12)
     let context = ModelContext(store)
     context.insert(DoodlePhoto(
       photoID: link.photoID, imageData: try DoodlePhotoJPEG(square: gradient(side: side)).data, createdAt: .now, role: "kept"))
@@ -418,15 +449,27 @@ extension DoodlePhotoTests {
   }
 
   @MainActor private func frames(
-    _ style: ShareCardStyle, entry: DayEntry, in store: ModelContainer
+    _ style: ShareCardStyle, entry: DayEntry, in store: ModelContainer, colorScheme: ColorScheme = .light
   ) async throws -> AnimatedDrawingRenderer.CardFrames? {
     let drawing = try #require(entry.drawingData)
     let pictures = await ShareCardPicture.load([drawing], for: style, in: store)
     return AnimatedDrawingRenderer().cardFrames(
-      entry: entry, date: entry.displayDate, style: style, colorScheme: .light, showWatermark: false, pictures: pictures)
+      entry: entry, date: entry.displayDate, style: style, colorScheme: colorScheme, showWatermark: false, pictures: pictures)
   }
 
   // MARK: - Pixels
+
+  /// The light shade of the theme color for a doodle of `day`.
+  private var theme: [Int] { Color.appDrawingColor(forMonth: day.month).lightBytes.map(Int.init) }
+
+  /// The picture with its lines in the theme color.
+  @MainActor private func flat(_ picture: PhotoPicture) throws -> CGImage {
+    let side = CGFloat(picture.photo.width)
+    let view = Image(decorative: picture.photo, scale: 1)
+      .overlay { PhotoLines(mask: picture.lines, color: .appDrawingColor(forMonth: day.month)) }
+      .frame(width: side, height: side)
+    return try #require(ImageRenderer(content: view).cgImage)
+  }
 
   private func near(_ rgb: [Int], _ pixel: [UInt8]) -> Bool {
     zip(rgb, pixel).allSatisfy { abs($0 - Int($1)) <= 6 }

@@ -11,15 +11,15 @@ struct StickerPicture {
   private static let border: CGFloat = 14
   private static let shine: CGFloat = 0.6
 
-  private let drawing: PhotoDrawing
   private let photo: CGImage
+  private let color: UIColor
 
-  init?(_ data: Data, jpeg: Data) {
+  init?(_ data: Data, jpeg: Data, color: UIColor) {
     guard let drawing = PhotoDrawing(data),
-      let photo = drawing.render(jpeg: jpeg, pixels: Int(Self.square.width), cornerRadius: 0, showsLines: false)
+      let photo = drawing.render(jpeg: jpeg, pixels: Int(Self.square.width), cornerRadius: 0, outlining: nil)
     else { return nil }
-    self.drawing = drawing
     self.photo = photo
+    self.color = color
   }
 
   private static func area(for finish: StickerFinish) -> CGRect {
@@ -96,7 +96,7 @@ struct StickerPicture {
       context.saveGState()
       context.translateBy(x: area.minX, y: area.minY)
       context.scaleBy(x: area.width / CANVAS_SIZE, y: area.height / CANVAS_SIZE)
-      drawing.stroke(strokes, in: context)
+      context.strokeOnPhoto(strokes, color: color.cgColor)
       context.restoreGState()
       if finish == .puffy { Self.drawGloss(in: context) }
       if finish == .shiny {

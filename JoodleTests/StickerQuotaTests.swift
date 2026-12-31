@@ -104,7 +104,7 @@ struct StickerQuotaTests {
       PathData(points: [CGPoint(x: 0, y: y), CGPoint(x: 300, y: y)])
     }
     let drawing = Doodle(drawingData: try JSONEncoder().encode(lines))
-    let source = try #require(StickerSource(doodles: [drawing], index: 0, ink: .blue))
+    let source = try #require(StickerSource(doodles: [drawing], index: 0, ink: .blue, style: .light))
     let images = try await StickerPreviews.render(source)
     let image = try #require(images.images[.comic])
     var draft = StickerAnimationPreview(finish: .comic, enabled: true)
@@ -1090,7 +1090,7 @@ struct StickerQuotaTests {
       PathData(points: [CGPoint(x: 0, y: y), CGPoint(x: 300, y: y)])
     }
     let drawing = Doodle(drawingData: try JSONEncoder().encode(paths))
-    let source = try #require(StickerSource(doodles: [drawing], index: 0, ink: .blue))
+    let source = try #require(StickerSource(doodles: [drawing], index: 0, ink: .blue, style: .light))
     let images = try await StickerPreviews.render(source)
     let image = try #require(images.images[.comic])
     try await withCollection { store, preferences, _ in

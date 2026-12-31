@@ -34,7 +34,7 @@ struct StoredCanvasPhotos {
       image: image,
       position: .init(zoom: link.zoom, rotation: .radians(link.radians),
                       offset: CGSize(width: link.dx, height: link.dy)),
-      role: link.ink.map(CanvasPhoto.Role.kept) ?? .traced)
+      role: link.role)
   }
 
   /// Pass nil to preserve saved strokes or an empty list to clear them.
@@ -60,9 +60,9 @@ struct StoredCanvasPhotos {
       let position = photo.position
       let photoID = slot.photo?.photoID ?? UUID()
       link = PhotoLink(
-        photoID: photoID, role: photo.stop == .kept ? .kept : .traced,
+        photoID: photoID, role: photo.role,
         zoom: position.zoom, radians: position.rotation.radians,
-        dx: position.offset.width, dy: position.offset.height, ink: photo.ink)
+        dx: position.offset.width, dy: position.offset.height)
       // A traced photo that is gone was deleted on purpose, maybe on another device.
       if try original?.image !== photo.image ||
           (photo.stop == .kept && DoodlePhoto.rows(for: photoID, in: ModelContext(container)).isEmpty) {

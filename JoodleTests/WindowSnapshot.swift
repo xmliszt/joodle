@@ -12,15 +12,16 @@ final class HostedView {
   private let window: UIWindow
   private let size: CGSize
 
-  init(_ content: some View, size: CGSize) throws {
+  init(_ content: some View, size: CGSize, style: UIUserInterfaceStyle = .light) throws {
     let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
     self.size = size
     window = UIWindow(windowScene: scene)
+    window.overrideUserInterfaceStyle = style
     window.rootViewController = UIHostingController(
       rootView: content
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(.white)
-        .environment(\.colorScheme, .light)
+        .environment(\.colorScheme, style == .dark ? .dark : .light)
         .ignoresSafeArea())
     window.isHidden = false
     window.layoutIfNeeded()

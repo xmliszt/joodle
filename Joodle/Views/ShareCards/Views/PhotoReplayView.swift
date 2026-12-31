@@ -7,8 +7,10 @@ import SwiftUI
 
 /// A still photo with its lines moving on it, as in the exported video.
 struct PhotoReplayView: View {
-  let drawing: PhotoDrawing
+  let drawing: Data
   let photo: CGImage
+  /// The color of the lines, which take its light shade.
+  let color: Color
   /// If `true`, the lines are drawn again and again. If `false`, all of them show.
   let replays: Bool
 
@@ -21,7 +23,7 @@ struct PhotoReplayView: View {
   }
 
   var body: some View {
-    let paths = DrawingPathCache.shared.getPathsWithMetadata(for: drawing.drawing)
+    let paths = DrawingPathCache.shared.getPathsWithMetadata(for: drawing)
     let config = DrawingAnimationConfig.video
     let duration = config.calculateStrokeTiming(for: paths).totalDuration
     TimelineView(.animation(minimumInterval: replays ? config.frameDuration : WigglyStroke.boilInterval, paused: !replays && !wiggles)) { timeline in
@@ -33,7 +35,7 @@ struct PhotoReplayView: View {
           wiggleFrame: wiggles ? WigglyStroke.frameIndex(at: elapsed) : nil)
         context.withCGContext { context in
           context.scaleBy(x: size.width / CANVAS_SIZE, y: size.height / CANVAS_SIZE)
-          drawing.stroke(strokes, in: context)
+          context.strokeOnPhoto(AnimatedDrawingRenderer.path(of: strokes), color: UIColor(color).onPhoto.cgColor)
         }
       }
     }

@@ -141,13 +141,13 @@ struct StickerTests {
     let vertical = PathData(points: [CGPoint(x: 20, y: 20), CGPoint(x: 20, y: 200)])
     let horizontal = PathData(points: [CGPoint(x: 20, y: 20), CGPoint(x: 200, y: 20)])
     var drawings = try [vertical, horizontal].map { Doodle(drawingData: try JSONEncoder().encode([$0])) }
-    #expect(StickerSource(doodles: drawings, index: 2, ink: .blue) == nil)
-    #expect(StickerSource(doodles: [Doodle(drawingData: Data())], index: 0, ink: .blue) == nil)
-    let selected = try #require(StickerSource(doodles: drawings, index: 1, ink: .blue))
+    #expect(StickerSource(doodles: drawings, index: 2, ink: .blue, style: .light) == nil)
+    #expect(StickerSource(doodles: [Doodle(drawingData: Data())], index: 0, ink: .blue, style: .light) == nil)
+    let selected = try #require(StickerSource(doodles: drawings, index: 1, ink: .blue, style: .light))
     #expect(selected.id == drawings[1].id)
-    #expect(selected != StickerSource(doodles: drawings, index: 1, ink: .red))
+    #expect(selected != StickerSource(doodles: drawings, index: 1, ink: .red, style: .light))
     drawings[1].drawingData = drawings[0].drawingData
-    #expect(selected != StickerSource(doodles: drawings, index: 1, ink: .blue))
+    #expect(selected != StickerSource(doodles: drawings, index: 1, ink: .blue, style: .light))
     drawings.removeLast()
     let previews = try await StickerPreviews.render(selected)
     let original = try #require(previews.images[.original])
@@ -164,6 +164,12 @@ struct StickerTests {
     let saved = try store.add(original, finish: .original)
     #expect(try store.stickers().map(\.id) == [saved.id])
     #expect(try Data(contentsOf: store.url(for: saved)) == original.pngData())
+  }
+
+  @Test func aStickerWithoutAPhotoHasTheShadeOfItsAppearance() throws {
+    let drawing = Doodle(drawingData: try JSONEncoder().encode([PathData(points: [.zero, CGPoint(x: 20, y: 20)])]))
+    let shades = UIColor { $0.userInterfaceStyle == .dark ? .green : .red }
+    #expect(StickerSource(doodles: [drawing], index: 0, ink: shades, style: .dark)?.ink == .green)
   }
 
   @Test func packRefreshReusesValidStickersAndRecoversFromCorruption() async throws {
@@ -263,7 +269,7 @@ struct StickerTests {
   private func animationSource(_ strokes: [PathData]) throws -> StickerSource {
     let selected = Doodle(drawingData: try JSONEncoder().encode(strokes))
     let other = Doodle(drawingData: try JSONEncoder().encode([PathData(points: [.zero])]))
-    return try #require(StickerSource(doodles: [other, selected], index: 1, ink: .blue))
+    return try #require(StickerSource(doodles: [other, selected], index: 1, ink: .blue, style: .light))
   }
 
   private var lines: [PathData] {
@@ -562,7 +568,7 @@ struct StickerTests {
     let data = try JSONEncoder().encode(lines)
     func paddedSource(bytes: Int) throws -> StickerSource {
       let padded = Doodle(drawingData: data + Data(repeating: 32, count: bytes - data.count))
-      return try #require(StickerSource(doodles: [padded], index: 0, ink: .blue))
+      return try #require(StickerSource(doodles: [padded], index: 0, ink: .blue, style: .light))
     }
     let accepted = try await StickerAnimation.render(paddedSource(bytes: 2_000_000), finish: .original)
     #expect(accepted.frameCount == lines.count)

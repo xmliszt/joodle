@@ -377,7 +377,7 @@ struct StickerPackTests {
       try? FileManager.default.removeItem(at: directory)
     }
     let data = try JSONEncoder().encode([PathData(points: [.zero])])
-    let source = try #require(StickerSource(doodles: [Doodle(drawingData: data)], index: 0, ink: .blue))
+    let source = try #require(StickerSource(doodles: [Doodle(drawingData: data)], index: 0, ink: .blue, style: .light))
     let previews = try await StickerPreviews.render(source)
     let image = try #require(previews.images[.original])
     let original = try store.add(image, finish: .original, preferences: preferences)
@@ -470,7 +470,7 @@ struct StickerPackTests {
     }
     let store = try StickerCollection(container: container)
     let data = try JSONEncoder().encode([PathData(points: [.zero, CGPoint(x: 125, y: 54)])])
-    let source = try #require(StickerSource(doodles: [Doodle(drawingData: data)], index: 0, ink: .blue))
+    let source = try #require(StickerSource(doodles: [Doodle(drawingData: data)], index: 0, ink: .blue, style: .light))
     let previews = try await StickerPreviews.render(source)
     var draft = StickerAnimationPreview()
     var insertion = StickerInsertion()
@@ -518,7 +518,7 @@ struct StickerPackTests {
     func piece(strokes: Int) async throws -> StickerFootprint {
       let line = PathData(points: [CGPoint(x: 0, y: 0), CGPoint(x: 300, y: 0)])
       let data = try JSONEncoder().encode(Array(repeating: line, count: strokes) + [PathData(points: [])])
-      let source = try #require(StickerSource(doodles: [Doodle(drawingData: data)], index: 0, ink: .blue))
+      let source = try #require(StickerSource(doodles: [Doodle(drawingData: data)], index: 0, ink: .blue, style: .light))
       let previews = try await StickerPreviews.render(source)
       #expect(previews.strokeCount == strokes)
       let image = try #require(previews.images[.outline]?.cgImage)
@@ -580,7 +580,7 @@ struct StickerPackTests {
     let store = try StickerCollection(container: container)
     let square = PathData(points: [.zero, CGPoint(x: 200, y: 0), CGPoint(x: 200, y: 200), CGPoint(x: 0, y: 200), .zero])
     let data = try JSONEncoder().encode([square, PathData(points: [])])
-    let source = try #require(StickerSource(doodles: [Doodle(drawingData: data)], index: 0, ink: .blue))
+    let source = try #require(StickerSource(doodles: [Doodle(drawingData: data)], index: 0, ink: .blue, style: .light))
     let previews = try await StickerPreviews.render(source)
     for finish in StickerFinish.allCases {
       let image = try #require(previews.images[finish])

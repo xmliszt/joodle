@@ -281,6 +281,11 @@ enum ShareCardStyle: String, CaseIterable, Identifiable {
     }
   }
 
+  /// The width of a line on a photo in canvas units. The small cells take the lines of the calendar.
+  var photoLineWidth: CGFloat {
+    isWeekStyle || isMonthStyle ? PhotoThumbnail.Size.calendar.lineWidth : DOODLE_LINE_WIDTH
+  }
+
   /// Return the days whose photos this card shows. A year is too small for photos.
   func photoEntries(day: DayEntry?, week: [DayEntry], month: [DayEntry]) -> [DayEntry] {
     if moodDisplay == .faces || isYearGridStyle { return [] }

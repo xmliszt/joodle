@@ -315,8 +315,7 @@ struct EntryEditingView: View {
     if dayButtons.contains(.sticker) && !isMockMode && !isEditingNote && showButtons, let entry,
       let selection = StickerSource(
         doodles: entry.doodles, index: carouselIndex,
-        ink: UIColor(Color.appDrawingColor(forMonth: entry.month))
-          .resolvedColor(with: UITraitCollection(userInterfaceStyle: colorScheme == .dark ? .dark : .light))
+        ink: UIColor(Color.appDrawingColor(forMonth: entry.month)), style: colorScheme == .dark ? .dark : .light
       )
     {
       Button {
@@ -1113,7 +1112,10 @@ private struct DoodleCardView: View {
         }
         .frame(width: size, height: size)
       } else {
-        FinishedDoodle(drawing: doodle?.drawingData, side: size, size: .card(Int(CANVAS_SIZE * 3)), tint: tint) {
+        FinishedDoodle(
+          drawing: doodle?.drawingData, side: size, size: .card(Int(CANVAS_SIZE * 3)),
+          color: tint ?? .appDrawingColor(forMonth: entry?.month), tint: tint
+        ) {
           DrawingDisplayView(
             entry: entry,
             doodle: doodle,

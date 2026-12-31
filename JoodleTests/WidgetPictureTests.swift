@@ -88,16 +88,17 @@ extension DoodlePhotoTests {
   }
 
   @Test(arguments: WidgetPicture.allCases)
-  func theWidgetsGetAKeptPhotoWithItsLines(size: WidgetPicture) throws {
+  func theWidgetsGetAKeptPhotoWithoutItsLines(size: WidgetPicture) throws {
     let files = try WidgetFiles(store: try store())
     let drawing = try savedDrawing(.kept, color: blue, in: files.store)
     try files.save([DayEntry(body: "", calendarDate: day, drawingData: drawing)], today: day)
     let picture = try #require(size.image(for: drawing, pixels: 100, in: files.pictures))
     #expect(picture.width == 100)
-    let photo = try picture.pixel(atX: 50, y: 25)
-    #expect(photo[0] < 40 && photo[1] < 40 && photo[2] > 215)
-    let line = try picture.pixel(atX: 50, y: 11)
-    #expect(line[2] < 90)
+    // A line crosses the second row.
+    for y in [25, 11] {
+      let photo = try picture.pixel(atX: 50, y: y)
+      #expect(photo[0] < 40 && photo[1] < 40 && photo[2] > 215)
+    }
   }
 
   @Test func eachDoodleOfADayHasItsOwnPicture() throws {
@@ -153,6 +154,19 @@ extension DoodlePhotoTests {
     try files.save([entry], today: day)
     #expect(files.has(.single, for: new))
     #expect(!files.has(.single, for: old))
+  }
+
+  @Test func aPictureWithLinesInItIsRemoved() throws {
+    let files = try WidgetFiles(store: try store())
+    let drawing = try savedDrawing(.kept, color: blue, in: files.store)
+    let name = WidgetPicture.single.name(for: drawing)
+    let old = name.replacingOccurrences(of: "-photo", with: "")
+    try #require(old != name)
+    try FileManager.default.createDirectory(at: files.pictures, withIntermediateDirectories: true)
+    try Data([1]).write(to: files.pictures.appending(path: old))
+    try files.save([DayEntry(body: "", calendarDate: day, drawingData: drawing)], today: day)
+    let names = try FileManager.default.contentsOfDirectory(atPath: files.pictures.path)
+    #expect(Set(names) == [WidgetPicture.cell.name(for: drawing), name])
   }
 
   @Test func aDeletedPhotoIsReportedAsAChange() throws {

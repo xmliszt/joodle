@@ -16,13 +16,14 @@ struct MoodFilmStrip: View {
 
   var body: some View {
     ZStack {
-      DoodlePictureReader(drawing: doodle?.drawingData, size: .card(Int(CANVAS_SIZE * 3))) { picture in
-        FilmExposure(doodle: doodle, picture: picture, reel: reel, path: path,
+      DoodlePictureReader(drawing: doodle?.drawingData, size: .card(Int(CANVAS_SIZE * 3))) { display in
+        FilmExposure(doodle: doodle, picture: display, reel: reel, path: path,
                      showsDoodle: showsDoodle, tilt: tilt, edgePrint: edgePrint)
           .overlay {
-            if case .photo(let image) = picture {
-              Image(decorative: image, scale: 1)
+            if case .photo(let picture) = display {
+              Image(decorative: picture.photo, scale: 1)
                 .resizable()
+                .overlay { FilmPhotoLines(mask: picture.lines, reel: reel, pitch: pitch) }
                 .frame(width: path.photoSide, height: path.photoSide)
                 .clipShape(RoundedRectangle(cornerRadius: 7 * path.scale))
                 .opacity(showsDoodle ? 1 : 0)
@@ -72,6 +73,26 @@ struct MoodFilmStrip: View {
           reel.release(velocity: -value.velocity.width / pitch, reduceMotion: reduceMotion)
         }
       }
+  }
+}
+
+/// The lines on the photo in the colors of the frames below them.
+/// Kept apart from the photo so a drag redraws only the lines.
+private struct FilmPhotoLines: View {
+  let mask: CGImage
+  let reel: FilmReel
+  let pitch: CGFloat
+
+  var body: some View {
+    Mood.color(of: nil).onPhoto
+      .overlay {
+        ForEach(Array(Mood.frames.enumerated()), id: \.offset) { index, mood in
+          Mood.color(of: mood).onPhoto
+            .frame(width: pitch)
+            .offset(x: (CGFloat(index) - reel.travel.position) * pitch)
+        }
+      }
+      .mask { Image(decorative: mask, scale: 1).resizable().interpolation(.high) }
   }
 }
 
