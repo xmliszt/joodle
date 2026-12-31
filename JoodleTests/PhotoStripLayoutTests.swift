@@ -108,14 +108,15 @@ struct PhotoStripLayoutTests {
         let old = canvas(before, in: spec), new = canvas(after, in: spec)
         let promptBelow = LayoutSpec.promptHeight / (before.expandedCenterY == nil ? 1 : 2)
         let missing = 138 - (height - context.safeArea.bottom - old.bottom - promptBelow)
-        guard missing <= 41 else {
+        let spare = min(max(spec.canvasBottomInset(in: before) - 16, 0), missing)
+        guard missing - spare <= 41 else {
           withoutStrip += 1
           #expect(after == before && strip(fixture) == nil, "\(fixture.name)")
           continue
         }
         changed += 1
         #expect(new.top == old.top && new.bottom == old.bottom - missing, "\(fixture.name)")
-        #expect(new.side == old.side - missing, "\(fixture.name)")
+        #expect(new.side == old.side - (missing - spare), "\(fixture.name)")
         #expect(after.expandedWidth >= LayoutSpec.minimumCanvasToolbarContainerWidth, "\(fixture.name)")
         #expect(after.horizontalInset * 2 + after.expandedWidth == before.horizontalInset * 2 + before.expandedWidth)
         for edge in [HorizontalEdge.leading, .trailing] {
@@ -125,6 +126,15 @@ struct PhotoStripLayoutTests {
       }
     }
     #expect(changed > 0 && withoutStrip > 0)
+  }
+
+  @Test func halfOfASidewaysIPadMiniGivesOnlySpaceBelowTheCanvasToTheStrip() {
+    let fixture = Self.window(561.5, 744), context = fixture.context
+    let spec = LayoutSpec.resolve(context), container = spec.canvasContainer(in: context)
+    #expect(spec.canvasDisplaySide(in: container) == 342)
+    #expect(spec.canvasBottomInset(in: spec.largestCanvasContainer(in: context)) == 99.75)
+    #expect(spec.canvasBottomInset(in: container) == 50)
+    #expect(strip(fixture) == PhotoStripLayout(size: .shortest, outward: 0, arrowEdge: .leading))
   }
 
   @Test func aPhoneWithoutRoomForAStripKeepsItsCanvas() {

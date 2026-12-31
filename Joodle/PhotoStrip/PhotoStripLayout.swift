@@ -102,20 +102,23 @@ extension LayoutSpec {
       arrowEdge: controlsInSensorBar && side == .leading ? .leading : .trailing)
   }
 
-  /// Return `container` with the canvas smaller by the height that the shortest strip lacks below it, in an iPad window
-  /// where no edge has room for a strip.
+  /// Return `container` with the height that the shortest strip lacks below it, in an iPad window where no edge has
+  /// room for a strip. The space below the canvas gives first, then the canvas.
   func makingRoomForPhotoStrip(in context: LayoutContext, container: CanvasContainerMetrics) -> CanvasContainerMetrics {
     guard context.idiom == .pad,
           photoStrip(in: context, container: container, rulerEdge: .trailing) == nil else { return container }
     let missing = PhotoStripSize.shortest.reach - roomBelowCanvas(in: context, container: container)
-    guard missing <= Self.maximumCanvasReduction else { return container }
+    let inset = canvasBottomInset(in: container)
+    let spare = min(max(inset - canvasMinSideInset, 0), missing)
+    let reduction = missing - spare
+    guard reduction <= Self.maximumCanvasReduction else { return container }
     var smaller = container
-    smaller.canvasHeightBudget = canvasDisplaySide(in: container) - missing
-    smaller.canvasBottomInset = canvasBottomInset(in: container)
+    smaller.canvasHeightBudget = canvasDisplaySide(in: container) - reduction
+    smaller.canvasBottomInset = inset - spare
     if let centerY = container.expandedCenterY {
       // The upper edge stays where it is.
       smaller.expandedCenterY = centerY - missing / 2
-      smaller.expandedWidth = max(container.expandedWidth - missing, Self.minimumCanvasToolbarContainerWidth)
+      smaller.expandedWidth = max(container.expandedWidth - reduction, Self.minimumCanvasToolbarContainerWidth)
       smaller.horizontalInset += (container.expandedWidth - smaller.expandedWidth) / 2
     }
     return smaller
