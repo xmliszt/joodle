@@ -42,6 +42,8 @@ final class PhotoStrip {
   /// If `true`, the finger that pulled the strip before it moved to another edge is still down.
   private var interrupted = false
   private var rim: CGFloat = 0
+  /// The rim at the finger's last move. A turning canvas moves before its new layout arrives.
+  private var touchedRim: CGFloat = 0
   private var link: CADisplayLink?
   private var completion: (() -> Void)?
   private var saveTarget: PhotoStop?
@@ -115,7 +117,7 @@ final class PhotoStrip {
     visible = next != nil
     guard let next else {
       interrupted = false
-      if held { glide(to: saveStop) }
+      if held { glide(to: pull.saveStop(rim: touchedRim, time: CACurrentMediaTime())) }
       return
     }
     let turns = next.edge != layout.edge
@@ -131,7 +133,7 @@ final class PhotoStrip {
     slipping = turns ? (time + 0.35, 1, 0) : nil
     interrupted = interrupted || held
     held = false
-    pull.resize(pitch: next.size.pitch, outward: next.outward, rim: rim, time: time, reduced: reduced)
+    pull.resize(pitch: next.size.pitch, outward: next.outward, rim: touchedRim, time: time, reduced: reduced)
     travel = pull.travel(rim: rim, time: time)
     if pull.moving { moving = true }
     run()
@@ -168,6 +170,7 @@ final class PhotoStrip {
     held = true
     if !hint.used { hint.pause(now: Date(), touched: true) }
     let time = CACurrentMediaTime()
+    touchedRim = rim
     if pull.hold == nil { pull.press(point, rim: rim, time: time) }
     pull.move(point, rim: rim, time: time)
     sample(time)
