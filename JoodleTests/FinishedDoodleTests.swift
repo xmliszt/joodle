@@ -220,7 +220,7 @@ extension DoodlePhotoTests {
 }
 
 private final class SavedPicture {
-  var show: ((Data?) -> Void)?
+  var show: ShowSavedPicture?
   var lineAppearances = 0
 }
 
@@ -269,5 +269,32 @@ extension DoodlePhotoTests {
       }
     }
     Issue.record("The day and calendar did not show the saved picture")
+  }
+}
+
+private struct SavingView: View {
+  @Environment(\.showSavedPicture) private var showSavedPicture
+  let updated: () -> Void
+
+  var body: some View {
+    updated()
+    return Color.clear.onAppear { showSavedPicture(nil) }
+  }
+}
+
+extension DoodlePhotoTests {
+  @MainActor @Test func aViewThatSavesIsNotUpdatedWhenThePicturesChange() async throws {
+    let store = try store()
+    let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    _ = try first(store, photo: PhotoLink(role: .kept, ink: .black))
+    var updates = 0
+    let view = SavingView { updates += 1 }
+      .modifier(PhotoSourcesReader(cache: PhotoThumbnailCache(directory: folder)))
+      .modelContainer(store)
+    let host = try HostedView(view, size: CGSize(width: 40, height: 40))
+    defer { host.close() }
+    try await Task.sleep(for: .seconds(1))
+    #expect(updates == 1)
   }
 }

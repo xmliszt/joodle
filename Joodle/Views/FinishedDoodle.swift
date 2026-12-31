@@ -16,13 +16,24 @@ private extension EnvironmentValues {
 }
 
 extension EnvironmentValues {
-  @Entry var showSavedPicture: (Data?) -> Void = { _ in }
+  @Entry var showSavedPicture = ShowSavedPicture(reader: nil) { _ in }
+}
+
+/// Shows a drawing that was just saved. Equal for the same reader, so that views with it are not updated.
+struct ShowSavedPicture: Equatable {
+  let reader: Namespace.ID?
+  let show: (Data?) -> Void
+
+  func callAsFunction(_ data: Data?) { show(data) }
+
+  static func == (lhs: Self, rhs: Self) -> Bool { lhs.reader == rhs.reader }
 }
 
 struct PhotoSourcesReader: ViewModifier {
   var cache = PhotoThumbnailCache.shared
   @Environment(\.modelContext) private var context
   @Environment(\.cloudSyncManager) private var sync
+  @Namespace private var reader
   @State private var sources = PhotoThumbnail.Sources()
   @State private var revision = 0
   @State private var pending: PhotoDrawing?
@@ -33,10 +44,10 @@ struct PhotoSourcesReader: ViewModifier {
       .environment(\.photoSources, PhotoSources(
         cache: cache, names: sources, retry: retry, pending: pending?.drawing, preview: preview
       ))
-      .environment(\.showSavedPicture) { data in
+      .environment(\.showSavedPicture, ShowSavedPicture(reader: reader) { data in
         pending = data.flatMap(PhotoDrawing.init)
         revision += 1
-      }
+      })
       .onReceive(PhotoThumbnail.drawingChanges(in: context.container)) { _ in revision += 1 }
       .onChange(of: sync.lastObservedImport) { revision += 1 }
       .task(id: revision) {
