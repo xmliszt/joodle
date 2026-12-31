@@ -64,7 +64,10 @@ struct ContentView: View {
   }
   // --- END MOVE DRAWING STATE ---
 
-  @State private var yearGridViewSize: CGSize = .zero
+  /// Changes with every frame of a pull, so it lives in an object that does not render this view again.
+  private final class GridHeight { var value: CGFloat = 0 }
+  @State private var yearGridHeight = GridHeight()
+  @State private var yearGridWidth: CGFloat = 0
   /// Entry panel frame in scene coordinates, from the split. On a
   /// side-by-side layout the floating canvas docks inside it.
   @State private var entryPanelFrame: CGRect?
@@ -238,10 +241,12 @@ struct ContentView: View {
         }
       }
       .onChange(of: geometry.size) { _, newSize in
-        yearGridViewSize = newSize
+        yearGridWidth = newSize.width
+        yearGridHeight.value = newSize.height
       }
       .onAppear {
-        yearGridViewSize = geometry.size
+        yearGridWidth = geometry.size.width
+        yearGridHeight.value = geometry.size.height
         self.scrollProxy = scrollProxy
 
         DispatchQueue.main.async {
@@ -552,8 +557,8 @@ struct ContentView: View {
           // follows the column's rounded trailing corner so the panel reads
           // the same at the top as at the bottom.
           .frame(
-            width: layoutSpec.splitAxis == .horizontal && yearGridViewSize.width > 0
-              ? yearGridViewSize.width : nil)
+            width: layoutSpec.splitAxis == .horizontal && yearGridWidth > 0
+              ? yearGridWidth : nil)
           .clipShape(
             UnevenRoundedRectangle(
               topTrailingRadius: layoutSpec.splitAxis == .horizontal
@@ -1539,8 +1544,8 @@ struct ContentView: View {
   }
 
   private var selectedRowAnchor: UnitPoint {
-    guard yearGridViewSize.height > 0 else { return .center }
-    return UnitPoint(x: 0.5, y: 0.5 + (headerHeight - 40) / (2 * yearGridViewSize.height))
+    guard yearGridHeight.value > 0 else { return .center }
+    return UnitPoint(x: 0.5, y: 0.5 + (headerHeight - 40) / (2 * yearGridHeight.value))
   }
 
   /// Scrolls to today's date or first day of year
