@@ -10,14 +10,16 @@ struct NoteEditingPopupView: View {
   private let visibleEditorHeight: CGFloat = 280
 
   let initialText: String
-  let onSave: (String) -> Void
+  /// Returns `false` if the text could not be saved. The popup then stays open with it.
+  let onSave: (String) -> Bool
   let onDismiss: () -> Void
 
   @State private var noteText: String
   @State private var isAnimating: Bool = false
   @State private var isFocused: Bool = false
+  @State private var saveFailed = false
 
-  init(initialText: String, onSave: @escaping (String) -> Void, onDismiss: @escaping () -> Void) {
+  init(initialText: String, onSave: @escaping (String) -> Bool, onDismiss: @escaping () -> Void) {
     self.initialText = initialText
     self.onSave = onSave
     self.onDismiss = onDismiss
@@ -33,7 +35,7 @@ struct NoteEditingPopupView: View {
         .opacity(isAnimating ? 1 : 0)
         .animation(.easeInOut(duration: 0.2), value: isAnimating)
         .onTapGesture {
-          dismiss()
+          dismiss(saving: noteText)
         }
 
       // Bottom-anchored layout — card is always fully visible above the keyboard
@@ -85,6 +87,10 @@ struct NoteEditingPopupView: View {
         Spacer()
       }
     }
+    .alert("Couldn’t Save", isPresented: $saveFailed) {
+      Button("Discard Note", role: .destructive) { dismiss(saving: initialText) }
+      Button("OK", role: .cancel) { isFocused = true }
+    }
     .hidesFeatureTips()
     .onAppear {
       isAnimating = true
@@ -94,12 +100,16 @@ struct NoteEditingPopupView: View {
     }
   }
 
-  private func dismiss() {
+  private func dismiss(saving text: String) {
     guard isAnimating else { return }
     isFocused = false
     isAnimating = false
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-      onSave(noteText)
+      guard onSave(text) else {
+        isAnimating = true
+        saveFailed = true
+        return
+      }
       onDismiss()
     }
   }
@@ -216,6 +226,7 @@ struct NoteTextEditor: UIViewRepresentable {
         initialText: "This is an",
         onSave: { text in
           print("Saved: \(text)")
+          return true
         },
         onDismiss: {
           isPresented = false

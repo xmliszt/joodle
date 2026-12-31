@@ -222,6 +222,18 @@ extension DoodlePhotoTests {
     #expect(seen > 5_000)
   }
 
+  @MainActor @Test(arguments: ["finished", "nothing to draw", "writer stopped"])
+  func aVideoExportThatGivesNoFileReportsTheFailure(_ outcome: String) async {
+    var failed = false
+    let file = URL.temporaryDirectory.appendingPathComponent("video.mp4")
+    let url = await ShareCardSelectorView.exportVideo(failed: Binding { failed } set: { failed = $0 }) {
+      if outcome == "writer stopped" { throw CocoaError(.fileWriteUnknown) }
+      return outcome == "finished" ? file : nil
+    }
+    #expect(url == (outcome == "finished" ? file : nil))
+    #expect(failed == (outcome != "finished"))
+  }
+
   @MainActor @Test(arguments: [true, false])
   func aVideoPreviewReplaysTheLinesOnTheStillPhotoOrShowsThemAll(replays: Bool) async throws {
     let host = try await videoPreview(replays: replays, wiggles: false)

@@ -18,7 +18,7 @@ extension DayEntry.DrawingSlot {
       target = DayEntry(body: "", calendarDate: destination)
       context.insert(target)
     } else {
-      target = DayEntry.mergeAndCleanup(entries: records, in: context, save: false)
+      target = DayEntry.mergeAndCleanup(entries: records, in: context)
     }
     guard target.appendDoodle(
       drawingData: drawing.drawingData, thumbnail20: drawing.thumbnail20, thumbnail200: drawing.thumbnail200
