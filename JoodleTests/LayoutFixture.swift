@@ -71,7 +71,7 @@ struct LayoutFixture: Equatable {
   static let duoInnerPortrait = LayoutFixture(
     name: "iPhone Duo · inner, portrait",
     size: CGSize(width: 669, height: 951),
-    safeArea: EdgeInsets(top: 24, leading: 0, bottom: 20, trailing: 0),
+    safeArea: EdgeInsets(top: 82, leading: 0, bottom: 34, trailing: 0),
     modelName: "iPhone Duo", idiom: .phone, reportedCornerRadius: 55)
 
   static let duoBook = LayoutFixture(

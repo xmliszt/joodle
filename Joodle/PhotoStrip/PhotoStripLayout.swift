@@ -1,0 +1,110 @@
+import SwiftUI
+
+/// Step length of the strip and the size of the two pictures on it.
+struct PhotoStripSize: Equatable {
+  var pitch: CGFloat
+  var sketchSide: CGFloat
+  var printSide: CGFloat
+
+  static let large = PhotoStripSize(pitch: 95, sketchSide: 64, printSide: 100)
+  static let regular = PhotoStripSize(pitch: 84, sketchSide: 54, printSide: 100)
+  static let short = PhotoStripSize(pitch: 61, sketchSide: 50, printSide: 88)
+  static let shortest = PhotoStripSize(pitch: 57, sketchSide: 46, printSide: 80)
+
+  /// If `true`, a step is too short to show the sketch above the grip, so the sketch sits beside it.
+  var tight: Bool { pitch < 82 }
+
+  /// Side of the card's cut corners.
+  var cut: CGFloat { tight ? 13 : 22 }
+
+  /// Length of the strip at the last stop: the tab and two steps.
+  var reach: CGFloat { PhotoStripLayout.tabLength + 2 * pitch }
+}
+
+struct PhotoStripLayout: Equatable {
+  static let tabLength: CGFloat = 24
+
+  var edge: Edge = .bottom
+  var size = PhotoStripSize.regular
+  /// How far a pull goes past the last stop.
+  var outward: CGFloat = 12
+  /// Y that a strip at a side is centered on, in scene coordinates.
+  var centerY: CGFloat?
+  /// Side of the hint's arrow, seen from the canvas toward the strip's tab.
+  var arrowEdge: HorizontalEdge = .trailing
+  /// The zoom ruler that the strip slips away from while it is used.
+  var crossedRuler: HorizontalEdge?
+
+  /// If `true`, the strip slips in while the Auto Trace levels are open.
+  var yieldsToAutoTrace: Bool { size.tight && edge == .bottom }
+
+  func coordinate(_ point: CGPoint) -> CGFloat {
+    switch edge {
+    case .bottom: point.y
+    case .top: -point.y
+    case .trailing: point.x
+    case .leading: -point.x
+    }
+  }
+
+  var angle: Angle {
+    switch edge {
+    case .bottom: .zero
+    case .top: .degrees(180)
+    case .trailing: .degrees(-90)
+    case .leading: .degrees(90)
+    }
+  }
+
+  /// Return a screen offset in the coordinates of the turned card, so that shadows fall down at every edge.
+  func onCard(x: CGFloat, y: CGFloat) -> CGSize {
+    switch edge {
+    case .bottom: CGSize(width: x, height: y)
+    case .top: CGSize(width: -x, height: -y)
+    case .trailing: CGSize(width: -y, height: x)
+    case .leading: CGSize(width: y, height: -x)
+    }
+  }
+}
+
+extension LayoutSpec {
+  /// How far a zoom ruler reaches into the screen while it is stretched.
+  static let stretchedRulerWidth = CameraZoomSlider.panelWidth + EdgeDragReveal.overpullDimension
+  /// Distance of the strip's middle from the top of a canvas below the fold.
+  private static let photoStripOffsetBelowFold: CGFloat = 181.5
+
+  /// Return where the photo strip comes out and how long its steps are, or `nil` where no edge has room for it.
+  func photoStrip(
+    in context: LayoutContext, container: CanvasContainerMetrics, rulerEdge: HorizontalEdge
+  ) -> PhotoStripLayout? {
+    if canvasPlacement == .belowFold {
+      return PhotoStripLayout(
+        edge: .leading, size: .shortest, outward: 0,
+        centerY: container.topOffset + Self.photoStripOffsetBelowFold,
+        arrowEdge: .leading, crossedRuler: .leading)
+    }
+    let height = canvasTopSpace + canvasDisplaySide(in: container) + canvasBottomInset(in: container) + Self.promptHeight
+    let bottom = container.expandedCenterY.map { $0 + height / 2 }
+      ?? container.topOffset + container.topContentInset + height
+    let below = context.size.height - context.safeArea.bottom - bottom
+    if let size = photoStripSize(room: below) {
+      return PhotoStripLayout(
+        size: size, outward: min(12, below - size.reach),
+        arrowEdge: size.tight && rulerEdge == .trailing ? .leading : .trailing)
+    }
+    let side: HorizontalEdge = (sensorBarEdge ?? rulerEdge) == .leading ? .trailing : .leading
+    let left = container.expandedCenterX - container.expandedWidth / 2 - context.safeArea.leading
+    let right = context.size.width - context.safeArea.trailing - container.expandedCenterX - container.expandedWidth / 2
+    let beside = (side == .leading ? left : right) - Self.stretchedRulerWidth
+    guard let size = photoStripSize(room: beside) else { return nil }
+    return PhotoStripLayout(
+      edge: side == .leading ? .leading : .trailing, size: size, outward: min(12, beside - size.reach),
+      centerY: container.expandedCenterY,
+      arrowEdge: controlsInSensorBar && side == .leading ? .leading : .trailing)
+  }
+
+  private func photoStripSize(room: CGFloat) -> PhotoStripSize? {
+    let sizes: [PhotoStripSize] = [.regular, .short, .shortest]
+    return ((canvasDisplayMaxSide > CANVAS_SIZE ? [.large] : []) + sizes).first { $0.reach <= room }
+  }
+}
