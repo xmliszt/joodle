@@ -106,7 +106,7 @@ actor PhotoThumbnailCache {
     hash.update(data: try encoder.encode(copies.sorted()))
     hash.update(data: Data(key))
     let version = hash.finalize().map { String(format: "%02x", $0) }.joined()
-    return "\(picture.photoID)-\(version)-\(pixels)-outline.png"
+    return "\(picture.photoID)-\(version)-\(pixels)-wide-outline.png"
   }
 
   func prepareSaved(_ picture: PhotoDrawing, in container: ModelContainer, pixels: Int) throws -> Preview? {

@@ -233,14 +233,14 @@ import Testing
     #expect(try await cache.prepareSaved(picture, in: store, pixels: 120) == nil)
   }
 
-  @Test func aCalendarFileWithLinesInItIsReplaced() async throws {
+  @Test func aCalendarFileWithAThinnerOutlineIsReplaced() async throws {
     let store = try store()
     let bytes = try #require(try first(store).data)
     let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: folder) }
     let sources = try await PhotoThumbnailCache(directory: folder).prepare(in: store, pixels: 120)
     let name = try #require(PhotoThumbnail(bytes, sources: sources, size: .calendar)).name
-    let old = name.replacingOccurrences(of: "-outline", with: "")
+    let old = name.replacingOccurrences(of: "-wide-outline.png", with: "-outline.png")
     try #require(old != name)
     try FileManager.default.moveItem(at: folder.appending(path: name), to: folder.appending(path: old))
     _ = try await PhotoThumbnailCache(directory: folder).prepare(in: store, pixels: 120)
