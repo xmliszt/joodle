@@ -166,8 +166,9 @@ struct DynamicIslandExpandedView<Content: View>: View {
   /// The view ignores safe areas, so it can sit above and left of the home
   /// screen's root; the difference is subtracted before docking.
   @State private var sceneOrigin: CGPoint = .zero
-  /// Height the container is drawn at, for placements centered on a point.
-  @State private var containerHeight: CGFloat = 0
+  /// Measured height of the container without the canvas, for placements centered on a point; `nil` while it has none.
+  /// A new canvas size then moves the container in the same update, not one measurement later.
+  @State private var heightAboveCanvas: CGFloat?
 
   private var localDockFrame: CGRect? {
     canvasDockFrame?.offsetBy(dx: -sceneOrigin.x, dy: -sceneOrigin.y)
@@ -175,6 +176,11 @@ struct DynamicIslandExpandedView<Content: View>: View {
 
   private var metrics: CanvasContainerMetrics {
     layoutSpec.canvasContainer(in: layoutContext, dockedTo: localDockFrame)
+  }
+
+  /// Height of the canvas and the space below it.
+  private var canvasHeight: CGFloat {
+    layoutSpec.canvasDisplaySide(in: metrics) + layoutSpec.canvasBottomInset(in: metrics)
   }
 
   /// A camera hole is a 43pt circle: black-on-black hiding, which works
@@ -218,8 +224,8 @@ struct DynamicIslandExpandedView<Content: View>: View {
   /// expanded seat otherwise (the same value on island devices).
   private var containerYOffset: CGFloat {
     if isExpanded {
-      guard let centerY = metrics.expandedCenterY, containerHeight > 0 else { return metrics.topOffset }
-      return centerY - containerHeight / 2
+      guard let centerY = metrics.expandedCenterY, let heightAboveCanvas else { return metrics.topOffset }
+      return centerY - (heightAboveCanvas + canvasHeight) / 2
     }
     return metrics.collapsedFrame?.minY ?? metrics.topOffset
   }
@@ -529,7 +535,7 @@ struct DynamicIslandExpandedView<Content: View>: View {
             strip.hint.pause(now: Date())
           }
         })
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { containerHeight = $0 }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { heightAboveCanvas = $0 > 0 ? $0 - canvasHeight : nil }
 
         .background {
           if let photoContext, isExpanded, photoContext.backdropImage != nil,
@@ -569,6 +575,7 @@ struct DynamicIslandExpandedView<Content: View>: View {
     // to keep its own content — the canvas and its buttons — interactive.
     .allowsHitTesting(isExpanded && !hidden)
     .animation(isExpanded ? DIConfig.expandSpring : DIConfig.collapseSpring, value: isExpanded)
+    .animation(layoutSpec.transitionAnimation, value: metrics.madeRoomForPhotoStrip)
     // Hide status bar when expanded
     .statusBarHidden(isExpanded && hidesStatusBarWhenExpanded)
     .opacity(hidden ? 0 : 1)

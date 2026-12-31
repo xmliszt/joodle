@@ -170,7 +170,8 @@ struct LayoutSpec: Equatable {
   var readableContentMaxWidth: CGFloat = 0
 
   /// Spring every layout-class change rides: a fold, an unfold, a rotation
-  /// into a different class. Same-class resizes (a multitasking drag) snap.
+  /// into a different class. Same-class resizes (a multitasking drag) snap,
+  /// except where the canvas makes room for the photo strip.
   var transitionResponse: CGFloat = 0.36
   var transitionDampingFraction: CGFloat = 0.8
 
@@ -334,6 +335,9 @@ struct CanvasContainerMetrics: Equatable {
   var canvasHeightBudget: CGFloat = .infinity
   /// Space below the canvas; `nil` derives it from the width and the height budget.
   var canvasBottomInset: CGFloat? = nil
+
+  /// If `true`, the canvas and the space below it gave up height for the photo strip.
+  var madeRoomForPhotoStrip: Bool { canvasBottomInset != nil }
 
   var collapsedSize: CGSize { collapsedFrame?.size ?? .zero }
 }

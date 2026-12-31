@@ -102,7 +102,7 @@ struct PhotoStripLayoutTests {
         let spec = LayoutSpec.resolve(context)
         let before = spec.largestCanvasContainer(in: context), after = spec.canvasContainer(in: context)
         guard spec.photoStrip(in: context, container: before, rulerEdge: .trailing) == nil else {
-          #expect(after == before, "\(fixture.name)")
+          #expect(after == before && !after.madeRoomForPhotoStrip, "\(fixture.name)")
           continue
         }
         let old = canvas(before, in: spec), new = canvas(after, in: spec)
@@ -115,6 +115,7 @@ struct PhotoStripLayoutTests {
           continue
         }
         changed += 1
+        #expect(after.madeRoomForPhotoStrip, "\(fixture.name)")
         #expect(new.top == old.top && new.bottom == old.bottom - missing, "\(fixture.name)")
         #expect(new.side == old.side - (missing - spare), "\(fixture.name)")
         let width = before.expandedCenterY == nil
