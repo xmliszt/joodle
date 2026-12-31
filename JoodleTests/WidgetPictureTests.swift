@@ -167,16 +167,12 @@ extension DoodlePhotoTests {
     #expect(!files.has(.cell, for: drawing))
   }
 
-  @Test func aPictureIsDecodedOnceAndNotShownAfterItsFileIsRemoved() throws {
+  @Test func aLargeViewGetsTheWholePicture() throws {
     let files = try WidgetFiles(store: try store())
     let drawing = try savedDrawing(.kept, color: blue, in: files.store)
     try files.save([DayEntry(body: "", calendarDate: day, drawingData: drawing)], today: day)
-    let cache = NSCache<NSString, CGImage>()
-    func image() -> CGImage? { WidgetPicture.single.image(for: drawing, pixels: 100, in: files.pictures, cache: cache) }
-    let first = try #require(image())
-    #expect(image() === first)
-    try FileManager.default.removeItem(at: files.pictures)
-    #expect(image() == nil)
+    let picture = try #require(WidgetPicture.single.image(for: drawing, pixels: 800, in: files.pictures))
+    #expect(picture.width == WidgetPicture.single.rawValue)
   }
 
   @Test func thePicturesStayOutOfTheDeviceBackup() throws {

@@ -85,7 +85,7 @@ struct YearGridProvider: TimelineProvider {
   private func loadEntries() -> [WidgetDayEntry] {
     let widgetEntries = WidgetDataManager.shared.loadEntries()
 
-    // YearGrid only uses thumbnails for dot rendering (via DoodleRendererView).
+    // YearGrid only uses thumbnails.
     // Drawing data is NOT needed here — skip loading it to save memory.
     return widgetEntries.map { entry in
       WidgetDayEntry(

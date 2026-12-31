@@ -19,23 +19,22 @@ enum WidgetPicture: Int, CaseIterable {
     return "\(hash)-\(rawValue).jpg"
   }
 
-  /// Read the picture of `drawing`, at most `pixels` wide.
-  /// - Parameter cache: Holds the decoded pictures. A removed file is not read from it.
-  func image(
-    for drawing: Data, pixels: Int, in directory: URL, cache: NSCache<NSString, CGImage>? = nil
-  ) -> CGImage? {
-    let name = name(for: drawing)
-    let file = directory.appending(path: name)
+  /// Read the picture of `drawing` for a view that is `pixels` wide.
+  ///
+  /// WidgetKit asks for the views of a widget several times, and each decoded copy counts toward its 30 MB.
+  /// A large view therefore gets the whole picture, not decoded. Phones that need fewer pixels
+  /// can refuse an image of that size, so a smaller view gets a scaled copy.
+  func image(for drawing: Data, pixels: Int, in directory: URL) -> CGImage? {
+    let file = directory.appending(path: name(for: drawing))
     guard let source = CGImageSourceCreateWithURL(file as CFURL, nil) else { return nil }
-    let key = "\(name) \(pixels)" as NSString
-    if let image = cache?.object(forKey: key) { return image }
+    if pixels > 640 {
+      return CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCache: false] as CFDictionary)
+    }
     let options = [
       kCGImageSourceCreateThumbnailFromImageAlways: true,
       kCGImageSourceThumbnailMaxPixelSize: pixels
     ] as CFDictionary
-    guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options) else { return nil }
-    cache?.setObject(image, forKey: key, cost: image.bytesPerRow * image.height)
-    return image
+    return CGImageSourceCreateThumbnailAtIndex(source, 0, options)
   }
 
   /// Return the drawn days the Random widget picks from: the first 365 up to today.
