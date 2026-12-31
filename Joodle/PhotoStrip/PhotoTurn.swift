@@ -17,7 +17,7 @@ struct PhotoTurn: View {
       if strip.cache.faces(matching: input, wiggling: wiggle) == nil {
         snapshot()
       } else {
-        strip.cache.resize(to: input.size)
+        strip.cache.resize(to: input.size, scale: input.scale)
       }
     }
     .onChange(of: wiggle) { _, enabled in

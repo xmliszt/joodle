@@ -37,7 +37,7 @@ struct PhotoFaces {
     let dots: [Bool]
     let paper: UIColor
     let accent: UIColor
-    let scale: CGFloat
+    var scale: CGFloat
     var size = PhotoStripSize.regular
     var wiggle: Int?
   }

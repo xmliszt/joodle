@@ -276,13 +276,39 @@ struct PhotoFacesTests {
     var value = input(x: 300)
     cache.prepare(value)
     while cache.preparing { await Task.yield() }
-    cache.resize(to: .regular)
+    cache.resize(to: .regular, scale: value.scale)
     #expect(!cache.preparing)
-    cache.resize(to: .shortest)
+    cache.resize(to: .shortest, scale: value.scale)
     value.size = .shortest
     #expect(cache.preparing && cache.faces(matching: value, wiggling: false) != nil)
     while cache.preparing { await Task.yield() }
     #expect(cache.miniature?.sketch.width == 46 && cache.miniature?.kept.width == 80)
+  }
+
+  @MainActor
+  @Test func anotherCanvasSizeKeepsTheFacesUntilTheirSharperPicturesAreReady() async throws {
+    let cache = PhotoFaceCache()
+    var value = input(x: 300)
+    cache.prepare(value)
+    while cache.preparing { await Task.yield() }
+    let width = try #require(cache.faces?.kept.width)
+    value.scale *= 2
+    #expect(cache.faces(matching: value, wiggling: false) != nil)
+    cache.resize(to: value.size, scale: value.scale)
+    while cache.preparing { await Task.yield() }
+    #expect(cache.faces?.kept.width == width * 2)
+  }
+
+  @MainActor
+  @Test func goingBackToTheOldSizeStopsThePicturesOfTheOther() async throws {
+    let cache = PhotoFaceCache()
+    let value = input(x: 300)
+    cache.prepare(value)
+    while cache.preparing { await Task.yield() }
+    let kept = try #require(cache.miniature?.kept)
+    cache.resize(to: .shortest, scale: value.scale)
+    cache.resize(to: value.size, scale: value.scale)
+    #expect(!cache.preparing && cache.miniature?.kept === kept)
   }
 
   @MainActor
