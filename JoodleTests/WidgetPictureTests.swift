@@ -272,13 +272,13 @@ extension DoodlePhotoTests {
   @MainActor @Test func anUpdateWithoutBackgroundTimeWaitsForTheNextTry() async throws {
     try await withManyPictures { files, drawings in
       let log = Log(initialState: [])
-      var isGranted = false
+      let isGranted = OSAllocatedUnfairLock(initialState: false)
       let helper = files.helper(log: log, backgroundTime: { _ in
-        guard isGranted else { return nil }
+        guard isGranted.withLock({ $0 }) else { return nil }
         return { log.withLock { $0.append("end") } }
       })
       helper.updateWidgetData(in: files.store.mainContext)
-      isGranted = true
+      isGranted.withLock { $0 = true }
       helper.updateOutdatedWidgetData(in: files.store)
       try await log.wait(for: "end")
       #expect(log.withLock { $0 }.count { $0 == "read" } == 1)

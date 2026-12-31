@@ -26,7 +26,7 @@ import os
 /// Usage: Call `updateWidgetData(in:)` whenever entries or moods change in the main app.
 /// Use `scheduleWidgetDataUpdate(in:)` for debounced updates during rapid edits (e.g., drawing strokes).
 /// Pass `reload: false` to the other updates when batching multiple data writes before a single reload.
-class WidgetHelper {
+final class WidgetHelper: Sendable {
   static let shared = WidgetHelper()
 
   private static let appGroupIdentifier = "group.dev.liyuxuan.joodle"
@@ -147,7 +147,7 @@ class WidgetHelper {
 
   /// In-flight debounce task for `scheduleWidgetDataUpdate`.
   /// Cancelled and replaced on every new call so only the last update fires.
-  private var debounceTask: Task<Void, Never>?
+  @MainActor private var debounceTask: Task<Void, Never>?
 
   init(
     storage: @escaping @Sendable () -> Storage? = WidgetHelper.sharedStorage,

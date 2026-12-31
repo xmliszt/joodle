@@ -127,7 +127,7 @@ extension DoodlePhoto {
   static func finishDeletions() { deletionQueue.sync {} }
 
   /// Takes what to do when the time runs out. Returns how to give the time back, or nil if iOS refuses.
-  typealias BackgroundTime = @MainActor (@escaping @MainActor @Sendable () -> Void) -> (@Sendable () -> Void)?
+  typealias BackgroundTime = @MainActor @Sendable (@escaping @MainActor @Sendable () -> Void) -> (@Sendable () -> Void)?
 
   /// Ask iOS to keep the app running after it leaves the screen.
   @MainActor
