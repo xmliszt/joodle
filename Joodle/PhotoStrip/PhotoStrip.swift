@@ -6,8 +6,8 @@ final class PhotoStrip {
   var visible = true
   let cache = PhotoFaceCache()
   private(set) var layout = PhotoStripLayout()
-  @ObservationIgnored private(set) var pull = PhotoPull(pitch: 84)
-  private(set) var travel: CGFloat = 84 {
+  @ObservationIgnored private(set) var pull = PhotoPull(pitch: PhotoStripLayout.width)
+  private(set) var travel: CGFloat = PhotoStripLayout.width {
     didSet { updateBand() }
   }
   private(set) var progress: CGFloat = 1
@@ -61,7 +61,7 @@ final class PhotoStrip {
   var entryDuration: TimeInterval { reduced ? 0.15 : 0.4 }
 
   private func updateBand() {
-    let width = 24 * min(1, max(0, (distance - 24) / layout.size.pitch))
+    let width = 24 * min(1, max(0, (distance - 24) / layout.pitch))
     if band == 0, !held, pull.stop == .paper { return }
     if width != band { band = width }
   }
@@ -70,7 +70,7 @@ final class PhotoStrip {
     reset()
     active = true
     self.layout = layout
-    pull = PhotoPull(pitch: layout.size.pitch, stop: stop)
+    pull = PhotoPull(pitch: layout.pitch, stop: stop)
     pull.outward = layout.outward
     selected = stop
     settled = stop
@@ -121,7 +121,7 @@ final class PhotoStrip {
       return
     }
     let turns = next.edge != layout.edge
-    let stays = !turns && next.size == layout.size
+    let stays = !turns && next.pitch == layout.pitch
     layout = next
     guard !stays else {
       pull.outward = next.outward
@@ -133,7 +133,7 @@ final class PhotoStrip {
     slipping = turns ? (time + 0.35, 1, 0) : nil
     interrupted = interrupted || held
     held = false
-    pull.resize(pitch: next.size.pitch, outward: next.outward, rim: touchedRim, time: time, reduced: reduced)
+    pull.resize(pitch: next.pitch, outward: next.outward, rim: touchedRim, time: time, reduced: reduced)
     showAdjustments = pull.stop != .paper
     travel = pull.travel(rim: rim, time: time)
     if pull.moving { moving = true }

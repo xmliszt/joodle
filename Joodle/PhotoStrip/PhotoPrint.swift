@@ -1,46 +1,34 @@
 import SwiftUI
 
+/// The two pictures on the strip, above the tab: the canvas at the last stop, and below it the canvas at the middle stop.
 struct PhotoPrint: View {
   let strip: PhotoStrip
-  let photo: UIImage?
+  let photo: UIImage
   let placement: BackdropPlacement
 
   var body: some View {
-    if let photo {
-      let size = strip.layout.size
-      let fraction = strip.reduced ? strip.blend?.z ?? (strip.settled == .kept ? 1 : 0)
-        : min(1, max(0, strip.progress - 1))
-      let lift = strip.reduced ? 0 : 4 * fraction * (1 - fraction)
-      let travel = size.tight ? size.pitch + 1 : size.pitch - 25
-      let offset = strip.reduced ? 0 : travel * (fraction - 1) * (1 - 0.4 * fraction)
-      // While only the tab shows, a print beside the grip stays behind the canvas's edge.
-      let push = size.tight && !strip.reduced ? -21 * (1 - min(1, max(0, strip.progress))) : 0
-      let near = strip.layout.onCard(x: 0, y: 1)
-      let far = strip.layout.onCard(x: 0, y: 3)
-      ZStack(alignment: .bottom) {
-        PrintPicture(strip: strip, photo: photo, placement: placement, kept: false, side: size.sketchSide)
-          .opacity(strip.reduced ? strip.blend?.y ?? (strip.settled == .tracing ? 1 : 0) : (fraction < 1 ? 1 : 0))
-          .offset(x: size.sketchFrame.midX - 54, y: push + margin - size.sketchFrame.minY)
-        Color.clear
-          .frame(width: size.tight ? 104 : size.printSide + 2, height: size.printSide + (size.tight ? 23 : 21))
-          .background(alignment: .bottom) {
-            StripPaper().frame(width: 108, height: 224).offset(y: margin)
+    VStack(spacing: 0) {
+      picture(kept: true)
+      picture(kept: false)
+        .overlay(alignment: .top) {
+          VStack(spacing: 0) {
+            Color.black.opacity(0.35).frame(height: 0.6)
+            Color.white.opacity(0.55).frame(height: 0.7)
           }
-          .clipShape(PrintSheet(notched: size.tight))
-          .overlay(alignment: .top) {
-            PrintPicture(strip: strip, photo: photo, placement: placement, kept: true, side: size.printSide)
-              .padding(.top, 1)
-          }
-          .shadow(color: .black.opacity(0.28 * lift), radius: 1, x: near.width, y: near.height)
-          .shadow(color: .black.opacity(0.19 * lift), radius: 6, x: far.width, y: far.height)
-          .offset(y: offset)
-          .opacity(strip.reduced ? fraction : (fraction > 0 ? 1 : 0))
-      }
-      .padding(.bottom, margin)
+        }
     }
+    .padding(.horizontal, 0.5)
+    .padding(.bottom, PhotoStripLayout.tabLength)
+    .accessibilityHidden(true)
   }
 
-  private var margin: CGFloat { strip.layout.size.tight ? 4 : 27 }
+  private func picture(kept: Bool) -> some View {
+    PrintPicture(strip: strip, photo: photo, placement: placement, kept: kept)
+      .offset(y: -strip.layout.cropped)
+      // The edge of the paper stays free.
+      .frame(width: PhotoStripLayout.width - 1, height: strip.layout.pitch, alignment: .top)
+      .clipped()
+  }
 }
 
 /// Reads where the photo lies, so moving it draws nothing else on the strip again.
@@ -49,9 +37,9 @@ private struct PrintPicture: View {
   let photo: UIImage
   let placement: BackdropPlacement
   let kept: Bool
-  let side: CGFloat
 
   var body: some View {
+    let side = PhotoStripLayout.width
     let miniature = strip.cache.miniature
     // A new photo shows at once, before its small copy is ready.
     let image = if let miniature, miniature.source === photo { miniature.photo } else { photo }
@@ -68,19 +56,5 @@ private struct PrintPicture: View {
       }
     }
     .rotationEffect(-strip.layout.angle)
-    .clipShape(RoundedRectangle(cornerRadius: 1.5))
-    .accessibilityHidden(true)
-  }
-}
-
-private struct PrintSheet: Shape {
-  /// If `true`, the corner over the grip is cut out.
-  let notched: Bool
-
-  func path(in rect: CGRect) -> Path {
-    guard notched else { return RoundedRectangle(cornerRadius: 2).path(in: rect) }
-    var path = Path(CGRect(x: 0, y: 0, width: rect.width, height: rect.height - 17))
-    path.addRect(CGRect(x: 0, y: rect.height - 17, width: rect.width * 0.54, height: 17))
-    return path
   }
 }

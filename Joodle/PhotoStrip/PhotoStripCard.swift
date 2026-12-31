@@ -13,10 +13,11 @@ struct PhotoStripCard: View {
       Color.clear
         .frame(width: 216, height: 290)
         .overlay(alignment: .top) {
-          StripFace(strip: strip, photo: photo, placement: placement).offset(y: height - 224)
+          StripFace(strip: strip, photo: photo, placement: placement)
+            .offset(y: height - strip.layout.length)
         }
         .overlay(alignment: .top) {
-          PhotoHintView(strip: strip).offset(x: 9, y: height - 224)
+          PhotoHintView(strip: strip).offset(x: 9, y: height - PhotoHintView.stripEnd)
         }
         .overlay(alignment: .top) {
           LinearGradient(
@@ -34,7 +35,7 @@ struct PhotoStripCard: View {
       Color.clear
         .frame(width: 108, height: hitHeight)
         .anchorPreference(key: FeatureTipReservedArea.self, value: .bounds) { $0 }
-        .contentShape(StripTouch(exposed: height, cut: strip.layout.size.cut))
+        .contentShape(StripTouch(exposed: height))
         .gesture(drag)
         .onChange(of: touching) { _, held in
           if !held { strip.cancel() }
@@ -68,29 +69,29 @@ private struct StripFace: View {
   let placement: BackdropPlacement
   @Environment(\.colorScheme) private var scheme
   private var dark: Bool { scheme == .dark }
-  private var size: PhotoStripSize { strip.layout.size }
 
   var body: some View {
     ZStack(alignment: .bottom) {
-      StripStock(cut: size.cut).fill(RainbowPalette.dynamicColor(light: 0xA4A29D, dark: 0x88898C))
-      StripStock(cut: size.cut).fill(StripPaper.gradient(dark: dark)).padding(.horizontal, 0.5).padding(.bottom, 1)
-      PhotoPrint(strip: strip, photo: photo, placement: placement)
+      StripStock().fill(RainbowPalette.dynamicColor(light: 0xA4A29D, dark: 0x88898C))
+      StripStock().fill(paper).padding(.horizontal, 0.5).padding(.bottom, 1)
+      if let photo {
+        PhotoPrint(strip: strip, photo: photo, placement: placement)
+      }
       PaperGrain()
-        .clipShape(StripStock(cut: size.cut))
+        .clipShape(StripStock())
         .padding(.horizontal, 0.5)
         .padding(.bottom, 1)
       ForEach(PhotoStop.allCases, id: \.rawValue) { stop in
         Capsule()
           .fill(ridge(stop))
-          .frame(width: size.tight ? 30 : 38, height: 2.65)
+          .frame(width: 38, height: 2.65)
           .shadow(color: .white.opacity(dark ? 0.3 : 0.85), radius: 0.35, y: 0.8)
           .shadow(color: .black.opacity(0.18), radius: 0.5, y: -0.35)
-          .offset(x: size.tight ? 21 : 0)
           .padding(.bottom, 17.3 - CGFloat(stop.rawValue) * 5.95)
       }
     }
-    .frame(width: 108, height: 224)
-    .clipShape(StripStock(cut: size.cut))
+    .frame(width: PhotoStripLayout.width, height: strip.layout.length)
+    .clipShape(StripStock())
     .shadow(color: .black.opacity(dark ? 1 : 0.28), radius: 0.7, x: near.width, y: near.height)
     .shadow(color: .black.opacity(dark ? 0.66 : 0.25), radius: dark ? 5 : 4, x: middle.width, y: middle.height)
     .shadow(color: .black.opacity(dark ? 0.53 : 0.25), radius: 13, x: far.width, y: far.height)
@@ -100,22 +101,7 @@ private struct StripFace: View {
   private var middle: CGSize { strip.layout.onCard(x: 1, y: dark ? 6 : 4) }
   private var far: CGSize { strip.layout.onCard(x: 3, y: dark ? 18 : 14) }
 
-  private func ridge(_ stop: PhotoStop) -> LinearGradient {
-    let colors = [
-      RainbowPalette.dynamicColor(light: 0x938F86, dark: 0x17171A),
-      RainbowPalette.dynamicColor(light: 0xC2BEB5, dark: 0x252529),
-    ]
-    return LinearGradient(colors: strip.selected == stop ? [.appAccent, .appAccent] : colors,
-                          startPoint: .top, endPoint: .bottom)
-  }
-}
-
-struct StripPaper: View {
-  @Environment(\.colorScheme) private var scheme
-
-  var body: some View { Self.gradient(dark: scheme == .dark) }
-
-  static func gradient(dark: Bool) -> LinearGradient {
+  private var paper: LinearGradient {
     LinearGradient(
       stops: [
         .init(color: RainbowPalette.dynamicColor(light: 0xECEBE6, dark: 0x363639), location: 0),
@@ -124,6 +110,15 @@ struct StripPaper: View {
       ],
       startPoint: .init(x: dark ? -0.308 : -0.275, y: dark ? 0.319 : 0.364),
       endPoint: .init(x: dark ? 1.308 : 1.275, y: dark ? 0.681 : 0.636))
+  }
+
+  private func ridge(_ stop: PhotoStop) -> LinearGradient {
+    let colors = [
+      RainbowPalette.dynamicColor(light: 0x938F86, dark: 0x17171A),
+      RainbowPalette.dynamicColor(light: 0xC2BEB5, dark: 0x252529),
+    ]
+    return LinearGradient(colors: strip.selected == stop ? [.appAccent, .appAccent] : colors,
+                          startPoint: .top, endPoint: .bottom)
   }
 }
 
@@ -171,9 +166,8 @@ private struct PaperGrain: View {
 }
 
 private struct StripStock: Shape {
-  let cut: CGFloat
-
   func path(in rect: CGRect) -> Path {
+    let cut = PhotoStripLayout.cut
     var path = Path()
     path.move(to: .zero)
     path.addLine(to: CGPoint(x: rect.width, y: 0))
@@ -188,10 +182,10 @@ private struct StripStock: Shape {
 
 private struct StripTouch: Shape {
   let exposed: CGFloat
-  let cut: CGFloat
 
   func path(in rect: CGRect) -> Path {
-    var path = StripStock(cut: cut).path(in: CGRect(x: 0, y: 0, width: rect.width, height: max(cut, exposed)))
+    let cut = PhotoStripLayout.cut
+    var path = StripStock().path(in: CGRect(x: 0, y: 0, width: rect.width, height: max(cut, exposed)))
     if rect.height > exposed {
       path.addRect(CGRect(x: cut, y: exposed, width: rect.width - 2 * cut, height: rect.height - exposed))
     }

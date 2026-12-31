@@ -218,14 +218,14 @@ struct PhotoStripTests {
       image: UIImage(), position: .init(zoom: 1, rotation: .zero, offset: .zero),
       lines: [], dots: [], paper: .white, accent: .red, photoAccent: .red, scale: 1))
     strip.waitForFaces()
-    strip.drag(74)
+    strip.drag(84)
     let distance = strip.travel
-    #expect(distance > 126 && strip.settled == .tracing)
+    #expect(distance > 162 && strip.settled == .tracing)
     #expect(strip.blend == SIMD3(0, 1, 0))
     while strip.cache.preparing { await Task.yield() }
     #expect(strip.cache.faces != nil)
     strip.advance(to: CACurrentMediaTime() + 1)
-    #expect(strip.held && strip.travel == distance && strip.progress == distance / 84)
+    #expect(strip.held && strip.travel == distance && strip.progress == distance / 108)
     #expect((strip.blend != nil) == reduced)
     strip.reset()
   }
@@ -266,14 +266,14 @@ struct PhotoStripTests {
   }
 
   private static let sideways = PhotoStripLayout(
-    edge: .leading, size: .shortest, outward: 0, centerY: 300, crossedRuler: .leading)
+    edge: .leading, pitch: 57, outward: 0, centerY: 300, crossedRuler: .leading)
 
   @Test(arguments: [(CGFloat(64), PhotoStop.kept), (10, .tracing), (-70, .paper)])
   func movingToAnotherEdgeEndsAPullAtItsNearestStopFromTheSameShareOfTheWay(pulled: CGFloat, stop: PhotoStop) {
     let strip = strip()
     strip.drag(0)
     strip.drag(pulled)
-    let share = strip.travel / 84, band = strip.band
+    let share = strip.travel / 108, band = strip.band
     strip.place(Self.sideways)
     #expect(!strip.held && strip.moving)
     #expect(abs(strip.travel / 57 - share) < 0.02 && abs(strip.band - band) < 0.5)
@@ -363,11 +363,11 @@ struct PhotoStripTests {
     strip.place(Self.sideways)
     #expect(strip.settled == .kept && strip.travel == 114 && strip.progress == 2 && !strip.moving)
     strip.place(PhotoStripLayout())
-    #expect(strip.travel == 168 && strip.layout.edge == .bottom)
+    #expect(strip.travel == 216 && strip.layout.edge == .bottom)
   }
 
   @Test(arguments: [
-    PhotoStripLayout(edge: .leading), PhotoStripLayout(size: .shortest),
+    PhotoStripLayout(edge: .leading), PhotoStripLayout(pitch: 57),
   ])
   func aPullEndsWhenOnlyTheEdgeOrOnlyTheStepChanges(layout: PhotoStripLayout) {
     let strip = strip()
@@ -431,7 +431,7 @@ struct PhotoStripTests {
     layout.outward = 0
     strip.place(layout)
     strip.drag(400)
-    #expect(strip.held && strip.travel == 168)
+    #expect(strip.held && strip.travel == 216)
     strip.reset()
   }
 
@@ -497,7 +497,7 @@ struct PhotoStripTests {
     let strip = strip(.kept)
     strip.slipIn(true)
     strip.advance(to: CACurrentMediaTime() + 1)
-    strip.place(PhotoStripLayout(size: .shortest))
+    strip.place(PhotoStripLayout(pitch: 57))
     #expect(strip.slip == 0)
     strip.slipIn(true)
     strip.place(PhotoStripLayout())

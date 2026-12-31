@@ -153,14 +153,12 @@ struct PhotoFacesTests {
   @MainActor
   @Test func preservesThePrintOnMemoryPressureButDropsItOnExit() async throws {
     let cache = PhotoFaceCache()
-    var value = input(x: 300)
-    value.size = .shortest
-    cache.prepare(value)
+    cache.prepare(input(x: 300))
     while cache.preparing { await Task.yield() }
     #expect(cache.faces != nil)
     cache.discardFaces()
     #expect(cache.faces == nil)
-    #expect(cache.miniature?.sketch.width == 44 && cache.miniature?.kept.width == 80)
+    #expect(cache.miniature != nil)
     cache.prepare(nil)
     #expect(cache.miniature == nil)
   }
@@ -279,21 +277,6 @@ struct PhotoFacesTests {
   }
 
   @MainActor
-  @Test func anotherStepLengthDrawsOnlyThePicturesOnTheStripAgain() async throws {
-    let cache = PhotoFaceCache()
-    var value = input(x: 300)
-    cache.prepare(value)
-    while cache.preparing { await Task.yield() }
-    cache.resize(to: .regular, scale: value.scale)
-    #expect(!cache.preparing)
-    cache.resize(to: .shortest, scale: value.scale)
-    value.size = .shortest
-    #expect(cache.preparing && cache.faces(matching: value, wiggling: false) != nil)
-    while cache.preparing { await Task.yield() }
-    #expect(cache.miniature?.sketch.width == 44 && cache.miniature?.kept.width == 80)
-  }
-
-  @MainActor
   @Test func anotherCanvasSizeKeepsTheFacesUntilTheirSharperPicturesAreReady() async throws {
     let cache = PhotoFaceCache()
     var value = input(x: 300)
@@ -302,7 +285,7 @@ struct PhotoFacesTests {
     let width = try #require(cache.faces?.kept.width)
     value.scale *= 2
     #expect(cache.faces(matching: value, wiggling: false) != nil)
-    cache.resize(to: value.size, scale: value.scale)
+    cache.resize(to: value.scale)
     while cache.preparing { await Task.yield() }
     #expect(cache.faces?.kept.width == width * 2)
   }
@@ -314,30 +297,8 @@ struct PhotoFacesTests {
     cache.prepare(value)
     while cache.preparing { await Task.yield() }
     let kept = try #require(cache.miniature?.kept)
-    cache.resize(to: .shortest, scale: value.scale)
-    cache.resize(to: value.size, scale: value.scale)
+    cache.resize(to: 2 * value.scale)
+    cache.resize(to: value.scale)
     #expect(!cache.preparing && cache.miniature?.kept === kept)
-  }
-
-  @MainActor
-  @Test func thePageKeepsItsFacesWhenTheStripMovesToAnotherEdge() async throws {
-    let photo = input(x: 300).image
-    let strip = PhotoStrip()
-    strip.install(stop: .tracing, layout: .init(), reduced: false, animated: false)
-    let host = try HostedView(
-      SharedCanvasView(
-        paths: .constant([]), pathMetadata: .constant([]), currentPath: .constant(Path()),
-        currentPathIsDot: .constant(false), isDrawing: .constant(false),
-        backdropImage: photo, photoStrip: strip, onCommitStroke: {}, trailingHeader: { EmptyView() }),
-      size: CGSize(width: CANVAS_SIZE, height: CANVAS_SIZE))
-    defer { host.close() }
-    while strip.cache.faces == nil { try await Task.sleep(for: .milliseconds(10)) }
-    let previous = try #require(strip.cache.miniature?.kept)
-    strip.place(PhotoStripLayout(edge: .leading, size: .shortest))
-    for _ in 0..<400 where strip.cache.miniature?.kept === previous {
-      #expect(strip.cache.faces != nil)
-      try await Task.sleep(for: .milliseconds(5))
-    }
-    #expect(strip.cache.miniature?.kept !== previous)
   }
 }
