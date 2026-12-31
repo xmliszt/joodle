@@ -204,6 +204,7 @@ struct LayoutSpecTests {
       // The other short screens fit the photo's rulers under the rotation ring.
       var expected = LayoutSpec()
       expected.photoRulersFitUnderRing = [.iPhoneSE, .splitViewThird].contains(fixture)
+      expected.makesRoomForPhotoStrip = fixture == .splitViewThird
       if fixture == .duoCover {
         expected.sensorBarEdge = .trailing
         expected.gridTopPadding = 62

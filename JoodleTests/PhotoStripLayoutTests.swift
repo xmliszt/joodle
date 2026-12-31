@@ -137,6 +137,13 @@ struct PhotoStripLayoutTests {
     #expect(strip(fixture) == PhotoStripLayout(size: .shortest, outward: 0, arrowEdge: .leading))
   }
 
+  @Test func aTutorialCanvasKeepsItsSizeWithoutRoomForAStrip() {
+    let context = Self.window(798.5, 834).context
+    var spec = LayoutSpec.resolve(context)
+    spec.makesRoomForPhotoStrip = false
+    #expect(spec.canvasContainer(in: context) == spec.largestCanvasContainer(in: context))
+  }
+
   @Test func aPhoneWithoutRoomForAStripKeepsItsCanvas() {
     var context = LayoutFixture.iPhoneSE.context
     context.size.height = 640

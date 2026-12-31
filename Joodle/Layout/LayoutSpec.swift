@@ -112,6 +112,8 @@ struct LayoutSpec: Equatable {
   /// bottom insets), used to keep a docked container inside its column.
   var canvasContainerChromeHeight: CGFloat = 100
   static let minimumCanvasToolbarContainerWidth: CGFloat = 300
+  /// If `true`, the canvas and the space below it give up height where the photo strip has no room.
+  var makesRoomForPhotoStrip = false
   /// On a side-by-side split the container docks inside the entry column,
   /// this far from the column's edges.
   var canvasDockInset: CGFloat = 12
@@ -224,6 +226,7 @@ struct LayoutSpec: Equatable {
 
   static func resolve(_ context: LayoutContext) -> LayoutSpec {
     var spec = LayoutSpec()
+    spec.makesRoomForPhotoStrip = context.idiom == .pad
     // The system lays a navigation bar's items out down the sensor bar.
     if sensorBarInset(context.safeArea.trailing) > 0 {
       spec.sensorBarEdge = .trailing

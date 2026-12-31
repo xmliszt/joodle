@@ -102,10 +102,10 @@ extension LayoutSpec {
       arrowEdge: controlsInSensorBar && side == .leading ? .leading : .trailing)
   }
 
-  /// Return `container` with the height that the shortest strip lacks below it, in an iPad window where no edge has
-  /// room for a strip. The space below the canvas gives first, then the canvas.
+  /// Return `container` with the height that the shortest strip lacks below it, where no edge has room for a strip.
+  /// The space below the canvas gives first, then the canvas.
   func makingRoomForPhotoStrip(in context: LayoutContext, container: CanvasContainerMetrics) -> CanvasContainerMetrics {
-    guard context.idiom == .pad,
+    guard makesRoomForPhotoStrip,
           photoStrip(in: context, container: container, rulerEdge: .trailing) == nil else { return container }
     let missing = PhotoStripSize.shortest.reach - roomBelowCanvas(in: context, container: container)
     let inset = canvasBottomInset(in: container)
