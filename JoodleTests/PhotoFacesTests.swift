@@ -269,4 +269,52 @@ struct PhotoFacesTests {
     while cache.preparing { await Task.yield() }
     #expect(cache.ink == .black)
   }
+
+  @MainActor
+  @Test func anotherStepLengthDrawsOnlyThePicturesOnTheStripAgain() async throws {
+    let cache = PhotoFaceCache()
+    var value = input(x: 300)
+    cache.prepare(value)
+    while cache.preparing { await Task.yield() }
+    cache.resize(to: .regular)
+    #expect(!cache.preparing)
+    cache.resize(to: .shortest)
+    value.size = .shortest
+    #expect(cache.preparing && cache.faces(matching: value, wiggling: false) != nil)
+    while cache.preparing { await Task.yield() }
+    #expect(cache.miniature?.sketch.width == 46 && cache.miniature?.kept.width == 80)
+  }
+
+  @MainActor
+  @Test func settlingAtKeptAgainWhileAPictureIsPendingKeepsTheInk() async throws {
+    let cache = PhotoFaceCache()
+    cache.select(.kept, ink: .black)
+    cache.prepare(input(x: 20), deferred: true)
+    cache.select(.kept)
+    cache.renderPending()
+    while cache.preparing { await Task.yield() }
+    #expect(cache.ink == .black)
+  }
+
+  @MainActor
+  @Test func thePageKeepsItsFacesWhenTheStripMovesToAnotherEdge() async throws {
+    let photo = input(x: 300).image
+    let strip = PhotoStrip()
+    strip.install(stop: .tracing, layout: .init(), reduced: false, animated: false)
+    let host = try HostedView(
+      SharedCanvasView(
+        paths: .constant([]), pathMetadata: .constant([]), currentPath: .constant(Path()),
+        currentPathIsDot: .constant(false), isDrawing: .constant(false),
+        backdropImage: photo, photoStrip: strip, onCommitStroke: {}, trailingHeader: { EmptyView() }),
+      size: CGSize(width: CANVAS_SIZE, height: CANVAS_SIZE))
+    defer { host.close() }
+    while strip.cache.faces == nil { try await Task.sleep(for: .milliseconds(10)) }
+    let previous = try #require(strip.cache.miniature?.kept)
+    strip.place(PhotoStripLayout(edge: .leading, size: .shortest))
+    for _ in 0..<400 where strip.cache.miniature?.kept === previous {
+      #expect(strip.cache.faces != nil)
+      try await Task.sleep(for: .milliseconds(5))
+    }
+    #expect(strip.cache.miniature?.kept !== previous)
+  }
 }

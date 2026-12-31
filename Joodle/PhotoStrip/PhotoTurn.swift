@@ -13,7 +13,13 @@ struct PhotoTurn: View {
       }
     }
     .allowsHitTesting(false)
-    .onChange(of: input, initial: true) { _, _ in snapshot() }
+    .onChange(of: input, initial: true) { _, input in
+      if strip.cache.faces(matching: input, wiggling: wiggle) == nil {
+        snapshot()
+      } else {
+        strip.cache.resize(to: input.size)
+      }
+    }
     .onChange(of: wiggle) { _, enabled in
       if (strip.cache.wiggle != nil) != enabled { snapshot() }
     }

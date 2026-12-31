@@ -22,13 +22,14 @@ final class PhotoFaceCache {
     guard let rendered, (rendered.wiggle != nil) == wiggling else { return nil }
     var match = input
     match.wiggle = rendered.wiggle
+    match.size = rendered.size
     return match == rendered ? faces : nil
   }
 
   func select(_ stop: PhotoStop, ink savedInk: PhotoInk? = nil) {
     keepsInk = stop == .kept
     if let savedInk { ink = savedInk }
-    lockedInk = keepsInk ? savedInk ?? (pending == nil ? ink : nil) : nil
+    lockedInk = keepsInk ? savedInk ?? lockedInk ?? (pending == nil ? ink : nil) : nil
   }
 
   func discardFaces() {
@@ -50,6 +51,16 @@ final class PhotoFaceCache {
       return
     }
     if !deferred { renderPending() }
+  }
+
+  /// Draw the pictures on the strip in another size while the page keeps its faces.
+  func resize(to size: PhotoStripSize) {
+    guard var input = rendered, input.size != size else { return }
+    renderTask?.cancel()
+    renderTask = nil
+    input.size = size
+    pending = input
+    renderPending()
   }
 
   func renderPending() {
