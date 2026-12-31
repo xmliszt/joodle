@@ -1139,8 +1139,11 @@ struct ContentView: View {
         break
       }
     }
-    // After a change of the time zone the widgets show another day.
+    // The widgets may still show the day before the change.
     .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+      WidgetHelper.shared.reloadAllWidgets()
+    }
+    .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange)) { _ in
       WidgetHelper.shared.reloadAllWidgets()
     }
     .task(id: pendingNavigation) {
