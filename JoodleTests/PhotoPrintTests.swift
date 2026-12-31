@@ -81,7 +81,8 @@ struct PhotoPrintTests {
   }
 
   @Test(arguments: [
-    (pixels: 600, scale: 1, zoom: 2, turn: 0, side: 200), (150, 1, 2, 0, 150), (300, 3, 2, 0, 100), (600, 1, 1, 45, 142),
+    (pixels: 600, scale: 1, zoom: 2, turn: 0, side: 200), (150, 1, 2, 0, 150), (300, 3, 2, 0, 300), (600, 1, 1, 45, 142),
+    (600, 3, 1.374, 0, 413),
   ] as [(CGFloat, CGFloat, CGFloat, Double, CGFloat)])
   func theSmallCopyHasThePixelsThatThePrintShows(
     pixels: CGFloat, scale: CGFloat, zoom: CGFloat, turn: Double, side: CGFloat
@@ -89,7 +90,10 @@ struct PhotoPrintTests {
     let position = PhotoPosition(zoom: zoom, rotation: .degrees(turn), offset: .zero)
     let photo = PrintScene.photo(blue: 100, side: pixels)
     let copy = try #require(input(image: photo, position: position, scale: scale).miniature()?.photo)
-    #expect(abs(copy.size.width - side) < 1)
+    #expect(copy.size.width * copy.scale == side)
+    // The photo has the same blue everywhere, also in the last pixel.
+    let corner = try #require(copy.cgImage)
+    #expect(try corner.pixel(atX: corner.width - 1, y: corner.height - 1)[2] > 90)
   }
 
   @Test func theLinesHaveTheShadeForPhotosAndAnOutlineOnlyOnTheKeptPrint() throws {

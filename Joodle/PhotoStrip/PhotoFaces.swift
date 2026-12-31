@@ -93,9 +93,11 @@ extension PhotoFaces.Input {
           !Task.isCancelled
     else { return nil }
     let zoom = PhotoBackdropGeometry.effectiveZoom(zoom: position.zoom, rotation: position.rotation)
-    let side = min(image.size.width * image.scale / scale, size.printSide * zoom)
+    // Whole pixels, because a part of a pixel at the edge mixes with the black below the photo.
+    let side = min(image.size.width * image.scale, (size.printSide * zoom * scale).rounded(.up))
     let opaque = self.format
     opaque.opaque = true
+    opaque.scale = 1
     let photo = UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: opaque).image { renderer in
       renderer.cgContext.interpolationQuality = .high
       image.draw(in: CGRect(x: 0, y: 0, width: side, height: side))
