@@ -1242,19 +1242,29 @@ final class BackupManagerPhotoTests {
     #expect(cancelled)
   }
 
-  @Test func expirationAfterPublishingLeavesTheDailyCheckDue() async throws {
+  @Test func expirationAfterPublishingStillCountsTheBackup() async throws {
     let suite = UUID().uuidString
     let defaults = try #require(UserDefaults(suiteName: suite))
     defer { defaults.removePersistentDomain(forName: suite) }
     let directory = self.directory
-    await Task {
-      _ = await #expect(throws: CancellationError.self) {
-        try await BackupScheduler.shared.runDailyCheck(defaults: defaults, directory: { _ in directory }, backup: { _ in
-          withUnsafeCurrentTask { $0?.cancel() }
-          return true
-        })
-      }
+    let now = Date.now
+    try await Task {
+      try await BackupScheduler.shared.runDailyCheck(defaults: defaults, now: now, directory: { _ in directory }, backup: { _ in
+        withUnsafeCurrentTask { $0?.cancel() }
+        return true
+      })
     }.value
-    #expect(defaults.object(forKey: BackupScheduler.lastAutoBackupAtKey) == nil)
+    #expect(defaults.double(forKey: BackupScheduler.lastAutoBackupAtKey) == now.timeIntervalSince1970)
+  }
+
+  @Test func aFutureBackupDateIsDueNow() async throws {
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let now = Date.now
+    defaults.set(now.timeIntervalSince1970 + 1, forKey: BackupScheduler.lastAutoBackupAtKey)
+    try await BackupScheduler.shared.runDailyCheck(defaults: defaults, now: now,
+      directory: { _ in self.directory }, backup: { _ in true })
+    #expect(defaults.double(forKey: BackupScheduler.lastAutoBackupAtKey) == now.timeIntervalSince1970)
   }
 }

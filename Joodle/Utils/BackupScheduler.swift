@@ -70,14 +70,13 @@ final class BackupScheduler {
     let enabled = isAutoBackupEnabled(in: defaults)
     let key = enabled ? Self.lastAutoBackupAtKey : Self.lastCleanupKey
     let last = defaults.double(forKey: key)
-    if last > 0, now.timeIntervalSince1970 - last < Self.intervalSeconds { return }
+    if last > 0, (0..<Self.intervalSeconds).contains(now.timeIntervalSince1970 - last) { return }
     try Task.checkCancellation()
     if enabled {
       guard try await backup(directory(true)) else { return }
     } else {
       try BackupManager.shared.cleanPhotos(in: directory(false), now: now)
     }
-    try Task.checkCancellation()
     defaults.set(now.timeIntervalSince1970, forKey: key)
   }
 
