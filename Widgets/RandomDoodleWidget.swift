@@ -367,15 +367,9 @@ struct LockScreenCircularView: View {
 
   var body: some View {
     if let Joodle = Joodle {
-      ZStack {
-        JoodleView(
-          drawingData: Joodle.drawingData,
-          family: family,
-          themeColor: WidgetDataManager.shared.doodleStrokeColor(
-            forMonth: WidgetDataManager.shared.month(fromDateString: Joodle.dateString)
-          )
-        )
-      }
+      let month = WidgetDataManager.shared.month(fromDateString: Joodle.dateString)
+      JoodleView(drawingData: Joodle.drawingData, family: family,
+                 themeColor: WidgetDataManager.shared.doodleStrokeColor(forMonth: month))
       .widgetURL(URL(string: "joodle://date/\(Joodle.dateString)"))
       .containerBackground(for: .widget) {
         Color.clear

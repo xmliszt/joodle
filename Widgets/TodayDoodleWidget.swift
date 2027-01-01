@@ -28,7 +28,7 @@ struct TodayDoodleProvider: TimelineProvider {
       return
     }
     let hasPremiumAccess = WidgetDataManager.shared.hasPremiumAccess()
-    let todayData = hasPremiumAccess ? getTodayEntry() : nil
+    let todayData = hasPremiumAccess ? getEntry(for: Date(), in: WidgetDataManager.shared.loadAllEntries()) : nil
     let entry = TodayDoodleEntry(
       date: Date(),
       todayData: todayData,
@@ -39,34 +39,23 @@ struct TodayDoodleProvider: TimelineProvider {
 
   func getTimeline(in context: Context, completion: @escaping (Timeline<TodayDoodleEntry>) -> Void) {
     let now = Date()
-    let status = WidgetDataManager.shared.subscriptionStatus
-    let entries = TodayDoodleEntry.timeline(
-      now: now, todayData: status.allowsAccess(at: now) ? getTodayEntry() : nil, status: status)
+    lazy var days = WidgetDataManager.shared.loadAllEntries()
+    let entries = TodayDoodleEntry.timeline(now: now, status: WidgetDataManager.shared.subscriptionStatus) {
+      getEntry(for: $0, in: days)
+    }
     completion(Timeline(entries: entries, policy: .after(nextDoodleRotation(after: now))))
   }
 
-  private func getTodayEntry() -> TodayDoodleData? {
-    let entries = WidgetDataManager.shared.loadAllEntries()
-
-    // Get today's dateString for comparison (timezone-agnostic)
-    let todayComponents = Calendar.current.dateComponents([.year, .month, .day], from: Date())
-    let todayString = String(format: "%04d-%02d-%02d", todayComponents.year ?? 0, todayComponents.month ?? 1, todayComponents.day ?? 1)
-
-    // Find today's entry using dateString comparison (timezone-agnostic)
-    let todayEntry = entries.first { entry in
-      entry.dateString == todayString && (entry.hasText || entry.hasDrawing)
-    }
-
-    guard let entry = todayEntry else {
-      return nil
-    }
+  private func getEntry(for date: Date, in entries: [WidgetEntryData]) -> TodayDoodleData? {
+    let dateString = WidgetDataManager.dateString(from: date)
+    guard let entry = entries.first(where: { $0.dateString == dateString && ($0.hasText || $0.hasDrawing) }) else { return nil }
 
     // Two-tier fallback: file-based drawing → inline UserDefaults (backward compat) → nil.
     // When the day has multiple doodles, show one of them, rotating to a fresh one
     // every 2 hours (seeded by day + 2-hour window, matching the refresh cadence).
     let drawingData: Data? = {
       guard entry.hasDrawing else { return nil }
-      let index = doodleIndex(count: entry.drawingCount, date: Date())
+      let index = doodleIndex(count: entry.drawingCount, date: date)
       return WidgetDataManager.shared.loadDrawingData(for: entry.dateString, index: index)
         ?? entry.drawingData
     }()
@@ -94,14 +83,6 @@ extension TodayDoodleData {
       return Calendar.current.date(from: dateComponents) ?? Date()
     }
     return Date()
-  }
-
-  func formattedDate(locale: Locale) -> String {
-    let formatter = DateFormatter()
-    formatter.locale = locale
-    formatter.dateStyle = .medium
-    formatter.timeStyle = .none
-    return formatter.string(from: date)
   }
 
   var hasText: Bool {
@@ -136,7 +117,7 @@ struct TodayDoodleWidgetView: View {
           MediumTodayDoodleView(todayData: todayData)
         case .systemLarge:
           LargeTodayDoodleView(todayData: todayData)
-        case .accessoryRectangular:
+        case .accessoryRectangular where todayData.hasDrawing || todayData.hasText:
           RectangularTodayDoodleView(todayData: todayData)
         case .accessoryCircular:
           CircularTodayDoodleView(todayData: todayData)
@@ -164,11 +145,9 @@ struct TodayDoodleWidgetLockedView: View {
   var body: some View {
     if family == .accessoryRectangular {
       HStack(spacing: 8) {
-        Image(systemName: "crown.fill")
-          .font(.appTitle3())
+        Image(systemName: "crown.fill").font(.appTitle3())
         VStack(alignment: .leading, spacing: 2) {
-          Text("Joodle Pro")
-            .font(.appCaption(weight: .bold))
+          Text("Joodle Pro").font(.appCaption(weight: .bold))
           Text("Upgrade to unlock widgets")
             .font(.appCaption2())
             .foregroundStyle(.secondary)
@@ -232,12 +211,8 @@ struct CircularTodayDoodleView: View {
 
   var body: some View {
     if todayData.hasDrawing, let drawingData = todayData.drawingData {
-      ZStack {
-        TodayDoodleJoodleView(drawingData: drawingData, family: .accessoryCircular)
-      }
-      .containerBackground(for: .widget) {
-        Color.clear
-      }
+      TodayDoodleJoodleView(drawingData: drawingData, family: .accessoryCircular)
+        .containerBackground(for: .widget) { Color.clear }
     } else {
       ZStack {
         Image(systemName: "scribble.variable")
@@ -263,26 +238,23 @@ private struct RectangularTodayDoodleView: View {
       let spacing: CGFloat = 8
       let side = min(size.height, max(0, size.width - minimumNoteWidth - spacing))
       HStack(spacing: spacing) {
-        if let drawingData = todayData.drawingData {
+        if todayData.hasDrawing, let drawingData = todayData.drawingData {
           TodayDoodleJoodleView(drawingData: drawingData, family: .accessoryRectangular)
             .frame(width: side, height: side)
         }
-        if let text = todayData.lockScreenNote {
+        if todayData.hasText, let text = todayData.text {
           Text(text)
-            .font(.appFootnote(weight: .medium))
             .lineLimit(3)
-            .frame(maxWidth: .infinity, alignment: .leading)
             .privacySensitive()
         } else {
-          Text(todayData.formattedDate(locale: .current))
-            .font(.appFootnote(weight: .medium))
+          Text(todayData.formattedDate)
             .foregroundStyle(.secondary)
             .lineLimit(1)
             .minimumScaleFactor(0.2)
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
       }
-      .frame(width: size.width, height: size.height)
+      .font(.appFootnote(weight: .medium))
+      .frame(width: size.width, height: size.height, alignment: .leading)
     }
     .padding(-lockScreenPictureInset)
     .containerBackground(for: .widget) { Color.clear }
@@ -327,7 +299,7 @@ struct MediumTodayDoodleView: View {
     VStack(spacing: 0) {
       // Top bar with date
       HStack {
-        Text(todayData.formattedDate(locale: WidgetDataManager.shared.loadAppLocale() ?? .current))
+        Text(todayData.formattedDate)
           .font(.appFont(size: 12))
           .foregroundColor(.secondary)
         Spacer()
@@ -369,6 +341,16 @@ struct MediumTodayDoodleView: View {
     .containerBackground(for: .widget) {
       Color(UIColor.systemBackground)
     }
+  }
+}
+
+private extension TodayDoodleData {
+  var formattedDate: String {
+    let formatter = DateFormatter()
+    formatter.locale = WidgetDataManager.shared.loadAppLocale() ?? .current
+    formatter.dateStyle = .medium
+    formatter.timeStyle = .none
+    return formatter.string(from: date)
   }
 }
 
@@ -517,10 +499,8 @@ struct NoTodayDoodleView: View {
       }
     } else if family == .accessoryRectangular {
       VStack(spacing: 4) {
-        Image(systemName: "scribble.variable")
-          .font(.appFont(size: 24))
-        Text("No Joodle today")
-          .font(.appCaption())
+        Image(systemName: "scribble.variable").font(.appFont(size: 24))
+        Text("No Joodle today").font(.appCaption())
       }
       .foregroundStyle(.secondary)
       .containerBackground(for: .widget) { Color.clear }

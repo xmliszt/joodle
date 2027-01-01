@@ -4,23 +4,22 @@ import WidgetKit
 @testable import Joodle
 
 struct TodayDoodleEntryTests {
-  @Test func clearsTheDayAtMidnightWithoutDuplicatingTheExpiry() {
-    let midnight = Calendar.current.startOfDay(for: Date())
+  @Test(arguments: [
+    (expiry: -30, times: [-60, -30, 0], access: [true, false, false]),
+    (expiry: 0, times: [-60, 0], access: [true, false]),
+    (expiry: 30, times: [-60, 0, 30], access: [true, true, false]),
+  ] as [(expiry: TimeInterval, times: [TimeInterval], access: [Bool])])
+  func switchesDaysAndLocksWhenProEnds(expiry: TimeInterval, times: [TimeInterval], access: [Bool]) {
+    let midnight = Calendar.current.date(from: DateComponents(year: 2027, month: 1, day: 1))!
     let now = midnight.addingTimeInterval(-60)
-    let data = TodayDoodleData(dateString: "2026-12-31", text: "Coffee", drawingData: Data([1]))
-    let status = WidgetSubscriptionStatus(hasPremiumAccess: true, expirationDate: midnight)
-    let entries = TodayDoodleEntry.timeline(now: now, todayData: data, status: status)
-    #expect(entries.map(\.date) == [now, midnight])
-    #expect(entries.map(\.hasPremiumAccess) == [true, false])
-    #expect(entries.map { $0.todayData?.text } == ["Coffee", nil])
-    #expect(entries.last?.todayData == nil)
-  }
-
-  @Test func showsTheDateOnlyWhenTheNoteIsMissingOrEmpty() {
-    for text in [nil, "", "散歩"] {
-      let day = TodayDoodleData(dateString: "2027-01-01", text: text, drawingData: Data([1]))
-      #expect(day.lockScreenNote == (text == "散歩" ? text : nil))
+    let status = WidgetSubscriptionStatus(hasPremiumAccess: true, expirationDate: midnight.addingTimeInterval(expiry))
+    let entries = TodayDoodleEntry.timeline(now: now, status: status) { date in
+      TodayDoodleData(dateString: date == now ? "2026-12-31" : "2027-01-01", text: "Coffee", drawingData: nil)
     }
+    #expect(entries.map(\.date) == times.map(midnight.addingTimeInterval))
+    #expect(entries.map(\.hasPremiumAccess) == access)
+    #expect(entries.first?.todayData?.dateString == "2026-12-31")
+    #expect(entries.first { $0.date == midnight }?.todayData?.dateString == (expiry > 0 ? "2027-01-01" : nil))
   }
 
   @Test func usesSamplesOnlyForLockScreenPreviews() {
