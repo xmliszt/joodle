@@ -43,14 +43,12 @@ extension TracedPhotoDeletion {
     deleteAll: ((ModelContext) throws -> Void)? = nil
   ) async throws {
     let changed = OSAllocatedUnfairLock(initialState: false)
-    let observers = [ModelContext.willSave, ModelContext.didSave].map { name in
-      NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { note in
-        if let context = note.object as? ModelContext, context.container === container {
-          changed.withLock { $0 = true }
-        }
+    let observer = NotificationCenter.default.addObserver(forName: ModelContext.didSave, object: nil, queue: nil) { note in
+      if let context = note.object as? ModelContext, context.container === container {
+        changed.withLock { $0 = true }
       }
     }
-    defer { observers.forEach(NotificationCenter.default.removeObserver) }
+    defer { NotificationCenter.default.removeObserver(observer) }
     let writer = try time.perform { ModelContext(container) }
     writer.autosaveEnabled = false
     if deleteAll != nil {
@@ -60,18 +58,17 @@ extension TracedPhotoDeletion {
     }
     try deleteUnlinked(ids, in: writer, time: time)
     guard self.account() == account else { throw CancellationError() }
-    let permission = await MainActor.run {
-      preferences.completedPhotoImport?.id == importID && preferences[pendingPhotos: account] == snapshot
-        ? preferences.photoDeletionPermission : nil
+    let currentImport = await MainActor.run {
+      preferences.photoImports.completed == importID && preferences[pendingPhotos: account] == snapshot
     }
     try DoodlePhoto.reservePhotos(in: container)
     defer { DoodlePhoto.releasePhotos(in: container) }
-    guard let permission, !changed.withLock({ $0 }) else { throw CancellationError() }
+    guard currentImport, !changed.withLock({ $0 }) else { throw CancellationError() }
     try time.perform {
       if let deleteAll { try deleteAll(writer) }
       else if writer.hasChanges { try writer.save() }
       DispatchQueue.main.sync {
-        guard preferences.photoDeletionPermission == permission, self.account() == account else { return }
+        guard preferences.photoImports.account == account, self.account() == account else { return }
         if deleteAll != nil { recordDeletion(now, account: account) }
         var current = preferences[pendingPhotos: account]
         for id in ids where current[id] == snapshot[id] { current[id] = nil }

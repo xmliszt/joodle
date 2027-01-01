@@ -91,7 +91,7 @@ extension PhotoSafetyTests {
     _ = try slot.save(paths: [fixture.line], photo: fixture.kept,
                       newImage: DoodlePhotoJPEG(square: fixture.square(8)), in: store, traces: deletion)
     #expect(deletion.cleanupAfterImport(in: store) == nil)
-    #expect(preferences.completedPhotoImport == nil)
+    #expect(preferences.photoImports.completed == nil)
     #expect(defaults.object(forKey: Pref.pendingPhotoDeletions.key) == nil)
   }
 

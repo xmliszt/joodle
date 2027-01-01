@@ -41,14 +41,14 @@ struct TracedPhotoDeletion {
     let mirrored = isMirrored(container)
     let account = mirrored ? self.account() : nil
     guard mirrored == wantsSync, !mirrored || account != nil else { throw CocoaError(.fileWriteNoPermission) }
-    if let account, let completed = preferences.completedPhotoImport, completed.account == account {
+    if let account, preferences.photoImports.account == account, let completed = preferences.photoImports.completed {
       let pending = preferences[pendingPhotos: account]
       if !pending.isEmpty {
         let time = PhotoCleanupTime()
         guard time.begin(backgroundTime) else { throw CancellationError() }
         return Task.detached(priority: .userInitiated) {
           defer { time.finish() }
-          try await checkPending(pending, ids: Set(pending.keys), account: account, importID: completed.id,
+          try await checkPending(pending, ids: Set(pending.keys), account: account, importID: completed,
                                  now: now, in: container, time: time, deleteAll: commit)
         }
       }
@@ -68,8 +68,8 @@ struct TracedPhotoDeletion {
 
   @MainActor
   func beginImport(_ id: UUID) {
-    preferences.completedPhotoImport = nil
-    preferences.photoImports.insert(id)
+    preferences.photoImports.completed = nil
+    preferences.photoImports.active.insert(id)
   }
 
   @MainActor @discardableResult
@@ -77,14 +77,15 @@ struct TracedPhotoDeletion {
     in container: ModelContainer, id: UUID = UUID(), succeeded: Bool = true, now: Date = .now,
     backgroundTime: DoodlePhoto.BackgroundTime = { DoodlePhoto.backgroundTime(named: "PhotoCleanup", expired: $0) }
   ) -> Task<Void, Error>? {
-    preferences.completedPhotoImport = nil
-    preferences.photoImports.remove(id)
-    if !succeeded { preferences.photoImportFailed = true }
-    guard preferences.photoImports.isEmpty else { return nil }
-    defer { preferences.photoImportFailed = false }
-    guard !preferences.photoImportFailed, preferences.isCloudSyncEnabled,
+    preferences.photoImports.completed = nil
+    preferences.photoImports.active.remove(id)
+    if !succeeded { preferences.photoImports.failed = true }
+    guard preferences.photoImports.active.isEmpty else { return nil }
+    defer { preferences.photoImports.failed = false }
+    guard !preferences.photoImports.failed, preferences.isCloudSyncEnabled,
           isMirrored(container), let account = account() else { return nil }
-    preferences.completedPhotoImport = (id, account)
+    preferences.photoImports.account = account
+    preferences.photoImports.completed = id
     let pending = preferences[pendingPhotos: account]
     let cutoff = preferences.tracedPhotoDeletionDates[account]
     // An explicit purge before the first import also covers photos already waiting then.

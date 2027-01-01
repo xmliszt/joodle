@@ -10,7 +10,7 @@ extension PhotoSafetyTests {
     let account = try #require(deletion.account())
     let first = UUID()
     let second = UUID()
-    let id = UUID()
+    let id = fixture.kept.photoID
     try insert(id, in: store)
     preferences[pendingPhotos: account][id] = .distantPast
     deletion.beginImport(first)
@@ -18,8 +18,11 @@ extension PhotoSafetyTests {
     #expect(deletion.cleanupAfterImport(in: store, id: first, succeeded: false) == nil)
     #expect(deletion.cleanupAfterImport(in: store, id: second) == nil)
     #expect(try fixture.photos(store).count == 1)
+    store.mainContext.insert(DayEntry(body: "", calendarDate: fixture.day, drawingData: try fixture.drawing(fixture.kept)))
+    try store.mainContext.save()
     try await deletion.cleanupAfterImport(in: store)?.value
-    #expect(try fixture.photos(store).isEmpty)
+    #expect(try fixture.photos(store).count == 1)
+    #expect(preferences[pendingPhotos: account].isEmpty)
   }
 
   @Test(arguments: [true, false])
@@ -30,7 +33,7 @@ extension PhotoSafetyTests {
     let slot = try fixture.first(store)
     var link = try #require(slot.photo)
     preferences[pendingPhotos: account][link.photoID] = .now
-    try await deletion.deleteAll(in: store)?.value
+    try await deletion.deleteAll(in: store, now: Date.now.addingTimeInterval(60))?.value
     #expect(preferences[pendingPhotos: account][link.photoID] != nil)
     link.radians += 1
     let jpeg = try DoodlePhotoJPEG(square: fixture.square(8))
@@ -52,7 +55,7 @@ extension PhotoSafetyTests {
     #expect(deletion.cleanupAfterImport(in: store) == nil)
     deletion.beginImport(first)
     deletion.beginImport(second)
-    #expect(preferences.completedPhotoImport == nil)
+    #expect(preferences.photoImports.completed == nil)
     try await deletion.deleteAll(in: store)?.value
     #expect(deletion.cleanupAfterImport(in: store, id: first) == nil)
     #expect(try fixture.photos(store).count == 1)
@@ -128,6 +131,7 @@ extension PhotoSafetyTests {
                                            newImage: DoodlePhotoJPEG(square: fixture.square(8)), in: store, traces: deletion))
     let linked = try #require(saved.photo?.photoID)
     preferences[pendingPhotos: account][linked] = .now
+    try insert(UUID(), role: "traced", in: store)
     if imported { #expect(deletion.cleanupAfterImport(in: store) == nil) }
     try await deletion.deleteAll(in: store)?.value
     if !imported {

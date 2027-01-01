@@ -5,7 +5,7 @@ import os
 @testable import Joodle
 
 extension PhotoSafetyTests {
-  enum AtCommit: CaseIterable { case expire, edit, removeAgain, disable, restart, account, newImport }
+  enum AtCommit: CaseIterable { case expire, edit, disable, reset, account, newImport }
 
   @Test(arguments: AtCommit.allCases)
   func theCommittedPurgeFinishesWithoutOverwritingANewerDecision(action: AtCommit) async throws {
@@ -39,11 +39,8 @@ extension PhotoSafetyTests {
         case .edit:
           preferences[pendingPhotos: account][next] = later
           preferences[pendingPhotos: account][id] = later
-        case .removeAgain: preferences[pendingPhotos: account][id] = later
         case .disable: preferences.turnOffCloudSync()
-        case .restart:
-          preferences.turnOffCloudSync()
-          preferences.isCloudSyncEnabled = true
+        case .reset: preferences.resetToDefaults()
         case .account: user = "B"
         case .newImport: deletion.beginImport(nextImport)
         }
@@ -51,7 +48,7 @@ extension PhotoSafetyTests {
     })?.value
     #expect(ended.withLock { $0 })
     #expect(try fixture.photos(store).isEmpty)
-    let authorized = [AtCommit.expire, .edit, .removeAgain, .newImport].contains(action)
+    let authorized = [AtCommit.expire, .edit, .newImport].contains(action)
     #expect((preferences.tracedPhotoDeletionDates[account] != nil) == authorized)
     if action == .newImport {
       try insert(id, in: store)
@@ -60,7 +57,6 @@ extension PhotoSafetyTests {
       try await deletion.cleanupAfterImport(in: store, id: nextImport)?.value
       #expect(try fixture.photos(store).map(\.photoID) == [id.uuidString])
     }
-    if action == .removeAgain { #expect(preferences[pendingPhotos: account][id] == later) }
     if action == .edit {
       let pending = preferences[pendingPhotos: account]
       #expect(pending[next] == later)
@@ -137,21 +133,6 @@ extension PhotoSafetyTests {
       #expect(throws: CancellationError.self) { try time.perform {} }
     }
     #expect(ends.withLock { $0 } == 1)
-  }
-
-  @Test func aRestoreBlocksTheDeletionUntilTheNextImport() async throws {
-    let store = try fixture.store()
-    let deletion = mirrored()
-    let account = try #require(deletion.account())
-    let id = UUID()
-    preferences[pendingPhotos: account][id] = .distantPast
-    try insert(id, in: store)
-    try DoodlePhoto.reservePhotos(in: store)
-    await #expect(throws: CocoaError.self) { try await deletion.cleanupAfterImport(in: store)?.value }
-    DoodlePhoto.releasePhotos(in: store)
-    #expect(try fixture.photos(store).count == 1)
-    try await deletion.cleanupAfterImport(in: store)?.value
-    #expect(try fixture.photos(store).isEmpty)
   }
 
   enum Grant { case refused, expiredBeforeStart, expiredBeforeSave, completed }

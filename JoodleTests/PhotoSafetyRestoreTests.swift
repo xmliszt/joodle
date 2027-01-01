@@ -4,15 +4,47 @@ import Testing
 @testable import Joodle
 
 extension PhotoSafetyTests {
-  func backup(of store: ModelContainer, in directory: URL) throws -> URL {
+  private func backup(of store: ModelContainer, in directory: URL) throws -> URL {
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     let entries = try store.mainContext.fetch(FetchDescriptor<DayEntry>())
     return try #require(try BackupManager.shared.writeBackup(entries, moods: [], to: directory)).url
   }
 
-  func restoreStore() throws -> ModelContainer {
+  private func restoreStore() throws -> ModelContainer {
     let configuration = ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none)
     return try ModelContainer(for: DayEntry.self, DayMood.self, DoodlePhoto.self, configurations: configuration)
+  }
+
+  @Test func cleanupCannotRemoveTheJPEGARestoreIsAboutToReuse() async throws {
+    let store = try restoreStore()
+    let deletion = mirrored()
+    let slot = try fixture.first(store)
+    let bytes = try #require(slot.data)
+    let directory = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let url = try backup(of: store, in: directory)
+    _ = try slot.save(paths: [fixture.line], photo: fixture.kept, newImage: DoodlePhotoJPEG(square: fixture.square(8)),
+                      in: store, traces: deletion)
+    let manager = BackupManager.shared
+    let plan = try manager.prepareRestore(from: url, into: store)
+    let (ready, signal) = AsyncStream.makeStream(of: Void.self)
+    let resume = DispatchSemaphore(value: 0)
+    let restore = Task.detached {
+      defer { signal.finish() }
+      return try manager.restoreBackup(plan, into: store) { writer in
+        signal.yield()
+        guard resume.wait(timeout: .now() + 10) == .success else { throw CancellationError() }
+        try writer.save()
+      }
+    }
+    let later = Date.now.addingTimeInterval(31 * 86_400)
+    for await _ in ready {
+      defer { resume.signal() }
+      await #expect(throws: CocoaError.self) { try await deletion.cleanupAfterImport(in: store, now: later)?.value }
+    }
+    _ = try await restore.value
+    try await deletion.cleanupAfterImport(in: store, now: later)?.value
+    #expect(try DoodlePhoto.resolve(bytes, in: ModelContext(store)) != nil)
   }
 
   @Test func aPhotoRestoredOnTheTabletCanReachThePhoneBeforeItsDay() async throws {
@@ -30,9 +62,10 @@ extension PhotoSafetyTests {
     let manager = BackupManager.shared
     let plan = try manager.prepareRestore(from: url, into: tablet)
     _ = try manager.restoreBackup(plan, into: tablet)
-    let day = try #require(try DayEntry.records(on: fixture.day, in: ModelContext(tablet)).first)
+    let reader = ModelContext(tablet)
+    let day = try #require(try DayEntry.records(on: fixture.day, in: reader).first)
     let bytes = try #require(day.drawingData)
-    let photo = try #require(try DoodlePhoto.resolve(bytes, in: ModelContext(tablet)))
+    let photo = try #require(try DoodlePhoto.resolve(bytes, in: reader))
     #expect(photo.link.photoID == id)
 
     phone.mainContext.insert(DoodlePhoto(photoID: id, imageData: photo.imageData, createdAt: .now, role: "kept"))

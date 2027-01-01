@@ -149,19 +149,20 @@ final class UserPreferences {
       _enableHapticWatcher = enableHaptic
     }
   }
-  @ObservationIgnored var completedPhotoImport: (id: UUID, account: String)?
-  @ObservationIgnored var photoImports = Set<UUID>()
-  @ObservationIgnored var photoImportFailed = false
-  @ObservationIgnored var photoDeletionPermission = UUID()
+
+  struct PhotoImports {
+    var account: String?
+    var completed: UUID?
+    var active = Set<UUID>()
+    var failed = false
+  }
+
+  @ObservationIgnored var photoImports = PhotoImports()
 
   var isCloudSyncEnabled: Bool = Pref.isCloudSyncEnabled.defaultValue {
     didSet {
       _isCloudSyncEnabledWatcher = isCloudSyncEnabled
-      if !isCloudSyncEnabled {
-        completedPhotoImport = nil
-        photoImports.removeAll()
-        photoImportFailed = false
-      }
+      if !isCloudSyncEnabled { photoImports = PhotoImports() }
     }
   }
   var accentColor: ThemeColor = Pref.accentColor.defaultValue {
@@ -578,7 +579,6 @@ final class UserPreferences {
   /// until they turn it on again here.
   func turnOffCloudSync() {
     isCloudSyncEnabled = false
-    photoDeletionPermission = UUID()
     defaults.removeObject(forKey: Pref.tracedPhotoDeletionDates.key)
     set(Pref.isCloudSyncPaused, false)
   }
@@ -600,7 +600,7 @@ final class UserPreferences {
 
   // MARK: - Reset Method (automatically uses all registered keys!)
   func resetToDefaults() {
-    photoDeletionPermission = UUID()
+    photoImports = PhotoImports()
     Pref.allKeys.forEach { key in
       defaults.removeObject(forKey: key)
     }
