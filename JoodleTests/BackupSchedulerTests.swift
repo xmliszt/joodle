@@ -85,6 +85,17 @@ final class BackupSchedulerTests {
     #expect(writes.withLock { $0 } == 1)
   }
 
+  @Test func aFutureImportDateBlocksNeitherBackupAndTheNextImportReplacesIt() async throws {
+    defaults.set(now.timeIntervalSince1970 - 86400, forKey: BackupScheduler.lastAutoBackupAtKey)
+    let ahead = now.addingTimeInterval(2 * 86400)
+    _ = activity.record(UUID(), type: .import, startDate: ahead, endDate: nil, succeeded: false)
+    #expect(!activity.shouldWaitForManualBackup(now: now))
+    try await check(at: now)
+    #expect(writes.withLock { $0 } == 1)
+    _ = activity.record(UUID(), type: .import, startDate: now, endDate: nil, succeeded: false)
+    #expect(activity.shouldWaitForManualBackup(now: now))
+  }
+
   @Test func twoColdStartChecksWriteOneDueBackup() async throws {
     defaults.set(now.timeIntervalSince1970 - 86400, forKey: BackupScheduler.lastAutoBackupAtKey)
     async let first: Void = check(at: now)

@@ -88,7 +88,7 @@ struct CloudSyncActivity {
   ) -> (updateWidgets: Bool, checkBackup: Bool) {
     guard let endDate else {
       inFlightCloudKitEvents[id] = type
-      if type == .import, defaults.object(forKey: Self.unfinishedImportKey) == nil {
+      if type == .import, (defaults.object(forKey: Self.unfinishedImportKey) as? Date ?? .distantFuture) > startDate {
         defaults.set(startDate, forKey: Self.unfinishedImportKey)
       }
       return (false, false)
@@ -113,7 +113,7 @@ struct CloudSyncActivity {
 
   static func shouldWaitForImport(in defaults: UserDefaults, now: Date, limit: TimeInterval) -> Bool {
     guard let start = defaults.object(forKey: unfinishedImportKey) as? Date else { return false }
-    return now.timeIntervalSince(start) < limit
+    return (0..<limit).contains(now.timeIntervalSince(start))
   }
 
   func shouldWaitForManualBackup(now: Date = .now) -> Bool {
