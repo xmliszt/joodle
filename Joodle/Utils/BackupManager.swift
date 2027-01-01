@@ -291,7 +291,7 @@ final class BackupManager {
     commit: (ModelContext) throws -> Void = { try $0.save() }
   ) throws -> RestoreResult {
     try DoodlePhoto.reservePhotos(in: container)
-    var removed = [Data]()
+    var removed = Set<UUID>()
     defer {
       DoodlePhoto.releasePhotos(in: container)
       DoodlePhoto.deleteUnlinkedInBackground(removed, in: container, preferences: preferences)
@@ -314,7 +314,7 @@ final class BackupManager {
 
     let context = ModelContext(container)
     context.autosaveEnabled = false
-    var drawings = [Data]()
+    var replacedPhotoIDs = Set<UUID>()
     if !entries.isEmpty {
       let replaced = try context.fetch(FetchDescriptor<DayEntry>())
       for entry in entries {
@@ -322,7 +322,7 @@ final class BackupManager {
         context.insert(entry)
       }
       try Task.checkCancellation()
-      drawings = DoodlePhoto.deleteEntries(replaced, in: context)
+      replacedPhotoIDs = DoodlePhoto.deleteEntries(replaced, in: context)
     }
 
     try Task.checkCancellation()
@@ -367,7 +367,7 @@ final class BackupManager {
     }
     try Task.checkCancellation()
     try commit(context)
-    removed = drawings
+    removed = replacedPhotoIDs
     return RestoreResult(
       entryCount: entries.count, hasOnlyMoods: entries.isEmpty && dtos.contains { $0.mood != nil })
   }
