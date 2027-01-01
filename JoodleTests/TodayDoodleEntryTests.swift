@@ -45,13 +45,6 @@ struct TodayDoodleEntryTests {
     #expect(right >= left)
   }
 
-  @Test func usesSamplesOnlyForLockScreenPreviews() {
-    #expect(WidgetFamily.accessoryCircular.showsSampleDoodle(isPreview: true))
-    #expect(WidgetFamily.accessoryRectangular.showsSampleDoodle(isPreview: true))
-    #expect(!WidgetFamily.systemMedium.showsSampleDoodle(isPreview: true))
-    #expect(!WidgetFamily.accessoryCircular.showsSampleDoodle(isPreview: false))
-  }
-
   @Test func hidesThePhotoWhenDimmedOrPrivate() {
     #expect(WidgetPicture.showsLockScreenPhoto(dimmed: false, redactions: []))
     #expect(!WidgetPicture.showsLockScreenPhoto(dimmed: true, redactions: []))

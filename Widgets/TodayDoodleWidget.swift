@@ -20,13 +20,6 @@ struct TodayDoodleProvider: TimelineProvider {
   }
 
   func getSnapshot(in context: Context, completion: @escaping (TodayDoodleEntry) -> Void) {
-    if context.family.showsSampleDoodle(isPreview: context.isPreview) {
-      let sample = TodayDoodleData(
-        dateString: WidgetDataManager.dateString(from: Date()), text: nil,
-        drawingData: WidgetDataManager.sampleDoodles().first)
-      completion(TodayDoodleEntry(date: Date(), todayData: sample, hasPremiumAccess: true))
-      return
-    }
     let hasPremiumAccess = WidgetDataManager.shared.hasPremiumAccess()
     let todayData = hasPremiumAccess ? getEntry(for: Date(), in: WidgetDataManager.shared.loadAllEntries()) : nil
     let entry = TodayDoodleEntry(

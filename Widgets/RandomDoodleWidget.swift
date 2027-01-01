@@ -91,11 +91,6 @@ struct RandomJoodleProvider: TimelineProvider {
   }
 
   func getSnapshot(in context: Context, completion: @escaping (RandomJoodleEntry) -> Void) {
-    if context.family.showsSampleDoodle(isPreview: context.isPreview), let drawing = WidgetDataManager.sampleDoodles().last {
-      let sample = JoodleData(dateString: WidgetDataManager.dateString(from: Date()), drawingData: drawing)
-      completion(RandomJoodleEntry(date: Date(), Joodle: sample, prompt: "", hasPremiumAccess: true))
-      return
-    }
     let currentDate = Date()
     let hasPremiumAccess = WidgetDataManager.shared.hasPremiumAccess()
 

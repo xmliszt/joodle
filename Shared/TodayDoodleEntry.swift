@@ -36,10 +36,6 @@ struct TodayDoodleData {
 
 extension WidgetFamily {
   var isLockScreenDoodle: Bool { self == .accessoryCircular || self == .accessoryRectangular }
-
-  func showsSampleDoodle(isPreview: Bool) -> Bool {
-    isPreview && isLockScreenDoodle
-  }
 }
 
 extension WidgetPicture {
