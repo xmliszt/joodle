@@ -19,9 +19,8 @@ extension PhotoSafetyTests {
     if paused {
       preferences.pauseCloudSync()
       preferences.resumeCloudSync(sharedValue: true)
-      try await deletion.cleanupAfterImport(in: store)?.value
-      #expect(try fixture.photos(store).isEmpty)
-      return
+      #expect(deletion.cleanupAfterImport(in: store) == nil)
+      #expect(try fixture.photos(store).count == 1)
     }
     #expect(deletion.cleanupAfterImport(in: store, id: second) == nil)
     #expect(try fixture.photos(store).count == 1)
@@ -30,6 +29,22 @@ extension PhotoSafetyTests {
     try await deletion.cleanupAfterImport(in: store)?.value
     #expect(try fixture.photos(store).count == 1)
     #expect(preferences.pendingPhotos.isEmpty)
+  }
+
+  @Test func aSuccessfulImportWhilePausedEndsTrackingWithoutAuthorizingDeletion() async throws {
+    let store = try fixture.store()
+    let deletion = mirrored()
+    let id = fixture.kept.photoID
+    try insert(id, in: store)
+    preferences.updatePendingPhotos { $0[id] = PendingPhoto(noted: .distantPast, firstLook: .distantPast) }
+    let first = UUID()
+    deletion.beginImport(first)
+    preferences.pauseCloudSync()
+    #expect(deletion.cleanupAfterImport(in: store, id: first) == nil)
+    #expect(try fixture.photos(store).count == 1)
+    preferences.resumeCloudSync(sharedValue: true)
+    try await deletion.cleanupAfterImport(in: store)?.value
+    #expect(try fixture.photos(store).isEmpty)
   }
 
   @Test func aPartialImportCannotAuthorizeDeletion() async throws {
@@ -42,7 +57,6 @@ extension PhotoSafetyTests {
     preferences.updatePendingPhotos { $0[id] = PendingPhoto(noted: .distantPast, firstLook: .distantPast) }
     deletion.beginImport(first)
     deletion.beginImport(second)
-    #expect(preferences.photoImports.completed == nil)
     #expect(deletion.cleanupAfterImport(in: store, id: first) == nil)
     #expect(try fixture.photos(store).count == 1)
     try await deletion.cleanupAfterImport(in: store, id: second)?.value

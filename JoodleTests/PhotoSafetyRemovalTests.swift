@@ -53,6 +53,32 @@ extension PhotoSafetyTests {
     #expect(preferences.pendingPhotos.isEmpty)
   }
 
+  @Test(arguments: [true, false])
+  func anImportOverlappingAQueuedRemovalCanBringBackThePhotoBeforeItsDay(alreadyImporting: Bool) async throws {
+    let store = try fixture.store()
+    let deletion = mirrored()
+    let slot = try fixture.first(store)
+    let bytes = try #require(slot.data)
+    let id = try #require(slot.photo?.photoID)
+    let jpeg = try #require(try DoodlePhoto.resolve(bytes, in: store.mainContext)?.imageData)
+    try store.mainContext.delete(model: DoodlePhoto.self)
+    try store.mainContext.save()
+    let event = UUID()
+    try fixture.holdingDeletion {
+      if alreadyImporting { deletion.beginImport(event) }
+      try slot.deleteDoodle(in: store, traces: deletion)
+      if !alreadyImporting { deletion.beginImport(event) }
+      store.mainContext.insert(DoodlePhoto(photoID: id, imageData: jpeg, createdAt: .now, role: "kept"))
+      try store.mainContext.save()
+    }
+    #expect(try fixture.photos(store).count == 1)
+    try await deletion.cleanupAfterImport(in: store, id: event)?.value
+    store.mainContext.insert(DayEntry(body: "", calendarDate: fixture.day, drawingData: bytes))
+    try store.mainContext.save()
+    #expect(try DoodlePhoto.resolve(bytes, in: ModelContext(store))?.imageData == jpeg)
+    #expect(preferences.pendingPhotos[id] != nil)
+  }
+
   enum Removal: CaseIterable { case day, doodle, photo }
 
   @Test(arguments: Removal.allCases, [true, false])

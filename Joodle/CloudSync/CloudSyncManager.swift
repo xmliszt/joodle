@@ -257,14 +257,22 @@ final class CloudSyncManager {
   }
 
   private func handleCloudKitEvent(_ notification: Notification) {
-    // Only process if sync is enabled
-    guard userPreferences.isCloudSyncEnabled else { return }
-
     // Extract the event from notification
     guard let userInfo = notification.userInfo,
           let event = userInfo[NSPersistentCloudKitContainer.eventNotificationUserInfoKey] as? NSPersistentCloudKitContainer.Event else {
       return
     }
+
+    // The store can keep importing until restart even when the preference is off.
+    if event.type == .import {
+      let store = ModelContainerManager.shared
+      if event.endDate == nil {
+        store.tracedPhotos.beginImport(event.identifier)
+      } else {
+        store.tracedPhotos.cleanupAfterImport(in: store.container, id: event.identifier, succeeded: event.succeeded)
+      }
+    }
+    guard userPreferences.isCloudSyncEnabled else { return }
 
     // Track in-progress events
     if event.endDate == nil {
@@ -276,7 +284,6 @@ final class CloudSyncManager {
       isSyncing = true
       switch event.type {
       case .import:
-        ModelContainerManager.shared.tracedPhotos.beginImport(event.identifier)
         syncProgress = isInitialSync ? String(localized: "Restoring data from iCloud...") : String(localized: "Downloading from iCloud...")
       case .export:
         syncProgress = String(localized: "Uploading to iCloud...")
@@ -301,7 +308,6 @@ final class CloudSyncManager {
     case .import:
       // Data came down from CloudKit
       let store = ModelContainerManager.shared
-      store.tracedPhotos.cleanupAfterImport(in: store.container, id: event.identifier, succeeded: event.succeeded)
       lastObservedImport = event.endDate
       WidgetHelper.shared.markWidgetDataOutdated()
       WidgetHelper.shared.scheduleWidgetDataUpdate(in: store.container.mainContext, reload: .ifChanged)

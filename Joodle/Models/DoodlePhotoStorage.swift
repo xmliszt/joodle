@@ -167,8 +167,11 @@ extension DoodlePhoto {
     let next: Reference?
     do { next = try replacement.flatMap { try Reference.read($0) } } catch { return }
     guard next?.photoID != old.photoID else { return }
-    (traces?.preferences ?? .shared).rememberRemoval([old.photoID])
-    guard next == nil else { return }
+    let preferences = traces?.preferences ?? .shared
+    preferences.rememberRemoval([old.photoID])
+    let imports = preferences.photoImports
+    guard next == nil, imports.active.isEmpty else { return }
+    let revision = imports.current
     let expired = OSAllocatedUnfairLock(initialState: false)
     guard let end = backgroundTime({ expired.withLock { $0 = true } }) else { return }
     deletionQueue.async {
@@ -178,7 +181,7 @@ extension DoodlePhoto {
       do {
         _ = try deleteUnlinked([drawing], in: writer)
         // iOS ends an app that it suspends while the shared store is locked.
-        if writer.hasChanges, !expired.withLock({ $0 }) { try writer.save() }
+        if writer.hasChanges, !expired.withLock({ $0 }), imports.current == revision { try writer.save() }
       } catch {
         NSLog("Photo deletion failed: %@", error.localizedDescription)
       }

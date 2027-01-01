@@ -9,6 +9,7 @@ import Foundation
 import Observation
 import SwiftUI
 import SwiftData
+import os
 
 enum Pref {
   // MARK: - Step 1: Register Pref key here.
@@ -150,18 +151,21 @@ final class UserPreferences {
     }
   }
 
-  struct PhotoImports {
-    var completed: UUID?
-    var active = Set<UUID>()
-    var failed = false
+  final class PhotoImports {
+    @MainActor var active = Set<UUID>()
+    @MainActor var failed = false
+    private let revision = OSAllocatedUnfairLock(initialState: UUID())
+
+    var current: UUID { revision.withLock { $0 } }
+    func invalidate() { revision.withLock { $0 = UUID() } }
   }
 
-  @ObservationIgnored var photoImports = PhotoImports()
+  let photoImports = PhotoImports()
 
   var isCloudSyncEnabled: Bool = Pref.isCloudSyncEnabled.defaultValue {
     didSet {
       _isCloudSyncEnabledWatcher = isCloudSyncEnabled
-      if !isCloudSyncEnabled { photoImports = PhotoImports() }
+      if !isCloudSyncEnabled { photoImports.invalidate() }
     }
   }
   var accentColor: ThemeColor = Pref.accentColor.defaultValue {
@@ -607,7 +611,7 @@ final class UserPreferences {
 
   // MARK: - Reset Method (automatically uses all registered keys!)
   func resetToDefaults() {
-    photoImports = PhotoImports()
+    photoImports.invalidate()
     Pref.allKeys.forEach { key in
       defaults.removeObject(forKey: key)
     }

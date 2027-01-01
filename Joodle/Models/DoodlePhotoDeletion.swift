@@ -41,7 +41,7 @@ struct TracedPhotoDeletion {
 
   @MainActor
   func beginImport(_ id: UUID) {
-    preferences.photoImports.completed = nil
+    preferences.photoImports.invalidate()
     preferences.photoImports.active.insert(id)
   }
 
@@ -50,13 +50,12 @@ struct TracedPhotoDeletion {
     in container: ModelContainer, id: UUID = UUID(), succeeded: Bool = true, now: Date = .now,
     backgroundTime: DoodlePhoto.BackgroundTime = { DoodlePhoto.backgroundTime(named: "PhotoCleanup", expired: $0) }
   ) -> Task<Void, Error>? {
-    preferences.photoImports.completed = nil
+    preferences.photoImports.invalidate()
     preferences.photoImports.active.remove(id)
     if !succeeded { preferences.photoImports.failed = true }
     guard preferences.photoImports.active.isEmpty else { return nil }
     defer { preferences.photoImports.failed = false }
     guard !preferences.photoImports.failed, preferences.isCloudSyncEnabled, isMirrored(container) else { return nil }
-    preferences.photoImports.completed = id
     return cleanup(in: container, now: now, cutoff: cutoff, backgroundTime: backgroundTime)
   }
 
@@ -73,7 +72,7 @@ struct TracedPhotoDeletion {
   private func cleanup(
     in container: ModelContainer, now: Date, cutoff: Date?, backgroundTime: DoodlePhoto.BackgroundTime
   ) -> Task<Void, Error>? {
-    let id = preferences.photoImports.completed
+    let revision = preferences.photoImports.current
     let pending = preferences.pendingPhotos
     let due = pending.filter { $0.value.isDue(at: now) }
     guard cutoff != nil || !due.isEmpty else { return nil }
@@ -84,7 +83,7 @@ struct TracedPhotoDeletion {
       do {
         if let cutoff { try deleteLateArrivals(in: container, through: cutoff, time: time) }
         if !due.isEmpty {
-          try await checkPending(pending, due: due, now: now, importID: id, in: container, time: time)
+          try await checkPending(pending, due: due, now: now, revision: revision, in: container, time: time)
         }
       } catch is CancellationError {}
     }
