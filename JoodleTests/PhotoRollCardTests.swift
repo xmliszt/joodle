@@ -37,7 +37,6 @@ extension DoodlePhotoTests {
   }
 
   @MainActor @Test func theEdgeHasOneNameAndDropsDatesAtEightColumns() throws {
-
     func red(_ columns: Int, full: Bool = false, lang: Locale = Locale(identifier: "en_US")) throws -> [UInt8] {
       let atlas = FilmPrint.photos(dates: [day.displayDate, day.displayDate], full: full, columns: columns, locale: lang)
       let bytes = try #require(atlas.cgImage).bytes()

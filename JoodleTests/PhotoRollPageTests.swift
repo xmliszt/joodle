@@ -12,6 +12,18 @@ extension DoodlePhotoTests {
     }
   }
 
+  @MainActor @Test func unreadableDataCannotLeaveABlankPage() async throws {
+    let store = try store()
+    let context = ModelContext(store)
+    context.insert(DayEntry(body: "", calendarDate: day, drawingData: try drawing(kept)))
+    context.insert(DoodlePhoto(photoID: kept.photoID, imageData: Data([1]), createdAt: .now, role: "kept"))
+    try context.save()
+    let request = PhotoRollPage.Request(period: .month(year: 2026, month: 12), importedAt: nil,
+                                        prepare: true, locale: .current, theme: .orange, scheme: .dark, watermark: false)
+    let result = try await PhotoRollPage.load(request, after: nil, in: store)
+    #expect(result == nil)
+  }
+
   @MainActor @Test(arguments: [ShareCardScope.month, .week])
   func aSyncedPhotoAddsTheLastPageWithoutMovingTheSelection(scope: ShareCardScope) async throws {
     let store = try store()
@@ -26,7 +38,7 @@ extension DoodlePhotoTests {
       .init(period: period, importedAt: sync, prepare: prepare, locale: .current,
             theme: .rainbow, scheme: .light, watermark: true)
     }
-    let missing = try await PhotoRollPage.load(request(period), after: nil, in: store)
+    let missing = try await PhotoRollPage.load(request(period, prepare: false), after: nil, in: store)
     #expect(PhotoRollPage.styles(scope: scope, page: missing) == scope.gridStyles)
     context.insert(DoodlePhoto(photoID: kept.photoID, imageData: try DoodlePhotoJPEG(square: square(10)).data,
                                createdAt: .now, role: "kept"))

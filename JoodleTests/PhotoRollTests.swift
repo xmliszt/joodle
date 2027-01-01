@@ -12,6 +12,8 @@ extension DoodlePhotoTests {
     let missing = try savedDrawing(.kept, color: nil, in: store)
     let trace = try savedDrawing(.traced, color: [255, 0, 0], in: store)
     let context = ModelContext(store)
+    context.insert(DoodlePhoto(photoID: kept.photoID, imageData: try DoodlePhotoJPEG(square: square(10)).data,
+                               createdAt: .now, role: "traced"))
     let later = DayEntry(body: "", calendarDate: "2026-12-23", drawingData: missing)
     later.appendDoodle(drawingData: third, thumbnail20: nil, thumbnail200: nil)
     context.insert(later)
@@ -56,7 +58,7 @@ extension DoodlePhotoTests {
 
   @Test(arguments: [
     (false, 1, 1, 1), (false, 3, 3, 1), (false, 6, 3, 2), (false, 8, 4, 2),
-    (false, 9, 5, 2), (false, 14, 5, 3), (false, 18, 6, 3), (false, 21, 7, 3),
+    (false, 9, 5, 2), (false, 14, 5, 3), (false, 15, 5, 3), (false, 18, 6, 3), (false, 21, 7, 3),
     (false, 31, 8, 4), (false, 36, 8, 5), (true, 1, 1, 1), (true, 3, 3, 1),
     (true, 7, 7, 1), (true, 12, 8, 2), (true, 14, 8, 2), (true, 21, 11, 2)
   ])
