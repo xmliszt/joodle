@@ -12,30 +12,6 @@ struct PendingPhoto: Codable, Equatable {
 }
 
 extension TracedPhotoDeletion {
-  private func deleteUnlinked(
-    _ rows: [UUID: [DoodlePhoto]], in reader: ModelContext, time: PhotoCleanupTime
-  ) throws -> Bool {
-    var candidates = rows
-    let days = try time.perform { try reader.fetch(FetchDescriptor<DayEntry>()) }
-    for day in days {
-      let drawings = try time.perform { day.canEditDoodles ? day.drawingBytes : nil }
-      guard let drawings else { return false }
-      for drawing in drawings where !drawing.isEmpty {
-        do {
-          if let link = try DoodlePhoto.Reference.read(drawing) {
-            candidates[link.photoID] = nil
-          }
-        } catch { return false }
-      }
-    }
-    for rows in candidates.values {
-      try time.perform {
-        for row in rows where row.role.flatMap(PhotoLink.Role.init(rawValue:)) != nil { reader.delete(row) }
-      }
-    }
-    return true
-  }
-
   func checkPending(
     _ snapshot: [UUID: PendingPhoto], due: [UUID: PendingPhoto], now: Date,
     importID: UUID?, in container: ModelContainer, time: PhotoCleanupTime
@@ -57,7 +33,7 @@ extension TracedPhotoDeletion {
       waiting[id] = PendingPhoto(noted: photo.noted, firstLook: now)
       if photo.firstLook != nil { candidates[id] = rows }
     }
-    if !candidates.isEmpty, try deleteUnlinked(candidates, in: writer, time: time) {
+    if try DoodlePhoto.deleteUnlinked(candidates, in: writer, time: time) {
       for id in candidates.keys { waiting[id] = nil }
     }
     let current = await MainActor.run {

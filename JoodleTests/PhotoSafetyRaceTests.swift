@@ -16,7 +16,7 @@ extension PhotoSafetyTests {
     }
   }
 
-  enum DuringScan: CaseIterable { case pause, restore, edit, expire, unrelatedSave, nextImport, beginImport }
+  enum DuringScan: CaseIterable { case pause, restore, edit, expire, unrelatedSave, nextImport, failedImport, beginImport }
 
   @Test(arguments: DuringScan.allCases)
   func aChangeDuringTheBackgroundScanCannotDiscardPhotosOrNewRequests(change: DuringScan) async throws {
@@ -35,6 +35,7 @@ extension PhotoSafetyTests {
         switch change {
         case .pause: user.pauseCloudSync()
         case .beginImport: deletion.beginImport(UUID())
+        case .failedImport: deletion.cleanupAfterImport(in: store, succeeded: false)
         case .nextImport: deletion.cleanupAfterImport(in: store, backgroundTime: { _ in nil })
         case .restore, .unrelatedSave:
           let context = (change == .restore ? store : other).mainContext
@@ -59,8 +60,9 @@ extension PhotoSafetyTests {
     let store = try fixture.store()
     let deletion = mirrored()
     preferences.updatePendingPhotos { $0[UUID()] = PendingPhoto(noted: .distantPast, firstLook: .distantPast) }
-    store.mainContext.insert(DayEntry(body: "", calendarDate: fixture.day, drawingData: Data([1])))
-    try store.mainContext.save()
+    let time = PhotoCleanupTime()
+    time.finish()
+    #expect(try DoodlePhoto.deleteUnlinked([:], in: store.mainContext, time: time))
     try await deletion.cleanupAfterImport(in: store)?.value
     #expect(preferences.pendingPhotos.isEmpty)
   }

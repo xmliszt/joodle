@@ -48,6 +48,8 @@ extension PhotoSafetyTests {
     #expect((task == nil) == (grant == .refused || grant == .expiredBeforeStart))
     try await task?.value
     #expect(try fixture.photos(store).count == (grant == .completed ? 0 : 1))
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    #expect(defaults.object(forKey: Pref.pendingPhotoDeletions.key) == nil)
     #expect(ends.withLock { $0 } == (grant == .refused ? 0 : 1))
     expire?()
     #expect(ends.withLock { $0 } == (grant == .refused ? 0 : 1))

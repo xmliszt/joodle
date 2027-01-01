@@ -98,25 +98,45 @@ extension DoodlePhoto {
 
   /// Only consider links this write removed. Other photos can be waiting for their days to sync.
   static func deleteUnlinked(_ drawings: [Data], in context: ModelContext) throws -> Set<UUID> {
-    let links = drawings.compactMap { try? Reference.read($0) }.filter { $0.role.flatMap(PhotoLink.Role.init(rawValue:)) != nil }
+    let links = drawings.compactMap { try? Reference.read($0) }
+      .filter { $0.role.flatMap(PhotoLink.Role.init(rawValue:)) != nil }
     let ids = Set(links.map(\.photoID))
-    let candidates = try Dictionary(uniqueKeysWithValues: ids.map { ($0, try rows(for: $0, in: context)) })
-    guard candidates.values.contains(where: { !$0.isEmpty }) else { return ids }
-    var remaining = Set<UUID>()
-    for entry in try context.fetch(FetchDescriptor<DayEntry>()) where !entry.isDeleted {
-      guard entry.canEditDoodles else { return ids }
-      for drawing in entry.drawingBytes where !drawing.isEmpty {
-        do {
-          if let link = try Reference.read(drawing, searchingFor: ids) { remaining.insert(link.photoID) }
-        } catch { return ids }
-      }
+    var candidates = [UUID: [DoodlePhoto]]()
+    for id in ids {
+      let matches = try rows(for: id, in: context)
+      if !matches.isEmpty { candidates[id] = matches }
     }
-    for (id, rows) in candidates where !remaining.contains(id) {
-      for row in rows where row.role.flatMap(PhotoLink.Role.init(rawValue:)) != nil {
-        context.delete(row)
-      }
-    }
+    _ = try deleteUnlinked(candidates, in: context, searchingFor: ids)
     return ids
+  }
+
+  static func deleteUnlinked(
+    _ rows: [UUID: [DoodlePhoto]], in reader: ModelContext, searchingFor ids: Set<UUID> = [],
+    time: PhotoCleanupTime = PhotoCleanupTime()
+  ) throws -> Bool {
+    guard !rows.isEmpty else { return true }
+    var candidates = rows
+    let days = try time.perform { try reader.fetch(FetchDescriptor<DayEntry>()) }
+    for day in days {
+      let drawings = try time.perform { () -> [Data]? in
+        if day.isDeleted { return [] }
+        return day.canEditDoodles ? day.drawingBytes : nil
+      }
+      guard let drawings else { return false }
+      for drawing in drawings where !drawing.isEmpty {
+        do {
+          if let link = try Reference.read(drawing, searchingFor: ids) {
+            candidates[link.photoID] = nil
+          }
+        } catch { return false }
+      }
+    }
+    for rows in candidates.values {
+      try time.perform {
+        for row in rows where row.role.flatMap(PhotoLink.Role.init(rawValue:)) != nil { reader.delete(row) }
+      }
+    }
+    return true
   }
 
   static let deletionQueue = DispatchQueue(label: "dev.liyuxuan.joodle.photo-deletion", qos: .utility)

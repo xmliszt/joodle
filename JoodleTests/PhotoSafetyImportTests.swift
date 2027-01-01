@@ -107,6 +107,26 @@ extension PhotoSafetyTests {
     #expect(preferences.pendingPhotos.isEmpty)
   }
 
+  @Test func deletingTracesLeavesAReplacedKeptPhotoUntilItsSecondCheck() async throws {
+    let store = try fixture.store()
+    let deletion = mirrored()
+    let slot = try fixture.first(store)
+    let bytes = try #require(slot.data)
+    var link = try #require(slot.photo)
+    link.role = .traced
+    _ = try slot.save(paths: [fixture.line], photo: link, in: store, traces: deletion)
+    try await deletion.cleanupAfterImport(in: store)?.value
+    let pending = preferences.pendingPhotos
+    try deletion.deleteAll(in: store)
+    #expect(try fixture.photos(store).map(\.role) == ["kept"])
+    #expect(preferences.pendingPhotos == pending)
+    let later = Date.now.addingTimeInterval(30 * 86_400)
+    try await deletion.cleanupAfterImport(in: store, now: later)?.value
+    #expect(try DoodlePhoto.resolve(bytes, in: ModelContext(store)) != nil)
+    try await deletion.cleanupAfterImport(in: store, now: later.addingTimeInterval(86_400))?.value
+    #expect(try fixture.photos(store).isEmpty)
+  }
+
   @Test(arguments: [true, false], [true, false])
   func deletingTracesLeavesKeptPhotosAndTheirRemovalDatesAlone(imported: Bool, restored: Bool) async throws {
     let store = try fixture.store()
@@ -115,6 +135,10 @@ extension PhotoSafetyTests {
     let bytes = try #require(slot.data)
     let id = try #require(slot.photo?.photoID)
     let jpeg = try #require(try DoodlePhoto.resolve(bytes, in: store.mainContext)?.imageData)
+    if !restored {
+      try store.mainContext.delete(model: DoodlePhoto.self)
+      try store.mainContext.save()
+    }
     try slot.deleteDoodle(in: store, traces: deletion)
     #expect(try fixture.photos(store).isEmpty)
     if imported { try await deletion.cleanupAfterImport(in: store)?.value }
@@ -132,6 +156,7 @@ extension PhotoSafetyTests {
     }
     let later = Date.now.addingTimeInterval(30 * 86_400)
     try await deletion.cleanupAfterImport(in: store, now: later)?.value
+    #expect(try fixture.photos(store).count == 1)
     try await deletion.cleanupAfterImport(in: store, now: later.addingTimeInterval(86_400))?.value
     #expect(try fixture.photos(store).count == (restored ? 1 : 0))
   }

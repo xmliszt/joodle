@@ -75,6 +75,17 @@ extension PhotoSafetyTests {
     #expect(entries.count == (action == .photo ? 1 : 0))
   }
 
+  @Test func deletingANoteWithoutAPhotoLeavesTheListUnwritten() throws {
+    let store = try fixture.store()
+    let deletion = mirrored()
+    let entry = DayEntry(body: "note", calendarDate: fixture.day)
+    store.mainContext.insert(entry)
+    try store.mainContext.save()
+    try entry.deleteAllForSameDate(in: store, traces: deletion)
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    #expect(defaults.object(forKey: Pref.pendingPhotoDeletions.key) == nil)
+  }
+
   @Test func aFailedDayDeletionCannotScheduleALatePhoto() throws {
     let store = try fixture.store()
     let entry = DayEntry(body: "", calendarDate: fixture.day, drawingData: try fixture.drawing(fixture.kept))
