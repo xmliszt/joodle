@@ -55,6 +55,14 @@ struct PhotoRollPage {
     }
   }
 
+  func loadingPictures(from grid: ShareCardPictures) -> [PhotoRoll.Picture] {
+    PhotoRoll.onFilm(frames).map { frame in
+      let image: PhotoPicture?
+      if case .finished(let picture) = grid[frame.drawing] { image = picture } else { image = nil }
+      return PhotoRoll.Picture(date: frame.date, image: image)
+    }
+  }
+
   func displayedImage(for current: Request?) -> UIImage? {
     request == current ? image : nil
   }

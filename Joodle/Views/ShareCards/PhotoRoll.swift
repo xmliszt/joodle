@@ -12,7 +12,7 @@ enum PhotoRoll: Equatable {
 
   struct Picture {
     let date: Date
-    let image: PhotoPicture
+    let image: PhotoPicture?
   }
 
   var isWeek: Bool {
@@ -71,6 +71,10 @@ enum PhotoRoll: Equatable {
         PhotoDrawing(frame.drawing)?.strokes != nil && (try? DoodlePhoto.resolve(frame.drawing, in: context)) != nil
       }
     }
+    return Self.onFilm(readable)
+  }
+
+  static func onFilm(_ readable: [Frame]) -> [Frame] {
     guard readable.count > 36 else { return readable }
     return Dictionary(grouping: readable, by: \.date).values.compactMap(\.first).sorted { $0.date < $1.date }
   }

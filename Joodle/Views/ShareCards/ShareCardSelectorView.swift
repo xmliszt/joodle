@@ -858,6 +858,14 @@ struct ShareCardSelectorView: View {
             .frame(width: style.previewSize.width, height: style.previewSize.width * image.size.height / image.size.width)
             .accessibilityLabel(Text(style.displayName))
             .accessibilityValue(Text(verbatim: photoRoll.accessibilityValue))
+        } else if let photoRoll, selectedStyle == style {
+          let request = photoRoll.request
+          cardPreviewContainer(style: style) {
+            PhotoRollCard(period: request.period, pictures: photoRoll.loadingPictures(from: previews.finished.pictures),
+                          theme: request.theme, locale: request.locale, scheme: request.scheme, watermark: request.watermark)
+              .environment(\.colorScheme, request.scheme)
+          }
+          .accessibilityHidden(true)
         }
       } else if style.isAnimatedStyle {
         // Animated preview with DrawingDisplayView looping

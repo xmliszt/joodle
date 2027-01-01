@@ -68,12 +68,18 @@ struct PhotoRollCard: View {
           ForEach(frames.indices, id: \.self) { index in
             let frame = frames[index]
             let month = Calendar.current.component(.month, from: frame.date)
-            Image(decorative: frame.image.photo, scale: 1)
-              .resizable().interpolation(.high)
-              .overlay { PhotoLines(mask: frame.image.lines, color: theme.drawingColor(forMonth: month)) }
-              .frame(width: layout.side, height: layout.side)
-              .clipShape(RoundedRectangle(cornerRadius: 3.5 * scale))
-              .frame(width: layout.pitch)
+            Group {
+              if let image = frame.image {
+                Image(decorative: image.photo, scale: 1)
+                  .resizable().interpolation(.high)
+                  .overlay { PhotoLines(mask: image.lines, color: theme.drawingColor(forMonth: month)) }
+              } else {
+                Color.white.opacity(0.15)
+              }
+            }
+            .frame(width: layout.side, height: layout.side)
+            .clipShape(RoundedRectangle(cornerRadius: 3.5 * scale))
+            .frame(width: layout.pitch)
           }
         }
       }
