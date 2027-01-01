@@ -32,17 +32,18 @@ final class BackupManager {
 
   @concurrent
   static func perform<T: Sendable>(_ operation: @Sendable () async throws -> T) async throws -> T {
-    let current = OSAllocatedUnfairLock<NSFileCoordinator?>(initialState: nil)
+    // NSFileCoordinator permits only cancel() from another thread.
+    let current = OSAllocatedUnfairLock<NSFileCoordinator?>(uncheckedState: nil)
     return try await withTaskCancellationHandler {
-      try await $pending.withValue(current, operation: operation)
+      try await $pending.withValue(current) { try await operation() }
     } onCancel: {
-      current.withLock { $0 }?.cancel()
+      current.withLockUnchecked { $0?.cancel() }
     }
   }
 
   // Task cancellation alone cannot wake a coordinated read waiting for iCloud.
   static func fileCoordinator(_ coordinator: NSFileCoordinator = NSFileCoordinator()) throws -> NSFileCoordinator {
-    pending?.withLock { $0 = coordinator }
+    pending?.withLockUnchecked { $0 = coordinator }
     try Task.checkCancellation()
     return coordinator
   }
