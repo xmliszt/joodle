@@ -352,9 +352,9 @@ extension DoodlePhotoTests {
     let context = ModelContext(store)
     context.insert(DoodlePhoto(photoID: link.photoID, imageData: try jpeg(blue), createdAt: .now, role: "kept"))
     try context.save()
-    let previous = CloudSyncManager.shared.lastObservedImport
-    defer { CloudSyncManager.shared.lastObservedImport = previous }
-    CloudSyncManager.shared.lastObservedImport = .now
+    let previous = CloudSyncManager.shared.lastImportEnd
+    defer { CloudSyncManager.shared.lastImportEnd = previous }
+    CloudSyncManager.shared.lastImportEnd = .now
     for _ in 0..<40 where shown.pictures.isEmpty { try await Task.sleep(for: .milliseconds(50)) }
     #expect(shown.pictures.count == 1)
   }
@@ -377,10 +377,10 @@ extension DoodlePhotoTests {
     try await Task.sleep(for: .milliseconds(200))
     #expect(shown.batches.count == 2)
 
-    let previous = CloudSyncManager.shared.lastObservedImport
-    defer { CloudSyncManager.shared.lastObservedImport = previous }
+    let previous = CloudSyncManager.shared.lastImportEnd
+    defer { CloudSyncManager.shared.lastImportEnd = previous }
     let importedAt = Date.now
-    CloudSyncManager.shared.lastObservedImport = importedAt
+    CloudSyncManager.shared.lastImportEnd = importedAt
     for _ in 0..<40 where shown.batches.count < 4 { try await Task.sleep(for: .milliseconds(50)) }
     try #require(shown.batches.count == 4)
     let preview = shown.batches[2]
@@ -705,7 +705,7 @@ private struct OpenCard: View {
   var body: some View {
     Color.white
       .modifier(ShareCardPictureLoader(
-        request: .init(drawings: shown.drawings, style: shown.style, importedAt: sync.lastObservedImport, grid: grid),
+        request: .init(drawings: shown.drawings, style: shown.style, importedAt: sync.lastImportEnd, grid: grid),
         preview: $shown.preview, selection: selection))
   }
 }

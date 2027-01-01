@@ -29,6 +29,7 @@ final class CloudSyncActivityTests {
     #expect(!failed.checkBackup)
     #expect(activity.hasFailed)
     #expect(!CloudSyncActivity(defaults: defaults).hasFailed)
+    #expect(activity.lastImportEnd == (type == .import ? now : nil))
     #expect(activity.lastObservedImport == nil)
     #expect(activity.lastObservedExport == nil)
 
@@ -39,6 +40,7 @@ final class CloudSyncActivityTests {
     #expect(success.updateWidgets == (type == .import))
     #expect(success.checkBackup == (type == .import))
     #expect(!activity.hasFailed)
+    #expect(activity.lastImportEnd == now)
     #expect(activity.lastObservedImport == now)
     #expect(activity.lastObservedExport == (type == .setup ? nil : now))
   }
@@ -68,6 +70,7 @@ final class CloudSyncActivityTests {
     let first = UUID(), second = UUID()
     let start = activity.record(first, type: .import, startDate: now, endDate: nil, succeeded: false)
     #expect(!start.updateWidgets && !start.checkBackup)
+    #expect(activity.lastImportEnd == nil)
     _ = activity.record(second, type: .import, startDate: now.addingTimeInterval(1), endDate: nil, succeeded: false)
     let partial = activity.record(first, type: .import, startDate: now, endDate: now, succeeded: true)
     #expect(partial.updateWidgets && !partial.checkBackup)

@@ -61,6 +61,7 @@ struct CloudSyncActivity {
   var inFlightCloudKitEvents: [UUID: EventType] = [:]
   var waitingForSync = false
   var lastObservedImport: Date?
+  var lastImportEnd: Date?
   var lastObservedExport: Date?
 
   init(defaults: UserDefaults = .standard) {
@@ -96,6 +97,7 @@ struct CloudSyncActivity {
 
     inFlightCloudKitEvents[id] = nil
     waitingForSync = false
+    if type == .import { lastImportEnd = endDate }
     guard succeeded else {
       failures.insert(type)
       return (type == .import, false)
@@ -136,9 +138,9 @@ final class CloudSyncManager {
   var isSystemCloudEnabled = false
 
   private var activity = CloudSyncActivity()
-  var lastObservedImport: Date? {
-    get { activity.lastObservedImport }
-    set { activity.lastObservedImport = newValue }
+  var lastImportEnd: Date? {
+    get { activity.lastImportEnd }
+    set { activity.lastImportEnd = newValue }
   }
   var isSyncing: Bool { activity.isSyncing(enabled: appCloudEnabled) }
   var showsSyncProgress: Bool { activity.showsSyncProgress(enabled: appCloudEnabled) }
@@ -509,9 +511,9 @@ final class CloudSyncManager {
 
   // Most recent observed sync event (import or export)
   var lastObservedSync: Date? {
-    guard let importDate = lastObservedImport,
+    guard let importDate = activity.lastObservedImport,
           let exportDate = activity.lastObservedExport else {
-      return lastObservedImport ?? activity.lastObservedExport
+      return activity.lastObservedImport ?? activity.lastObservedExport
     }
     return max(importDate, exportDate)
   }
