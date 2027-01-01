@@ -132,17 +132,13 @@ struct ContentView: View {
   @State private var tempZoomReveal: CGFloat = 0
   @State private var tempZoomCommitted: Bool = false
 
-  /// Global frame of the expanded floating canvas container, published by
-  /// `DynamicIslandExpandedView`; `.zero` while collapsed.
-  @State private var canvasContainerFrame: CGRect = .zero
+  @State private var canvasContainerHeight: CGFloat = 0
 
   /// Scene frame of the expanded canvas container, `.zero` while collapsed.
-  /// Placed from the layout metrics and sized by the measured height: the
-  /// published frame is measured mid-rotation against the old scene width.
   private var canvasFrame: CGRect {
-    guard !canvasContainerFrame.isEmpty else { return .zero }
+    let height = canvasContainerHeight
+    guard height > 0 else { return .zero }
     let metrics = layoutSpec.canvasContainer(in: layoutContext, dockedTo: entryPanelFrame)
-    let height = canvasContainerFrame.height
     let midY = metrics.expandedCenterY ?? metrics.topOffset + height / 2
     return CGRect(
       x: metrics.expandedCenterX - metrics.expandedWidth / 2, y: midY - height / 2,
@@ -987,8 +983,8 @@ struct ContentView: View {
     .onChange(of: cameraContext.backdropImage) { _, _ in
       autoTraceCornerOverride = nil
     }
-    .onPreferenceChange(DIContainerFramePreferenceKey.self) { frame in
-      canvasContainerFrame = frame
+    .onPreferenceChange(DIContainerHeightPreferenceKey.self) { height in
+      canvasContainerHeight = height
     }
     .onPreferenceChange(SplitEntryPanelFramePreferenceKey.self) { frame in
       entryPanelFrame = frame

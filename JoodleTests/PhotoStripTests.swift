@@ -11,6 +11,106 @@ struct PhotoStripTests {
     return strip
   }
 
+  @Test func aPullDuringOpeningTracksTheMovingCanvasEdge() async throws {
+    let context = LayoutFixture.iPhone17.context
+    let camera = CameraReferenceContext()
+    @Bindable var strip = camera.strip
+    strip.visible = false
+    let canvas = DynamicIslandExpandedView(
+      isExpanded: $strip.visible,
+      content: { Color.white.frame(height: 420) }, photoContext: camera
+    )
+    .environment(\.layoutContext, context)
+    .environment(\.layoutSpec, LayoutSpec.resolve(context))
+    let host = try HostedView(canvas, size: context.size)
+    defer { host.close(); strip.reset() }
+    try await Task.sleep(for: .milliseconds(100))
+    strip.visible = true
+    try await Task.sleep(for: .milliseconds(50))
+    camera.backdropImage = UIImage(systemName: "photo")
+    strip.install(stop: .tracing, layout: .init(), reduced: false, animated: false)
+    try await Task.sleep(for: .milliseconds(50))
+    strip.drag(500)
+    let start = try #require(strip.pull.hold)
+    #expect(start.rim > 0)
+    for _ in 0..<40 where strip.travel == start.start {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(strip.travel != start.start)
+  }
+
+  @Test func theTutorialCanvasStaysCenteredAsItCloses() async throws {
+    let context = LayoutFixture.iPadPro11.context
+    @Bindable var state = PhotoStrip()
+    var frames = [CGRect]()
+    let canvas = DynamicIslandExpandedView(
+      isExpanded: $state.visible, content: { Color.white.frame(height: 560) },
+      tutorialAnchorID: "drawingCanvas", dismissOnTapOutside: false
+    )
+    .environment(\.layoutContext, context)
+    .environment(\.layoutSpec, LayoutSpec.resolve(context))
+    .onPreferenceChange(HighlightFramePreferenceKey.self) { anchors in
+      if let frame = anchors["drawingCanvas"] { frames.append(frame) }
+    }
+    let host = try HostedView(canvas, size: context.size)
+    defer { host.close() }
+    try await Task.sleep(for: .milliseconds(180))
+    let open = try #require(frames.last)
+    frames.removeAll()
+    state.visible = false
+    try await Task.sleep(for: .milliseconds(500))
+    let closing = frames.filter { $0.height > 0 && $0.height < open.height }
+    #expect(!closing.isEmpty)
+    #expect(closing.allSatisfy { abs($0.midY - open.midY) <= 0.5 })
+  }
+
+  private struct Slot: View {
+    let camera: CameraReferenceContext
+    let moved: (CGFloat?) -> Void
+
+    var body: some View {
+      let open = camera.strip.visible
+      let bottom = camera.strip.layout.edge == .bottom
+      let held = camera.strip.held
+      PhotoCanvasControls(camera: camera, isExpanded: open, inFront: true, radius: open ? 40 : 0)
+        .animation(.linear(duration: 0.4), value: open)
+        .overlayPreferenceValue(FeatureTipReservedArea.self) { area in
+          GeometryReader { proxy in
+            Color.clear.onChange(of: area.map { proxy[$0].midY }, initial: true) { _, y in moved(y) }
+          }
+        }
+        .frame(width: bottom ? (held ? 107 : 108) : 240, height: !bottom && held ? 100 : 280)
+    }
+  }
+
+  @Test func theSlotFollowsTheGrowingCornerAndHidesOnAShortEdge() async throws {
+    let camera = CameraReferenceContext()
+    camera.backdropImage = UIImage(systemName: "photo")
+    let strip = camera.strip
+    strip.install(stop: .tracing, layout: .init(edge: .leading, centerY: 0), reduced: false, animated: false)
+    strip.visible = false
+    var centers = [CGFloat?]()
+    let slot = Slot(camera: camera) { centers.append($0) }
+    let host = try HostedView(slot, size: CGSize(width: 240, height: 280))
+    defer { host.close(); strip.reset() }
+    try await Task.sleep(for: .milliseconds(100))
+    strip.visible = true
+    for _ in 0..<100 where centers.last != .some(94) { try await Task.sleep(for: .milliseconds(20)) }
+    let shown = centers.compactMap { $0 }
+    #expect(shown.contains { (55...93).contains($0) })
+    #expect(shown.last == 94)
+    func checkShortEdge() async throws {
+      strip.drag(0)
+      for _ in 0..<100 where centers.last != .some(nil) { try await Task.sleep(for: .milliseconds(20)) }
+      #expect(centers.last == .some(nil))
+    }
+    try await checkShortEdge()
+    strip.install(stop: .tracing, layout: .init(), reduced: false, animated: false)
+    for _ in 0..<100 where centers.last == .some(nil) { try await Task.sleep(for: .milliseconds(20)) }
+    #expect(centers.last != .some(nil))
+    try await checkShortEdge()
+  }
+
   @Test func theFirstHintKeepsOtherTipsWaitingUntilTheStripSettles() {
     let strip = strip()
     var drawings = 0

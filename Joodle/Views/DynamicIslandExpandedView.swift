@@ -7,13 +7,11 @@
 
 import SwiftUI
 
-/// Global frame of the expanded floating container, published up the view tree
-/// so siblings can line up with it. `.zero` while collapsed.
-struct DIContainerFramePreferenceKey: PreferenceKey {
-  static var defaultValue: CGRect = .zero
-  static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
-    let next = nextValue()
-    if next != .zero { value = next }
+/// Height for the controls outside the canvas, before the opening spring changes the frame.
+struct DIContainerHeightPreferenceKey: PreferenceKey {
+  static var defaultValue: CGFloat = 0
+  static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+    value = max(value, nextValue())
   }
 }
 
@@ -40,18 +38,7 @@ private enum DIConfig {
   /// behind the DI cutout, so it stays damped to tuck away cleanly.
   static let collapseSpring: Animation = .spring(response: 0.25, dampingFraction: 0.8, blendDuration: 0.25)
 
-  /// Width-only spring on expand: far snappier than `expandSpring` so the
-  /// container shoots sideways across the DI cutout (concealing it) while the
-  /// vertical growth is still barely under way. On collapse the width rides the
-  /// calmer `collapseSpring` so it stays wide (still concealing the cutout)
-  /// while the height tucks away first — see `heightLeadSpring`.
-  static let widthLeadSpring: Animation = .spring(response: 0.4, dampingFraction: 0.9)
-
-  /// Height-only spring on collapse: the mirror of `widthLeadSpring`. On the way
-  /// out the vertical dimension leads (tucking the container up into the pill)
-  /// while the width lags behind on the slower `collapseSpring`, so the reverse
-  /// of the expand choreography plays. Well-damped so the height never
-  /// overshoots and peeks out from behind the DI cutout.
+  /// The glass tucks into the cutout ahead of the content on collapse.
   static let heightLeadSpring: Animation = .spring(response: 0.25, dampingFraction: 0.9)
 
   // MARK: Glass backdrop reveal
@@ -92,6 +79,43 @@ private enum DIConfig {
   static let bloomBlurPt: CGFloat = 6
   static let bloomYOffsetPt: CGFloat = 6
   static let bloomOpacity: Double =  0.7
+}
+
+// A photo can load after the spring starts. Lay out the glass and its controls together at each size.
+private struct IslandFrame: Layout {
+  let collapsed: CGSize
+  let width: CGFloat
+  var expansion: CGFloat
+
+  var animatableData: CGFloat {
+    get { expansion }
+    set { expansion = newValue }
+  }
+
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    let height = subviews[0].sizeThatFits(proposal).height
+    return CGSize(
+      width: max(0, collapsed.width + (width - collapsed.width) * expansion),
+      height: max(0, collapsed.height + (height - collapsed.height) * expansion))
+  }
+
+  func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    subviews[0].place(at: CGPoint(x: bounds.midX, y: bounds.minY), anchor: .top, proposal: proposal)
+  }
+}
+
+// The strip reads its rim in global coordinates, including the move from the cutout to the canvas.
+private struct IslandOffset: ViewModifier, Animatable {
+  var position: CGPoint
+
+  var animatableData: CGPoint.AnimatableData {
+    get { position.animatableData }
+    set { position.animatableData = newValue }
+  }
+
+  func body(content: Content) -> some View {
+    content.offset(x: position.x, y: position.y)
+  }
 }
 
 struct DynamicIslandExpandedView<Content: View>: View {
@@ -268,16 +292,17 @@ struct DynamicIslandExpandedView<Content: View>: View {
     )
   }
 
-  /// Hairline rim light tracing the container edge — a non-uniform,
-  /// gradient-driven stroke (brightest along the top edge and corners, fading
-  /// down the sides, with a faint re-catch at the bottom lip) that reads as
-  /// the glass edge catching ambient light. This is what keeps the dark
-  /// container legible against a dark background; the bottom region already
-  /// gets a real refractive edge from the glass backdrop, so the stroke stays
-  /// subtle there.
-  private var containerEdgeHighlight: some View {
-    containerShape
-      .strokeBorder(
+  private struct IslandRim: View, Animatable {
+    var shape: UnevenRoundedRectangle
+    let expanded: RectangleCornerRadii
+
+    var animatableData: RectangleCornerRadii.AnimatableData {
+      get { shape.animatableData }
+      set { shape.animatableData = newValue }
+    }
+
+    var body: some View {
+      let gradient =
         LinearGradient(
           stops: [
             .init(color: .white.opacity(0.0), location: 0),
@@ -288,9 +313,18 @@ struct DynamicIslandExpandedView<Content: View>: View {
           ],
           startPoint: .top,
           endPoint: .bottom
-        ),
-        lineWidth: 1
-      )
+        )
+      // Masking avoids shading the whole canvas at each size. The stroke keeps the exact corner pixels at rest.
+      if shape.cornerRadii == expanded {
+        shape.strokeBorder(gradient, lineWidth: 1).transition(.identity)
+      } else {
+        gradient.mask(shape.strokeBorder(lineWidth: 1)).transition(.identity)
+      }
+    }
+  }
+
+  private var containerEdgeHighlight: some View {
+    IslandRim(shape: containerShape, expanded: containerCornerRadii)
       // Hidden while collapsed so no rim ever outlines the pill tucked behind
       // the DI cutout; fades in with the expand spring.
       .opacity(isExpanded ? 1 : 0)
@@ -404,6 +438,16 @@ struct DynamicIslandExpandedView<Content: View>: View {
     }
   }
 
+  @ViewBuilder
+  private func photoControls(inFront: Bool) -> some View {
+    if let photoContext {
+      PhotoCanvasControls(
+        camera: photoContext, isExpanded: isExpanded, inFront: inFront,
+        radius: isExpanded ? containerCornerRadii.maxRadius : collapsedCornerRadius
+      )
+    }
+  }
+
   var body: some View {
     ZStack {
       // Backdrop when expanded: a subtle dim instead of a blur material — the
@@ -421,40 +465,32 @@ struct DynamicIslandExpandedView<Content: View>: View {
       // Invisible container
       // Optional to set background to make content below opaque
       VStack {
-        // Visible content
-        VStack(spacing: 0) {
-          // Top reserved space so content doesn't draw under the DI cutout.
-          if topContentInset > 0 {
-            Spacer()
-              .frame(maxWidth: .infinity, maxHeight: topContentInset)
-          }
+        IslandFrame(collapsed: collapsedSize, width: expandedContentWidth, expansion: isExpanded ? 1 : 0) {
+          // Visible content
+          VStack(spacing: 0) {
+            // Top reserved space so content doesn't draw under the DI cutout.
+            if topContentInset > 0 {
+              Spacer()
+                .frame(maxWidth: .infinity, maxHeight: topContentInset)
+            }
 
-          // The content
-          content
-            .frame(width: expandedContentWidth)
-            .clipShape(RoundedRectangle(cornerRadius: contentCornerRadius, style: .continuous))
+            // The content
+            content
+              .frame(width: expandedContentWidth)
+              .clipShape(RoundedRectangle(cornerRadius: contentCornerRadius, style: .continuous))
+          }
+          .opacity(isExpanded ? 1 : 0)
+          .scaleEffect(isExpanded ? 1 : 0)
+          .animation(isExpanded ? DIConfig.expandSpring : DIConfig.collapseSpring, value: isExpanded)
+          .background {
+            GeometryReader { proxy in
+              Color.clear.preference(key: DIContainerHeightPreferenceKey.self, value: isExpanded ? proxy.size.height : 0)
+            }
+          }
+          .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+            heightAboveCanvas = height > 0 ? height - canvasHeight : nil
+          }
         }
-        .opacity(isExpanded ? 1 : 0)
-        .scaleEffect(isExpanded ? 1 : 0)
-        .animation(isExpanded ? DIConfig.expandSpring : DIConfig.collapseSpring, value: isExpanded)
-        // Width on a much faster spring than height *on expand* so the
-        // horizontal expansion decisively leads: the container snaps sideways
-        // across the DI cutout and conceals it while the vertical growth
-        // (standard spring, ~4× slower) is still barely under way. On collapse
-        // the roles reverse — width rides the calmer `collapseSpring` so it
-        // stays wide while the height leads (see the height frame below).
-        .frame(width: isExpanded ? expandedContentWidth : collapsedSize.width)
-        .animation(
-          isExpanded ? DIConfig.widthLeadSpring : DIConfig.collapseSpring,
-          value: isExpanded
-        )
-        // Height is the mirror image of the width spring: on expand it lags
-        // (slow `expandSpring`) so the width leads; on collapse it leads
-        // (snappy `heightLeadSpring`) so the container tucks up vertically
-        // first while the width is still shrinking behind it.
-        .frame(
-          height: isExpanded ? nil : collapsedSize.height,
-          alignment: .top)
         .animation(
           isExpanded ? DIConfig.expandSpring : DIConfig.heightLeadSpring,
           value: isExpanded
@@ -462,16 +498,6 @@ struct DynamicIslandExpandedView<Content: View>: View {
         // Black at the top to blend into the dynamic island cutout, fading
         // into clear refractive glass toward the bottom when expanded.
         .background(containerBackground)
-        // Publish the visible container's on-screen frame so siblings can dodge
-        // its bottom edge. `.zero` while collapsed, so consumers ignore it then.
-        .background(
-          GeometryReader { proxy in
-            Color.clear.preference(
-              key: DIContainerFramePreferenceKey.self,
-              value: isExpanded ? proxy.frame(in: .global) : .zero
-            )
-          }
-        )
         // Corner radius matches border of the device
         .clipShape(containerShape)
         // Rim light along the clipped edge — drawn above the clip so the
@@ -513,14 +539,6 @@ struct DynamicIslandExpandedView<Content: View>: View {
           y: DIConfig.darkShadowYOffsetPt
         )
         .opacity(isExpanded || !fadesIntoCutout ? 1 : 0)
-        // Chrome (clip shape, rim-light overlay, background, bloom, shadow)
-        // shares the height's spring on *both* directions. This matters most for
-        // the clipped corner radius: it animates between the screen-concentric
-        // radius and the DI-capsule radius, and must shrink in lockstep with the
-        // height. If it lagged on a slower spring the `RoundedRectangle` clamp
-        // (radius → height/2) would overtake it and the corner would snap to a
-        // capsule instantly instead of rounding smoothly.
-        .animation(isExpanded ? DIConfig.expandSpring : DIConfig.heightLeadSpring, value: isExpanded)
         // Tap gesture to absorb tap in the visible container to prevent dismiss
         .onTapGesture {}
         // Absorb every other touch sequence over the container, not just taps:
@@ -535,21 +553,17 @@ struct DynamicIslandExpandedView<Content: View>: View {
             strip.hint.pause(now: Date())
           }
         })
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { heightAboveCanvas = $0 > 0 ? $0 - canvasHeight : nil }
 
-        .background {
-          if let photoContext, isExpanded, photoContext.backdropImage != nil,
-             photoContext.mode != .live, !photoContext.strip.active {
-            PhotoCanvasControls(camera: photoContext, radius: containerCornerRadii.maxRadius)
-          }
-        }
-        .overlay {
-          if let photoContext, isExpanded, photoContext.backdropImage != nil,
-             photoContext.mode != .live, photoContext.strip.active {
-            PhotoCanvasControls(camera: photoContext, radius: containerCornerRadii.maxRadius)
-              .transition(.identity)
-          }
-        }
+        .background { photoControls(inFront: false) }
+        .overlay { photoControls(inFront: true) }
+        // Chrome (clip shape, rim-light overlay, background, bloom, shadow)
+        // shares the height's spring on *both* directions. This matters most for
+        // the clipped corner radius: it animates between the screen-concentric
+        // radius and the DI-capsule radius, and must shrink in lockstep with the
+        // height. If it lagged on a slower spring the `RoundedRectangle` clamp
+        // (radius → height/2) would overtake it and the corner would snap to a
+        // capsule instantly instead of rounding smoothly.
+        .animation(isExpanded ? DIConfig.expandSpring : DIConfig.heightLeadSpring, value: isExpanded)
 
         // Spacer to push the actual visible content to the top
         Spacer()
@@ -557,7 +571,8 @@ struct DynamicIslandExpandedView<Content: View>: View {
       .frame(maxWidth: .infinity, maxHeight: .infinity)
       // Seat it over the cutout while collapsed, in the safe region's center
       // below it while expanded.
-      .offset(x: containerXOffset, y: containerYOffset)
+      .modifier(IslandOffset(position: CGPoint(x: containerXOffset, y: containerYOffset)))
+      .animation(isExpanded ? DIConfig.expandSpring : DIConfig.heightLeadSpring, value: isExpanded)
     }
     // The whole scene, side insets included, so a cutout in a side sensor bar
     // (Duo cover) is reachable in scene coordinates.
