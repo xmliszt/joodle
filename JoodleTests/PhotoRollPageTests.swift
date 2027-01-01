@@ -12,6 +12,19 @@ extension DoodlePhotoTests {
     }
   }
 
+  @Test func voiceOverReadsTheDisplayedMonthAndBothYearsOfANewYearWeek() {
+    func spoken(_ period: PhotoRoll) -> String {
+      let request = PhotoRollPage.Request(period: period, importedAt: nil, prepare: true,
+        locale: Locale(identifier: "ja_JP"), theme: .orange, scheme: .light, watermark: true)
+      return PhotoRollPage(request: request, frames: [], image: nil).accessibilityValue
+    }
+    #expect(spoken(.month(year: 2026, month: 12)) == "2026年12月")
+    let start = CalendarDate(year: 2026, month: 12, day: 29).displayDate
+    let week = spoken(.week(year: 2026, start: start))
+    let dates = week.split { !$0.isNumber }.compactMap { Int($0) }
+    #expect(dates == [2026, 12, 29, 2027, 1, 4])
+  }
+
   @MainActor @Test func unreadableDataCannotLeaveABlankPage() async throws {
     let store = try store()
     let context = ModelContext(store)
@@ -54,6 +67,7 @@ extension DoodlePhotoTests {
     let page = try #require(loaded)
     #expect(PhotoRollPage.selection(style, scope: scope, page: page) == style)
     #expect(page.displayedImage(for: current) === page.image)
+    #expect(style.photoEntries(day: nil, week: [entry], month: [entry]).isEmpty)
     #expect(page.image?.size.height == style.cardSize.height + 120)
     #expect(page.displayedImage(for: request(period)) == nil)
     #expect(!style.forcesWiggle && !style.isAnimatedStyle)

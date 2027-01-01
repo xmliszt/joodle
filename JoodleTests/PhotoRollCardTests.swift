@@ -16,7 +16,12 @@ extension DoodlePhotoTests {
     func export(mark: Bool) throws -> CGImage {
       let card = PhotoRollCard(period: period, pictures: pictures, theme: .rainbow, locale: Locale(identifier: "en_US"),
                                scheme: scheme, watermark: mark)
-      return try #require(card.image()?.cgImage)
+      let preview = try #require(card.image())
+      let file = ShareCardSelectorView.renderCardToImageBackground(
+        mode: .yearGrid(year: 2026), style: .weekPhotoRoll, watermarkSetting: mark, colorScheme: scheme,
+        yearEntries: [], displayPercentage: nil, pictures: [:], rollImage: preview)
+      #expect(file === preview)
+      return try #require(file?.cgImage)
     }
     let image = try export(mark: true)
     #expect(image.width == 1200 && image.height == 660)

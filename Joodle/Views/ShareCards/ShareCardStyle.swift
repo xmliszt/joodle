@@ -298,7 +298,7 @@ enum ShareCardStyle: String, CaseIterable, Identifiable {
 
   /// Return the days whose photos this card shows. A year is too small for photos.
   func photoEntries(day: DayEntry?, week: [DayEntry], month: [DayEntry]) -> [DayEntry] {
-    if moodDisplay == .faces || isYearGridStyle { return [] }
+    if moodDisplay == .faces || isYearGridStyle || isPhotoRoll { return [] }
     if isWeekStyle { return week }
     if isMonthStyle { return month }
     return [day].compactMap { $0 }

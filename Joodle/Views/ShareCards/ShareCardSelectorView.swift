@@ -77,8 +77,6 @@ struct ShareCardSelectorView: View {
   @State private var shareItem: ShareItem?
   @State private var previewColorScheme: ColorScheme = (UserPreferences.shared.preferredColorScheme ?? .light)
 
-  // No longer caching rendered images - using views directly for real-time rendering
-
   // Year grid data (loaded when in yearGrid mode)
   @State private var yearEntries: [ShareCardDayEntry] = []
   @State private var yearPercentage: Double = 0.0
@@ -472,6 +470,10 @@ struct ShareCardSelectorView: View {
     }
   }
 
+  private var waitingForRoll: Bool {
+    selectedStyle.isPhotoRoll && photoRoll?.displayedImage(for: rollRequest) == nil
+  }
+
   private var shareButton: some View {
     Button(action: shareAction(shareCard)) {
       HStack(spacing: 12) {
@@ -495,6 +497,7 @@ struct ShareCardSelectorView: View {
       .background(.appAccent)
       .clipShape(Capsule())
     }
+    .disabled(waitingForRoll)
   }
 
   // MARK: - Theme Toggle Button
@@ -536,6 +539,7 @@ struct ShareCardSelectorView: View {
       .background(instagramGradient)
       .clipShape(Circle())
     }
+    .disabled(waitingForRoll)
     .featureTip(FeatureTipDefinitions.AnchorID.instagramShare)
   }
 
@@ -848,13 +852,12 @@ struct ShareCardSelectorView: View {
     let scale = width / style.previewSize.width
     ZStack {
       if style.isPhotoRoll {
-        if let image = photoRoll?.image {
+        if let photoRoll, let image = photoRoll.image {
           Image(uiImage: image)
             .resizable()
-            .scaledToFit()
-            .frame(width: style.previewSize.width)
+            .frame(width: style.previewSize.width, height: style.previewSize.width * image.size.height / image.size.width)
             .accessibilityLabel(Text(style.displayName))
-            .accessibilityValue(Text(style.isWeekStyle ? weekDateRangeString : monthDisplayString))
+            .accessibilityValue(Text(verbatim: photoRoll.accessibilityValue))
         }
       } else if style.isAnimatedStyle {
         // Animated preview with DrawingDisplayView looping
@@ -1191,7 +1194,7 @@ struct ShareCardSelectorView: View {
   }
   
   @MainActor
-  private static func renderCardToImageBackground(
+  static func renderCardToImageBackground(
     mode: ShareCardMode,
     style: ShareCardStyle,
     watermarkSetting: Bool,

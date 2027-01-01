@@ -41,6 +41,20 @@ struct PhotoRollPage {
     return scope.gridStyles.last ?? selected
   }
 
+  var accessibilityValue: String {
+    switch request.period {
+    case .month(let year, let month):
+      let date = CalendarDate(year: year, month: month, day: 1).displayDate
+      return date.formatted(.dateTime.locale(request.locale).year().month(.wide))
+    case .week(_, let start):
+      let end = Calendar.current.date(byAdding: .day, value: 6, to: start) ?? start
+      let formatter = DateIntervalFormatter()
+      formatter.locale = request.locale
+      formatter.dateTemplate = "yMMMMd"
+      return formatter.string(from: start, to: end)
+    }
+  }
+
   func displayedImage(for current: Request?) -> UIImage? {
     request == current ? image : nil
   }
