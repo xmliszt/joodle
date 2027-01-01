@@ -47,6 +47,9 @@ enum FeatureTipResolution: Equatable {
 }
 
 private struct FeatureTipAnchorModifier: ViewModifier {
+    @Environment(\.featureTipManager) private var tipManager
+    private var manager: FeatureTipManager { tipManager ?? .shared }
+
     /// Anchor id (matches `FeatureTip.anchorID`).
     let anchorID: String
     /// Tip id `.tap` marks seen. Resolved from the catalogue so callers only
@@ -76,13 +79,13 @@ private struct FeatureTipAnchorModifier: ViewModifier {
                             if enabled {
                                 registerIfEnabled(geo.frame(in: .global))
                             } else {
-                                FeatureTipManager.shared.unregisterFrame(anchorID: anchorID)
+                                manager.unregisterFrame(anchorID: anchorID)
                             }
                         }
                 }
             )
             .onDisappear {
-                FeatureTipManager.shared.unregisterFrame(anchorID: anchorID)
+                manager.unregisterFrame(anchorID: anchorID)
             }
             // Only attach the dismiss gesture when the target actually resolves
             // the tip. A `TapGesture` here — even simultaneous — competes with a
@@ -92,7 +95,7 @@ private struct FeatureTipAnchorModifier: ViewModifier {
                 view.simultaneousGesture(
                     TapGesture().onEnded {
                         if let tipID {
-                            FeatureTipManager.shared.markSeen(tipID)
+                            manager.markSeen(tipID)
                         }
                     }
                 )
@@ -108,7 +111,6 @@ private struct FeatureTipAnchorModifier: ViewModifier {
                         // rather than a fixed id: one control can host a short
                         // sequence of tips (drag it, then double-tap it), and a
                         // touch should retire only the bubble on screen.
-                        let manager = FeatureTipManager.shared
                         guard let active = manager.activeTip,
                             active.anchorID == anchorID
                         else { return }
@@ -124,7 +126,7 @@ private struct FeatureTipAnchorModifier: ViewModifier {
 
     private func registerIfEnabled(_ frame: CGRect) {
         guard isEnabled else { return }
-        FeatureTipManager.shared.registerFrame(anchorID: anchorID, frame: frame)
+        manager.registerFrame(anchorID: anchorID, frame: frame)
     }
 }
 
@@ -182,7 +184,7 @@ private struct FeatureTipScopeProbe: UIViewControllerRepresentable {
 // MARK: - Popups
 
 extension EnvironmentValues {
-    /// The manager `hidesFeatureTips(while:except:)` holds tips back in, `nil` for the shared one.
+    /// The manager for tip anchors and holds, or `nil` for the shared one.
     @Entry var featureTipManager: FeatureTipManager? = nil
 }
 

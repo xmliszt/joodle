@@ -140,21 +140,48 @@ extension DoodlePhoto {
     return { app.endBackgroundTask(task) }
   }
 
-  /// Only consider links this write removed. Other photos can be waiting for their days to sync.
+  private static func photoIDs(in drawings: [Data]) -> Set<UUID> {
+    let links = drawings.compactMap { try? Reference.read($0) }
+    return Set(links.filter { $0.role.flatMap(PhotoLink.Role.init(rawValue:)) != nil }.map(\.photoID))
+  }
+
+  static func deleteEntries(_ entries: [DayEntry], in context: ModelContext) -> Set<UUID> {
+    let removed = photoIDs(in: entries.flatMap(\.drawingBytes))
+    entries.forEach(context.delete)
+    return removed
+  }
+
+  private static let removalTime: BackgroundTime = { backgroundTime(named: "DeleteReplacedPhoto", expired: $0) }
+
+  static func deleteUnlinkedInBackground(
+    _ ids: Set<UUID>, in container: ModelContainer, preferences: UserPreferences = .shared,
+    backgroundTime: BackgroundTime = removalTime
+  ) {
+    scheduleRemoval(ids, in: container, preferences: preferences, revision: preferences.photoImports.current,
+                    backgroundTime: backgroundTime)
+  }
+
   static func deleteUnlinkedInBackground(
     _ drawings: [Data], keeping replacement: Data? = nil, in container: ModelContainer, preferences: UserPreferences = .shared,
-    backgroundTime: BackgroundTime = { backgroundTime(named: "DeleteReplacedPhoto", expired: $0) }
+    backgroundTime: BackgroundTime = removalTime
   ) {
-    let imports = preferences.photoImports
-    let revision = imports.current
-    let removed = drawings.compactMap { try? Reference.read($0) }
+    let revision = preferences.photoImports.current
     let next: Reference?
     do { next = try replacement.flatMap { try Reference.read($0) } } catch { return }
-    let links = removed.filter { $0.photoID != next?.photoID && $0.role.flatMap(PhotoLink.Role.init(rawValue:)) != nil }
-    guard !links.isEmpty else { return }
-    let ids = Set(links.map(\.photoID))
+    let ids = photoIDs(in: drawings).filter { $0 != next?.photoID }
+    scheduleRemoval(ids, in: container, preferences: preferences, revision: next == nil ? revision : nil,
+                    backgroundTime: backgroundTime)
+  }
+
+  /// Check only links this write removed because other photos may still be waiting for their days to sync.
+  private static func scheduleRemoval(
+    _ ids: Set<UUID>, in container: ModelContainer, preferences: UserPreferences, revision: UUID?,
+    backgroundTime: BackgroundTime
+  ) {
+    guard !ids.isEmpty else { return }
     preferences.rememberRemoval(ids)
-    guard next == nil, let revision else { return }
+    guard let revision else { return }
+    let imports = preferences.photoImports
     let time = PhotoCleanupTime()
     let started = Thread.isMainThread ? MainActor.assumeIsolated { time.begin(backgroundTime) }
       : DispatchQueue.main.sync { time.begin(backgroundTime) }
@@ -177,11 +204,5 @@ extension DoodlePhoto {
         NSLog("Photo deletion failed: %@", error.localizedDescription)
       }
     }
-  }
-
-  static func deleteEntries(_ entries: [DayEntry], in context: ModelContext) -> [Data] {
-    let removed = entries.flatMap(\.drawingBytes)
-    entries.forEach(context.delete)
-    return removed
   }
 }

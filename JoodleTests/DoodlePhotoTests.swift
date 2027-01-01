@@ -11,7 +11,7 @@ struct DoodlePhotoTests {
 
   func store() throws -> ModelContainer {
     let config = ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none)
-    return try ModelContainer(for: DayEntry.self, DoodlePhoto.self, configurations: config)
+    return try ModelContainer(for: DayEntry.self, DayMood.self, DoodlePhoto.self, configurations: config)
   }
 
   func square(_ side: Int, height: Int? = nil) throws -> CGImage {

@@ -78,22 +78,45 @@ extension DoodlePhotoTests {
     #expect(chosen.count == (count == 36 ? 36 : 13))
   }
 
-  @Test(arguments: [
+  @Test func eachRollHasEqualGapsAtBothEnds() {
+    for week in [false, true] {
+      for count in 1...(week ? 21 : 36) {
+        let layout = PhotoRoll.Layout(count: count, week: week)
+        let width = CGFloat(layout.columns) * layout.pitch
+        let right = 1080 - layout.filmInset - width
+        #expect(abs(layout.filmInset - right) < 0.001)
+        if count <= (week ? 3 : 1) {
+          #expect(layout.pitch == FilmGauge.framePitch * layout.scale)
+          #expect(layout.filmInset > layout.margin)
+        } else {
+          #expect(abs(layout.filmInset - layout.margin) < 0.001)
+        }
+      }
+    }
+  }
+
+  @MainActor @Test(arguments: [
     (false, 1, 1, 1), (false, 3, 3, 1), (false, 6, 3, 2), (false, 8, 4, 2),
     (false, 9, 5, 2), (false, 14, 5, 3), (false, 15, 5, 3), (false, 18, 6, 3), (false, 21, 7, 3),
     (false, 31, 8, 4), (false, 36, 8, 5), (true, 1, 1, 1), (true, 3, 3, 1),
     (true, 7, 7, 1), (true, 12, 8, 2), (true, 14, 8, 2), (true, 21, 11, 2)
   ])
-  func stripsFitAboveOrBesideTheWatermark(example: (week: Bool, count: Int, columns: Int, rows: Int)) {
+  func stripsFitAboveOrBesideTheWatermark(example: (week: Bool, count: Int, columns: Int, rows: Int)) throws {
     let layout = PhotoRoll.Layout(count: example.count, week: example.week)
     #expect(layout.columns == example.columns)
     #expect(layout.rows == example.rows)
     #expect(layout.margin == (example.week ? 80 : 60))
     let height = CGFloat(layout.rows) * FilmGauge.height * layout.scale + CGFloat(layout.rows - 1) * layout.gap
     #expect(layout.centerY - height / 2 >= 145)
-    let last = example.count - (layout.rows - 1) * layout.columns
-    if layout.margin + CGFloat(last) * layout.pitch > 665 {
-      #expect(layout.centerY + height / 2 < (example.week ? 430 : 960))
+    let bottom = layout.centerY + height / 2
+    if bottom >= (example.week ? 430 : 960) {
+      let last = example.count - (layout.rows - 1) * layout.columns
+      let right = layout.filmInset + CGFloat(last) * layout.pitch
+      let mark = MushroomWatermarkView().frame(width: 1080, height: example.week ? 540 : 1080)
+      let image = try #require(ImageRenderer(content: mark).cgImage)
+      let area = CGRect(x: 0, y: 0, width: right, height: bottom)
+      let pixels = try #require(image.cropping(to: area)).bytes()
+      #expect(stride(from: 3, to: pixels.count, by: 4).allSatisfy { pixels[$0] == 0 })
     }
     if example.week && example.count == 12 { #expect(layout.side > 96) }
     if example.week && example.count == 1 { #expect(layout.side > 220) }

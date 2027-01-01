@@ -5,6 +5,50 @@ import os
 @testable import Joodle
 
 extension PhotoSafetyTests {
+  enum Expiry { case queued, saving }
+
+  @Test(arguments: [Expiry.queued, .saving])
+  func anExpiredRemovalFinishesOnlyASaveAlreadyInProgress(at expiry: Expiry) throws {
+    let store = try fixture.store()
+    let slot = try fixture.first(store)
+    let id = try #require(slot.photo?.photoID)
+    let writer = store.mainContext
+    let removed = try DoodlePhoto.deleteEntries(writer.fetch(FetchDescriptor<DayEntry>()), in: writer)
+    #expect(removed == [id])
+    try writer.save()
+
+    let saving = DispatchSemaphore(value: 0)
+    let resume = DispatchSemaphore(value: 0)
+    let observer = NotificationCenter.default.addObserver(forName: ModelContext.willSave, object: nil, queue: nil) { note in
+      guard expiry == .saving, let context = note.object as? ModelContext, context.container === store else { return }
+      saving.signal()
+      resume.wait()
+    }
+    defer { NotificationCenter.default.removeObserver(observer) }
+    let ends = OSAllocatedUnfairLock(initialState: 0)
+    var expire: (@MainActor @Sendable () -> Void)?
+    fixture.holdingDeletion {
+      DoodlePhoto.deleteUnlinkedInBackground(removed, in: store, preferences: preferences) { expired in
+        expire = expired
+        return { ends.withLock { $0 += 1 } }
+      }
+      if expiry == .queued {
+        expire?()
+        #expect(ends.withLock { $0 } == 1)
+      }
+    }
+    if expiry == .saving {
+      defer { resume.signal() }
+      try #require(saving.wait(timeout: .now() + 3) == .success)
+      expire?()
+      #expect(ends.withLock { $0 } == 0)
+    }
+    #expect(expire != nil)
+    #expect(try fixture.photos(store).count == (expiry == .queued ? 1 : 0))
+    #expect(ends.withLock { $0 } == 1)
+    #expect(Set(preferences.pendingPhotos.keys) == [id])
+  }
+
   @Test func expirationDoesNotBlockTheOperationThatAlreadyHasTheStore() throws {
     let time = PhotoCleanupTime()
     var expire: (@MainActor @Sendable () -> Void)?

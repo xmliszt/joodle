@@ -499,6 +499,7 @@ struct DrawingCanvasView: View {
           captureFlashID: cameraCaptureFlashID,
           isCapturing: cameraIsCapturing,
           isSaving: isSaving,
+          showsFeatureTips: isMockMode || isShowing,
           cameraZoomFactor: cameraDisplayZoom,
           cameraZoomRange: cameraZoomRange,
           onSetCameraZoom: { cameraContext.setZoom($0) },
