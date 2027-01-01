@@ -1,3 +1,5 @@
+/// Each touch keeps the pen or eraser it began with.
+/// After it erases the last line, the rest of that touch does nothing.
 struct CanvasTool {
   enum Touch { case draw, erase, finished }
 

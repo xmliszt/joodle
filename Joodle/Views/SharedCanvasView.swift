@@ -734,6 +734,7 @@ struct SharedCanvasView<TrailingHeader: View>: View {
                 self.claimedDragStart = nil
               }
               let tool = buttonsConfig?.tool
+              // A touch that iOS cancels early can leave its tool behind.
               if tool?.wrappedValue.touch == nil || value.startLocation != lastDragStart {
                 tool?.wrappedValue.beginTouch()
               }
