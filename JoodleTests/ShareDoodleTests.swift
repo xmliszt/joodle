@@ -94,4 +94,114 @@ extension DoodlePhotoTests {
     }.value
     #expect(count == 1)
   }
+
+  @MainActor @Test func onlyTheSelectedDoodleGridHintsAtTheFirstDayWithAChoice() {
+    let one = DayEntry(body: "", calendarDate: "2026-12-01", drawingData: Data([1]))
+    let multi = DayEntry(body: "", calendarDate: day, drawingData: Data([2]))
+    multi.appendDoodle(drawingData: Data([3]), thumbnail20: nil, thumbnail200: nil)
+    let month = [one, multi]
+    for style in ShareCardStyle.allCases {
+      let eligible = [ShareCardStyle.weekGrid, .weekMoodDoodles, .monthGrid, .monthMoodDoodles].contains(style)
+      #expect(style.hasDoodleChoices == eligible)
+      #expect(ShareDoodleHint.date(for: style, selected: style, week: month, month: month) == (eligible ? multi.dateString : nil))
+    }
+    #expect(ShareDoodleHint.date(for: .monthGrid, selected: .monthMoodDoodles, week: [], month: month) == nil)
+    let choices = ShareDoodleChoices()
+    choices.choose(1, in: multi)
+    #expect(choices.entries(for: .minimal, week: [], month: month, day: multi).first === multi)
+  }
+
+  @Test func theHintRunsThreeTimesAndSkipsReducedMotion() {
+    var count = 0
+    let skipped = ShareDoodleHint.begin(count: &count, reduced: true)
+    #expect(!skipped)
+    #expect(count == 0)
+    let visits = (0..<4).map { _ in ShareDoodleHint.begin(count: &count, reduced: false) }
+    #expect(visits == [true, true, true, false])
+    #expect(count == 3)
+  }
+  @MainActor @Test func onlyDaysWithChoicesCaptureAPanAndOnlyOneHints() async throws {
+    let one = DayEntry(body: "", calendarDate: day, drawingData: Data([1]))
+    let two = DayEntry(body: "", calendarDate: "2026-12-23", drawingData: Data([2]))
+    two.appendDoodle(drawingData: Data([3]), thumbnail20: nil, thumbnail200: nil)
+    let three = DayEntry(body: "", calendarDate: "2026-12-24", drawingData: Data([4]))
+    three.appendDoodle(drawingData: Data([5]), thumbnail20: nil, thumbnail200: nil)
+    three.appendDoodle(drawingData: Data([6]), thumbnail20: nil, thumbnail200: nil)
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let choices = ShareDoodleChoices()
+    let cells = HStack {
+      ShareDoodleCell(entry: nil, side: 40) { _ in Color.clear }
+      ShareDoodleCell(entry: one, side: 40) { _ in Color.red }
+      ShareDoodleCell(entry: two, side: 40) { _ in Color.green }
+      ShareDoodleCell(entry: three, side: 40) { _ in Color.blue }
+      ShareDoodleCell(entry: two, side: 40) { _ in Color.gray }
+        .environment(\.shareDoodleChoices, nil)
+    }
+    .environment(\.shareDoodleChoices, choices)
+    .environment(\.shareDoodleHint, two.dateString)
+    .defaultAppStorage(defaults)
+    let host = try HostedView(cells, size: CGSize(width: 310, height: 80))
+    defer { host.close() }
+    try await Task.sleep(for: .seconds(1))
+    #expect(host.window.doodlePans.count == 2)
+    #expect(defaults.integer(forKey: "share_doodle_hints") == 1)
+    let pan = try #require(host.window.doodlePans.first)
+    choices.choose(1, in: two)
+    choices.choose(1, in: three)
+    try await Task.sleep(for: .milliseconds(120))
+    pan.handle(.began, -20, 0)
+    #expect(choices.moving.count == 1)
+    pan.handle(.cancelled, -20, 0)
+    try await Task.sleep(for: .milliseconds(700))
+    #expect(choices.moving.isEmpty)
+    #expect(choices.index(in: two) == 1)
+    #expect(choices.index(in: three) == 1)
+    #expect(defaults.integer(forKey: "share_doodle_hints") == 3)
+  }
+}
+
+struct ShareDoodleDragTests {
+  @Test func onlyVerticalSwipesTurnADoodle() {
+    #expect(ShareDoodleDrag.vertical(CGPoint(x: 1, y: -2)))
+    #expect(!ShareDoodleDrag.vertical(CGPoint(x: -2, y: 1)))
+    #expect(!ShareDoodleDrag.vertical(CGPoint(x: 1, y: 1)))
+  }
+
+  @Test func voiceOverCanChooseBothNeighbors() {
+    let drag = ShareDoodleDrag(index: 1, count: 3)
+    #expect(drag.adjusted(.increment) == 2)
+    #expect(drag.adjusted(.decrement) == 0)
+  }
+
+  @Test func reducedMotionChangesTheDoodleWithoutRolling() {
+    let drag = ShareDoodleDrag(index: 0, count: 2, reduced: true)
+    #expect(drag.offset(pages: -0.6) == 0)
+    #expect(drag.target(pages: -0.6, velocity: 0) == 1)
+    #expect(drag.animation == nil)
+  }
+
+  @Test func aDragTracksTheFingerAndGivesAtTheEnds() {
+    let first = ShareDoodleDrag(index: 0, count: 3)
+    let last = ShareDoodleDrag(index: 2, count: 3)
+    #expect(first.animation != nil)
+    #expect(first.offset(pages: -0.5) == -0.5)
+    #expect(last.offset(pages: 0.5) == 0.5)
+    #expect((0.01...0.25).contains(first.offset(pages: 2)))
+    #expect((-0.25 ... -0.01).contains(last.offset(pages: -2)))
+    #expect(first.target(pages: 1, velocity: 0) == 0)
+    #expect(last.target(pages: -1, velocity: 0) == 2)
+    #expect(first.target(pages: -2, velocity: 0) == 1)
+    #expect(last.target(pages: 2, velocity: 0) == 1)
+    #expect(first.target(pages: -0.1, velocity: -5) == 1)
+    #expect(first.target(pages: -0.1, velocity: 0) == 0)
+  }
+}
+
+extension UIView {
+  var doodlePans: [ShareDoodlePan.Coordinator] {
+    let pans = gestureRecognizers?.compactMap { $0.delegate as? ShareDoodlePan.Coordinator } ?? []
+    return pans + subviews.flatMap(\.doodlePans)
+  }
 }

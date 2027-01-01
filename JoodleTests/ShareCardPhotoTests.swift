@@ -208,39 +208,64 @@ extension DoodlePhotoTests {
     #expect(shared?.isEmpty == true)
   }
 
-  @MainActor @Test func aPhotoThatArrivesAfterThePreviewIsAbsentFromTheSharedFile() async throws {
+  @MainActor @Test func theFileIncludesTheSwipedPhotoAndExcludesAPhotoThatArrivedAfterThePreview() async throws {
     let store = try store()
     let entry = DayEntry(body: "", calendarDate: day, drawingData: try drawing(kept))
     let visible = try savedDrawing(.kept, color: red, in: store)
     store.mainContext.insert(entry)
-    store.mainContext.insert(DayEntry(body: "", calendarDate: "2026-12-23", drawingData: visible))
+    let other = DayEntry(body: "", calendarDate: "2026-12-23", drawingData: visible)
+    let green = [0, 255, 0]
+    other.appendDoodle(drawingData: try savedDrawing(.kept, color: green, in: store), thumbnail20: nil, thumbnail200: nil)
+    store.mainContext.insert(other)
     try store.mainContext.save()
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
     let button = ShareButton()
     let sheet = ShareCardSelectorView(entry: entry, date: day.displayDate)
       .modelContainer(store)
       .buttonStyle(button)
+      .defaultAppStorage(defaults)
     let host = try HostedView(sheet, size: CGSize(width: 402, height: 780))
     defer { host.close() }
 
     func picker(in view: UIView) -> UISegmentedControl? {
       view as? UISegmentedControl ?? view.subviews.compactMap { picker(in: $0) }.first
     }
-    for _ in 0..<50 where picker(in: host.window) == nil { try await Task.sleep(for: .milliseconds(50)) }
-    let scope = try #require(picker(in: host.window))
-    scope.selectedSegmentIndex = try #require(ShareCardScope.allCases.firstIndex(of: .month))
-    scope.sendActions(for: .valueChanged)
-    for _ in 0..<50 {
-      try await Task.sleep(for: .milliseconds(50))
-      if try host.image().pixelCount(of: red) > 100 { break }
+    func show(_ period: ShareCardScope, in host: HostedView, expecting color: [Int]) async throws {
+      for _ in 0..<50 where picker(in: host.window) == nil { try await Task.sleep(for: .milliseconds(50)) }
+      let scope = try #require(picker(in: host.window))
+      scope.selectedSegmentIndex = try #require(ShareCardScope.allCases.firstIndex(of: period))
+      scope.sendActions(for: .valueChanged)
+      try await Task.sleep(for: .milliseconds(300))
+      for _ in 0..<50 {
+        if try host.image().pixelCount(of: color) > 100 { return }
+        try await Task.sleep(for: .milliseconds(50))
+      }
+      Issue.record("The expected photo did not appear")
     }
+    try await show(.month, in: host, expecting: red)
+    let pan = try #require(host.window.doodlePans.first)
+    #expect(pan.gestureRecognizer(pan.pan, shouldBeRequiredToFailBy: UIPanGestureRecognizer()))
+    #expect(!pan.gestureRecognizer(pan.pan, shouldBeRequiredToFailBy: UITapGestureRecognizer()))
+    try #require(try host.image().pixelCount(of: red) > 100)
+    pan.handle(.began, -50, 0)
+    let existing = try shareFiles()
+    let duringDrag = try #require(button.action.tap)
+    duringDrag()
+    try await Task.sleep(for: .milliseconds(350))
+    #expect(try shareFiles() == existing)
+    pan.handle(.ended, -120, 0)
+    try await Task.sleep(for: .milliseconds(700))
+    try await show(.week, in: host, expecting: green)
+    try await show(.month, in: host, expecting: green)
     let preview = try host.image()
-    try #require(try preview.pixelCount(of: red) > 100)
+    try #require(try preview.pixelCount(of: green) > 100)
     #expect(try preview.pixelCount(of: blue) == 0)
     let context = ModelContext(store)
     context.insert(DoodlePhoto(photoID: kept.photoID, imageData: try jpeg(blue), createdAt: .now, role: "kept"))
     try context.save()
 
-    let existing = try shareFiles()
     let tap = try #require(button.action.tap)
     tap()
     for _ in 0..<50 {
@@ -248,8 +273,17 @@ extension DoodlePhotoTests {
       if let file = try shareFiles().subtracting(existing).first,
          let image = UIImage(contentsOfFile: file.path)?.cgImage {
         defer { try? FileManager.default.removeItem(at: file) }
-        #expect(try image.pixelCount(of: red) > 1_000)
+        #expect(try image.pixelCount(of: green) > 1_000)
+        #expect(try image.pixelCount(of: red) == 0)
         #expect(try image.pixelCount(of: blue) == 0)
+        host.close()
+        let reopened = ShareCardSelectorView(entry: entry, date: day.displayDate)
+          .modelContainer(store)
+          .defaultAppStorage(defaults)
+        let next = try HostedView(reopened, size: CGSize(width: 402, height: 780))
+        defer { next.close() }
+        try await show(.month, in: next, expecting: red)
+        #expect(try next.image().pixelCount(of: green) == 0)
         return
       }
     }

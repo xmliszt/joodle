@@ -99,6 +99,7 @@ struct ShareCardSelectorView: View {
   @State private var previews = ShareCardPreviews()
   @State private var photoRoll: PhotoRollPage?
   @Environment(\.locale) private var locale
+  @State private var choices = ShareDoodleChoices()
 
   // Every day's mood, for the mood cards
   @State private var moodsByDate: [String: Mood] = [:]
@@ -333,7 +334,7 @@ struct ShareCardSelectorView: View {
       }
       .tracksEarliestYear($earliestYear)
       .onMoodsChange { loadMoods() }
-      .modifier(ShareCardPictureLoader(request: pictureRequest(for: scope.pictureStyle), preview: $previews.finished))
+      .modifier(ShareCardPictureLoader(request: stillRequest, preview: $previews.finished))
       .modifier(ShareCardPictureLoader(request: pictureRequest(for: .animatedMinimalVideo), preview: $previews.replay))
       .onChange(of: colorScheme) { _, newScheme in
         // Only sync with system when user preference is set to follow system
@@ -615,8 +616,16 @@ struct ShareCardSelectorView: View {
     }
   }
 
-  private func pictureRequest(for style: ShareCardStyle) -> ShareCardPreview.Request {
+  private var stillRequest: ShareCardPreview.Request {
+    let style = scope.pictureStyle
     let entries = style.photoEntries(day: day?.entry, week: weekEntries, month: monthEntries)
+    return .init(
+      drawings: entries.compactMap(\.drawingData), style: style, importedAt: sync.lastObservedImport,
+      alternatives: style.hasDoodleChoices ? entries.flatMap { $0.drawingBytes.dropFirst() } : [])
+  }
+
+  private func pictureRequest(for style: ShareCardStyle) -> ShareCardPreview.Request {
+    let entries = choices.entries(for: style, week: weekEntries, month: monthEntries, day: day?.entry)
     let pictureStyle = previews.selection(for: style, scope: scope).style
     return .init(drawings: entries.compactMap(\.drawingData), style: pictureStyle, importedAt: sync.lastObservedImport)
   }
@@ -630,7 +639,10 @@ struct ShareCardSelectorView: View {
     }
     let preview = previews.selection(for: selectedStyle, scope: scope).preview
     let displayed = pictureRequest(for: selectedStyle)
-    return { preview.share(displayed: displayed, current: pictureRequest(for: selectedStyle)) { export($0, nil) } }
+    return {
+      guard choices.moving.isEmpty else { return }
+      preview.share(displayed: displayed, current: pictureRequest(for: selectedStyle)) { export($0, nil) }
+    }
   }
 
   private func loadYearData(for year: Int) {
@@ -876,6 +888,10 @@ struct ShareCardSelectorView: View {
         staticCardPreview(style: style)
       }
     }
+    .environment(\.shareDoodleChoices, style.hasDoodleChoices ? choices : nil)
+    .environment(\.preparedShareDrawings, Set(previews.finished.request?.drawings ?? []))
+    .environment(\.shareDoodleHint, ShareDoodleHint.date(
+      for: style, selected: selectedStyle, week: weekEntries, month: monthEntries))
     .environment(\.shareCardPictures, previews.selection(for: style, scope: scope).preview.pictures)
     .scaleEffect(scale)
     .frame(width: width, height: style.previewSize.height * scale)
@@ -1170,7 +1186,7 @@ struct ShareCardSelectorView: View {
     let capturedYear = selectedYear
     let capturedWeekStart = selectedWeekStart
     let capturedMonth = selectedMonth
-    let gridEntries = style.photoEntries(day: nil, week: weekEntries, month: monthEntries).map { $0.shareCopy }
+    let gridEntries = choices.entries(for: style, week: weekEntries, month: monthEntries).map { $0.shareCopy }
     let capturedStartOfWeek = UserPreferences.shared.startOfWeek
     let capturedMoods = selectedStyle.moods(from: moodsByDate)
 
@@ -1290,7 +1306,7 @@ struct ShareCardSelectorView: View {
     let capturedYear = selectedYear
     let capturedWeekStart = selectedWeekStart
     let capturedMonth = selectedMonth
-    let gridEntries = style.photoEntries(day: nil, week: weekEntries, month: monthEntries).map { $0.shareCopy }
+    let gridEntries = choices.entries(for: style, week: weekEntries, month: monthEntries).map { $0.shareCopy }
     let capturedStartOfWeek = UserPreferences.shared.startOfWeek
     let capturedMoods = selectedStyle.moods(from: moodsByDate)
 
