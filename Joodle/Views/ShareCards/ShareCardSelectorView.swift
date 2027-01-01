@@ -334,7 +334,7 @@ struct ShareCardSelectorView: View {
       }
       .tracksEarliestYear($earliestYear)
       .onMoodsChange { loadMoods() }
-      .modifier(ShareCardPictureLoader(request: stillRequest, preview: $previews.finished))
+      .modifier(ShareCardPictureLoader(request: pictureRequest(for: scope.pictureStyle), preview: $previews.finished))
       .modifier(ShareCardPictureLoader(request: pictureRequest(for: .animatedMinimalVideo), preview: $previews.replay))
       .onChange(of: colorScheme) { _, newScheme in
         // Only sync with system when user preference is set to follow system
@@ -616,18 +616,12 @@ struct ShareCardSelectorView: View {
     }
   }
 
-  private var stillRequest: ShareCardPreview.Request {
-    let style = scope.pictureStyle
-    let entries = style.photoEntries(day: day?.entry, week: weekEntries, month: monthEntries)
-    return .init(
-      drawings: entries.compactMap(\.drawingData), style: style, importedAt: sync.lastObservedImport,
-      alternatives: style.hasDoodleChoices ? entries.flatMap { $0.drawingBytes.dropFirst() } : [])
-  }
-
   private func pictureRequest(for style: ShareCardStyle) -> ShareCardPreview.Request {
-    let entries = choices.entries(for: style, week: weekEntries, month: monthEntries, day: day?.entry)
+    let entries = style.photoEntries(day: day?.entry, week: weekEntries, month: monthEntries)
     let pictureStyle = previews.selection(for: style, scope: scope).style
-    return .init(drawings: entries.compactMap(\.drawingData), style: pictureStyle, importedAt: sync.lastObservedImport)
+    return .init(
+      drawings: entries.compactMap(\.drawingData), style: pictureStyle, importedAt: sync.lastObservedImport,
+      alternatives: style.hasDoodleChoices ? entries.flatMap { $0.drawingBytes.dropFirst() } : [])
   }
 
   /// Capture the pictures displayed with this button, even if a load finishes before the next redraw.
@@ -641,7 +635,10 @@ struct ShareCardSelectorView: View {
     let displayed = pictureRequest(for: selectedStyle)
     return {
       guard choices.moving.isEmpty else { return }
-      preview.share(displayed: displayed, current: pictureRequest(for: selectedStyle)) { export($0, nil) }
+      let entries = choices.entries(for: selectedStyle, week: weekEntries, month: monthEntries, day: day?.entry)
+      preview.share(
+        displayed: displayed, current: pictureRequest(for: selectedStyle),
+        selected: entries.compactMap(\.drawingData)) { export($0, nil) }
     }
   }
 

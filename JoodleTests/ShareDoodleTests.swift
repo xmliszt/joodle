@@ -16,6 +16,12 @@ extension DoodlePhotoTests {
     choices.choose(2, in: entry)
     #expect(choices.index(in: entry) == 1)
     #expect(choices.index(in: other) == 0)
+    withObservationTracking {
+      _ = choices.index(in: entry)
+    } onChange: {
+      Issue.record("Changing a different date refreshed this day")
+    }
+    choices.choose(0, in: other)
     #expect(entry.drawingData == Data([1]))
     #expect(ShareDoodleChoices().entry(for: entry).drawingData == Data([1]))
   }
@@ -72,8 +78,9 @@ extension DoodlePhotoTests {
     #expect(Set(previews[1].pictures.keys) == [first, second])
     var exported: [Data] = []
     previews[0].share(displayed: primary, current: primary) { _ in exported.append(first) }
-    previews[0].share(displayed: choice, current: choice) { _ in Issue.record("Shared a pending photo") }
-    previews[1].share(displayed: choice, current: choice) { _ in exported.append(second) }
+    previews[0].share(displayed: month, current: month, selected: choice.drawings) { _ in Issue.record("Shared a pending photo") }
+    previews[1].share(displayed: month, current: month, selected: [second]) { _ in exported.append(second) }
+    previews[1].share(displayed: month, current: primary, selected: [first]) { _ in Issue.record("Shared during a sync") }
     previews[1].share(displayed: primary, current: primary) { _ in exported.append(first) }
     #expect(exported == [first, second, first])
     previews.removeAll()

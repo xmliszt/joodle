@@ -83,11 +83,14 @@ struct ShareCardPreview {
   var pictures: ShareCardPictures = [:]
 
   /// Ignore taps while a picture is loading or the displayed drawings have changed.
-  func share(displayed: Request, current: Request, using export: (ShareCardPictures) -> Void) {
-    guard displayed.drawings == current.drawings else { return }
-    if request?.covers(current) == true {
+  func share(
+    displayed: Request, current: Request, selected: [Data]? = nil, using export: (ShareCardPictures) -> Void
+  ) {
+    guard displayed.drawings == current.drawings, displayed.alternatives == current.alternatives else { return }
+    let choice = Request(drawings: selected ?? current.drawings, style: current.style, importedAt: current.importedAt)
+    if request?.covers(choice) == true {
       export(pictures)
-    } else if !current.drawings.contains(where: { PhotoDrawing($0) != nil }) {
+    } else if !choice.drawings.contains(where: { PhotoDrawing($0) != nil }) {
       export([:])
     }
   }

@@ -1,19 +1,29 @@
 import SwiftUI
 
-@Observable
 final class ShareDoodleChoices {
-  @ObservationIgnored var moving = Set<UUID>()
-  private var selected: [String: UUID] = [:]
+  @Observable fileprivate final class Choice {
+    var id: UUID?
+  }
+
+  var moving = Set<UUID>()
+  private var days: [String: Choice] = [:]
+
+  private func choice(for date: String) -> Choice {
+    if let choice = days[date] { return choice }
+    let choice = Choice()
+    days[date] = choice
+    return choice
+  }
 
   func index(in entry: DayEntry) -> Int {
-    guard let id = selected[entry.dateString] else { return 0 }
+    guard let id = choice(for: entry.dateString).id else { return 0 }
     return entry.doodles.firstIndex { $0.id == id } ?? 0
   }
 
   func choose(_ index: Int, in entry: DayEntry) {
     let doodles = entry.doodles
     guard doodles.indices.contains(index) else { return }
-    selected[entry.dateString] = doodles[index].id
+    choice(for: entry.dateString).id = doodles[index].id
   }
 
   func entry(for day: DayEntry) -> DayEntry {
