@@ -41,7 +41,7 @@ struct PhotoRollCard: View {
       }
       .frame(height: period.isWeek ? 540 : 1080)
       .offset(y: layout.centerY - (period.isWeek ? 270 : 540))
-      .padding(.leading, layout.margin)
+      .padding(.leading, layout.filmInset)
       if watermark { MushroomWatermarkView(scale: 1) }
     }
     .environment(\.layoutDirection, .leftToRight)
@@ -53,10 +53,11 @@ struct PhotoRollCard: View {
     let atlas = FilmPrint.photos(dates: frames.map(\.date), full: pictures.count <= 3, columns: layout.columns, locale: locale)
     let halfWidth = size.width / (2 * scale)
     let tilt: [CGFloat] = [0.04, 0.19, -0.11, 0.09, -0.08]
-    let shader = ShaderLibrary.moodFilm(
+    let film = layout.pitchScale > 1 ? ShaderLibrary.spacedPhotoFilm : ShaderLibrary.moodFilm
+    let shader = film(
       .float2(size), .float(scale), .float(halfWidth - 1.5 * FilmGauge.framePitch),
       .float2(halfWidth, 1), .float2(tilt[row], 0), .float(scheme == .dark ? 1 : 0),
-      .float(1), .float(1), .float(0), .float(1), .image(Image(uiImage: atlas)), .colorArray([.clear]))
+      .float(1), .float(1), .float(0), .float(layout.pitchScale), .image(Image(uiImage: atlas)), .colorArray([.clear]))
     return Color.white.opacity(0.01)
       .frame(width: size.width, height: size.height)
       .compositingGroup()

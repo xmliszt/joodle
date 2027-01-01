@@ -25,11 +25,11 @@ extension DoodlePhotoTests {
     }
     let image = try export(mark: true)
     #expect(image.width == 1200 && image.height == 660)
-    let border = try image.pixel(atX: 143, y: 342)
+    let border = try image.pixel(atX: 396, y: 342)
     #expect(border[0] > 3 && border[0] < 225)
-    let hole = try image.pixel(atX: 157, y: 240)
+    let hole = try image.pixel(atX: 410, y: 240)
     #expect(scheme == .light ? hole[0] > border[0] : hole[0] < border[0])
-    for (x, month) in [(156, 11), (363, 12)] {
+    for (x, month) in [(409, 11), (616, 12)] {
       let photo = try #require(image.cropping(to: CGRect(x: x, y: 255, width: 173, height: 173)))
       #expect(try photo.pixelCount(of: blue) > 22_000)
       let color = ThemeColor.rainbow.drawingColor(forMonth: month).lightBytes.map(Int.init)
@@ -39,6 +39,41 @@ extension DoodlePhotoTests {
     let corner = CGRect(x: 700, y: 495, width: 405, height: 70)
     let plain = try export(mark: false)
     #expect(try image.brightness(in: corner) != plain.brightness(in: corner))
+  }
+
+  @MainActor @Test func fourPhotosFillTheMonthWithTheLastFrameUnderTheFirst() async throws {
+    let store = try store()
+    let drawing = try savedDrawing(.kept, color: [0, 0, 255], in: store)
+    let period = PhotoRoll.month(year: 2026, month: 12)
+    let frame = PhotoRoll.Frame(date: day.displayDate, drawing: drawing)
+    let pictures = try await period.pictures(Array(repeating: frame, count: 4), in: store)
+    let card = PhotoRollCard(period: period, pictures: pictures, theme: .orange, locale: Locale(identifier: "en_US"),
+                             scheme: .light, watermark: false)
+    let image = try #require(card.image()?.cgImage)
+    // The card and its outer padding each contribute 60 pixels on both sides.
+    for x in [120, 1079] {
+      #expect(try image.pixel(atX: x, y: 415)[0] < 200)
+    }
+    for hole in 0..<18 {
+      let x = 120 + (2 * hole + 1) * 960 / 36
+      let opening = try image.pixel(atX: x, y: 268)
+      let film = try image.pixel(atX: x + 15, y: 268)
+      #expect(opening[0] > film[0])
+    }
+    for (x, y) in [(280, 415), (600, 415), (920, 415), (280, 820)] {
+      for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+        let inside = try image.pixel(atX: x + 120 * dx, y: y + 120 * dy)
+        #expect(inside[0] < 30 && inside[2] > 225)
+        #expect(try image.pixel(atX: x + 130 * dx, y: y + 130 * dy)[2] < 200)
+      }
+    }
+    #expect(try image.pixel(atX: 600, y: 820)[0] > 240)
+    let date = try #require(image.cropping(to: CGRect(x: 790, y: 578, width: 260, height: 18)))
+    let pixels = try date.bytes()
+    let amber = (0..<date.width * date.height).filter { Int(pixels[$0 * 4]) - Int(pixels[$0 * 4 + 2]) > 65 }
+    let columns = amber.map { $0 % date.width }
+    let center = try (#require(columns.min()) + #require(columns.max())) / 2
+    #expect(abs(center - date.width / 2) < 5)
   }
 
   @MainActor @Test func theEdgeHasOneNameAndDropsDatesAtEightColumns() throws {

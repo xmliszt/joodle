@@ -101,7 +101,9 @@ enum PhotoRoll: Equatable {
     let margin: CGFloat
     let centerY: CGFloat
     let scale: CGFloat
-    var pitch: CGFloat { FilmGauge.framePitch * scale }
+    let pitchScale: CGFloat
+    var pitch: CGFloat { FilmGauge.framePitch * scale * pitchScale }
+    var filmInset: CGFloat { (1080 - CGFloat(columns) * pitch) / 2 }
     var side: CGFloat { 143 * scale }
     var gap: CGFloat { 23 * scale }
 
@@ -127,8 +129,10 @@ enum PhotoRoll: Equatable {
       case (true, 9...13): (height, centerY) = (312, 307)
       default: (height, centerY) = (254, 282)
       }
-      scale = min((1080 - margin * 2) / (CGFloat(columns) * FilmGauge.framePitch),
-                  height / (CGFloat(rows) * FilmGauge.height + CGFloat(rows - 1) * 23))
+      let widthScale = (1080 - margin * 2) / (CGFloat(columns) * FilmGauge.framePitch)
+      scale = min(widthScale, height / (CGFloat(rows) * FilmGauge.height + CGFloat(rows - 1) * 23))
+      // Shorter strips would leave more than a quarter of a frame of extra space per photo.
+      pitchScale = scale >= 0.8 * widthScale ? widthScale / scale : 1
     }
   }
 }
