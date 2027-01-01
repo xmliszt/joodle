@@ -19,10 +19,10 @@ final class BackupSchedulerTests {
   deinit { defaults.removePersistentDomain(forName: suite) }
 
   private func check(at date: Date) async throws {
-    try await scheduler.runDailyCheck(defaults: defaults, now: date, directory: { _ in .temporaryDirectory }) { _ in
+    try await scheduler.runDailyCheck(defaults: defaults, now: date, directory: { _ in .temporaryDirectory }, backup: { _ in
       self.writes.withLock { $0 += 1 }
       return true
-    }
+    })
   }
 
   @Test func aSuccessfulRetryWritesTheOverdueBackupInTheSameVisit() async throws {
@@ -86,6 +86,25 @@ final class BackupSchedulerTests {
     async let second: Void = check(at: now)
     _ = try await (first, second)
     #expect(writes.withLock { $0 } == 1)
+  }
+
+  @Test func movingTheClockBackRestartsTheFirstDay() async throws {
+    try await check(at: now)
+    let earlier = now.addingTimeInterval(-60)
+    try await check(at: earlier)
+    #expect(writes.withLock { $0 } == 0)
+    #expect(scheduler.nextBackupDate(in: defaults, now: now) == earlier.addingTimeInterval(86400))
+  }
+
+  @Test func onlyASuccessfulSaveReplacesTheOverdueRequest() async throws {
+    defaults.set(now.timeIntervalSince1970 - 86400, forKey: BackupScheduler.lastAutoBackupAtKey)
+    var requests: [Date] = []
+    for success in [false, true, true] {
+      try await scheduler.runDailyCheck(defaults: defaults, now: now, directory: { _ in .temporaryDirectory },
+        onBackup: { requests.append(self.scheduler.nextBackupDate(in: self.defaults, now: self.now)) },
+        backup: { _ in success })
+    }
+    #expect(requests == [now.addingTimeInterval(86400)])
   }
 
   @Test func relaunchKeepsTheScheduledDateAndABackgroundRunSchedulesTomorrow() {

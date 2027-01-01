@@ -38,13 +38,13 @@ actor BackupScheduler {
     let previous: Date
     if last > 0 {
       previous = Date(timeIntervalSince1970: last)
-    } else if let first = defaults.object(forKey: "firstBackupCheck") as? Date {
+      if previous > now { return now }
+    } else if let first = defaults.object(forKey: "firstBackupCheck") as? Date, first <= now {
       previous = first
     } else {
       defaults.set(now, forKey: "firstBackupCheck")
       previous = now
     }
-    if previous > now { return now }
     return max(now, previous.addingTimeInterval(Self.intervalSeconds))
   }
 
@@ -69,7 +69,9 @@ actor BackupScheduler {
   nonisolated func runBackupIfOverdue() {
     Task(priority: .utility) {
       do {
-        try await BackupManager.withBackgroundTime("CheckBackups") { try await self.runDailyCheck() }
+        try await BackupManager.withBackgroundTime("CheckBackups") {
+          try await self.runDailyCheck(onBackup: { self.schedulePeriodicBackup() })
+        }
       } catch {
         print("BackupScheduler: foreground catch-up backup failed: \(error)")
       }
@@ -79,23 +81,24 @@ actor BackupScheduler {
   func runDailyCheck(
     defaults: UserDefaults = .standard, now: Date? = nil,
     directory: (Bool) throws -> URL = BackupManager.shared.iCloudBackupsDirectory,
+    onBackup: () -> Void = {},
     backup: (URL) throws -> Bool = BackupScheduler.writeBackup
   ) throws {
     let now = now ?? .now
-    let enabled = isAutoBackupEnabled(in: defaults)
-    let key = enabled ? Self.lastAutoBackupAtKey : Self.lastCleanupKey
     try Task.checkCancellation()
-    if enabled {
+    if isAutoBackupEnabled(in: defaults) {
       guard nextBackupDate(in: defaults, now: now) <= now else { return }
       let folder = try directory(true)
       guard !CloudSyncActivity.shouldWaitForImport(in: defaults, now: now, limit: Self.intervalSeconds),
             try backup(folder) else { return }
+      defaults.set(now.timeIntervalSince1970, forKey: Self.lastAutoBackupAtKey)
+      onBackup()
     } else {
-      let last = defaults.double(forKey: key)
+      let last = defaults.double(forKey: Self.lastCleanupKey)
       if last > 0, (0..<Self.intervalSeconds).contains(now.timeIntervalSince1970 - last) { return }
       try BackupManager.shared.cleanPhotos(in: directory(false), now: now)
+      defaults.set(now.timeIntervalSince1970, forKey: Self.lastCleanupKey)
     }
-    defaults.set(now.timeIntervalSince1970, forKey: key)
   }
 
   private static func writeBackup(to directory: URL) throws -> Bool {

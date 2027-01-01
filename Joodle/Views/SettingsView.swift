@@ -2181,6 +2181,7 @@ struct BackupRestoreSettingsView: View {
           return try await manager.writeNextBackup(of: container, to: manager.iCloudBackupsDirectory())
         }
         UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: BackupScheduler.lastAutoBackupAtKey)
+        BackupScheduler.shared.schedulePeriodicBackup()
         activity.backupMessage = backup.missingPhotoCount > 0
           ? String(localized: "Backup saved without \(backup.missingPhotoCount) photos that aren't on this device.")
           : String(localized: "Backup saved", comment: "Confirmation shown after a manual iCloud backup completes successfully.")
