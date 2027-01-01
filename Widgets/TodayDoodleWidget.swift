@@ -278,7 +278,7 @@ private struct RectangularTodayDoodleView: View {
             .font(.appFootnote(weight: .medium))
             .foregroundStyle(.secondary)
             .lineLimit(1)
-            .minimumScaleFactor(0.6)
+            .minimumScaleFactor(0.2)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
       }
