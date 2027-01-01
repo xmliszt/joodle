@@ -36,6 +36,7 @@ struct AfterDoodlePrompt: Equatable {
   ///   and try again.
   func save(
     mood: Mood?, note: String, entry: DayEntry?, in context: ModelContext, now: Date = Date(),
+    track: (AnalyticsManager.Event) -> Void = { AnalyticsManager.shared.track($0) },
     commit: (ModelContext) throws -> Void = { try $0.save() }
   ) -> Bool {
     var undoMood: (() -> Void)?
@@ -50,6 +51,7 @@ struct AfterDoodlePrompt: Equatable {
       }
       notedEntry = try DayEntry.NoteDraft(date: day.displayDate, entry: entry, initialText: "").write(note, in: context)
       try commit(context)
+      if undoMood != nil { track(.moodPicked) }
       return true
     } catch {
       undoMood?()
