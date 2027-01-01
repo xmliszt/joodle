@@ -133,4 +133,29 @@ struct DayMergeRestoreTests {
       #expect(try DoodlePhoto.resolve(drawing, in: reader, editing: true)?.imageData == jpeg)
     }
   }
+
+  @Test func fourPairsOfIdenticalRowsUseFourFreeDays() throws {
+    let context = ModelContext(try DoodlePhotoTests().store())
+    for day in 1...4 {
+      let date = CalendarDate(year: 2026, month: 1, day: day)
+      for _ in 0..<2 {
+        let row = DayEntry(body: "", calendarDate: date, drawingData: Data([1]))
+        row.createdAt = try #require(DayEntry.stringToDate(date.dateString))
+        context.insert(row)
+      }
+    }
+    context.insert(DayEntry(body: "Note", calendarDate: "2026-01-05"))
+    try context.save()
+    let days = try context.fetch(SubscriptionManager.drawnDays)
+    try #require(days.count == 8)
+    let manager = SubscriptionManager.shared
+    let entries = try context.fetch(FetchDescriptor<DayEntry>())
+    #expect(manager.totalJoodleCount(from: entries) == 4)
+    #expect(manager.fetchTotalJoodleCount(in: context) == 4)
+    #expect(SubscriptionManager.canEditDay(days[7], in: days, limit: 4))
+    #expect(!SubscriptionManager.canEditDay(days[7], in: days, limit: 3))
+    let next: CalendarDate = "2026-01-06"
+    _ = try OnboardingViewModel.persistDrawing(Data([2]), context: context, date: next, premium: false, limit: 7)
+    #expect(try DayEntry.records(on: next, in: context).count == 1)
+  }
 }

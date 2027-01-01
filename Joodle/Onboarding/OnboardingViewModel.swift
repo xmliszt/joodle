@@ -257,7 +257,7 @@ class OnboardingViewModel: ObservableObject {
                   existing.canEditDoodles, SubscriptionManager.isDrawnDay(existing),
                   premium || SubscriptionManager.canEditDay(existing, in: days, limit: limit) else { return .preserved }
         } else {
-            guard premium || days.count < limit else { return .preserved }
+            guard premium || Set(days.map(\.dateString)).count < limit else { return .preserved }
         }
         guard let data, !data.isEmpty else {
             if !days.isEmpty || revisit { return .preserved }
