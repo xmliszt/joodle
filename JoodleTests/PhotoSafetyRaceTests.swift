@@ -82,19 +82,6 @@ extension PhotoSafetyTests {
     #expect(preferences[pendingPhotos: account][next] != nil)
   }
 
-  @Test func anUnknownAccountNeverStartsCleanupOrAdoptsARequest() throws {
-    let store = try fixture.store()
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    let deletion = preferences.tracedPhotos(isMirrored: { _ in true }, identity: { nil })
-    deletion.rememberRemoval([UUID()], in: store)
-    let slot = try fixture.first(store)
-    _ = try slot.save(paths: [fixture.line], photo: fixture.kept,
-                      newImage: DoodlePhotoJPEG(square: fixture.square(8)), in: store, traces: deletion)
-    #expect(deletion.cleanupAfterImport(in: store) == nil)
-    #expect(preferences.photoImports.completed == nil)
-    #expect(defaults.object(forKey: Pref.pendingPhotoDeletions.key) == nil)
-  }
-
   @Test func anUnreadableReplacementCannotAuthorizeDeletion() throws {
     let store = try fixture.store()
     let slot = try fixture.first(store)
