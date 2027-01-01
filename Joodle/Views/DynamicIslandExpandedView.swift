@@ -38,9 +38,6 @@ private enum DIConfig {
   /// behind the DI cutout, so it stays damped to tuck away cleanly.
   static let collapseSpring: Animation = .spring(response: 0.25, dampingFraction: 0.8, blendDuration: 0.25)
 
-  /// The inner content uses its own width spring as it expands and the scene spring as it collapses.
-  static let widthLeadSpring: Animation = .spring(response: 0.4, dampingFraction: 0.9)
-
   /// The glass tucks into the cutout ahead of the content on collapse.
   static let heightLeadSpring: Animation = .spring(response: 0.25, dampingFraction: 0.9)
 
@@ -475,12 +472,6 @@ struct DynamicIslandExpandedView<Content: View>: View {
           .opacity(isExpanded ? 1 : 0)
           .scaleEffect(isExpanded ? 1 : 0)
           .animation(isExpanded ? DIConfig.expandSpring : DIConfig.collapseSpring, value: isExpanded)
-          // The content width leads on expansion. The glass and its controls share the height spring.
-          .frame(width: isExpanded ? expandedContentWidth : collapsedSize.width)
-          .animation(
-            isExpanded ? DIConfig.widthLeadSpring : DIConfig.collapseSpring,
-            value: isExpanded
-          )
           .background {
             GeometryReader { proxy in
               Color.clear.preference(key: DIContainerHeightPreferenceKey.self, value: isExpanded ? proxy.size.height : 0)
@@ -571,6 +562,7 @@ struct DynamicIslandExpandedView<Content: View>: View {
       // Seat it over the cutout while collapsed, in the safe region's center
       // below it while expanded.
       .modifier(IslandOffset(position: CGPoint(x: containerXOffset, y: containerYOffset)))
+      .animation(isExpanded ? DIConfig.expandSpring : DIConfig.heightLeadSpring, value: isExpanded)
     }
     // The whole scene, side insets included, so a cutout in a side sensor bar
     // (Duo cover) is reachable in scene coordinates.

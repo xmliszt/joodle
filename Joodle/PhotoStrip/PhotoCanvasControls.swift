@@ -22,13 +22,15 @@ struct PhotoCanvasControls: View, Animatable {
     let strip = camera.strip
     let band = strip.active ? strip.band : PhotoRotationDial.defaultBandWidth
     GeometryReader { geometry in
-      if strip.active, strip.visible {
+      let normal = CGVector(dx: -sin(strip.layout.angle.radians), dy: cos(strip.layout.angle.radians))
+      let atSide = abs(normal.dy) < 0.5
+      let edgeLength = atSide ? geometry.size.height : geometry.size.width
+      if strip.active, strip.visible, edgeLength >= PhotoStripLayout.width {
         let frame = geometry.frame(in: .global)
         let center = CGPoint(x: geometry.size.width / 2, y: geometry.size.height / 2)
-        let normal = CGVector(dx: -sin(strip.layout.angle.radians), dy: cos(strip.layout.angle.radians))
         let inset = min(center.y, radius + PhotoStripLayout.width / 2)
         let across = strip.layout.centerY.map { min(max($0 - frame.minY, inset), frame.height - inset) } ?? center.y
-        let halfExtent = abs(normal.dy) < 0.5 ? center.x : center.y
+        let halfExtent = atSide ? center.x : center.y
         let axis = strip.layout.coordinate(CGPoint(x: frame.midX, y: frame.midY)) + halfExtent
         PhotoStripCard(strip: strip, photo: camera.backdropImage, placement: camera.placement)
           .rotationEffect(strip.layout.angle)
