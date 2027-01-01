@@ -148,22 +148,24 @@ struct FinishedDoodle<Lines: View>: View {
   private var borderColor: Color? { moving ? .appAccent : tint }
 
   private func photo(_ picture: PhotoPicture) -> some View {
-    let border: PhotoBorder = size.isCalendar ? .calendar(side: side) : .card
-    let inset = borderColor == nil ? 0 : border.inset
+    let border = size.isCalendar ? picture.calendarBorder : .card
+    let inset = borderColor == nil ? 0 : border?.inset ?? 0
     let photo = Image(picture.photo, scale: 1, label: Text("Doodle on a photo")).resizable()
       .overlay { PhotoLines(mask: picture.lines, color: color) }
     return Group {
       if size.isCalendar {
         photo
       } else {
-        photo.clipShape(RoundedRectangle(cornerRadius: border.photoRadius))
+        photo.clipShape(RoundedRectangle(cornerRadius: PhotoBorder.card.photoRadius))
       }
     }
     .padding(inset)
     .frame(width: side, height: side)
     .overlay {
-      RoundedRectangle(cornerRadius: border.radius, style: size.isCalendar ? .circular : .continuous)
-        .strokeBorder(borderColor ?? .clear, lineWidth: border.width)
+      if let border {
+        RoundedRectangle(cornerRadius: border.radius, style: size.isCalendar ? .circular : .continuous)
+          .strokeBorder(borderColor ?? .clear, lineWidth: border.width)
+      }
     }
     .transition(.identity)
   }

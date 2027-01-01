@@ -110,13 +110,13 @@ extension DoodlePhotoTests {
     let calendarCorner = try sample(91, 3)
     #expect(plain[0] < 15)
     #expect(plainCorner[0] < 15)
-    #expect(try image.pixel(atX: 6, y: 6)[0] > 200)
+    #expect(try image.pixel(atX: 5, y: 8)[0] > 200)
     #expect(try sample(143, 11)[0] < 15)
     #expect(unrated == [132, 136, 143, 255])
     #expect(dayCorner == [255, 255, 255, 255])
     #expect(calendarCorner == [30, 154, 120, 255])
     for start in [88, 292] {
-      let corner = try image.pixel(atX: start * 3 + 14, y: 14)
+      let corner = try image.pixel(atX: start * 3 + 13, y: 17)
       #expect(corner[0] < 120)
     }
     let movingGap = try sample(314, 2)

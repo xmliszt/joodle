@@ -5,6 +5,7 @@ import Foundation
 struct PhotoPicture {
   let photo: CGImage
   let lines: CGImage
+  var calendarBorder: PhotoBorder?
 }
 
 extension PhotoDrawing {
