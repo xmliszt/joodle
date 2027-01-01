@@ -246,6 +246,7 @@ struct SharedCanvasView<TrailingHeader: View>: View {
   /// buttons dim + disable and the drawing surface dims, communicating a
   /// deliberate "saving" state during the brief synchronous save.
   var isSaving: Bool = false
+  let showsFeatureTips: Bool
 
   /// Current display zoom of the live camera (1.0 = baseline). The pinch
   /// gesture's starting point. The on-screen zoom slider lives at the screen
@@ -370,6 +371,7 @@ struct SharedCanvasView<TrailingHeader: View>: View {
     captureFlashID: UUID? = nil,
     isCapturing: Bool = false,
     isSaving: Bool = false,
+    showsFeatureTips: Bool = true,
     cameraZoomFactor: CGFloat = 1.0,
     cameraZoomRange: ClosedRange<CGFloat> = 1...1,
     onSetCameraZoom: @escaping (CGFloat) -> Void = { _ in },
@@ -408,6 +410,7 @@ struct SharedCanvasView<TrailingHeader: View>: View {
     self.captureFlashID = captureFlashID
     self.isCapturing = isCapturing
     self.isSaving = isSaving
+    self.showsFeatureTips = showsFeatureTips
     self.cameraZoomFactor = cameraZoomFactor
     self.cameraZoomRange = cameraZoomRange
     self.onSetCameraZoom = onSetCameraZoom
@@ -622,7 +625,7 @@ struct SharedCanvasView<TrailingHeader: View>: View {
       }
       .accessibilityLabel(Text("Eraser", comment: "Accessibility label for the eraser tool toggle"))
       .accessibilityAddTraits(config.isEraserActive ? .isSelected : [])
-      .featureTip(FeatureTipDefinitions.AnchorID.eraseTool)
+      .featureTip(FeatureTipDefinitions.AnchorID.eraseTool, isEnabled: showsFeatureTips)
     }
     .font(.appFont(size: 18))
     .padding(2)
@@ -967,7 +970,7 @@ struct SharedCanvasView<TrailingHeader: View>: View {
       .frame(width: displaySide, height: displaySide)
       .featureTip(
         FeatureTipDefinitions.AnchorID.photoCanvasPan,
-        isEnabled: adjustsBackdrop && onBackdropPan != nil && BackdropPan.isSupported,
+        isEnabled: showsFeatureTips && adjustsBackdrop && onBackdropPan != nil && BackdropPan.isSupported,
         resolution: .none)
     }
     .onAppear {
