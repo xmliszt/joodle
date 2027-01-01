@@ -2177,7 +2177,7 @@ struct BackupRestoreSettingsView: View {
     Task {
       defer { activity.isBackingUp = false }
       do {
-        let backup = try await BackupManager.withBackgroundTime("SaveBackup") {
+        let backup = try await BackupManager.runInteractive("SaveBackup") {
           let manager = BackupManager.shared
           return try await manager.writeNextBackup(of: container, to: manager.iCloudBackupsDirectory())
         }

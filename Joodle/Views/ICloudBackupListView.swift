@@ -170,7 +170,7 @@ struct ICloudBackupListView: View {
     Task {
       defer { isLoading = false }
       do {
-        let plan = try await BackupManager.withBackgroundTime("PrepareRestore") {
+        let plan = try await BackupManager.runInteractive("PrepareRestore") {
           try BackupManager.shared.prepareRestore(from: file.url, into: container)
         }
         pendingRestore = (file, plan)
@@ -187,7 +187,7 @@ struct ICloudBackupListView: View {
     Task {
       defer { activity.isRestoring = false }
       do {
-        let result = try await BackupManager.withBackgroundTime("RestoreBackup") {
+        let result = try await BackupManager.runInteractive("RestoreBackup") {
           try BackupManager.shared.restoreBackup(plan, into: container)
         }
         AnalyticsManager.shared.trackDataImported(entryCount: result.entryCount)

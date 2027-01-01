@@ -1,5 +1,6 @@
 import Foundation
 import SwiftData
+import UIKit
 import os
 
 /// Serializes DayEntry and DayMood objects to JSON and writes them to the iCloud Drive
@@ -25,7 +26,26 @@ final class BackupManager {
       throw CancellationError()
     }
     defer { end() }
-    return try await work.value
+    do {
+      return try await work.value
+    } catch where work.isCancelled {
+      throw CancellationError()
+    }
+  }
+
+  @MainActor
+  static func runInteractive<T: Sendable>(
+    _ name: String, backgroundTime: DoodlePhoto.BackgroundTime? = nil,
+    isActive: @MainActor () -> Bool = { UIApplication.shared.applicationState == .active },
+    operation: @escaping @Sendable () async throws -> T
+  ) async throws -> T {
+    while true {
+      do {
+        return try await withBackgroundTime(name, backgroundTime: backgroundTime, operation: operation)
+      } catch is CancellationError {
+        repeat { try await Task.sleep(for: .milliseconds(200)) } while !isActive()
+      }
+    }
   }
 
   @TaskLocal private static var pending: OSAllocatedUnfairLock<NSFileCoordinator?>?

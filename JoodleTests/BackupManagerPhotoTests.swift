@@ -1078,6 +1078,32 @@ final class BackupManagerPhotoTests {
     #expect(try Data(contentsOf: file) == jpeg)
   }
 
+  @Test @MainActor func interactiveWorkResumesAfterDenialAndExpirationEvenIfAlreadyActive() async throws {
+    let expire = OSAllocatedUnfairLock<(@MainActor @Sendable () -> Void)?>(initialState: nil)
+    let attempts = OSAllocatedUnfairLock(initialState: 0)
+    let starts = OSAllocatedUnfairLock(initialState: 0)
+    var checks = 0
+    let result = try await BackupManager.runInteractive("Test", backgroundTime: { expired in
+      let attempt = attempts.withLock { $0 += 1; return $0 }
+      if attempt == 1 { return nil }
+      expire.withLock { $0 = expired }
+      return {}
+    }, isActive: {
+      checks += 1
+      return checks > 1
+    }) {
+      let start = starts.withLock { $0 += 1; return $0 }
+      if start == 1 {
+        await MainActor.run { expire.withLock { $0 }?() }
+        throw CocoaError(.userCancelled)
+      }
+      return start
+    }
+    #expect(result == 2)
+    #expect(attempts.withLock { $0 } == 3)
+    #expect(checks == 3)
+  }
+
   @Test func deniedBackgroundTimeNeverStartsWork() async {
     await #expect(throws: CancellationError.self) {
       try await BackupManager.withBackgroundTime("Test", backgroundTime: { _ in nil }) {
