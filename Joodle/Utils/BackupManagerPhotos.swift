@@ -90,6 +90,8 @@ struct BackupPhotoFiles {
   ) throws {
     let fm = FileManager.default
     let file = url(for: id)
+    if fm.fileExists(atPath: folder.path) { try BackupManager.requireDirectory(folder) }
+    try BackupManager.checkDestination(file)
     if fm.fileExists(atPath: file.path) {
       if let state = try status(file), state != .current { return }
       let info = try file.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
@@ -140,6 +142,7 @@ struct BackupPhotoFiles {
     status: (URL) throws -> URLUbiquitousItemDownloadingStatus? = downloadStatus
   ) throws {
     try Task.checkCancellation()
+    try BackupManager.requireDirectory(directory)
     if let prefix {
       try coordinate { local in
         let backups = try BackupManager.shared.listBackups(in: local.directory).filter { backup in
@@ -156,7 +159,7 @@ struct BackupPhotoFiles {
 
     let fm = FileManager.default
     guard fm.fileExists(atPath: folder.path) else { return }
-    guard try fm.attributesOfItem(atPath: folder.path)[.type] as? FileAttributeType == .typeDirectory else { return }
+    try BackupManager.requireDirectory(folder)
     let key = "unreferencedBackupPhotos." + directory.path
     let defaults = UserDefaults.standard
     let previous = defaults.dictionary(forKey: key) as? [String: Date] ?? [:]
@@ -277,6 +280,8 @@ struct BackupPhotoFiles {
     download: (URL) throws -> Void = FileManager.default.startDownloadingUbiquitousItem(at:)
   ) throws -> Data {
     func load(_ local: URL) throws -> Data {
+      try BackupManager.requireDirectory(local.deletingLastPathComponent())
+      guard try BackupManager.isRegularFile(local) else { throw CocoaError(.fileReadCorruptFile) }
       guard validateImage else { return try Data(contentsOf: local, options: .alwaysMapped) }
       // Keep both reads on the same file even if a new version replaces it.
       let file = try FileHandle(forReadingFrom: local)

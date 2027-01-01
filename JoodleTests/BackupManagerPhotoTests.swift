@@ -90,7 +90,10 @@ final class BackupManagerPhotoTests {
     let other = directory.appendingPathComponent("Other")
     try FileManager.default.moveItem(at: photo.deletingLastPathComponent(), to: other)
     try FileManager.default.createSymbolicLink(at: photo.deletingLastPathComponent(), withDestinationURL: other)
-    try files.prune(prefix: BackupManager.backupFilePrefix, now: .now.addingTimeInterval(31 * 86400))
+    #expect(throws: CocoaError.self) {
+      try files.prune(prefix: BackupManager.backupFilePrefix, now: .now.addingTimeInterval(31 * 86400))
+    }
+    #expect(try files.write([kept.photoID], from: context.container) == 1)
     #expect(try Data(contentsOf: photo) == jpeg)
   }
 
@@ -1104,7 +1107,7 @@ final class BackupManagerPhotoTests {
     defer { defaults.removePersistentDomain(forName: suite) }
     var attempts = 0
     for _ in 1...3 {
-      try await BackupScheduler.shared.runDailyCheck(defaults: defaults, directory: { create in
+      try await BackupScheduler.shared.runDailyCheck(defaults: defaults, now: Date(timeIntervalSince1970: 1), directory: { create in
         #expect(create)
         return self.directory
       }, backup: { _ in
@@ -1114,5 +1117,70 @@ final class BackupManagerPhotoTests {
     }
     #expect(attempts == 2)
     #expect(defaults.double(forKey: BackupScheduler.lastAutoBackupAtKey) > 0)
+  }
+
+  @Test func backupAndRestoreRefuseAFileReplacedByALink() throws {
+    let fm = FileManager.default
+    let now = Date.now
+    let url = try backUp([], now: now)
+    let other = directory.appendingPathComponent("personal")
+    try fm.moveItem(at: url, to: other)
+    try fm.createSymbolicLink(at: url, withDestinationURL: other)
+    #expect(throws: CocoaError.self) { try manager.prepareRestore(from: url, into: journal()) }
+    #expect(throws: CocoaError.self) { try backUp([], now: now) }
+    #expect(try fm.destinationOfSymbolicLink(atPath: url.path) == other.path)
+  }
+
+  @Test func aLinkCannotStandInForAPhoto() throws {
+    let fm = FileManager.default
+    addPhoto(kept)
+    let url = try backUp([kept])
+    let file = files.url(for: kept.photoID)
+    let other = directory.appendingPathComponent("personal")
+    try fm.moveItem(at: file, to: other)
+    try fm.createSymbolicLink(at: file, withDestinationURL: other)
+    #expect(try files.write([kept.photoID], from: context.container) == 1)
+    #expect(try manager.prepareRestore(from: url, into: journal()).missingPhotoCount == 1)
+    #expect(try fm.destinationOfSymbolicLink(atPath: file.path) == other.path)
+  }
+
+  @Test func aLinkedBackupDirectoryIsNeverScanned() throws {
+    let link = directory.appendingPathComponent("JoodleBackups")
+    _ = try backUp([])
+    try FileManager.default.createSymbolicLink(at: link, withDestinationURL: directory)
+    #expect(throws: CocoaError.self) { try manager.listBackups(in: link) }
+    #expect(throws: CocoaError.self) { try manager.cleanPhotos(in: link, now: .now) }
+    #expect(throws: CocoaError.self) { try manager.writeBackup([], moods: [], to: link) }
+  }
+
+  @Test func aFailedRemovalDoesNotReportTheBackupAsDeleted() throws {
+    let url = try backUp([])
+    let fm = FileManager.default
+    try fm.setAttributes([.posixPermissions: 0o555], ofItemAtPath: directory.path)
+    defer { try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: directory.path) }
+    #expect(throws: CocoaError.self) { try manager.deleteBackup(at: url) }
+    #expect(fm.fileExists(atPath: url.path))
+  }
+
+  @Test func cleanupAloneSkipsJournalRetentionAndIgnoresFoldersNamedLikeBackups() throws {
+    addPhoto(kept)
+    try manager.deleteBackup(at: backUp([kept]))
+    let prefix = BackupManager.backupFilePrefix
+    let folder = directory.appendingPathComponent(prefix + "9.json", isDirectory: true)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+    for n in 1...8 { try Data("[]".utf8).write(to: directory.appendingPathComponent("\(prefix)\(n).json")) }
+    try files.prune(now: .now.addingTimeInterval(31 * 86400))
+    #expect(try manager.listBackups(in: directory).count == 8)
+    #expect(!FileManager.default.fileExists(atPath: files.url(for: kept.photoID).path))
+  }
+
+  @Test func aNewerPhotoRestartsTheGracePeriodBeforeItsBackupArrives() throws {
+    addPhoto(kept)
+    try manager.deleteBackup(at: backUp([kept]))
+    let file = files.url(for: kept.photoID)
+    let later = Date.now.addingTimeInterval(31 * 86400)
+    try FileManager.default.setAttributes([.modificationDate: later], ofItemAtPath: file.path)
+    try files.prune(now: later)
+    #expect(try Data(contentsOf: file) == jpeg)
   }
 }

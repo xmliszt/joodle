@@ -152,6 +152,8 @@ final class BackupManager {
       let prefix = entries.allSatisfy(\.isEmpty) ? Self.moodsOnlyBackupFilePrefix : Self.backupFilePrefix
       let dest = directory.appendingPathComponent("\(prefix)\(Int(now.timeIntervalSince1970)).json")
       return try publishing.withLock {
+        try Self.requireDirectory(directory)
+        try Self.checkDestination(dest)
         let missing = try photos.write(drawings.photoIDs, from: entries.first?.modelContext?.container, now: now)
         try Task.checkCancellation()
         try data.write(to: dest, options: .atomic)
@@ -177,11 +179,25 @@ final class BackupManager {
     name.hasPrefix(backupFilePrefix) || name.hasPrefix(moodsOnlyBackupFilePrefix)
   }
 
+  static func requireDirectory(_ url: URL) throws {
+    let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
+    guard attributes[.type] as? FileAttributeType == .typeDirectory else { throw CocoaError(.fileReadUnknown) }
+  }
+
+  static func checkDestination(_ url: URL) throws {
+    do {
+      guard try isRegularFile(url) else { throw CocoaError(.fileWriteFileExists) }
+    } catch CocoaError.fileReadNoSuchFile {
+      return
+    }
+  }
+
   static func isRegularFile(_ url: URL) throws -> Bool {
     try FileManager.default.attributesOfItem(atPath: url.path)[.type] as? FileAttributeType == .typeRegular
   }
 
   func listBackups(in directory: URL) throws -> [BackupFile] {
+    try Self.requireDirectory(directory)
     let fm = FileManager.default
     let urls = try fm.contentsOfDirectory(
       at: directory,
@@ -212,8 +228,8 @@ final class BackupManager {
 
   static func removeFile(at url: URL) throws {
     // Never recurse into a directory, even if Files replaces the item after the check.
-    let parent = try FileManager.default.attributesOfItem(atPath: url.deletingLastPathComponent().path)
-    guard parent[.type] as? FileAttributeType == .typeDirectory, try isRegularFile(url) else { throw CocoaError(.fileWriteUnknown) }
+    try requireDirectory(url.deletingLastPathComponent())
+    guard try isRegularFile(url) else { throw CocoaError(.fileWriteUnknown) }
     try Task.checkCancellation()
     guard unlink(url.path) == 0 else { throw CocoaError(.fileWriteUnknown) }
   }
