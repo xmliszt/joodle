@@ -29,17 +29,8 @@ extension TracedPhotoDeletion {
     }
   }
 
-  @MainActor
-  func rememberRemoval(_ ids: Set<UUID>, in container: ModelContainer) {
-    guard isMirrored(container), let account = account() else { return }
-    var pending = preferences[pendingPhotos: account]
-    for id in ids { pending[id] = creationDate() }
-    preferences[pendingPhotos: account] = pending
-  }
-
   func checkPending(
-    _ snapshot: [UUID: Date], ids: Set<UUID>, account: String, importID: UUID,
-    now: Date, in container: ModelContainer, time: PhotoCleanupTime
+    _ snapshot: [UUID: Date], ids: Set<UUID>, importID: UUID, in container: ModelContainer, time: PhotoCleanupTime
   ) async throws {
     let changed = OSAllocatedUnfairLock(initialState: false)
     let observer = NotificationCenter.default.addObserver(forName: ModelContext.didSave, object: nil, queue: nil) { note in
@@ -51,21 +42,16 @@ extension TracedPhotoDeletion {
     let writer = try time.perform { ModelContext(container) }
     writer.autosaveEnabled = false
     try deleteUnlinked(ids, in: writer, time: time)
-    guard self.account() == account else { throw CancellationError() }
-    let session = await MainActor.run {
-      preferences.photoImports.completed == importID && preferences[pendingPhotos: account] == snapshot
-        ? preferences.photoImports : nil
+    let current = await MainActor.run {
+      preferences.pendingPhotos == snapshot && preferences.photoImports.completed == importID
     }
     try DoodlePhoto.reservePhotos(in: container)
     defer { DoodlePhoto.releasePhotos(in: container) }
-    guard let session, !changed.withLock({ $0 }) else { throw CancellationError() }
+    guard current, !changed.withLock({ $0 }) else { throw CancellationError() }
     try time.perform {
       if writer.hasChanges { try writer.save() }
-      DispatchQueue.main.sync {
-        guard preferences.photoImports === session, self.account() == account else { return }
-        var current = preferences[pendingPhotos: account]
-        for id in ids where current[id] == snapshot[id] { current[id] = nil }
-        preferences[pendingPhotos: account] = current
+      preferences.updatePendingPhotos { pending in
+        for id in ids where pending[id] == snapshot[id] { pending[id] = nil }
       }
     }
   }

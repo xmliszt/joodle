@@ -21,7 +21,6 @@ extension PhotoSafetyTests {
   func explicitRemovalDeletesNowAndAlsoCatchesALateCopy(action: Removal, arrived: Bool) async throws {
     let store = try fixture.store()
     let deletion = mirrored()
-    let account = try #require(deletion.account())
     let slot = try fixture.first(store)
     let id = try #require(slot.photo?.photoID)
     if !arrived {
@@ -38,13 +37,13 @@ extension PhotoSafetyTests {
       _ = try slot.save(paths: [fixture.line], photo: nil, in: store, traces: deletion)
     }
     #expect(try fixture.photos(store).isEmpty)
-    #expect(Set(preferences[pendingPhotos: account].keys) == [id])
+    #expect(Set(preferences.pendingPhotos.keys) == [id])
     try insert(id, in: store)
     try await deletion.cleanupAfterImport(in: store)?.value
     #expect(try fixture.photos(store).count == 1)
     try await deletion.cleanupAfterImport(in: store, now: Date.now.addingTimeInterval(31 * 86_400))?.value
     #expect(try fixture.photos(store).isEmpty)
-    #expect(preferences[pendingPhotos: account].isEmpty)
+    #expect(preferences.pendingPhotos.isEmpty)
     let entries = try ModelContext(store).fetch(FetchDescriptor<DayEntry>())
     #expect(entries.count == (action == .photo ? 1 : 0))
   }
@@ -54,30 +53,33 @@ extension PhotoSafetyTests {
     let entry = DayEntry(body: "", calendarDate: fixture.day, drawingData: try fixture.drawing(fixture.kept))
     store.mainContext.insert(entry)
     try store.mainContext.save()
-    let account = try #require(mirrored().account())
     #expect(throws: CocoaError.self) {
       try entry.deleteAllForSameDate(in: store, traces: mirrored()) { _ in throw CocoaError(.fileWriteUnknown) }
     }
-    #expect(preferences[pendingPhotos: account].isEmpty)
+    #expect(preferences.pendingPhotos.isEmpty)
   }
 
-  @Test func aDayWithMultipleMissingPhotosSchedulesEachOnlyForTheMirroredAccount() throws {
+  @Test func deletingADayWhileSignedOutNotesEveryMissingPhoto() throws {
     let store = try fixture.store()
-    let deletion = mirrored()
-    let account = try #require(deletion.account())
-    let local = preferences.tracedPhotos(isMirrored: { _ in false }, identity: { "A" as NSString })
-    var user = "A"
-    let switched = preferences.tracedPhotos(isMirrored: { _ in true }, identity: { user as NSString })
-    user = "B"
-    for current in [local, switched, deletion] {
-      let entry = DayEntry(body: "", calendarDate: fixture.day)
-      let links = [fixture.kept, PhotoLink(role: .traced)]
-      entry.setDoodles(try links.map { Doodle(drawingData: try fixture.drawing($0)) })
-      store.mainContext.insert(entry)
-      try store.mainContext.save()
-      try entry.deleteAllForSameDate(in: store, traces: current)
-      let expected = current.isMirrored(store) && current.account() != nil ? Set(links.map(\.photoID)) : []
-      #expect(Set(preferences[pendingPhotos: account].keys) == expected)
-    }
+    let deletion = preferences.tracedPhotos(isMirrored: { _ in true }, identity: { nil })
+    let entry = DayEntry(body: "", calendarDate: fixture.day)
+    let links = [fixture.kept, PhotoLink(role: .traced)]
+    entry.setDoodles(try links.map { Doodle(drawingData: try fixture.drawing($0)) })
+    store.mainContext.insert(entry)
+    try store.mainContext.save()
+    try entry.deleteAllForSameDate(in: store, traces: deletion)
+    #expect(Set(preferences.pendingPhotos.keys) == Set(links.map(\.photoID)))
+  }
+
+  @Test func deletingADoodleAfterSignOutRemovesAndNotesItsPhotoImmediately() throws {
+    let store = try fixture.store()
+    var signedIn = true
+    let deletion = preferences.tracedPhotos(isMirrored: { _ in true }, identity: { signedIn ? "A" as NSString : nil })
+    let slot = try fixture.first(store)
+    let id = try #require(slot.photo?.photoID)
+    signedIn = false
+    try slot.deleteDoodle(in: store, traces: deletion)
+    #expect(try fixture.photos(store).isEmpty)
+    #expect(preferences.pendingPhotos[id] != nil)
   }
 }

@@ -1,53 +1,56 @@
 import Foundation
 import SwiftData
 import Testing
-import os
 @testable import Joodle
 
 extension PhotoSafetyTests {
-  enum DuringScan: CaseIterable { case pause, switchAccount, restore, edit, expire, unrelatedSave, nextImport }
+  private final class ScanDefaults: UserDefaults {
+    var beforeRead: (() -> Void)?
+
+    override func object(forKey key: String) -> Any? {
+      if key == Pref.pendingPhotoDeletions.key, let action = beforeRead {
+        beforeRead = nil
+        action()
+      }
+      return super.object(forKey: key)
+    }
+  }
+
+  enum DuringScan: CaseIterable { case pause, restore, edit, expire, unrelatedSave, nextImport, beginImport }
 
   @Test(arguments: DuringScan.allCases)
   func aChangeDuringTheBackgroundScanCannotDiscardPhotosOrNewRequests(change: DuringScan) async throws {
     let store = try fixture.store()
     let other = try fixture.store()
-    let checked = OSAllocatedUnfairLock(initialState: false)
     let id = fixture.kept.photoID
     let next = UUID()
-    let account = try #require(mirrored().account())
     let bytes = try fixture.drawing(fixture.kept)
-    var expire: (@MainActor @Sendable () -> Void)?
-    let deletion = preferences.tracedPhotos(isMirrored: { _ in true }, identity: { [self] in
-      if !Thread.isMainThread {
-        checked.withLock { $0 = true }
-        if change == .switchAccount { return "B" as NSString }
-        DispatchQueue.main.sync {
-          switch change {
-          case .pause: preferences.pauseCloudSync()
-          case .nextImport: mirrored().cleanupAfterImport(in: store, backgroundTime: { _ in nil })
-          case .restore, .unrelatedSave:
-            let context = (change == .restore ? store : other).mainContext
-            context.insert(DayEntry(body: "", calendarDate: fixture.day, drawingData: bytes))
-            do { try context.save() } catch { Issue.record(error) }
-          case .edit: preferences[pendingPhotos: account][next] = .now
-          case .expire: expire?()
-          case .switchAccount: break
-          }
-        }
-      }
-      return "A" as NSString
-    })
-    preferences[pendingPhotos: account][id] = .distantPast
+    let defaults = try #require(ScanDefaults(suiteName: suite))
+    let user = UserPreferences(defaults: defaults)
+    let deletion = user.tracedPhotos(isMirrored: { _ in true }, identity: { nil })
+    user.updatePendingPhotos { $0[id] = .distantPast }
     try insert(id, in: store)
     let task = deletion.cleanupAfterImport(in: store) { expiration in
-      expire = expiration
+      defaults.beforeRead = { [self] in
+        switch change {
+        case .pause: user.pauseCloudSync()
+        case .beginImport: deletion.beginImport(UUID())
+        case .nextImport: deletion.cleanupAfterImport(in: store, backgroundTime: { _ in nil })
+        case .restore, .unrelatedSave:
+          let context = (change == .restore ? store : other).mainContext
+          context.insert(DayEntry(body: "", calendarDate: fixture.day, drawingData: bytes))
+          do { try context.save() } catch { Issue.record(error) }
+        case .edit: user.rememberRemoval([next])
+        case .expire: expiration()
+        }
+      }
       return {}
     }
     try await task?.value
-    #expect(checked.withLock { $0 })
+    #expect(defaults.beforeRead == nil)
     let deleted = change == .unrelatedSave
     #expect(try fixture.photos(store).count == (deleted ? 0 : 1))
-    let pending = preferences[pendingPhotos: account]
+    let pending = user.pendingPhotos
     #expect((pending[id] == nil) == deleted)
     #expect((pending[next] != nil) == (change == .edit))
   }
@@ -55,31 +58,29 @@ extension PhotoSafetyTests {
   @Test func missingIDsExpireWithoutTryingToReadDays() async throws {
     let store = try fixture.store()
     let deletion = mirrored()
-    let account = try #require(deletion.account())
-    preferences[pendingPhotos: account][UUID()] = .distantPast
+    preferences.updatePendingPhotos { $0[UUID()] = .distantPast }
     store.mainContext.insert(DayEntry(body: "", calendarDate: fixture.day, drawingData: Data([1])))
     try store.mainContext.save()
     try await deletion.cleanupAfterImport(in: store)?.value
-    #expect(preferences[pendingPhotos: account].isEmpty)
+    #expect(preferences.pendingPhotos.isEmpty)
   }
 
   @Test func anEditDuringThePhotoCommitKeepsItsNewRequest() async throws {
     let store = try fixture.store()
     let deletion = mirrored()
-    let account = try #require(deletion.account())
     let id = UUID()
     let next = UUID()
     try insert(id, in: store)
-    preferences[pendingPhotos: account][id] = .distantPast
+    preferences.updatePendingPhotos { $0[id] = .distantPast }
     let observer = NotificationCenter.default.addObserver(forName: ModelContext.didSave, object: nil, queue: nil) { [self] note in
       guard let context = note.object as? ModelContext, context.container === store else { return }
       #expect(throws: CocoaError.self) { try DoodlePhoto.reservePhotos(in: store) }
-      DispatchQueue.main.sync { preferences[pendingPhotos: account][next] = .now }
+      DispatchQueue.main.sync { preferences.rememberRemoval([next, id]) }
     }
     defer { NotificationCenter.default.removeObserver(observer) }
     try await deletion.cleanupAfterImport(in: store)?.value
     #expect(try fixture.photos(store).isEmpty)
-    #expect(preferences[pendingPhotos: account][next] != nil)
+    #expect(Set(preferences.pendingPhotos.keys) == [id, next])
   }
 
   @Test func anUnreadableReplacementCannotAuthorizeDeletion() throws {

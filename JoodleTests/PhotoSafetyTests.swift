@@ -21,7 +21,6 @@ import Testing
   @Test func roleChangesSurviveRelaunchAndSyncOptOut() throws {
     let store = try fixture.store()
     let deletion = mirrored()
-    let account = try #require(deletion.account())
     var slot = try fixture.first(store)
     var replaced = Set<UUID>()
     for role in [PhotoLink.Role.traced, .kept] {
@@ -35,13 +34,11 @@ import Testing
     _ = try slot.save(paths: [fixture.line], photo: adjusted, in: store, traces: deletion)
     #expect(try fixture.photos(store).count == 3)
     let relaunched = UserPreferences(defaults: try #require(UserDefaults(suiteName: suite)))
-    #expect(Set(relaunched[pendingPhotos: account].keys) == replaced)
-    let other = try #require(mirrored("B").account())
-    #expect(relaunched[pendingPhotos: other].isEmpty)
+    #expect(Set(relaunched.pendingPhotos.keys) == replaced)
     relaunched.pauseCloudSync()
-    #expect(Set(relaunched[pendingPhotos: account].keys) == replaced)
+    #expect(Set(relaunched.pendingPhotos.keys) == replaced)
     relaunched.turnOffCloudSync()
-    #expect(Set(relaunched[pendingPhotos: account].keys) == replaced)
+    #expect(Set(relaunched.pendingPhotos.keys) == replaced)
   }
 
   @Test(arguments: [true, false])
@@ -49,33 +46,31 @@ import Testing
     let store = try fixture.store()
     var user = "A"
     let deletion = preferences.tracedPhotos(isMirrored: { _ in sync }, identity: { user as NSString })
-    let account = try #require(deletion.account())
     let slot = try fixture.first(store)
     user = "B"
     _ = try slot.save(paths: [fixture.line], photo: fixture.kept,
                       newImage: DoodlePhotoJPEG(square: fixture.square(8)), in: store, traces: deletion)
     #expect(try fixture.photos(store).count == 2)
-    #expect(preferences[pendingPhotos: account].isEmpty)
+    let id = try #require(slot.photo?.photoID)
+    #expect(Set(preferences.pendingPhotos.keys) == [id])
   }
 
   @Test func aFailedSaveNeverSchedulesTheOriginal() throws {
     let store = try fixture.store()
     let slot = try fixture.first(store)
-    let account = try #require(mirrored().account())
     #expect(throws: CocoaError.self) {
       try slot.save(paths: [fixture.line], photo: fixture.kept, newImage: DoodlePhotoJPEG(square: fixture.square(8)),
                     in: store, traces: mirrored(), commit: { _ in throw CocoaError(.fileWriteUnknown) })
     }
-    #expect(preferences[pendingPhotos: account].isEmpty)
+    #expect(preferences.pendingPhotos.isEmpty)
   }
 
   @Test func anUnknownRoleCannotBecomeADeletionCandidate() throws {
     let store = try fixture.store()
     let slot = try fixture.first(store)
-    let account = try #require(mirrored().account())
     let bytes = Data(#"[{"photo":{"photoID":"\#(UUID())","role":"future"}}]"#.utf8)
     DoodlePhoto.deleteUnlinkedInBackground(bytes, keeping: slot.data, in: store, traces: mirrored())
-    #expect(preferences[pendingPhotos: account].isEmpty)
+    #expect(preferences.pendingPhotos.isEmpty)
   }
 
   @Test(arguments: [(1, 2), (0, 1), (1, 1)])

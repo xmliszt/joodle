@@ -7,7 +7,6 @@ extension PhotoSafetyTests {
   @Test func revisitingOnboardingRecordsAMissingPhotoOnlyAfterCommit() throws {
     let store = try fixture.store()
     let deletion = mirrored()
-    let account = try #require(deletion.account())
     let entry = DayEntry(body: "", calendarDate: fixture.day, drawingData: try fixture.drawing(fixture.kept))
     store.mainContext.insert(entry)
     try store.mainContext.save()
@@ -16,9 +15,9 @@ extension PhotoSafetyTests {
       try OnboardingViewModel.persistDrawing(lines, context: store.mainContext, date: fixture.day,
         premium: true, limit: 7, revisit: true, traces: deletion) { _ in throw CocoaError(.fileWriteUnknown) }
     }
-    #expect(preferences[pendingPhotos: account].isEmpty)
+    #expect(preferences.pendingPhotos.isEmpty)
     _ = try OnboardingViewModel.persistDrawing(lines, context: store.mainContext, date: fixture.day,
       premium: true, limit: 7, revisit: true, traces: deletion)
-    #expect(preferences[pendingPhotos: account][fixture.kept.photoID] != nil)
+    #expect(preferences.pendingPhotos[fixture.kept.photoID] != nil)
   }
 }

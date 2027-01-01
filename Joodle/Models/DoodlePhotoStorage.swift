@@ -147,7 +147,7 @@ extension DoodlePhoto {
     let next: Reference?
     do { next = try replacement.flatMap { try Reference.read($0) } } catch { return }
     guard next?.photoID != old.photoID else { return }
-    (traces ?? UserPreferences.shared.tracedPhotos()).rememberRemoval([old.photoID], in: container)
+    (traces?.preferences ?? .shared).rememberRemoval([old.photoID])
     guard next == nil else { return }
     let expired = OSAllocatedUnfairLock(initialState: false)
     guard let end = backgroundTime({ expired.withLock { $0 = true } }) else { return }

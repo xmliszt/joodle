@@ -277,9 +277,7 @@ class OnboardingViewModel: ObservableObject {
         }
         do {
             try commit(context)
-            if !removed.isEmpty {
-                (traces ?? ModelContainerManager.shared.tracedPhotos).rememberRemoval(removed, in: context.container)
-            }
+            (traces?.preferences ?? .shared).rememberRemoval(removed)
         } catch {
             onboardingDefaults?.removeObject(forKey: pendingFirstDrawingKey)
             throw error

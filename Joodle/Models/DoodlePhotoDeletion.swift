@@ -55,11 +55,10 @@ struct TracedPhotoDeletion {
     if !succeeded { preferences.photoImports.failed = true }
     guard preferences.photoImports.active.isEmpty else { return nil }
     defer { preferences.photoImports.failed = false }
-    guard !preferences.photoImports.failed, preferences.isCloudSyncEnabled,
-          isMirrored(container), let account = account() else { return nil }
+    guard !preferences.photoImports.failed, preferences.isCloudSyncEnabled, isMirrored(container) else { return nil }
     preferences.photoImports.completed = id
-    let pending = preferences[pendingPhotos: account]
-    let cutoff = preferences.tracedPhotoDeletionDates[account]
+    let pending = preferences.pendingPhotos
+    let cutoff = self.cutoff
     let due = now.addingTimeInterval(-30 * 86_400)
     let ids = Set(pending.filter { $0.value <= due }.keys)
     guard cutoff != nil || !ids.isEmpty else { return nil }
@@ -70,7 +69,7 @@ struct TracedPhotoDeletion {
       do {
         if let cutoff { try deleteLateArrivals(in: container, through: cutoff, time: time) }
         if !ids.isEmpty {
-          try await checkPending(pending, ids: ids, account: account, importID: id, now: now, in: container, time: time)
+          try await checkPending(pending, ids: ids, importID: id, in: container, time: time)
         }
       } catch is CancellationError {}
     }
