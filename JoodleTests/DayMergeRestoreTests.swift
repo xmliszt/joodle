@@ -84,4 +84,52 @@ struct DayMergeRestoreTests {
     DayEntry.mergeDoodles(from: drawing, into: empty)
     #expect(empty.drawingThumbnail20 == snapshot.thumbnail && empty.drawingThumbnail200 == Data([2]))
   }
+
+  @Test(arguments: [true, false])
+  func aRestoredTracingKeepsTheImportedPhotoInEitherLocalOrder(importWins: Bool) throws {
+    let fixture = DoodlePhotoTests()
+    let manager = BackupManager.shared
+    let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let original = try fixture.store()
+    let link = PhotoLink(role: .traced)
+    let jpeg = try DoodlePhotoJPEG(square: fixture.square(12)).data
+    let ink = try fixture.drawing(link)
+    let row = DayEntry(body: "", calendarDate: fixture.day, drawingData: ink)
+    let noon = try #require(DayEntry.stringToDate(row.dateString))
+    row.createdAt = noon.addingTimeInterval(importWins ? 1 : 3)
+    func addPhoto(to context: ModelContext) {
+      context.insert(DoodlePhoto(photoID: link.photoID, imageData: jpeg, createdAt: .now, role: "traced"))
+    }
+    original.mainContext.insert(row)
+    addPhoto(to: original.mainContext)
+    try original.mainContext.save()
+    let file = try #require(try manager.writeBackup([row], moods: [], to: directory)).url
+    let config = ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none)
+    let restored = try ModelContainer(for: DayEntry.self, DayMood.self, DoodlePhoto.self, configurations: config)
+    let plan = try manager.prepareRestore(from: file, into: restored)
+    _ = try manager.restoreBackup(plan, into: restored)
+    let copy = try #require(try restored.mainContext.fetch(FetchDescriptor<DayEntry>()).first)
+    copy.createdAt = noon.addingTimeInterval(2)
+    let plain = try #require(copy.drawingData)
+    #expect(PhotoLink.read(plain) == nil && plain != ink)
+    try restored.mainContext.save()
+    for (store, bytes, key) in [(original, plain, copy.createdAt), (restored, ink, row.createdAt)] {
+      let context = store.mainContext
+      let imported = DayEntry(body: "", calendarDate: fixture.day, drawingData: bytes)
+      imported.createdAt = key
+      context.insert(imported)
+      if store === restored { addPhoto(to: context) }
+      try context.save()
+      let result = DuplicateEntryCleanup.shared.forceCleanupDuplicates(modelContext: context)
+      #expect(result.deleted == 1)
+      let reader = ModelContext(store)
+      let saved = try #require(try DayEntry.records(on: fixture.day, in: reader).first)
+      #expect(saved.createdAt == noon.addingTimeInterval(importWins ? 1 : 2))
+      #expect(saved.drawingBytes == [ink])
+      let drawing = try #require(saved.drawingData)
+      #expect(try DoodlePhoto.resolve(drawing, in: reader, editing: true)?.imageData == jpeg)
+    }
+  }
 }
