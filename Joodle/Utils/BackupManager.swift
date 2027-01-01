@@ -147,6 +147,14 @@ final class BackupManager {
     try listBackups(in: iCloudBackupsDirectory())
   }
 
+  static func offers(_ name: String) -> Bool {
+    name.hasPrefix(backupFilePrefix) || name.hasPrefix(moodsOnlyBackupFilePrefix)
+  }
+
+  static func isRegularFile(_ url: URL) throws -> Bool {
+    try FileManager.default.attributesOfItem(atPath: url.path)[.type] as? FileAttributeType == .typeRegular
+  }
+
   func listBackups(in directory: URL) throws -> [BackupFile] {
     let fm = FileManager.default
     let urls = try fm.contentsOfDirectory(
@@ -154,10 +162,8 @@ final class BackupManager {
       includingPropertiesForKeys: [.contentModificationDateKey, .fileSizeKey],
       options: [.skipsHiddenFiles]
     )
-    return urls
-      .filter { url in
-        [Self.backupFilePrefix, Self.moodsOnlyBackupFilePrefix].contains { url.lastPathComponent.hasPrefix($0) }
-      }
+    return try urls
+      .filter { url in try Self.offers(url.lastPathComponent) && Self.isRegularFile(url) }
       .compactMap { url -> BackupFile? in
         let values = try? url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
         let mtime = values?.contentModificationDate ?? .distantPast
@@ -168,7 +174,12 @@ final class BackupManager {
   }
 
   func deleteBackup(at url: URL) throws {
-    try publishing.withLock { try FileManager.default.removeItem(at: url) }
+    try publishing.withLock { try Self.removeFile(at: url) }
+  }
+
+  static func removeFile(at url: URL) throws {
+    // Never recurse into a directory, even if Files replaces the item after the check.
+    guard try isRegularFile(url), unlink(url.path) == 0 else { throw CocoaError(.fileWriteUnknown) }
   }
 
   struct RestorePlan {

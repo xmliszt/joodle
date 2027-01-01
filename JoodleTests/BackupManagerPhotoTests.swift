@@ -36,6 +36,60 @@ final class BackupManagerPhotoTests {
     context.insert(DoodlePhoto(photoID: link.photoID, imageData: data ?? jpeg, createdAt: .now, role: role))
   }
 
+  @Test(arguments: ["Joodle_Data_Backup_keep", "Joodle_Moods_Backup_1.JSON"])
+  func aRenamedBackupProtectsItsPhotos(name: String) throws {
+    addPhoto(kept)
+    let copy = directory.appendingPathComponent(name)
+    try FileManager.default.moveItem(at: backUp([kept]), to: copy)
+    #expect(try manager.listBackups(in: directory).map(\.url.lastPathComponent) == [name])
+    try files.prune(prefix: BackupManager.backupFilePrefix, now: .now.addingTimeInterval(31 * 86400))
+    #expect(try manager.prepareRestore(from: copy, into: journal()).missingPhotoCount == 0)
+  }
+
+  @Test(arguments: ["Joodle_Data_Backup_keep", ".Joodle_Moods_Backup_keep.icloud"])
+  func anUnreadableRenamedCopyStopsPhotoRemoval(name: String) throws {
+    addPhoto(kept)
+    try manager.deleteBackup(at: backUp([kept]))
+    try Data([0]).write(to: directory.appendingPathComponent(name))
+    #expect(throws: (any Error).self) {
+      try files.prune(prefix: BackupManager.backupFilePrefix, now: .now.addingTimeInterval(31 * 86400))
+    }
+    #expect(try Data(contentsOf: files.url(for: kept.photoID)) == jpeg)
+  }
+
+  @Test func retentionCountsOnlyTheNamesJoodleWritesAndNeverRemovesFoldersOrLinks() throws {
+    let fm = FileManager.default
+    let prefix = BackupManager.backupFilePrefix
+    let folder = directory.appendingPathComponent(prefix + "1.json", isDirectory: true)
+    let link = directory.appendingPathComponent(prefix + "2.json")
+    try fm.createDirectory(at: folder, withIntermediateDirectories: false)
+    let note = folder.appendingPathComponent("note")
+    try jpeg.write(to: note)
+    try fm.createSymbolicLink(at: link, withDestinationURL: note)
+    #expect(try manager.listBackups(in: directory).isEmpty)
+    for url in [folder, link] {
+      #expect(throws: (any Error).self) { try manager.deleteBackup(at: url) }
+    }
+    let names = ["keep.json", "02.json", "3.JSON", "4.txt", "5 2.json", "-6.json", "7"]
+    for name in names { try Data("[]".utf8).write(to: directory.appendingPathComponent(prefix + name)) }
+    for second in 10...17 { _ = try backUp([], now: Date(timeIntervalSince1970: Double(second))) }
+    let listed = try manager.listBackups(in: directory).map(\.url.lastPathComponent)
+    #expect(listed.count == names.count + 7)
+    #expect(names.allSatisfy { listed.contains(prefix + $0) })
+    #expect(try Data(contentsOf: link) == jpeg)
+  }
+
+  @Test func cleanupDoesNotFollowALinkToAnotherPhotoFolder() throws {
+    addPhoto(kept)
+    try manager.deleteBackup(at: backUp([kept]))
+    let photo = files.url(for: kept.photoID)
+    let other = directory.appendingPathComponent("Other")
+    try FileManager.default.moveItem(at: photo.deletingLastPathComponent(), to: other)
+    try FileManager.default.createSymbolicLink(at: photo.deletingLastPathComponent(), withDestinationURL: other)
+    try files.prune(prefix: BackupManager.backupFilePrefix, now: .now.addingTimeInterval(31 * 86400))
+    #expect(try Data(contentsOf: photo) == jpeg)
+  }
+
   @Test func tracedLinksAreRemovedFromEitherSlotWithoutChangingTheJournal() throws {
     for (first, second) in [(kept, traced), (traced, kept)] {
       let entry = DayEntry(body: "note", calendarDate: day, drawingData: try drawing(first))
@@ -592,10 +646,12 @@ final class BackupManagerPhotoTests {
     let folder = file.deletingLastPathComponent()
     let other = folder.appendingPathComponent(UUID().uuidString + ".txt")
     let subfolder = files.url(for: UUID())
+    let lower = folder.appendingPathComponent("00112233-aabb-ccdd-eeff-001122334455.jpg")
     let fm = FileManager.default
     try fm.createDirectory(at: subfolder, withIntermediateDirectories: true)
     try Data([1]).write(to: other)
-    for path in [file, url, other, subfolder] {
+    try jpeg.write(to: lower)
+    for path in [file, url, other, subfolder, lower] {
       try fm.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1)], ofItemAtPath: path.path)
     }
     for i in 1...7 { _ = try backUp([], now: now.addingTimeInterval(TimeInterval(i))) }
@@ -604,6 +660,7 @@ final class BackupManagerPhotoTests {
     #expect(!fm.fileExists(atPath: file.path))
     #expect(fm.fileExists(atPath: other.path))
     #expect(fm.fileExists(atPath: subfolder.path))
+    #expect(try Data(contentsOf: lower) == jpeg)
   }
 
   @Test func aBackupThatArrivesDuringCleanupProtectsItsPhoto() throws {

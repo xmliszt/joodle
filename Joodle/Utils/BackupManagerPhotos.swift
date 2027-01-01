@@ -115,11 +115,12 @@ struct BackupPhotoFiles {
 
   private func backupDates() throws -> [URL: Date] {
     let urls = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.contentModificationDateKey])
-    guard !urls.contains(where: { $0.lastPathComponent.hasSuffix(".json.icloud") }) else {
+    guard !urls.contains(where: { $0.pathExtension == "icloud" }) else {
       throw CocoaError(.fileReadNoSuchFile)
     }
     var dates = [URL: Date]()
-    for url in urls where url.pathExtension == "json" {
+    for url in urls where url.pathExtension == "json" || BackupManager.offers(url.lastPathComponent) {
+      guard try BackupManager.isRegularFile(url) else { continue }
       guard let date = try url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate else {
         throw CocoaError(.fileReadUnknown)
       }
@@ -148,18 +149,23 @@ struct BackupPhotoFiles {
   ) throws {
     let fm = FileManager.default
     let backups = try BackupManager.shared.listBackups(in: directory)
-      .filter { $0.url.lastPathComponent.hasPrefix(prefix) }
+      .filter { backup in
+        let stem = backup.url.deletingPathExtension().lastPathComponent
+        guard let seconds = UInt(stem.dropFirst(prefix.count)) else { return false }
+        return backup.url.lastPathComponent == "\(prefix)\(seconds).json"
+      }
     for backup in backups.dropFirst(BackupManager.maxRetainedBackups) {
-      try? fm.removeItem(at: backup.url)
+      try? BackupManager.removeFile(at: backup.url)
     }
 
     guard fm.fileExists(atPath: folder.path) else { return }
+    guard try fm.attributesOfItem(atPath: folder.path)[.type] as? FileAttributeType == .typeDirectory else { return }
     let cutoff = now.addingTimeInterval(-Self.gracePeriod)
     let keys: Set<URLResourceKey> = [.isRegularFileKey, .contentModificationDateKey]
     var candidates: [(url: URL, id: UUID)] = []
     for file in try fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: Array(keys)) {
       guard file.pathExtension == "jpg", let id = UUID(uuidString: file.deletingPathExtension().lastPathComponent),
-            !keeping.contains(id) else { continue }
+            file.lastPathComponent == id.uuidString + ".jpg", !keeping.contains(id) else { continue }
       let info = try file.resourceValues(forKeys: keys)
       if info.isRegularFile == true, let date = info.contentModificationDate, date < cutoff {
         candidates.append((file, id))
@@ -176,7 +182,7 @@ struct BackupPhotoFiles {
     }
     guard try dates == backupDates() else { throw CocoaError(.fileReadUnknown) }
     for file in candidates where !referenced.contains(file.id) {
-      try fm.removeItem(at: file.url)
+      try BackupManager.removeFile(at: file.url)
     }
   }
 
