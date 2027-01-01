@@ -60,6 +60,25 @@ struct FeatureTipHoldTests {
     try await expectTipToWait { ConditionHost(state: $0) }
   }
 
+  @Test(arguments: [FeatureTipDefinitions.AnchorID.photoCanvasPan, FeatureTipDefinitions.AnchorID.eraseTool])
+  func theCanvasTipFollowsTheCanvasWhileItsControlsStayMounted(_ anchor: String) async throws {
+    let manager = try managerWithDueTip()
+    let holder = UUID()
+    manager.hold(by: holder, allowing: [anchor])
+    defer { manager.release(by: holder) }
+    let state = PopupState()
+    let host = try HostedView(
+      CanvasHost(state: state).environment(\.featureTipManager, manager), size: CGSize(width: 402, height: 874))
+    defer { host.close() }
+    for open in [true, false, true] {
+      state.open = open
+      for _ in 0..<50 where (manager.activeTip?.anchorID == anchor) != open {
+        try await Task.sleep(for: .milliseconds(20))
+      }
+      #expect((manager.activeTip?.anchorID == anchor) == open)
+    }
+  }
+
   @Test func theShareSheetHoldsEveryTipButItsOwn() async throws {
     let container = try ModelContainer(
       for: DayEntry.self, DayMood.self,
@@ -98,6 +117,20 @@ struct FeatureTipHoldTests {
 @Observable
 private final class PopupState {
   var open = false
+}
+
+private struct CanvasHost: View {
+  let state: PopupState
+
+  var body: some View {
+    SharedCanvasView(
+      paths: .constant([]), pathMetadata: .constant([]), currentPath: .constant(Path()),
+      currentPathIsDot: .constant(false), isDrawing: .constant(false),
+      buttonsConfig: CanvasButtonsConfig(onClear: {}, onToggleEraser: {}),
+      backdropImage: UIImage(systemName: "photo"), showsFeatureTips: state.open,
+      onBackdropPan: { _ in }, onCommitStroke: {}
+    ) { EmptyView() }
+  }
 }
 
 private struct ConditionHost: View {
