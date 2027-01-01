@@ -475,6 +475,7 @@ final class BackupManagerPhotoTests {
     try Data(json.utf8).write(to: url)
     let plan = try manager.prepareRestore(from: url, into: context.container)
     _ = try manager.restoreBackup(plan, into: context.container)
+    DoodlePhoto.finishDeletions()
     let reader = ModelContext(context.container)
     #expect(try reader.fetch(FetchDescriptor<DayEntry>()).map(\.drawingData) == [bytes])
     #expect(try reader.fetchCount(FetchDescriptor<DoodlePhoto>()) == 0)
