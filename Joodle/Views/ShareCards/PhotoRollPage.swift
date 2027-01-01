@@ -15,6 +15,7 @@ struct PhotoRollPage {
   let request: Request
   let frames: [PhotoRoll.Frame]
   let image: UIImage?
+  let pictures: [PhotoRoll.Picture]
 
   static func period(scope: ShareCardScope, year: Int, month: Int, weekStart: Date) -> PhotoRoll? {
     switch scope {
@@ -71,19 +72,26 @@ struct PhotoRollPage {
     _ request: Request, after previous: PhotoRollPage?, in container: ModelContainer
   ) async throws -> PhotoRollPage? {
     let frames: [PhotoRoll.Frame]
+    var pictures: [PhotoRoll.Picture]
     if let previous, previous.request.period == request.period, previous.request.importedAt == request.importedAt {
       frames = previous.frames
+      pictures = previous.pictures
     } else {
       frames = try await request.period.frames(in: container)
+      pictures = []
     }
     guard !frames.isEmpty else { return nil }
-    guard request.prepare else { return PhotoRollPage(request: request, frames: frames, image: nil) }
-    let pictures = try await request.period.pictures(frames, in: container)
+    guard request.prepare else {
+      return PhotoRollPage(request: request, frames: frames, image: nil, pictures: pictures)
+    }
+    if pictures.isEmpty {
+      pictures = try await request.period.pictures(frames, in: container)
+    }
     try Task.checkCancellation()
     guard !pictures.isEmpty else { return nil }
     let card = PhotoRollCard(period: request.period, pictures: pictures, theme: request.theme,
                              locale: request.locale, scheme: request.scheme, watermark: request.watermark)
     guard let image = card.image() else { return nil }
-    return PhotoRollPage(request: request, frames: frames, image: image)
+    return PhotoRollPage(request: request, frames: frames, image: image, pictures: pictures)
   }
 }

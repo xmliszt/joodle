@@ -71,6 +71,7 @@ struct ShareCardSelectorView: View {
   @Environment(\.modelContext) private var modelContext
   @Environment(\.cloudSyncManager) private var sync
 
+  @StateObject private var subscriptionManager = SubscriptionManager.shared
   @State private var scope: ShareCardScope = .year
   @State private var selectedStyle: ShareCardStyle = .minimal
   @State private var isSharing = false
@@ -153,7 +154,7 @@ struct ShareCardSelectorView: View {
 
   /// Check if user is a Joodle Pro subscriber
   private var isJoodlePro: Bool {
-    SubscriptionManager.shared.hasPremiumAccess
+    subscriptionManager.hasPremiumAccess
   }
 
   /// The dedicated wiggly cards are Joodle Pro–only. Free users can browse
@@ -341,7 +342,7 @@ struct ShareCardSelectorView: View {
       }
       .task {
         // Verify subscription status when accessing share cards (premium feature)
-        await SubscriptionManager.shared.verifySubscriptionForAccess()
+        await subscriptionManager.verifySubscriptionForAccess()
       }
       .interactiveDismissDisabled(isSharing || isExportingAnimated)
       .alert("Error", isPresented: $exportFailed) {

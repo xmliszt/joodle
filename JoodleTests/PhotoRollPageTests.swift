@@ -16,13 +16,37 @@ extension DoodlePhotoTests {
     func spoken(_ period: PhotoRoll) -> String {
       let request = PhotoRollPage.Request(period: period, importedAt: nil, prepare: true,
         locale: Locale(identifier: "ja_JP"), theme: .orange, scheme: .light, watermark: true)
-      return PhotoRollPage(request: request, frames: [], image: nil).accessibilityValue
+      return PhotoRollPage(request: request, frames: [], image: nil, pictures: []).accessibilityValue
     }
     #expect(spoken(.month(year: 2026, month: 12)) == "2026年12月")
     let start = CalendarDate(year: 2026, month: 12, day: 29).displayDate
     let week = spoken(.week(year: 2026, start: start))
     let dates = week.split { !$0.isNumber }.compactMap { Int($0) }
     #expect(dates == [2026, 12, 29, 2027, 1, 4])
+  }
+
+  @MainActor @Test func changingColorOrReturningToMoodFacesReusesThePicturesUntilAnImport() async throws {
+    let store = try store()
+    let drawing = try savedDrawing(.kept, color: [0, 0, 255], in: store)
+    let context = ModelContext(store)
+    context.insert(DayEntry(body: "", calendarDate: day, drawingData: drawing))
+    try context.save()
+    func request(_ scheme: ColorScheme, prepare: Bool = true, sync: Date? = nil) -> PhotoRollPage.Request {
+      .init(period: .month(year: 2026, month: 12), importedAt: sync, prepare: prepare,
+            locale: .current, theme: .orange, scheme: scheme, watermark: false)
+    }
+    let light = try await PhotoRollPage.load(request(.light), after: nil, in: store)
+    let original = try #require(light?.pictures.first?.image)
+    try context.delete(model: DoodlePhoto.self)
+    try context.save()
+    let dark = try await PhotoRollPage.load(request(.dark), after: light, in: store)
+    #expect(dark?.pictures.first?.image?.photo === original.photo)
+    #expect(dark?.image != nil && dark?.image !== light?.image)
+    let grid = try await PhotoRollPage.load(request(.dark, prepare: false), after: dark, in: store)
+    let faces = try await PhotoRollPage.load(request(.dark), after: grid, in: store)
+    #expect(faces?.pictures.first?.image?.lines === original.lines)
+    let refreshed = try await PhotoRollPage.load(request(.dark, sync: .now), after: faces, in: store)
+    #expect(refreshed == nil)
   }
 
   @MainActor @Test func unreadableDataCannotLeaveABlankPage() async throws {
