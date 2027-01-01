@@ -91,17 +91,18 @@ extension TracedPhotoDeletion {
       throw CancellationError()
     }
     let result = pending
-    let current = await MainActor.run {
+    let permission = await MainActor.run {
       preferences.completedPhotoImport?.id == importID && preferences[pendingPhotos: account] == snapshot
+        ? preferences.photoDeletionPermission : nil
     }
     try DoodlePhoto.reservePhotos(in: container)
     defer { DoodlePhoto.releasePhotos(in: container) }
-    guard current, !changed.withLock({ $0 }) else { throw CancellationError() }
+    guard let permission, !changed.withLock({ $0 }) else { throw CancellationError() }
     try time.perform {
       if let deleteAll { try deleteAll(writer) }
       else if writer.hasChanges { try writer.save() }
       DispatchQueue.main.sync {
-        guard preferences.completedPhotoImport?.id == importID, self.account() == account else { return }
+        guard preferences.photoDeletionPermission == permission, self.account() == account else { return }
         if deleteAll != nil { recordDeletion(now, account: account) }
         var current = preferences[pendingPhotos: account]
         for id in ids where current.removed[id] == snapshot.removed[id] && current.replaced[id] == snapshot.replaced[id] {

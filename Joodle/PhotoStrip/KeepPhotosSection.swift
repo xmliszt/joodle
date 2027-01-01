@@ -21,12 +21,28 @@ struct PhotoRetentionChange {
     }
   }
 
-  mutating func delete(preferences: UserPreferences, syncChangePending: Bool = false, remove: () throws -> Void) {
+  private mutating func canDelete(_ syncChangePending: Bool) -> Bool {
     restartRequired = syncChangePending
-    guard !restartRequired else { return }
+    return !restartRequired
+  }
+
+  mutating func delete(preferences: UserPreferences, syncChangePending: Bool = false, remove: () throws -> Void) {
+    guard canDelete(syncChangePending) else { return }
     do {
       try remove()
       preferences.keepPhotos = false
+    } catch {
+      failed = true
+    }
+  }
+
+  mutating func deletePhotos(
+    preferences: UserPreferences, syncChangePending: Bool, remove: () throws -> Task<Void, Error>?
+  ) async {
+    guard canDelete(syncChangePending) else { return }
+    do {
+      let result = try await remove()?.result
+      delete(preferences: preferences) { _ = try result?.get() }
     } catch {
       failed = true
     }
@@ -55,15 +71,13 @@ struct KeepPhotosSection: View {
         .alert("Delete traced photos?", isPresented: $change.confirmDeletion) {
           Button("Cancel", role: .cancel) {}
           Button("Delete", role: .destructive) {
-            guard !syncChangePending else {
-              change.restartRequired = true
-              return
-            }
             deleting = true
-            let deletion = Task { try await traces.deleteAll(in: modelContext.container)?.value }
             Task {
-              let result = await deletion.result
-              change.delete(preferences: preferences) { _ = try result.get() }
+              var decision = change
+              await decision.deletePhotos(preferences: preferences, syncChangePending: syncChangePending) {
+                try traces.deleteAll(in: modelContext.container)
+              }
+              change = decision
               deleting = false
             }
           }

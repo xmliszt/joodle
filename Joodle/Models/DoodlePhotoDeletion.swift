@@ -25,8 +25,17 @@ struct TracedPhotoDeletion {
   @MainActor @discardableResult
   func deleteAll(
     in container: ModelContainer, now: Date = .now,
-    backgroundTime: DoodlePhoto.BackgroundTime = { DoodlePhoto.backgroundTime(named: "DeletePhotos", expired: $0) },
     commit: @escaping (ModelContext) throws -> Void = { try $0.save() }
+  ) throws -> Task<Void, Error>? {
+    try deleteAll(in: container, now: now, backgroundTime: {
+      DoodlePhoto.backgroundTime(named: "DeletePhotos", expired: $0)
+    }, commit: commit)
+  }
+
+  @MainActor @discardableResult
+  func deleteAll(
+    in container: ModelContainer, now: Date = .now, backgroundTime: DoodlePhoto.BackgroundTime,
+    commit: @escaping (ModelContext) throws -> Void
   ) throws -> Task<Void, Error>? {
     // A sync preference change only takes effect on the next launch.
     let mirrored = isMirrored(container)

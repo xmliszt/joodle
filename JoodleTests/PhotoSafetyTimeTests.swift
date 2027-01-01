@@ -5,7 +5,7 @@ import os
 @testable import Joodle
 
 extension PhotoSafetyTests {
-  enum AtCommit: CaseIterable { case expire, edit, removeAgain, disable, account, newImport }
+  enum AtCommit: CaseIterable { case expire, edit, removeAgain, disable, restart, account, newImport }
 
   @Test(arguments: AtCommit.allCases)
   func theCommittedPurgeFinishesWithoutOverwritingANewerDecision(action: AtCommit) async throws {
@@ -15,6 +15,7 @@ extension PhotoSafetyTests {
     let account = try #require(deletion.account())
     let id = UUID()
     let next = UUID()
+    let nextImport = UUID()
     let later = Date.now.addingTimeInterval(500)
     preferences[pendingPhotos: account].replaced[id] = .now
     try insert(id, in: store)
@@ -40,15 +41,25 @@ extension PhotoSafetyTests {
           preferences[pendingPhotos: account].replaced[id] = later
         case .removeAgain: preferences[pendingPhotos: account].removed[id] = later
         case .disable: preferences.turnOffCloudSync()
+        case .restart:
+          preferences.turnOffCloudSync()
+          preferences.isCloudSyncEnabled = true
         case .account: user = "B"
-        case .newImport: deletion.beginImport(UUID())
+        case .newImport: deletion.beginImport(nextImport)
         }
       }
     })?.value
     #expect(ended.withLock { $0 })
     #expect(try fixture.photos(store).isEmpty)
-    let authorized = [AtCommit.expire, .edit, .removeAgain].contains(action)
+    let authorized = [AtCommit.expire, .edit, .removeAgain, .newImport].contains(action)
     #expect((preferences.tracedPhotoDeletionDates[account] != nil) == authorized)
+    if action == .newImport {
+      try insert(id, in: store)
+      store.mainContext.insert(DoodlePhoto(photoID: UUID(), imageData: nil, createdAt: .distantPast, role: "traced"))
+      try store.mainContext.save()
+      try await deletion.cleanupAfterImport(in: store, id: nextImport)?.value
+      #expect(try fixture.photos(store).isEmpty)
+    }
     if action == .removeAgain { #expect(preferences[pendingPhotos: account].removed[id] == later) }
     if action == .edit {
       let pending = preferences[pendingPhotos: account]
@@ -80,7 +91,7 @@ extension PhotoSafetyTests {
     try insert(UUID(), role: "traced", in: store)
     #expect(deletion.cleanupAfterImport(in: store) == nil)
     #expect(throws: CancellationError.self) {
-      try deletion.deleteAll(in: store, backgroundTime: { _ in nil })
+      try deletion.deleteAll(in: store, backgroundTime: { _ in nil }, commit: { _ in Issue.record("No grant") })
     }
     await #expect(throws: CocoaError.self) {
       try await deletion.deleteAll(in: store, commit: { _ in throw CocoaError(.fileWriteUnknown) })?.value

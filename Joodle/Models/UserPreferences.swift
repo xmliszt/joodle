@@ -152,6 +152,7 @@ final class UserPreferences {
   @ObservationIgnored var completedPhotoImport: (id: UUID, account: String)?
   @ObservationIgnored var photoImports = Set<UUID>()
   @ObservationIgnored var photoImportFailed = false
+  @ObservationIgnored var photoDeletionPermission = UUID()
 
   var isCloudSyncEnabled: Bool = Pref.isCloudSyncEnabled.defaultValue {
     didSet {
@@ -577,6 +578,7 @@ final class UserPreferences {
   /// until they turn it on again here.
   func turnOffCloudSync() {
     isCloudSyncEnabled = false
+    photoDeletionPermission = UUID()
     defaults.removeObject(forKey: Pref.tracedPhotoDeletionDates.key)
     let inventory = get(Pref.pendingPhotoDeletions).compactMapValues { data -> Data? in
       guard var photos = try? JSONDecoder().decode(PendingPhotos.self, from: data) else { return nil }
@@ -605,6 +607,7 @@ final class UserPreferences {
 
   // MARK: - Reset Method (automatically uses all registered keys!)
   func resetToDefaults() {
+    photoDeletionPermission = UUID()
     Pref.allKeys.forEach { key in
       defaults.removeObject(forKey: key)
     }
