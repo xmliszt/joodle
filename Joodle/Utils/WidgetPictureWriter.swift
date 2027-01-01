@@ -32,6 +32,7 @@ struct WidgetPictureWriter {
   ) -> Result {
     var result = Result()
 
+    guard canContinue() else { return result }
     try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     // The pictures can be drawn again, so they do not belong in a device backup.
     try? (directory as NSURL).setResourceValue(true, forKey: .isExcludedFromBackupKey)
@@ -40,14 +41,16 @@ struct WidgetPictureWriter {
     var drawn = 0
     for entry in entries.sorted(by: { $0.dateString > $1.dateString }) {
       for drawing in entry.drawings {
+        guard canContinue() else { return result }
         guard let picture = PhotoDrawing(drawing), photoIDs.contains(picture.photoID.uuidString) else { continue }
         for size in WidgetPicture.allCases where size == .cell || singles.contains(entry.dateString) {
           let name = size.name(for: drawing)
           let file = directory.appending(path: name)
           result.names.insert(name)
-          if drawn < limit, !FileManager.default.fileExists(atPath: file.path), canContinue() {
+          if drawn < limit, (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0 == 0 {
+            guard canContinue() else { return result }
             drawn += 1
-            if autoreleasepool(invoking: { write(picture, pixels: size.rawValue, to: file) }) {
+            if autoreleasepool(invoking: { write(picture, pixels: size.rawValue, to: file, while: canContinue) }) {
               result.changed = true
             }
           }
@@ -59,15 +62,17 @@ struct WidgetPictureWriter {
 
   /// Remove the pictures that no current doodle shows.
   /// - Returns: Whether a file was removed.
-  func removeAll(except names: Set<String>) throws -> Bool {
+  func removeAll(except names: Set<String>, while hasTime: () -> Bool) throws -> Bool {
+    guard hasTime() else { throw CancellationError() }
     let obsolete = try FileManager.default.contentsOfDirectory(atPath: directory.path).filter { !names.contains($0) }
     for name in obsolete {
+      guard hasTime() else { throw CancellationError() }
       try FileManager.default.removeItem(at: directory.appending(path: name))
     }
     return !obsolete.isEmpty
   }
 
-  private func write(_ picture: PhotoDrawing, pixels: Int, to file: URL) -> Bool {
+  private func write(_ picture: PhotoDrawing, pixels: Int, to file: URL, while hasTime: () -> Bool) -> Bool {
     // A context keeps every photo it has read in memory.
     let context = ModelContext(container)
     let bytes = NSMutableData()
@@ -76,7 +81,7 @@ struct WidgetPictureWriter {
           let destination = CGImageDestinationCreateWithData(bytes, UTType.jpeg.identifier as CFString, 1, nil)
     else { return false }
     CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: 0.8] as CFDictionary)
-    guard CGImageDestinationFinalize(destination) else { return false }
+    guard CGImageDestinationFinalize(destination), hasTime() else { return false }
     do {
       try (bytes as Data).write(to: file, options: .atomic)
       return true

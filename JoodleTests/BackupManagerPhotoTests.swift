@@ -1191,9 +1191,10 @@ final class BackupManagerPhotoTests {
     let suite = UUID().uuidString
     let defaults = try #require(UserDefaults(suiteName: suite))
     defer { defaults.removePersistentDomain(forName: suite) }
+    defaults.set(1.0, forKey: BackupScheduler.lastAutoBackupAtKey)
     var attempts = 0
     for _ in 1...3 {
-      try await BackupScheduler.shared.runDailyCheck(defaults: defaults, now: Date(timeIntervalSince1970: 1), directory: { create in
+      try await BackupScheduler.shared.runDailyCheck(defaults: defaults, now: Date(timeIntervalSince1970: 86401), directory: { create in
         #expect(create)
         return self.directory
       }, backup: { _ in
@@ -1202,7 +1203,7 @@ final class BackupManagerPhotoTests {
       })
     }
     #expect(attempts == 2)
-    #expect(defaults.double(forKey: BackupScheduler.lastAutoBackupAtKey) > 0)
+    #expect(defaults.double(forKey: BackupScheduler.lastAutoBackupAtKey) == 86401)
   }
 
   @Test func restoreRefusesAFileReplacedByALink() throws {
@@ -1340,6 +1341,7 @@ final class BackupManagerPhotoTests {
     let suite = UUID().uuidString
     let defaults = try #require(UserDefaults(suiteName: suite))
     defer { defaults.removePersistentDomain(forName: suite) }
+    defaults.set(1.0, forKey: BackupScheduler.lastAutoBackupAtKey)
     let directory = self.directory
     let now = Date.now
     try await Task {

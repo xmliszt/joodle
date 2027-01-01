@@ -222,7 +222,7 @@ struct iCloudSyncView: View {
             Spacer()
 
             HStack(spacing: 4) {
-              if syncManager.isSyncing {
+              if syncManager.showsSyncProgress {
                 Text("Syncing")
                   .foregroundStyle(.secondary)
                 ProgressView()
@@ -254,7 +254,7 @@ struct iCloudSyncView: View {
 
               Spacer()
 
-              if syncManager.isSyncing {
+              if syncManager.showsSyncProgress {
                 HStack(spacing: 6) {
                   Text("Syncing now")
                     .font(.appCaption())

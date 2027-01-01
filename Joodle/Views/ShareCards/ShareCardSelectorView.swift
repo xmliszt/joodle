@@ -605,7 +605,7 @@ struct ShareCardSelectorView: View {
 
   private var rollRequest: PhotoRollPage.Request? {
     PhotoRollPage.period(scope: scope, year: selectedYear, month: selectedMonth, weekStart: selectedWeekStart).map {
-      .init(period: $0, importedAt: sync.lastObservedImport, prepare: PhotoRollPage.prepare(for: selectedStyle),
+      .init(period: $0, importedAt: sync.lastImportEnd, prepare: PhotoRollPage.prepare(for: selectedStyle),
             locale: locale, theme: UserPreferences.shared.accentColor, scheme: previewColorScheme, watermark: exportWatermark)
     }
   }
@@ -622,7 +622,7 @@ struct ShareCardSelectorView: View {
     let entries = style.photoEntries(day: day?.entry, week: weekEntries, month: monthEntries)
     let pictureStyle = previews.selection(for: style, scope: scope).style
     return .init(
-      drawings: entries.compactMap(\.drawingData), style: pictureStyle, importedAt: sync.lastObservedImport,
+      drawings: entries.compactMap(\.drawingData), style: pictureStyle, importedAt: sync.lastImportEnd,
       grid: style.hasDoodleChoices ? entries.map(\.doodles) : [])
   }
 

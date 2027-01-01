@@ -4,7 +4,7 @@ import SwiftData
 
 /// Schedules periodic iCloud Drive backups using BGProcessingTask.
 @available(iOS 13.0, *)
-final class BackupScheduler {
+actor BackupScheduler {
   static let shared = BackupScheduler()
   private init() {}
 
@@ -13,16 +13,16 @@ final class BackupScheduler {
   static let lastAutoBackupAtKey = "lastAutoBackupAt"
   static let intervalSeconds: TimeInterval = 60 * 60 * 24
 
-  private func isAutoBackupEnabled(in defaults: UserDefaults) -> Bool {
+  private nonisolated func isAutoBackupEnabled(in defaults: UserDefaults) -> Bool {
     defaults.object(forKey: Self.autoBackupEnabledKey) as? Bool ?? true
   }
 
-  func cancelScheduledBackup() {
+  nonisolated func cancelScheduledBackup() {
     BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.taskIdentifier)
   }
 
   /// Register the BGTask handler. Must be called before app finishes launching.
-  func register() {
+  nonisolated func register() {
     BGTaskScheduler.shared.register(forTaskWithIdentifier: Self.taskIdentifier, using: nil) { [weak self] task in
       guard let processingTask = task as? BGProcessingTask else {
         task.setTaskCompleted(success: false)
@@ -32,15 +32,29 @@ final class BackupScheduler {
     }
   }
 
-  /// Schedule the next backup. Calling this when a request is already
-  /// pending replaces it, which is fine.
-  func schedulePeriodicBackup() {
+  nonisolated func nextBackupDate(in defaults: UserDefaults, now: Date, afterRun: Bool = false) -> Date {
+    if afterRun { return now.addingTimeInterval(Self.intervalSeconds) }
+    let last = defaults.double(forKey: Self.lastAutoBackupAtKey)
+    let previous: Date
+    if last > 0 {
+      previous = Date(timeIntervalSince1970: last)
+      if previous > now { return now }
+    } else if let first = defaults.object(forKey: "firstBackupCheck") as? Date, first <= now {
+      previous = first
+    } else {
+      defaults.set(now, forKey: "firstBackupCheck")
+      previous = now
+    }
+    return max(now, previous.addingTimeInterval(Self.intervalSeconds))
+  }
+
+  nonisolated func schedulePeriodicBackup(afterRun: Bool = false) {
     guard isAutoBackupEnabled(in: .standard) else {
       cancelScheduledBackup()
       return
     }
     let request = BGProcessingTaskRequest(identifier: Self.taskIdentifier)
-    request.earliestBeginDate = Date(timeIntervalSinceNow: Self.intervalSeconds)
+    request.earliestBeginDate = nextBackupDate(in: .standard, now: .now, afterRun: afterRun)
     request.requiresNetworkConnectivity = true
     request.requiresExternalPower = false
     do {
@@ -52,10 +66,12 @@ final class BackupScheduler {
 
   private static let lastCleanupKey = "lastBackupPhotoCleanup"
 
-  func runBackupIfOverdue() {
+  nonisolated func runBackupIfOverdue() {
     Task(priority: .utility) {
       do {
-        try await BackupManager.withBackgroundTime("CheckBackups") { try await self.runDailyCheck() }
+        try await BackupManager.withBackgroundTime("CheckBackups") {
+          try await self.runDailyCheck(onBackup: { self.schedulePeriodicBackup() })
+        }
       } catch {
         print("BackupScheduler: foreground catch-up backup failed: \(error)")
       }
@@ -63,25 +79,31 @@ final class BackupScheduler {
   }
 
   func runDailyCheck(
-    defaults: UserDefaults = .standard, now: Date = .now,
+    defaults: UserDefaults = .standard, now fixedNow: Date? = nil,
     directory: (Bool) throws -> URL = BackupManager.shared.iCloudBackupsDirectory,
-    backup: (URL) async throws -> Bool = BackupScheduler.writeBackup
-  ) async throws {
-    let enabled = isAutoBackupEnabled(in: defaults)
-    let key = enabled ? Self.lastAutoBackupAtKey : Self.lastCleanupKey
-    let last = defaults.double(forKey: key)
-    if last > 0, (0..<Self.intervalSeconds).contains(now.timeIntervalSince1970 - last) { return }
+    onBackup: () -> Void = {},
+    backup: (URL) throws -> Bool = BackupScheduler.writeBackup
+  ) throws {
+    let now = fixedNow ?? .now
     try Task.checkCancellation()
-    if enabled {
-      guard try await backup(directory(true)) else { return }
+    if isAutoBackupEnabled(in: defaults) {
+      guard nextBackupDate(in: defaults, now: now) <= now else { return }
+      let folder = try directory(true)
+      let hasBackup = defaults.double(forKey: Self.lastAutoBackupAtKey) > 0
+      let importLimit = hasBackup ? Self.intervalSeconds : 7 * Self.intervalSeconds
+      guard !CloudSyncActivity.shouldWaitForImport(in: defaults, now: fixedNow, limit: importLimit),
+            try backup(folder) else { return }
+      defaults.set(now.timeIntervalSince1970, forKey: Self.lastAutoBackupAtKey)
+      onBackup()
     } else {
+      let last = defaults.double(forKey: Self.lastCleanupKey)
+      if last > 0, (0..<Self.intervalSeconds).contains(now.timeIntervalSince1970 - last) { return }
       try BackupManager.shared.cleanPhotos(in: directory(false), now: now)
+      defaults.set(now.timeIntervalSince1970, forKey: Self.lastCleanupKey)
     }
-    defaults.set(now.timeIntervalSince1970, forKey: key)
   }
 
-  private static func writeBackup(to directory: URL) async throws -> Bool {
-    guard await !CloudSyncManager.shared.isSyncing else { throw CancellationError() }
+  private static func writeBackup(to directory: URL) throws -> Bool {
     try Task.checkCancellation()
     let context = ModelContext(ModelContainerManager.shared.container)
     let result = try BackupManager.shared.writeBackup(
@@ -89,8 +111,8 @@ final class BackupScheduler {
     return result != nil
   }
 
-  private func handle(task: BGProcessingTask) {
-    schedulePeriodicBackup()
+  private nonisolated func handle(task: BGProcessingTask) {
+    schedulePeriodicBackup(afterRun: true)
     let work = Task.detached(priority: .utility) {
       do {
         try await BackupManager.perform { try await self.runDailyCheck() }

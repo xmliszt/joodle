@@ -49,7 +49,7 @@ struct PhotoSourcesReader: ViewModifier {
         revision += 1
       })
       .onReceive(PhotoThumbnail.drawingChanges(in: context.container)) { _ in revision += 1 }
-      .onChange(of: sync.lastObservedImport) { revision += 1 }
+      .onChange(of: sync.lastImportEnd) { revision += 1 }
       .task(id: revision) {
         let pixels = Int(DrawingThumbnailCache.maxSide)
         if let pending {

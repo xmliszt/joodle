@@ -156,6 +156,9 @@ final class UserPreferences {
     didSet {
       _isCloudSyncEnabledWatcher = isCloudSyncEnabled
       if !isCloudSyncEnabled { photoImports.invalidate() }
+      if isCloudSyncEnabled != oldValue && isCloudSyncEnabled {
+        defaults.removeObject(forKey: CloudSyncActivity.unfinishedImportKey)
+      }
     }
   }
   var accentColor: ThemeColor = Pref.accentColor.defaultValue {

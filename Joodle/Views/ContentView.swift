@@ -1126,9 +1126,6 @@ struct ContentView: View {
         WidgetHelper.shared.updateWidgetData(in: modelContext, reload: .ifChanged)
       case .active:
         WidgetHelper.shared.updateOutdatedWidgetData(in: modelContext.container)
-        // iOS may never wake the BGProcessingTask if the user rarely opens the
-        // app. Catch up on foreground if the last auto-backup is overdue.
-        BackupScheduler.shared.runBackupIfOverdue()
       default:
         break
       }
