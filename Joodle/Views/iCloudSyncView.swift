@@ -254,7 +254,7 @@ struct iCloudSyncView: View {
 
               Spacer()
 
-              if syncManager.isSyncing {
+              if syncManager.showsSyncProgress {
                 HStack(spacing: 6) {
                   Text("Syncing now")
                     .font(.appCaption())

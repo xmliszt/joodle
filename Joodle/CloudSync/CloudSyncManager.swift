@@ -524,7 +524,7 @@ final class CloudSyncManager {
   }
 
   var syncActivityDescription: String {
-    if isSyncing {
+    if showsSyncProgress {
       switch activity.inFlightCloudKitEvents.values.first {
       case .import:
         return activity.isInitialSync ? String(localized: "Restoring data from iCloud...") : String(localized: "Downloading from iCloud...")
