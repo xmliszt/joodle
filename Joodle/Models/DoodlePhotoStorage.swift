@@ -122,7 +122,7 @@ extension DoodlePhoto {
         context.delete(row)
       }
     }
-    return missing
+    return ids.subtracting(remaining)
   }
 
   static let deletionQueue = DispatchQueue(label: "dev.liyuxuan.joodle.photo-deletion", qos: .utility)
@@ -167,10 +167,7 @@ extension DoodlePhoto {
         deletion.preferences[pendingPhotos: account] = pending
         return
       }
-      if (try? rows(for: old.photoID, in: container.mainContext).isEmpty) == true {
-        deletion.preferences[pendingPhotos: account].removed[old.photoID] = .now
-        return
-      }
+      deletion.preferences[pendingPhotos: account].removed[old.photoID] = .now
     }
     let expired = OSAllocatedUnfairLock(initialState: false)
     guard let end = backgroundTime({ expired.withLock { $0 = true } }) else { return }

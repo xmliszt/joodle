@@ -48,7 +48,7 @@ extension PhotoSafetyTests {
     let deleted = change == .unrelatedSave
     #expect(try fixture.photos(store).count == (deleted ? 0 : 1))
     let pending = preferences[pendingPhotos: account].removed
-    #expect((pending[id] == nil) == deleted)
+    #expect(pending[id] != nil)
     #expect((pending[next] != nil) == (change == .edit))
   }
 
@@ -86,7 +86,7 @@ extension PhotoSafetyTests {
     let store = try fixture.store()
     let defaults = try #require(UserDefaults(suiteName: suite))
     let deletion = preferences.tracedPhotos(isMirrored: { _ in true }, identity: { nil })
-    deletion.rememberMissing([UUID()], in: store)
+    deletion.rememberRemoval([UUID()], in: store)
     let slot = try fixture.first(store)
     _ = try slot.save(paths: [fixture.line], photo: fixture.kept,
                       newImage: DoodlePhotoJPEG(square: fixture.square(8)), in: store, traces: deletion)

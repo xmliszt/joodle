@@ -90,7 +90,9 @@ extension PhotoSafetyTests {
     try await deletion.cleanupAfterImport(in: store)?.value
     #expect(try fixture.photos(store).compactMap(\.role).sorted() == ["future", "kept"])
     #expect(try fixture.photos(store).contains { $0.photoID == other.uuidString })
-    #expect(preferences[pendingPhotos: account].removed.isEmpty)
+    try insert(id, in: store)
+    try await deletion.cleanupAfterImport(in: store)?.value
+    #expect(try fixture.photos(store).count == 2)
   }
 
   @Test func unlinkedReplacementsRemainAvailableWhileMissingIDsExpireAfterThirtyDays() async throws {
@@ -132,7 +134,8 @@ extension PhotoSafetyTests {
       try await deletion.cleanupAfterImport(in: store)?.value
     }
     #expect(try fixture.photos(store).map(\.photoID) == [linked.uuidString])
-    #expect(preferences[pendingPhotos: account] == PendingPhotos())
+    #expect(preferences[pendingPhotos: account].replaced.isEmpty)
+    #expect(Set(preferences[pendingPhotos: account].removed.keys) == [old])
   }
 
   enum Day: CaseIterable { case first, extra, unreadableDrawing, unreadableExtras }

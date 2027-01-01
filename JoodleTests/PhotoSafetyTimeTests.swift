@@ -5,6 +5,70 @@ import os
 @testable import Joodle
 
 extension PhotoSafetyTests {
+  enum AtCommit: CaseIterable { case expire, edit, removeAgain, disable, account, newImport }
+
+  @Test(arguments: AtCommit.allCases)
+  func theCommittedPurgeFinishesWithoutOverwritingANewerDecision(action: AtCommit) async throws {
+    let store = try fixture.store()
+    var user = "A"
+    let deletion = preferences.tracedPhotos(isMirrored: { _ in true }, identity: { user as NSString })
+    let account = try #require(deletion.account())
+    let id = UUID()
+    let next = UUID()
+    let later = Date.now.addingTimeInterval(500)
+    preferences[pendingPhotos: account].replaced[id] = .now
+    try insert(id, in: store)
+    #expect(deletion.cleanupAfterImport(in: store) == nil)
+    var expire: (@MainActor @Sendable () -> Void)?
+    let ended = OSAllocatedUnfairLock(initialState: false)
+    try await deletion.deleteAll(in: store, backgroundTime: { expired in
+      expire = expired
+      return { ended.withLock { $0 = true } }
+    }, commit: { [self] writer in
+      guard !Thread.isMainThread else {
+        Issue.record("The purge ran on the main thread")
+        return
+      }
+      try writer.save()
+      DispatchQueue.main.sync {
+        switch action {
+        case .expire:
+          expire?()
+          #expect(!ended.withLock { $0 })
+        case .edit:
+          preferences[pendingPhotos: account].removed[next] = later
+          preferences[pendingPhotos: account].replaced[id] = later
+        case .removeAgain: preferences[pendingPhotos: account].removed[id] = later
+        case .disable: preferences.turnOffCloudSync()
+        case .account: user = "B"
+        case .newImport: deletion.beginImport(UUID())
+        }
+      }
+    })?.value
+    #expect(ended.withLock { $0 })
+    #expect(try fixture.photos(store).isEmpty)
+    let authorized = [AtCommit.expire, .edit, .removeAgain].contains(action)
+    #expect((preferences.tracedPhotoDeletionDates[account] != nil) == authorized)
+    if action == .removeAgain { #expect(preferences[pendingPhotos: account].removed[id] == later) }
+    if action == .edit {
+      let pending = preferences[pendingPhotos: account]
+      #expect(pending.removed[next] == later)
+      #expect(pending.replaced[id] == later)
+    }
+  }
+
+  @Test func aDifferentAccountsImportCannotAuthorizeAnImmediatePurge() async throws {
+    let store = try fixture.store()
+    let deletion = mirrored()
+    let id = UUID()
+    let account = try #require(deletion.account())
+    preferences[pendingPhotos: account].replaced[id] = .now
+    try insert(id, in: store)
+    #expect(mirrored("B").cleanupAfterImport(in: store) == nil)
+    try await deletion.deleteAll(in: store)?.value
+    #expect(try fixture.photos(store).count == 1)
+  }
+
   @Test func aRefusedOrFailedExplicitPurgeCannotSaveTheAnswerOrPartOfTheDeletion() async throws {
     let store = try fixture.store()
     let deletion = mirrored()

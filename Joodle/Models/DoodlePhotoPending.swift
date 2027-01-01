@@ -24,12 +24,9 @@ struct PendingPhotos: Codable, Equatable {
     for id in ids {
       let rows = try time.perform { try DoodlePhoto.rows(for: id, in: reader) }
       if let date = removed[id] {
-        if rows.isEmpty {
-          if now.timeIntervalSince(date) >= Self.month { removed[id] = nil }
-        } else {
-          candidates[id] = rows
-          removed[id] = nil
-        }
+        // Independent restores can send another physical copy with this ID in a later import.
+        if now.timeIntervalSince(date) >= Self.month { removed[id] = nil }
+        if !rows.isEmpty { candidates[id] = rows }
         replaced[id] = nil
       } else {
         replaced[id] = rows.isEmpty ? nil : now
@@ -42,7 +39,10 @@ struct PendingPhotos: Codable, Equatable {
       guard let drawings else { return false }
       for drawing in drawings {
         do {
-          if let link = try DoodlePhoto.Reference.read(drawing) { candidates[link.photoID] = nil }
+          if let link = try DoodlePhoto.Reference.read(drawing) {
+            candidates[link.photoID] = nil
+            removed[link.photoID] = nil
+          }
         } catch { return false }
       }
     }
@@ -57,10 +57,10 @@ struct PendingPhotos: Codable, Equatable {
 
 extension TracedPhotoDeletion {
   @MainActor
-  func rememberMissing(_ missing: Set<UUID>, in container: ModelContainer) {
+  func rememberRemoval(_ ids: Set<UUID>, in container: ModelContainer) {
     guard isMirrored(container), let account = account() else { return }
     var pending = preferences[pendingPhotos: account]
-    for id in missing { pending.removed[id] = .now }
+    for id in ids { pending.removed[id] = .now }
     preferences[pendingPhotos: account] = pending
   }
 
@@ -70,12 +70,14 @@ extension TracedPhotoDeletion {
     deleteAll: ((ModelContext) throws -> Void)? = nil
   ) async throws {
     let changed = OSAllocatedUnfairLock(initialState: false)
-    let observer = NotificationCenter.default.addObserver(forName: ModelContext.willSave, object: nil, queue: nil) { note in
-      if let context = note.object as? ModelContext, context.container === container {
-        changed.withLock { $0 = true }
+    let observers = [ModelContext.willSave, ModelContext.didSave].map { name in
+      NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { note in
+        if let context = note.object as? ModelContext, context.container === container {
+          changed.withLock { $0 = true }
+        }
       }
     }
-    defer { NotificationCenter.default.removeObserver(observer) }
+    defer { observers.forEach(NotificationCenter.default.removeObserver) }
     let writer = try time.perform { ModelContext(container) }
     writer.autosaveEnabled = false
     var pending = snapshot
@@ -98,12 +100,15 @@ extension TracedPhotoDeletion {
     try time.perform {
       if let deleteAll { try deleteAll(writer) }
       else if writer.hasChanges { try writer.save() }
-    }
-    try await MainActor.run {
-      guard preferences[pendingPhotos: account] == snapshot else { throw CancellationError() }
-      try time.perform {
+      DispatchQueue.main.sync {
+        guard preferences.completedPhotoImport?.id == importID, self.account() == account else { return }
         if deleteAll != nil { recordDeletion(now, account: account) }
-        preferences[pendingPhotos: account] = result
+        var current = preferences[pendingPhotos: account]
+        for id in ids where current.removed[id] == snapshot.removed[id] && current.replaced[id] == snapshot.replaced[id] {
+          current.removed[id] = result.removed[id]
+          current.replaced[id] = result.replaced[id]
+        }
+        preferences[pendingPhotos: account] = current
       }
     }
   }

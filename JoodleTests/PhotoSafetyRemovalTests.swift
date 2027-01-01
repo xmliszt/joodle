@@ -18,7 +18,7 @@ extension PhotoSafetyTests {
   enum Removal: CaseIterable { case day, doodle, photo }
 
   @Test(arguments: Removal.allCases, [true, false])
-  func explicitRemovalDeletesNowOrRemembersTheMissingPhoto(action: Removal, arrived: Bool) throws {
+  func explicitRemovalDeletesNowAndAlsoCatchesALateCopy(action: Removal, arrived: Bool) async throws {
     let store = try fixture.store()
     let deletion = mirrored()
     let account = try #require(deletion.account())
@@ -38,7 +38,10 @@ extension PhotoSafetyTests {
       _ = try slot.save(paths: [fixture.line], photo: nil, in: store, traces: deletion)
     }
     #expect(try fixture.photos(store).isEmpty)
-    #expect(Set(preferences[pendingPhotos: account].removed.keys) == (arrived ? [] : [id]))
+    #expect(Set(preferences[pendingPhotos: account].removed.keys) == [id])
+    try insert(id, in: store)
+    try await deletion.cleanupAfterImport(in: store)?.value
+    #expect(try fixture.photos(store).isEmpty)
     let entries = try ModelContext(store).fetch(FetchDescriptor<DayEntry>())
     #expect(entries.count == (action == .photo ? 1 : 0))
   }
