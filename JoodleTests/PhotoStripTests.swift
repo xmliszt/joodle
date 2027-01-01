@@ -26,6 +26,21 @@ struct PhotoStripTests {
     strip.reset()
   }
 
+  @Test(arguments: [true, false])
+  func adjustingTheStripUpdatesTheCheckmarkBeforeItSettles(reduced: Bool) async {
+    let strip = strip(reduced: reduced)
+    defer { strip.reset() }
+    strip.hasLines = true
+    await confirmation("Checkmark label changed") { changed in
+      withObservationTracking {
+        _ = strip.saveLabel
+      } onChange: { changed() }
+
+      strip.adjust(by: 1)
+    }
+    #expect(strip.saveLabel == Text("Save photo and lines"))
+  }
+
   @Test func theCheckmarkSaysThatItDeletesASavedDoodleWithoutLines() {
     let strip = strip(.kept)
     #expect(strip.saveLabel == Text("Nothing to save"))

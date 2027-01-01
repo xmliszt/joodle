@@ -55,13 +55,19 @@ final class PhotoStrip {
   private(set) var showAdjustments = true
   var distance: CGFloat { (24 + travel) * feed }
   var exposed: CGFloat { (distance - band) * (1 - slip) }
-  var saveStop: PhotoStop { held ? selected : pull.stop }
+  private var destination: PhotoStop = .tracing
+  var saveStop: PhotoStop { held ? selected : destination }
   private var touchedStop: PhotoStop { pull.saveStop(rim: touchedRim, time: CACurrentMediaTime()) }
   private(set) var moving = false
   private(set) var held = false
   var holdsFeatureTips: Bool { hint.light || held || moving || saving || feed != 1 || slip != 0 }
 
   var entryDuration: TimeInterval { reduced ? 0.15 : 0.4 }
+
+  private func updateDestination() {
+    destination = pull.stop
+    showAdjustments = destination != .paper
+  }
 
   private func updateBand() {
     let width = 24 * min(1, max(0, (distance - 24) / layout.pitch))
@@ -77,7 +83,7 @@ final class PhotoStrip {
     pull.outward = layout.outward
     selected = stop
     settled = stop
-    showAdjustments = stop != .paper
+    updateDestination()
     self.reduced = reduced
     travel = pull.position
     progress = CGFloat(stop.rawValue)
@@ -138,7 +144,7 @@ final class PhotoStrip {
     interrupted = interrupted || held
     held = false
     pull.resize(pitch: next.pitch, outward: next.outward, rim: touchedRim, time: time, reduced: reduced)
-    showAdjustments = pull.stop != .paper
+    updateDestination()
     travel = pull.travel(rim: rim, time: time)
     if pull.moving { moving = true }
     run()
@@ -194,7 +200,7 @@ final class PhotoStrip {
     guard pull.hold != nil else { return }
     held = false
     pull.release(point, rim: rim, time: CACurrentMediaTime(), reduced: reduced)
-    showAdjustments = pull.stop != .paper
+    updateDestination()
     moving = true
     run()
   }
@@ -281,7 +287,7 @@ final class PhotoStrip {
     held = false
     self.completion = completion
     pull.glide(to: stop, rim: rim, time: CACurrentMediaTime(), duration: reduced ? 0.15 : duration)
-    showAdjustments = stop != .paper
+    updateDestination()
     moving = true
     run()
   }
