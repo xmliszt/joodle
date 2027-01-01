@@ -120,6 +120,36 @@ extension DoodlePhotoTests {
     #expect(visits == [true, true, true, false])
     #expect(count == 3)
   }
+  @MainActor @Test func theReelWaitsForHiddenPicturesUnlessTouched() async throws {
+    let entry = DayEntry(body: "", calendarDate: day, drawingData: Data([1]))
+    entry.appendDoodle(drawingData: Data([2]), thumbnail20: nil, thumbnail200: nil)
+    entry.appendDoodle(drawingData: Data([3]), thumbnail20: nil, thumbnail200: nil)
+    let choices = ShareDoodleChoices()
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    var seen = Set<Data>()
+    let cell = ShareDoodleCell(entry: entry, side: 40) { page in
+      Color.blue.onAppear { if let data = page?.drawingData { seen.insert(data) } }
+    }
+    .environment(\.shareDoodleChoices, choices)
+    .environment(\.preparedShareDrawings, [Data([2])])
+    .defaultAppStorage(defaults)
+    let host = try HostedView(cell, size: CGSize(width: 40, height: 40))
+    defer { host.close() }
+    try await Task.sleep(for: .milliseconds(200))
+    #expect(seen == [Data([1]), Data([2])])
+    let pan = try #require(host.window.doodlePans.first)
+    pan.handle(.began, -12, 0)
+    try await Task.sleep(for: .milliseconds(200))
+    #expect(seen.contains(Data([3])))
+    pan.handle(.ended, -22, 0)
+    #expect(!choices.moving.isEmpty)
+    try await Task.sleep(for: .milliseconds(700))
+    #expect(choices.moving.isEmpty)
+    #expect(choices.index(in: entry) == 1)
+  }
+
   @MainActor @Test func onlyDaysWithChoicesCaptureAPanAndOnlyOneHints() async throws {
     let one = DayEntry(body: "", calendarDate: day, drawingData: Data([1]))
     let two = DayEntry(body: "", calendarDate: "2026-12-23", drawingData: Data([2]))
