@@ -590,8 +590,9 @@ extension DayEntry {
     }
 
     func moveSource(in context: ModelContext) throws -> DayEntry? {
-      guard data != nil, let source = try DayEntry.records(on: date, in: context).min(by: DayEntry.prefers),
-        matches(source)
+      let rows = try DayEntry.records(on: date, in: context)
+      guard data != nil, let source = rows.min(by: DayEntry.prefers), matches(source),
+        rows.allSatisfy({ $0 === source || DayEntry.prefers(source, $0) })
       else { return nil }
       return source
     }

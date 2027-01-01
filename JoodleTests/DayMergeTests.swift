@@ -39,7 +39,18 @@ struct DayMergeTests {
     try context.save()
     #expect(!DayEntry.mergeSelectedDuplicates([b, a], in: context))
     #expect(try DayEntry.records(on: fixture.day, in: context).count == 2)
+    let next: CalendarDate = "2026-12-23"
+    for row in [a, b] {
+      let slot = DayEntry.DrawingSlot(date: fixture.day, entry: row, index: 0)
+      #expect(throws: DayEntry.DrawingSlot.PhotoError.staleDrawing) { try slot.move(to: next, in: context) }
+    }
+    #expect(try DayEntry.records(on: next, in: context).isEmpty)
+    #expect([a, b].allSatisfy { $0.doodleCount == 2 })
+    let third = DayEntry(body: "", calendarDate: fixture.day, drawingData: Data([3]))
+    #expect(!DayEntry.canMerge([third, a, b]))
     b.body = "B"
+    let source = DayEntry.DrawingSlot(date: fixture.day, entry: a, index: 0)
+    #expect(try source.moveSource(in: context) === a)
     #expect(DayEntry.prefers(a, b))
     b.body = ""
     #expect(DayEntry.prefers(a, b))
@@ -87,6 +98,7 @@ struct DayMergeTests {
       } else {
         let result = DuplicateEntryCleanup.shared.forceCleanupDuplicates(modelContext: context)
         #expect(result.deleted == count - 1)
+        #expect(result.merged == count - 1)
       }
       let saved = try DayEntry.records(on: day, in: ModelContext(store))
       let survivor = try #require(saved.first)
@@ -170,10 +182,11 @@ struct DayMergeTests {
       context.insert(DayEntry(body: note, calendarDate: fixture.day))
     }
     context.insert(DayEntry(body: "", calendarDate: fixture.day, drawingData: Data([1])))
+    context.insert(DayEntry(body: "", calendarDate: fixture.day, drawingData: Data([2])))
     try context.save()
     let result = DuplicateEntryCleanup.shared.forceCleanupDuplicates(modelContext: context)
-    #expect(result.merged == 1)
-    #expect(result.deleted == 3)
+    #expect(result.merged == 2)
+    #expect(result.deleted == 4)
     #expect(try DayEntry.records(on: fixture.day, in: context).map(\.body) == ["Sky"])
   }
 }
