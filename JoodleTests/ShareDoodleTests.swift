@@ -70,7 +70,8 @@ extension DoodlePhotoTests {
     let primary = ShareCardPreview.Request(drawings: [first], style: .monthGrid, importedAt: nil)
     let choice = ShareCardPreview.Request(drawings: [second], style: .monthGrid, importedAt: nil)
     var month = primary
-    month.alternatives = [second]
+    let moved = Doodle(drawingData: second)
+    month.grid = [[Doodle(drawingData: first), moved], [Doodle(drawingData: first)]]
     var previews: [ShareCardPreview] = []
     await month.load(in: store) { previews.append($0) }
     try #require(previews.count == 2)
@@ -80,7 +81,12 @@ extension DoodlePhotoTests {
     previews[0].share(displayed: primary, current: primary) { _ in exported.append(first) }
     previews[0].share(displayed: month, current: month, selected: choice.drawings) { _ in Issue.record("Shared a pending photo") }
     previews[1].share(displayed: month, current: month, selected: [second]) { _ in exported.append(second) }
-    previews[1].share(displayed: month, current: primary, selected: [first]) { _ in Issue.record("Shared during a sync") }
+    var updated = month
+    updated.grid[0].removeLast()
+    updated.grid[1].append(moved)
+    previews[1].share(displayed: month, current: updated, selected: [first]) { _ in
+      Issue.record("Shared before the preview showed a doodle moving to another day")
+    }
     previews[1].share(displayed: primary, current: primary) { _ in exported.append(first) }
     #expect(exported == [first, second, first])
     previews.removeAll()
@@ -90,7 +96,9 @@ extension DoodlePhotoTests {
 
   @MainActor @Test func leavingTheMonthStopsTheSecondBatchFromReplacingTheNewCard() async throws {
     let store = try store()
-    let month = ShareCardPreview.Request(drawings: [], style: .monthGrid, importedAt: nil, alternatives: [Data([2])])
+    let month = ShareCardPreview.Request(
+      drawings: [Data([1])], style: .monthGrid, importedAt: nil,
+      grid: [[Doodle(drawingData: Data([1])), Doodle(drawingData: Data([2]))]])
     let count = await Task { @MainActor in
       var updates = 0
       await month.load(in: store) { _ in

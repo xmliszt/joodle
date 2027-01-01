@@ -5,9 +5,8 @@ struct ShareDoodleCell<Content: View>: View {
   let side: CGFloat
   @ViewBuilder let content: (DayEntry?) -> Content
   @Environment(\.shareDoodleChoices) private var choices
-
   @Environment(\.preparedShareDrawings) private var prepared
-  @State private var touched = false
+  @State private var touchedDate: String?
 
   var body: some View {
     if let choices, let entry, entry.doodleCount > 1 {
@@ -16,7 +15,7 @@ struct ShareDoodleCell<Content: View>: View {
       let pages = VStack(spacing: 0) {
         ForEach(drawings.indices, id: \.self) { page in
           Group {
-            if page == index || touched || prepared.contains(drawings[page]) {
+            if page == index || touchedDate == entry.dateString || prepared.contains(drawings[page]) {
               content(entry.entryForSharingDoodle(at: page))
             } else {
               Color.clear
@@ -25,7 +24,7 @@ struct ShareDoodleCell<Content: View>: View {
           .frame(width: side, height: side)
         }
       }
-      ShareDoodleReel(entry: entry, choices: choices, side: side, content: pages, touched: $touched)
+      ShareDoodleReel(entry: entry, choices: choices, side: side, content: pages, touchedDate: $touchedDate)
         .id(entry.dateString)
         .accessibilityLabel(Text(verbatim: entry.dateToDisplayString + ", " + String(localized: "Doodle")))
     } else {
@@ -68,7 +67,7 @@ private struct ShareDoodleReel<Content: View>: View {
   let choices: ShareDoodleChoices
   let side: CGFloat
   let content: Content
-  @Binding var touched: Bool
+  @Binding var touchedDate: String?
   @Environment(\.accessibilityReduceMotion) private var reduced
   @Environment(\.shareDoodleHint) private var hintDate
   @AppStorage("share_doodle_hints") private var hintCount = 0
@@ -105,7 +104,7 @@ private struct ShareDoodleReel<Content: View>: View {
         guard hintDate == entry.dateString else { return }
         do { try await Task.sleep(for: .milliseconds(650)) } catch { return }
         guard ShareDoodleHint.begin(count: &hintCount, reduced: reduced) else { return }
-        touched = true
+        touchedDate = entry.dateString
         withAnimation(.easeInOut(duration: 0.28)) {
           hint = -0.28
         } completion: {
@@ -122,7 +121,7 @@ private struct ShareDoodleReel<Content: View>: View {
   }
 
   private func begin() {
-    touched = true
+    touchedDate = entry.dateString
     motion = UUID()
     choices.moving.insert(motion)
     hintCount = ShareDoodleHint.limit

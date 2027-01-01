@@ -58,12 +58,13 @@ struct ShareCardPreview {
     var drawings: [Data]
     let style: ShareCardStyle
     let importedAt: Date?
-    var alternatives: [Data] = []
+    var grid: [[Doodle]] = []
 
     @MainActor
     func load(in container: ModelContainer, show: (ShareCardPreview) -> Void) async {
       var ready = Request(drawings: [], style: style, importedAt: importedAt)
       var pictures = ShareCardPictures()
+      let alternatives = grid.flatMap { $0.dropFirst().map(\.drawingData) }
       for batch in alternatives.isEmpty ? [drawings] : [drawings, alternatives] {
         let loaded = await ShareCardPicture.load(batch, for: style, in: container)
         guard !Task.isCancelled else { return }
@@ -86,7 +87,7 @@ struct ShareCardPreview {
   func share(
     displayed: Request, current: Request, selected: [Data]? = nil, using export: (ShareCardPictures) -> Void
   ) {
-    guard displayed.drawings == current.drawings, displayed.alternatives == current.alternatives else { return }
+    guard displayed.drawings == current.drawings, displayed.grid == current.grid else { return }
     let choice = Request(drawings: selected ?? current.drawings, style: current.style, importedAt: current.importedAt)
     if request?.covers(choice) == true {
       export(pictures)

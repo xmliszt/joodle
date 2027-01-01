@@ -621,7 +621,7 @@ struct ShareCardSelectorView: View {
     let pictureStyle = previews.selection(for: style, scope: scope).style
     return .init(
       drawings: entries.compactMap(\.drawingData), style: pictureStyle, importedAt: sync.lastObservedImport,
-      alternatives: style.hasDoodleChoices ? entries.flatMap { $0.drawingBytes.dropFirst() } : [])
+      grid: style.hasDoodleChoices ? entries.map(\.doodles) : [])
   }
 
   /// Capture the pictures displayed with this button, even if a load finishes before the next redraw.
