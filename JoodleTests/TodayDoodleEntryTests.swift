@@ -22,6 +22,29 @@ struct TodayDoodleEntryTests {
     #expect(entries.first { $0.date == midnight }?.todayData?.dateString == (expiry > 0 ? "2027-01-01" : nil))
   }
 
+  @MainActor @Test(arguments: [nil, String(repeating: "Coffee by the river ", count: 6)],
+                   [(PhotoLink.Role.traced, 43), (.kept, 50)])
+  func keepsTheDateAndNoteAsFarFromTheEdgeAsThePicture(note: String?, picture: (role: PhotoLink.Role, side: Int)) throws {
+    let drawing = try DoodlePhotoTests().drawing(PhotoLink(role: picture.role))
+    let day = TodayDoodleData(dateString: "2027-10-30", text: note, drawingData: drawing)
+    let view = RectangularTodayDoodleView(day: day, date: "2027年10月30日") { _ in Color.white }
+      .frame(width: 158, height: 62)
+      .foregroundStyle(.white)
+    let renderer = ImageRenderer(content: view)
+    renderer.scale = 2
+    let image = try #require(renderer.cgImage)
+    let bytes = try image.bytes()
+    let columns = (0..<image.width).filter { x in
+      (0..<image.height).contains { y in bytes[(y * image.width + x) * 4 + 3] > 0 }
+    }
+    let left = try #require(columns.first)
+    let right = image.width - 1 - (try #require(columns.last))
+    let height = (0..<image.height).count { bytes[($0 * image.width + image.width / 5) * 4 + 3] > 0 }
+    #expect(height == picture.side * 2)
+    #expect(left >= (image.height - height) / 2)
+    #expect(right >= left)
+  }
+
   @Test func usesSamplesOnlyForLockScreenPreviews() {
     #expect(WidgetFamily.accessoryCircular.showsSampleDoodle(isPreview: true))
     #expect(WidgetFamily.accessoryRectangular.showsSampleDoodle(isPreview: true))
