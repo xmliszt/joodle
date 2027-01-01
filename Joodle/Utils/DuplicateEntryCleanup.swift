@@ -79,8 +79,7 @@ class DuplicateEntryCleanup {
 
         // Merge content from duplicates into primary entry
         for duplicate in duplicates {
-          let didMerge = mergeContent(from: duplicate, into: primaryEntry)
-          if didMerge {
+          if primaryEntry.mergeContent(from: duplicate) {
             mergedCount += 1
           }
 
@@ -116,36 +115,6 @@ class DuplicateEntryCleanup {
     }
     // Derive from createdAt for legacy entries
     return DayEntry.dateToString(entry.createdAt)
-  }
-
-  /// Merge content from source entry into target entry
-  /// Only merges if target is missing content that source has
-  /// - Returns: true if any content was merged
-  private func mergeContent(from source: DayEntry, into target: DayEntry) -> Bool {
-    var didMerge = false
-
-    // Merge text content if target is empty but source has text
-    if target.body.isEmpty && !source.body.isEmpty {
-      target.body = source.body
-      didMerge = true
-      print("DuplicateEntryCleanup: Merged text content for \(target.dateString)")
-    } else if !target.body.isEmpty && !source.body.isEmpty && target.body != source.body {
-      // Both have different text - append source text to target
-      // Use newlines to separate
-      target.body = target.body + "\n\n---\n\n" + source.body
-      didMerge = true
-      print("DuplicateEntryCleanup: Combined text content for \(target.dateString)")
-    }
-
-    // Merge the source's doodles into the target (skips dupes by drawing bytes,
-    // honors the per-day cap). This covers the primary drawing, its thumbnails,
-    // and any extra doodles — so a sync-conflict duplicate never loses doodles.
-    if DayEntry.mergeDoodles(from: source, into: target) {
-      didMerge = true
-      print("DuplicateEntryCleanup: Merged doodles for \(target.dateString)")
-    }
-
-    return didMerge
   }
 
   /// Check how many dates have duplicate entries

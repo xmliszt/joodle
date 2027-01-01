@@ -292,7 +292,9 @@ final class DayEntry {
       drawingThumbnail200 = nil
     }
     let extras = Array(capped.dropFirst())
-    extraDoodlesData = extras.isEmpty ? nil : try? JSONEncoder().encode(extras)
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = .sortedKeys
+    extraDoodlesData = extras.isEmpty ? nil : try? encoder.encode(extras)
   }
 
   /// Appends a new doodle if under the per-day cap. No-op when already at the cap.
@@ -338,7 +340,6 @@ final class DayEntry {
   @discardableResult
   static func mergeDoodles(from source: DayEntry, into target: DayEntry) -> Bool {
     let sourceDoodles = source.doodles
-    guard !sourceDoodles.isEmpty else { return false }
 
     var targetDoodles = target.doodles
     var existingKeys = Set(targetDoodles.map(\.drawingData))
@@ -347,13 +348,18 @@ final class DayEntry {
     for var doodle in sourceDoodles {
       guard targetDoodles.count < maxDoodlesPerDay else { break }
       guard !existingKeys.contains(doodle.drawingData) else { continue }
-      if targetDoodles.contains(where: { $0.id == doodle.id }) { doodle.id = UUID() }
+      var suffix = targetDoodles.count
+      while targetDoodles.contains(where: { $0.id == doodle.id }) {
+        doodle.id = primaryDoodleID(for: "\(target.dateString)-\(suffix)")
+        suffix += 1
+      }
       targetDoodles.append(doodle)
       existingKeys.insert(doodle.drawingData)
       didAdd = true
     }
 
-    if didAdd { target.setDoodles(targetDoodles) }
+    // Thumbnails can differ on each device, including inside the extras blob.
+    target.setDoodles(targetDoodles.map { Doodle(id: $0.id, drawingData: $0.drawingData) })
     return didAdd
   }
 
@@ -396,23 +402,27 @@ final class DayEntry {
 
     // Merge content from duplicates into primary entry
     for duplicate in duplicates {
-      // Merge text if primary is empty but duplicate has text
-      if primaryEntry.body.isEmpty && !duplicate.body.isEmpty {
-        primaryEntry.body = duplicate.body
-      } else if !primaryEntry.body.isEmpty && !duplicate.body.isEmpty && primaryEntry.body != duplicate.body {
-        // Both have different text - combine them
-        primaryEntry.body = primaryEntry.body + "\n\n---\n\n" + duplicate.body
-      }
-
-      // Merge the duplicate's doodles into the primary (skips dupes, honors the
-      // per-day cap) so a sync-conflict duplicate never drops extra doodles.
-      DayEntry.mergeDoodles(from: duplicate, into: primaryEntry)
-
-      // Delete the duplicate
+      primaryEntry.mergeContent(from: duplicate)
       modelContext.delete(duplicate)
     }
 
     return primaryEntry
+  }
+
+  @discardableResult
+  func mergeContent(from source: DayEntry) -> Bool {
+    let addedDrawing = Self.mergeDoodles(from: source, into: self)
+    let separator = "\n\n---\n\n"
+    guard !source.body.isEmpty else { return addedDrawing }
+    if body.isEmpty {
+      body = source.body
+      return true
+    }
+    let existing = Set(body.components(separatedBy: separator))
+    let notes = source.body.components(separatedBy: separator).filter { !existing.contains($0) }
+    guard !notes.isEmpty else { return addedDrawing }
+    body += separator + notes.joined(separator: separator)
+    return true
   }
 
   static func prefers(_ lhs: DayEntry, _ rhs: DayEntry) -> Bool {

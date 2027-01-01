@@ -50,4 +50,130 @@ struct DayMergeTests {
     b.setDoodles([b.doodles[0], other])
     #expect(DayEntry.prefers(a, b) != DayEntry.prefers(b, a))
   }
+
+  @Test(arguments: [2, 3])
+  func exchangingDeletionsLeavesTheSameDayInBothStores(count: Int) throws {
+    let day = fixture.day
+    let links = [fixture.kept, PhotoLink(role: .kept)]
+    let photos = try links.map { try fixture.drawing($0) }.sorted { $0.lexicographicallyPrecedes($1) }
+    let jpeg = try DoodlePhotoJPEG(square: fixture.square(12)).data
+    let drawings = count == 2 ? [Data([1]), Data([2])] : [Data([1])] + photos
+    let notes = ["Sun", "Sky", "Sun"]
+    let stores = try [fixture.store(), fixture.store()]
+    var replicas: [(ids: [PersistentIdentifier], survivor: Int)] = []
+    for (device, store) in stores.enumerated() {
+      let context = store.mainContext
+      let rows = drawings.map { _ in DayEntry(body: "", calendarDate: day) }
+      for row in rows { context.insert(row) }
+      try context.save()
+      // Assign the same logical records opposite local IDs, even if SwiftData reorders inserts.
+      let local = rows.sorted { $0.persistentModelID < $1.persistentModelID }
+      let ordered = device == 0 ? local : Array(local.reversed())
+      let ids = ordered.map(\.persistentModelID)
+      for (index, row) in ordered.enumerated() {
+        row.drawingData = drawings[index]
+        row.body = notes[index]
+        if count == 3 {
+          row.drawingThumbnail20 = Data([UInt8(device)])
+          row.drawingThumbnail200 = row === local.first ? jpeg : nil
+        }
+      }
+      for link in links where count == 3 {
+        context.insert(DoodlePhoto(photoID: link.photoID, imageData: jpeg, createdAt: .now, role: "kept"))
+      }
+      try context.save()
+      if device == 0 {
+        #expect(DayEntry.mergeSelectedDuplicates(local, in: context))
+      } else {
+        let result = DuplicateEntryCleanup.shared.forceCleanupDuplicates(modelContext: context)
+        #expect(result.deleted == count - 1)
+      }
+      let saved = try DayEntry.records(on: day, in: ModelContext(store))
+      let survivor = try #require(saved.first)
+      replicas.append((ids, try #require(ids.firstIndex(of: survivor.persistentModelID))))
+    }
+
+    var merged: [DayEntry] = []
+    for (device, store) in stores.enumerated() {
+      let context = ModelContext(store)
+      let keptByPeer = replicas[device].ids[replicas[1 - device].survivor]
+      for row in try DayEntry.records(on: day, in: context) where row.persistentModelID != keptByPeer {
+        context.delete(row)
+      }
+      try context.save()
+      let saved = try DayEntry.records(on: day, in: context)
+      try #require(saved.count == 1)
+      let row = try #require(saved.first)
+      #expect(row.drawingBytes == drawings)
+      #expect(row.body == "Sun\n\n---\n\nSky")
+      #expect(Set(row.doodles.map(\.id)).count == count)
+      let encoder = JSONEncoder()
+      encoder.outputFormatting = .sortedKeys
+      #expect(try encoder.encode(Array(row.doodles.dropFirst())) == row.extraDoodlesData)
+      for bytes in row.drawingBytes.dropFirst() where count == 3 {
+        #expect(try DoodlePhoto.resolve(bytes, in: context)?.imageData == jpeg)
+      }
+      merged.append(row)
+    }
+    #expect(merged[0].doodles == merged[1].doodles)
+    #expect(merged[0].extraDoodlesData == merged[1].extraDoodlesData)
+  }
+
+  @Test func anOpenNoteStaysOnItsRowAndReplayingAnImportDoesNotRepeatIt() throws {
+    let context = ModelContext(try fixture.store())
+    let day = fixture.day
+    let local = DayEntry(body: "Draft", calendarDate: day, drawingData: Data([2]))
+    context.insert(local)
+    try context.save()
+    let draft = DayEntry.NoteDraft(date: day.displayDate, entry: local, initialText: local.body)
+    let incoming = DayEntry(body: "Sunset", calendarDate: day, drawingData: Data([1]))
+    incoming.appendDoodle(drawingData: Data([3]), thumbnail20: Data([1]), thumbnail200: nil)
+    context.insert(incoming)
+    try context.save()
+    let rows = [local, incoming]
+    #expect(DayEntry.duplicatesToMerge(rows, editing: true).isEmpty)
+    #expect(try draft.save("Sun", in: context))
+    #expect(local.body == "Sun")
+    #expect(DayEntry.mergeSelectedDuplicates(rows, in: context))
+    #expect(incoming.body == "Sunset\n\n---\n\nSun")
+    #expect(incoming.doodles[1].thumbnail20 == nil)
+    let blob = incoming.extraDoodlesData
+    let replay = DayEntry(body: "Sun", calendarDate: day, drawingData: Data([2]))
+    let empty = DayEntry(body: "", calendarDate: day)
+    context.insert(replay)
+    context.insert(empty)
+    #expect(DayEntry.mergeSelectedDuplicates([empty, replay, incoming], in: context))
+    #expect(incoming.body == "Sunset\n\n---\n\nSun")
+    #expect(incoming.extraDoodlesData == blob)
+    let overlap = DayEntry(body: "Sun\n\n---\n\nSky", calendarDate: day)
+    context.insert(overlap)
+    #expect(DayEntry.mergeSelectedDuplicates([incoming, overlap], in: context))
+    #expect(incoming.body == "Sunset\n\n---\n\nSun\n\n---\n\nSky")
+  }
+
+  @Test func aCompactedCarouselDoesNotReuseAnExistingID() throws {
+    let target = DayEntry(body: "", calendarDate: fixture.day, drawingData: Data([1]))
+    #expect(DayEntry.canMerge([target]))
+    for byte: UInt8 in [2, 3, 4] {
+      let source = DayEntry(body: "", calendarDate: fixture.day, drawingData: Data([byte]))
+      #expect(DayEntry.mergeDoodles(from: source, into: target))
+      if byte == 3 { target.removeDoodle(at: 1) }
+    }
+    let extras = try JSONDecoder().decode([Doodle].self, from: #require(target.extraDoodlesData))
+    #expect(extras.map(\.id) == target.doodles.dropFirst().map(\.id))
+    #expect(Set(target.doodles.map(\.id)).count == 3)
+  }
+
+  @Test func launchCountsOnlyRowsThatContributeContent() throws {
+    let context = ModelContext(try fixture.store())
+    for note in ["Sky", "Sky", ""] {
+      context.insert(DayEntry(body: note, calendarDate: fixture.day))
+    }
+    context.insert(DayEntry(body: "", calendarDate: fixture.day, drawingData: Data([1])))
+    try context.save()
+    let result = DuplicateEntryCleanup.shared.forceCleanupDuplicates(modelContext: context)
+    #expect(result.merged == 1)
+    #expect(result.deleted == 3)
+    #expect(try DayEntry.records(on: fixture.day, in: context).map(\.body) == ["Sky"])
+  }
 }
