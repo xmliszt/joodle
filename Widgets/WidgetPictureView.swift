@@ -1,6 +1,9 @@
 import SwiftUI
 import WidgetKit
 
+// WidgetKit offers 58 pt inside a 72 pt Lock Screen slot, even with content margins disabled.
+let lockScreenPictureInset: CGFloat = 7
+
 /// The only picture of a widget. Without a kept photo it shows `lines`.
 struct SinglePictureView<Lines: View>: View {
   let drawingData: Data
@@ -10,29 +13,52 @@ struct SinglePictureView<Lines: View>: View {
 
   @Environment(\.widgetFamily) private var family
   @Environment(\.displayScale) private var displayScale
+  @Environment(\.isLuminanceReduced) private var isLuminanceReduced
+  @Environment(\.redactionReasons) private var redactionReasons
 
   var body: some View {
-    // The photo would be hard to make out in the round Lock Screen widgets.
-    if family == .accessoryCircular {
-      lines
-    } else {
-      GeometryReader { geometry in
-        let side = min(geometry.size.width, geometry.size.height)
-        Group {
-          if let image = WidgetDataManager.shared.loadPicture(
-            .single, for: drawingData, pixels: Int(side * displayScale)
-          ) {
+    GeometryReader { geometry in
+      let inset = family == .accessoryCircular ? lockScreenPictureInset : 0
+      let side = min(geometry.size.width, geometry.size.height) + 2 * inset
+      let pixels = Int(side * displayScale)
+      Group {
+        if let image = WidgetDataManager.shared.loadPicture(.single, for: drawingData, pixels: pixels) {
+          if family.isLockScreenDoodle {
+            let radius = family == .accessoryCircular ? side / 2 : side * 0.15
+            lockScreenPicture(image, side: side, pixels: pixels)
+              .clipShape(RoundedRectangle(cornerRadius: radius, style: .circular))
+          } else {
             Image(decorative: image, scale: 1).photoStyle()
               .frame(width: side, height: side)
               .overlay { ToneLinesOnPhoto(drawing: drawingData, color: color, side: side) }
               .clipShape(RoundedRectangle(cornerRadius: min(side * 0.15, 20), style: .continuous))
-          } else {
-            lines
           }
+        } else {
+          lines.padding(family == .accessoryCircular ? 8 : 0)
         }
-        .frame(width: geometry.size.width, height: geometry.size.height)
+      }
+      .frame(width: geometry.size.width, height: geometry.size.height)
+    }
+  }
+
+  private func lockScreenPicture(_ image: CGImage, side: CGFloat, pixels: Int) -> some View {
+    ZStack {
+      if WidgetPicture.showsLockScreenPhoto(dimmed: isLuminanceReduced, redactions: redactionReasons) {
+        Image(decorative: image, scale: 1)
+          .resizable()
+          .opacity(0.55)
+          .privacySensitive()
+      }
+      if let mask = PhotoDrawing(drawingData)?.lines(
+        pixels: pixels, cornerRadius: 0, lineWidth: PhotoDrawingStyle.lineWidth(side: side)
+      ) {
+        Image(decorative: mask, scale: 1)
+          .renderingMode(.template)
+          .resizable()
+          .foregroundStyle(.white)
       }
     }
+    .frame(width: side, height: side)
   }
 }
 
