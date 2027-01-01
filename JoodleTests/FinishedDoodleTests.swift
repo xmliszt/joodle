@@ -341,11 +341,11 @@ extension DoodlePhotoTests {
 
 private struct SavingView: View {
   @Environment(\.showSavedPicture) private var showSavedPicture
-  let updated: () -> Void
+  let updated: (ShowSavedPicture) -> Void
 
   var body: some View {
-    updated()
-    return Color.clear.onAppear { showSavedPicture(nil) }
+    updated(showSavedPicture)
+    return Color.clear
   }
 }
 
@@ -354,14 +354,41 @@ extension DoodlePhotoTests {
     let store = try store()
     let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: folder) }
-    _ = try first(store, photo: PhotoLink(role: .kept))
     var updates = 0
-    let view = SavingView { updates += 1 }
-      .modifier(PhotoSourcesReader(cache: PhotoThumbnailCache(directory: folder)))
-      .modelContainer(store)
+    let link = PhotoLink(role: .kept)
+    let data = try drawing(link)
+    var displayed = false
+    var save: ShowSavedPicture?
+    let view = SavingView {
+      save = $0
+      updates += 1
+    }
+    .overlay {
+      DoodlePictureReader(drawing: data, size: .calendar) { picture in
+        if case .photo = picture { Color.clear.onAppear { displayed = true } }
+      }
+    }
+    .modifier(PhotoSourcesReader(cache: PhotoThumbnailCache(directory: folder)))
+    .modelContainer(store)
     let host = try HostedView(view, size: CGSize(width: 40, height: 40))
     defer { host.close() }
-    try await Task.sleep(for: .seconds(1))
-    #expect(updates == 1)
+
+    var settled = 0
+    for _ in 0..<10 {
+      settled = updates
+      try await Task.sleep(for: .milliseconds(500))
+      if settled > 0 && updates == settled { break }
+    }
+    try #require(updates == settled)
+    let show = try #require(save)
+    let writer = ModelContext(store)
+    let jpeg = try DoodlePhotoJPEG(square: square(12)).data
+    writer.insert(DayEntry(body: "", calendarDate: day, drawingData: data))
+    writer.insert(DoodlePhoto(photoID: link.photoID, imageData: jpeg, createdAt: .now, role: "kept"))
+    try writer.save()
+    show(data)
+    for _ in 0..<100 where !displayed { try await Task.sleep(for: .milliseconds(30)) }
+    #expect(displayed)
+    #expect(updates == settled)
   }
 }
