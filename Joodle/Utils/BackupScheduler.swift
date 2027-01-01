@@ -81,7 +81,7 @@ final class BackupScheduler {
   }
 
   private static func writeBackup(to directory: URL) async throws -> Bool {
-    guard await !CloudSyncManager.shared.isSyncing else { throw CancellationError() }
+    guard await CloudSyncManager.shared.canBackUp else { throw CancellationError() }
     try Task.checkCancellation()
     let context = ModelContext(ModelContainerManager.shared.container)
     let result = try BackupManager.shared.writeBackup(

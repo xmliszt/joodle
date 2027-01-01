@@ -53,6 +53,44 @@ enum CloudSyncStatePersistence {
   }
 }
 
+struct CloudSyncActivity {
+  private let defaults: UserDefaults
+  private let key = "firstFailedCloudImport"
+  private var firstFailedImport: Date?
+  private var exportFailed = false
+  var inFlightCloudKitEvents: [UUID: NSPersistentCloudKitContainer.EventType] = [:]
+  var waitingForSync = false
+
+  init(defaults: UserDefaults = .standard) {
+    self.defaults = defaults
+    firstFailedImport = defaults.object(forKey: key) as? Date
+  }
+
+  var isSyncing: Bool { waitingForSync || !inFlightCloudKitEvents.isEmpty }
+  var hasFailed: Bool { firstFailedImport != nil || exportFailed }
+
+  static func wasSuccessful(_ succeeded: Bool, error: Error?) -> Bool {
+    succeeded && error == nil
+  }
+
+  mutating func finish(_ id: UUID, type: NSPersistentCloudKitContainer.EventType, at date: Date, succeeded: Bool) {
+    inFlightCloudKitEvents[id] = nil
+    waitingForSync = false
+    if type == .import {
+      firstFailedImport = succeeded ? nil : (firstFailedImport ?? date)
+      defaults.set(firstFailedImport, forKey: key)
+    } else if type == .export {
+      exportFailed = !succeeded
+    }
+  }
+
+  func canBackUp(now: Date = .now) -> Bool {
+    guard !inFlightCloudKitEvents.values.contains(.import) else { return false }
+    guard let firstFailedImport else { return true }
+    return now.timeIntervalSince(firstFailedImport) >= BackupScheduler.intervalSeconds
+  }
+}
+
 @MainActor
 @Observable
 final class CloudSyncManager {
@@ -70,23 +108,16 @@ final class CloudSyncManager {
   // Observed sync events (best-effort detection, not guaranteed)
   var lastObservedImport: Date?
   var lastObservedExport: Date?
-  var isObservingSyncActivity = false
-
-  // Sync progress tracking for UI indication
-  private var _isSyncing = false
-
-  /// Whether sync is actively in progress
-  var isSyncing: Bool {
-    get { _isSyncing }
-    set { _isSyncing = newValue }
-  }
+  private var activity = CloudSyncActivity()
+  var isSyncing: Bool { activity.isSyncing }
+  var canBackUp: Bool { activity.canBackUp() }
   var syncProgress: String = ""
   var isInitialSync = false  // True when syncing for the first time after reinstall
   var initialSyncImportCompleted = false  // True after first import completes during initial sync
 
-  // Timeout for sync status (clear if no events received)
+  // A missing start notification must not leave the app waiting after sync is enabled.
   private var syncTimeoutTask: Task<Void, Never>?
-  private let syncTimeoutSeconds: Double = 30.0  // Clear sync indicator after 30 seconds of no activity
+  private let syncTimeoutSeconds: Double = 30.0
 
   // MARK: - Private Properties
   private let userPreferences = UserPreferences.shared
@@ -94,7 +125,6 @@ final class CloudSyncManager {
   private let preferencesSyncManager = PreferencesSyncManager.shared
   private var syncEventObserver: NSObjectProtocol?
   private var ubiquityIdentityObserver: NSObjectProtocol?
-  private var inFlightCloudKitEvents = Set<UUID>()
   private var cloudSyncBackgroundTask: UIBackgroundTaskIdentifier = .invalid
 
   // Track the ubiquity identity token to detect iCloud Documents & Data changes
@@ -262,20 +292,19 @@ final class CloudSyncManager {
     }
 
     let store = ModelContainerManager.shared
+    let success = CloudSyncActivity.wasSuccessful(event.succeeded, error: event.error)
     store.tracedPhotos.trackImport(
       in: store.container, isImport: event.type == .import, id: event.identifier,
-      endDate: event.endDate, succeeded: event.succeeded
+      endDate: event.endDate, succeeded: success
     )
-    guard userPreferences.isCloudSyncEnabled else { return }
 
     // Track in-progress events
-    if event.endDate == nil {
+    guard let endDate = event.endDate else {
       // Keep the app alive briefly while CloudKit/SQLite work is in-flight.
-      inFlightCloudKitEvents.insert(event.identifier)
+      activity.inFlightCloudKitEvents[event.identifier] = event.type
       beginCloudSyncBackgroundTaskIfNeeded()
 
-      // Event is in progress
-      isSyncing = true
+      guard userPreferences.isCloudSyncEnabled else { return }
       switch event.type {
       case .import:
         syncProgress = isInitialSync ? String(localized: "Restoring data from iCloud...") : String(localized: "Downloading from iCloud...")
@@ -286,26 +315,23 @@ final class CloudSyncManager {
       @unknown default:
         syncProgress = String(localized: "Syncing...")
       }
-      // Reset timeout when we receive an in-progress event
-      resetSyncTimeout()
       return
     }
 
-    // Event completed - clear it from in-flight set and end the grace task if done.
-    inFlightCloudKitEvents.remove(event.identifier)
-    if inFlightCloudKitEvents.isEmpty {
-      endCloudSyncBackgroundTaskIfNeeded()
+    activity.finish(event.identifier, type: event.type, at: endDate, succeeded: success)
+    if !isSyncing { endCloudSyncBackgroundTaskIfNeeded() }
+    guard success, userPreferences.isCloudSyncEnabled else {
+      syncProgress = ""
+      return
     }
 
-    // Update our observed sync times based on event type
+    defer { if isSyncing { syncProgress = "" } }
     switch event.type {
     case .import:
       // Data came down from CloudKit
-      lastObservedImport = event.endDate
+      lastObservedImport = endDate
       WidgetHelper.shared.markWidgetDataOutdated()
       WidgetHelper.shared.scheduleWidgetDataUpdate(in: store.container.mainContext, reload: .ifChanged)
-      isObservingSyncActivity = false
-      isSyncing = false
       syncProgress = String(localized: "Import complete")
 
       // Handle initial sync completion
@@ -317,15 +343,11 @@ final class CloudSyncManager {
 
     case .export:
       // Data went up to CloudKit
-      lastObservedExport = event.endDate
-      isObservingSyncActivity = false
-      isSyncing = false
+      lastObservedExport = endDate
       syncProgress = String(localized: "Export complete")
 
     case .setup:
       // Initial CloudKit setup
-      isObservingSyncActivity = false
-      isSyncing = false
       syncProgress = String(localized: "Setup complete")
 
     @unknown default:
@@ -373,8 +395,8 @@ final class CloudSyncManager {
     }
 
     // Indicate we're expecting sync activity
-    isObservingSyncActivity = true
-    isSyncing = true
+    activity.waitingForSync = true
+    resetSyncTimeout()
     syncProgress = String(localized: "Starting sync...")
     return true
   }
@@ -407,10 +429,8 @@ final class CloudSyncManager {
     CloudSyncStatePersistence.saveSyncEnabled(false)
     preferencesSyncManager.clearSyncEnabledFromCloud()
 
-    // Reset sync status
-    inFlightCloudKitEvents.removeAll()
-    endCloudSyncBackgroundTaskIfNeeded()
-    isSyncing = false
+    // The container can still import until the next launch.
+    activity.waitingForSync = false
     syncProgress = ""
     isInitialSync = false
 
@@ -420,36 +440,12 @@ final class CloudSyncManager {
 
 
 
-  /// Reset the sync timeout timer - called when sync activity is detected
   private func resetSyncTimeout() {
-    // Cancel existing timeout
     syncTimeoutTask?.cancel()
-
-    // Start new timeout
-    syncTimeoutTask = Task { @MainActor in
-      try? await Task.sleep(for: .seconds(syncTimeoutSeconds))
-
-      // If we're still marked as syncing after timeout, clear it
-      // This handles cases where we miss the completion event
-      if !Task.isCancelled && isSyncing {
-        inFlightCloudKitEvents.removeAll()
-        endCloudSyncBackgroundTaskIfNeeded()
-        isSyncing = false
-        isInitialSync = false
-        syncProgress = ""
-        print("CloudSyncManager: Sync timeout - clearing sync indicator")
-      }
+    syncTimeoutTask = Task {
+      do { try await Task.sleep(for: .seconds(syncTimeoutSeconds)) } catch { return }
+      activity.waitingForSync = false
     }
-  }
-
-  /// Clear the sync status immediately (e.g., when user navigates away)
-  func clearSyncStatus() {
-    syncTimeoutTask?.cancel()
-    inFlightCloudKitEvents.removeAll()
-    endCloudSyncBackgroundTaskIfNeeded()
-    isSyncing = false
-    syncProgress = ""
-    // Don't clear isInitialSync here - it should persist until actual sync completes
   }
 
   private func beginCloudSyncBackgroundTaskIfNeeded() {
@@ -457,7 +453,7 @@ final class CloudSyncManager {
 
     cloudSyncBackgroundTask = UIApplication.shared.beginBackgroundTask(withName: "CloudKitSync") { [weak self] in
       Task { @MainActor in
-        self?.handleCloudSyncBackgroundTaskExpired()
+        self?.endCloudSyncBackgroundTaskIfNeeded()
       }
     }
   }
@@ -467,15 +463,6 @@ final class CloudSyncManager {
 
     UIApplication.shared.endBackgroundTask(cloudSyncBackgroundTask)
     cloudSyncBackgroundTask = .invalid
-  }
-
-  private func handleCloudSyncBackgroundTaskExpired() {
-    inFlightCloudKitEvents.removeAll()
-    endCloudSyncBackgroundTaskIfNeeded()
-    isSyncing = false
-    isInitialSync = false
-    syncProgress = ""
-    print("CloudSyncManager: Background task expired during sync")
   }
 
   // MARK: - Reset
@@ -505,7 +492,7 @@ final class CloudSyncManager {
     return isSystemCloudEnabled &&
            isCloudAvailable &&
            networkMonitor.isConnected &&
-           userPreferences.isCloudSyncEnabled
+           userPreferences.isCloudSyncEnabled && !activity.hasFailed
   }
 
   var statusMessage: String {
@@ -551,8 +538,6 @@ final class CloudSyncManager {
   var syncActivityDescription: String {
     if isSyncing {
       return syncProgress.isEmpty ? String(localized: "Syncing...") : syncProgress
-    } else if isObservingSyncActivity {
-      return String(localized: "Sync may be in progress")
     } else if let lastSync = lastObservedSync {
       let formatter = RelativeDateTimeFormatter()
       formatter.unitsStyle = .abbreviated
@@ -577,7 +562,7 @@ final class CloudSyncManager {
   // MARK: - Cleanup
 
   func cleanup() {
-    inFlightCloudKitEvents.removeAll()
+    activity.inFlightCloudKitEvents.removeAll()
     endCloudSyncBackgroundTaskIfNeeded()
 
     if let observer = syncEventObserver {
