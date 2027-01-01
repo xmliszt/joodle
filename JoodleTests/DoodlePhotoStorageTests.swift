@@ -459,19 +459,15 @@ import os
     #expect(try photos(store).count == (role == "kept" ? 0 : 1))
   }
 
-  @Test func anUnrelatedDrawingDoesNotNeedDecodingWhenCheckingTheLastLink() throws {
-    let ids: Set<UUID> = [kept.photoID, UUID()]
-    #expect(try DoodlePhoto.Reference.read(Data("not ink".utf8), searchingFor: ids) == nil)
-    let other = Data(#"{"photoID":"\#(UUID().uuidString)"}"#.utf8)
-    #expect(try DoodlePhoto.Reference.read(other, searchingFor: ids) == nil)
+  @Test func bothWideAndNestedDrawingsCanProtectTheLastLink() throws {
     let nested = #"[{"more":{"photoID":"\#(UUID().uuidString)"},"photo":{"photoID":"\#(kept.photoID)","role":{"kind":"kept"}}}]"#
-    #expect(try DoodlePhoto.Reference.read(Data(nested.utf8), searchingFor: ids)?.photoID == kept.photoID)
+    #expect(try DoodlePhoto.Reference.read(Data(nested.utf8))?.photoID == kept.photoID)
     var stroke = line
     stroke.photo = kept
     let bytes = try JSONEncoder().encode([stroke])
-    #expect(try DoodlePhoto.Reference.read(bytes, searchingFor: ids)?.photoID == kept.photoID)
+    #expect(try DoodlePhoto.Reference.read(bytes)?.photoID == kept.photoID)
     let wide = try #require(String(decoding: bytes, as: UTF8.self).data(using: .utf16))
-    #expect(try DoodlePhoto.Reference.read(wide, searchingFor: ids)?.photoID == kept.photoID)
+    #expect(try DoodlePhoto.Reference.read(wide)?.photoID == kept.photoID)
   }
 
   @Test func aConflictingEditStillCarriesTheUnrecognizedLink() throws {

@@ -15,13 +15,14 @@ extension PhotoSafetyTests {
     #expect(try fixture.photos(store).map(\.photoID) == [id.uuidString])
   }
 
-  @Test(arguments: [true, false])
-  func aDayOrDoodleDeletedWhileAnotherDayIsUnreadableCanBeCleanedUpLater(wholeDay: Bool) async throws {
+  @Test(arguments: [true, false], [true, false])
+  func aDayOrDoodleDeletedWhileAnotherDayIsUnreadableCanBeCleanedUpLater(wholeDay: Bool, extras: Bool) async throws {
     let store = try fixture.store()
     let deletion = mirrored()
     let slot = try fixture.first(store)
     let bad = DayEntry(body: "", calendarDate: "2025-01-01")
-    bad.extraDoodlesData = Data("x".utf8)
+    if extras { bad.extraDoodlesData = Data("x".utf8) }
+    else { bad.drawingData = Data("[{".utf8) }
     store.mainContext.insert(bad)
     try store.mainContext.save()
     if wholeDay {
@@ -37,6 +38,19 @@ extension PhotoSafetyTests {
     try await deletion.cleanupAfterImport(in: store, now: later)?.value
     try await deletion.cleanupAfterImport(in: store, now: later.addingTimeInterval(86_400))?.value
     #expect(try fixture.photos(store).isEmpty)
+  }
+
+  @Test func deletingADayWithAnUnknownPhotoRoleCannotRetireAKnownRow() throws {
+    let store = try fixture.store()
+    let id = UUID()
+    try insert(id, in: store)
+    let drawing = Data(#"[{"photo":{"photoID":"\#(id)","role":"future"}}]"#.utf8)
+    let entry = DayEntry(body: "", calendarDate: fixture.day, drawingData: drawing)
+    store.mainContext.insert(entry)
+    try store.mainContext.save()
+    try entry.deleteAllForSameDate(in: store, traces: mirrored())
+    #expect(try fixture.photos(store).map(\.photoID) == [id.uuidString])
+    #expect(preferences.pendingPhotos.isEmpty)
   }
 
   enum Removal: CaseIterable { case day, doodle, photo }

@@ -48,24 +48,8 @@ final class DoodlePhoto {
       role = try? fields.decode(String.self, forKey: .role)
     }
 
-    static func read(_ data: Data, searchingFor ids: Set<UUID> = []) throws -> Reference? {
+    static func read(_ data: Data) throws -> Reference? {
       struct Stroke: Decodable { let photo: Reference? }
-      func contains(_ byte: UInt8, in bytes: Data) -> Bool {
-        bytes.withUnsafeBytes { raw in
-          guard let start = raw.baseAddress else { return false }
-          return memchr(start, Int32(byte), raw.count) != nil
-        }
-      }
-
-      if !ids.isEmpty, !data.prefix(4).contains(0), !contains(UInt8(ascii: "\\"), in: data) {
-        let key = Data(#""photoID""#.utf8)
-        guard let field = data.range(of: key) else { return nil }
-        // A second "photoID" needs another capital I. Escaped and wide keys use the decoder.
-        let tail = data[field.upperBound...]
-        let parts = tail.split(separator: 0x22, maxSplits: 2, omittingEmptySubsequences: false)
-        if parts.count == 3, let id = UUID(uuidString: String(decoding: parts[1], as: UTF8.self)),
-           !ids.contains(id), !contains(UInt8(ascii: "I"), in: tail) { return nil }
-      }
       return try JSONDecoder().decode([Stroke].self, from: data).first?.photo
     }
   }

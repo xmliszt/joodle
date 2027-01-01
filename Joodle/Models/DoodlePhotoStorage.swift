@@ -106,12 +106,12 @@ extension DoodlePhoto {
       let matches = try rows(for: id, in: context)
       if !matches.isEmpty { candidates[id] = matches }
     }
-    _ = try deleteUnlinked(candidates, in: context, searchingFor: ids)
+    _ = try deleteUnlinked(candidates, in: context)
     return ids
   }
 
   static func deleteUnlinked(
-    _ rows: [UUID: [DoodlePhoto]], in reader: ModelContext, searchingFor ids: Set<UUID> = [],
+    _ rows: [UUID: [DoodlePhoto]], in reader: ModelContext,
     time: PhotoCleanupTime = PhotoCleanupTime()
   ) throws -> Bool {
     guard !rows.isEmpty else { return true }
@@ -125,7 +125,7 @@ extension DoodlePhoto {
       guard let drawings else { return false }
       for drawing in drawings where !drawing.isEmpty {
         do {
-          if let link = try Reference.read(drawing, searchingFor: ids) {
+          if let link = try Reference.read(drawing) {
             candidates[link.photoID] = nil
           }
         } catch { return false }
@@ -141,7 +141,7 @@ extension DoodlePhoto {
 
   static let deletionQueue = DispatchQueue(label: "dev.liyuxuan.joodle.photo-deletion", qos: .utility)
 
-  /// Wait for the photos that saves replaced, so that a restore does not count on one that is about to go.
+  /// Wait for explicit deletions before a restore decides which JPEGs it can reuse.
   static func finishDeletions() { deletionQueue.sync {} }
 
   /// Takes what to do when the time runs out. Returns how to give the time back, or nil if iOS refuses.

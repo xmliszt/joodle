@@ -59,7 +59,7 @@ extension PhotoSafetyTests {
   @Test func missingIDsExpireWithoutTryingToReadDays() async throws {
     let store = try fixture.store()
     let deletion = mirrored()
-    preferences.updatePendingPhotos { $0[UUID()] = PendingPhoto(noted: .distantPast, firstLook: .distantPast) }
+    preferences.updatePendingPhotos { $0[UUID()] = PendingPhoto(noted: .distantPast) }
     let time = PhotoCleanupTime()
     time.finish()
     #expect(try DoodlePhoto.deleteUnlinked([:], in: store.mainContext, time: time))
@@ -93,5 +93,6 @@ extension PhotoSafetyTests {
     try store.mainContext.save()
     DoodlePhoto.deleteUnlinkedInBackground(drawing, keeping: Data([1]), in: store, traces: mirrored())
     #expect(try fixture.photos(store).count == 1)
+    #expect(preferences.pendingPhotos.isEmpty)
   }
 }
