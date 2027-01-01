@@ -39,19 +39,8 @@ final class CloudSyncActivityTests {
     #expect(success.updateWidgets == (type == .import))
     #expect(success.checkBackup == (type == .import))
     #expect(!activity.hasFailed)
-    #expect(!activity.initialSyncImportCompleted)
     #expect(activity.lastObservedImport == now)
     #expect(activity.lastObservedExport == (type == .setup ? nil : now))
-  }
-
-  @Test func aFailedImportLeavesTheInitialSyncUnfinished() {
-    activity.isInitialSync = true
-    _ = activity.record(UUID(), type: .import, startDate: now, endDate: now, succeeded: false)
-    #expect(activity.isInitialSync)
-    #expect(!activity.initialSyncImportCompleted)
-    _ = activity.record(UUID(), type: .import, startDate: now, endDate: now, succeeded: true)
-    #expect(!activity.isInitialSync)
-    #expect(activity.initialSyncImportCompleted)
   }
 
   @Test func switchingOffHidesSyncWithoutEndingBackgroundWork() {

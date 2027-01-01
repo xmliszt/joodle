@@ -62,8 +62,6 @@ struct CloudSyncActivity {
   var waitingForSync = false
   var lastObservedImport: Date?
   var lastObservedExport: Date?
-  var isInitialSync = false
-  var initialSyncImportCompleted = false
 
   init(defaults: UserDefaults = .standard) {
     self.defaults = defaults
@@ -105,10 +103,6 @@ struct CloudSyncActivity {
     failures.remove(type)
     if type == .import {
       lastObservedImport = endDate
-      if isInitialSync {
-        initialSyncImportCompleted = true
-        isInitialSync = false
-      }
       guard !isImporting else { return (true, false) }
       defaults.removeObject(forKey: Self.unfinishedImportKey)
       return (true, true)
@@ -420,7 +414,6 @@ final class CloudSyncManager {
 
     // The container can still import until the next launch.
     activity.waitingForSync = false
-    activity.isInitialSync = false
 
     // Note: We don't remove data from iCloud when disabling,
     // just stop syncing. Data remains in cloud if user re-enables.
@@ -526,8 +519,7 @@ final class CloudSyncManager {
   var syncActivityDescription: String {
     if showsSyncProgress {
       switch activity.inFlightCloudKitEvents.values.first {
-      case .import:
-        return activity.isInitialSync ? String(localized: "Restoring data from iCloud...") : String(localized: "Downloading from iCloud...")
+      case .import: return String(localized: "Downloading from iCloud...")
       case .export: return String(localized: "Uploading to iCloud...")
       case .setup: return String(localized: "Setting up iCloud sync...")
       case nil: return String(localized: "Starting sync...")
