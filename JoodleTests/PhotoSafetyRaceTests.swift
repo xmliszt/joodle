@@ -4,6 +4,52 @@ import Testing
 @testable import Joodle
 
 extension PhotoSafetyTests {
+  @Test func anImportCanStartBeforeThePhotoSaveReturns() async throws {
+    let store = try fixture.store()
+    let imports = preferences.photoImports
+    let id = fixture.kept.photoID
+    try insert(id, in: store)
+    preferences.updatePendingPhotos { $0[id] = PendingPhoto(noted: .distantPast, firstLook: .distantPast) }
+    let observer = NotificationCenter.default.addObserver(forName: ModelContext.didSave, object: nil, queue: nil) { note in
+      guard let context = note.object as? ModelContext, context.container === store else { return }
+      let started = DispatchSemaphore(value: 0)
+      DispatchQueue.global().async {
+        imports.begin(UUID())
+        started.signal()
+      }
+      #expect(started.wait(timeout: .now() + 2) == .success)
+    }
+    defer { NotificationCenter.default.removeObserver(observer) }
+    try await mirrored().cleanupAfterImport(in: store)?.value
+    #expect(imports.current == nil)
+    #expect(try fixture.photos(store).isEmpty)
+  }
+
+  @Test func resettingPreferencesCancelsAQueuedPhotoDeletion() throws {
+    let store = try fixture.store()
+    let slot = try fixture.first(store)
+    try fixture.holdingDeletion {
+      try slot.deleteDoodle(in: store, traces: mirrored())
+      preferences.resetToDefaults()
+    }
+    #expect(try fixture.photos(store).count == 1)
+    #expect(preferences.pendingPhotos.isEmpty)
+  }
+
+  @Test func anotherReplacementStartsBothWaitsAgain() async throws {
+    let store = try fixture.store()
+    let slot = try fixture.first(store)
+    let id = try #require(slot.photo?.photoID)
+    preferences.updatePendingPhotos { $0[id] = PendingPhoto(noted: .distantPast, firstLook: .distantPast) }
+    let before = Date.now
+    _ = try slot.save(paths: [fixture.line], photo: fixture.kept, newImage: DoodlePhotoJPEG(square: fixture.square(8)),
+                      in: store, traces: mirrored())
+    let note = try #require(preferences.pendingPhotos[id])
+    #expect(note.noted >= before)
+    try await mirrored().cleanupAfterImport(in: store, now: note.noted.addingTimeInterval(30 * 86_400))?.value
+    #expect(try fixture.photos(store).count == 2)
+  }
+
   private final class ScanDefaults: UserDefaults {
     var beforeRead: (() -> Void)?
 

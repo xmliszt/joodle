@@ -97,10 +97,8 @@ final class PhotoImports: Sendable {
   func commit(
     _ context: ModelContext, revision: UUID, save: (ModelContext) throws -> Void = { try $0.save() }
   ) throws -> Bool {
-    try state.withLockUnchecked {
-      guard $0.revision == revision else { return false }
-      if context.hasChanges { try save(context) }
-      return true
-    }
+    guard current == revision else { return false }
+    if context.hasChanges { try save(context) }
+    return true
   }
 }
