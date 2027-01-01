@@ -319,7 +319,7 @@ final class BackupManager {
         context.insert(entry)
       }
       try Task.checkCancellation()
-      removed = try DoodlePhoto.deleteEntries(replaced, in: context, imports: preferences.photoImports)
+      removed = try DoodlePhoto.deleteEntries(replaced, in: context, deletePhotos: revision != nil)
     }
 
     try Task.checkCancellation()
@@ -363,8 +363,11 @@ final class BackupManager {
       guard localPhotos.isSubset(of: remaining) else { throw CocoaError(.fileReadNoSuchFile) }
     }
     try Task.checkCancellation()
-    if !removed.isEmpty, revision != preferences.photoImports.current { throw CancellationError() }
-    try commit(context)
+    if let revision, !removed.isEmpty {
+      guard try preferences.photoImports.commit(context, revision: revision, save: commit) else { throw CancellationError() }
+    } else {
+      try commit(context)
+    }
     preferences.rememberRemoval(removed)
     return RestoreResult(
       entryCount: entries.count, hasOnlyMoods: entries.isEmpty && dtos.contains { $0.mood != nil })

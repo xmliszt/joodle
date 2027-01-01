@@ -98,12 +98,12 @@ extension DoodlePhoto {
 
   /// Only consider links this write removed. Other photos can be waiting for their days to sync.
   static func deleteUnlinked(
-    _ drawings: [Data], in context: ModelContext, imports: PhotoImports
+    _ drawings: [Data], in context: ModelContext, deletePhotos: Bool = true
   ) throws -> Set<UUID> {
     let links = drawings.compactMap { try? Reference.read($0) }
       .filter { $0.role.flatMap(PhotoLink.Role.init(rawValue:)) != nil }
     let ids = Set(links.map(\.photoID))
-    guard imports.current != nil else { return ids }
+    guard deletePhotos else { return ids }
     var candidates = [UUID: [DoodlePhoto]]()
     for id in ids {
       let matches = try rows(for: id, in: context)
@@ -181,7 +181,7 @@ extension DoodlePhoto {
       let writer = ModelContext(container)
       writer.autosaveEnabled = false
       do {
-        _ = try deleteUnlinked([drawing], in: writer, imports: imports)
+        _ = try deleteUnlinked([drawing], in: writer)
         // iOS ends an app that it suspends while the shared store is locked.
         if !expired.withLock({ $0 }) { _ = try imports.commit(writer, revision: revision) }
       } catch {
@@ -192,10 +192,10 @@ extension DoodlePhoto {
 
   @discardableResult
   static func deleteEntries(
-    _ entries: [DayEntry], in context: ModelContext, imports: PhotoImports = UserPreferences.shared.photoImports
+    _ entries: [DayEntry], in context: ModelContext, deletePhotos: Bool = true
   ) throws -> Set<UUID> {
     let removed = entries.flatMap(\.doodles).map(\.drawingData)
     entries.forEach(context.delete)
-    return try deleteUnlinked(removed, in: context, imports: imports)
+    return try deleteUnlinked(removed, in: context, deletePhotos: deletePhotos)
   }
 }

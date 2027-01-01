@@ -270,7 +270,8 @@ class OnboardingViewModel: ObservableObject {
         let previous = entry.drawingData
         entry.drawingData = data
         let preferences = traces?.preferences ?? .shared
-        let removed = try DoodlePhoto.deleteUnlinked([previous].compactMap { $0 }, in: context, imports: preferences.photoImports)
+        let removed = try DoodlePhoto.deleteUnlinked(
+            [previous].compactMap { $0 }, in: context, deletePhotos: preferences.photoImports.current != nil)
         entry.drawingThumbnail20 = nil
         entry.drawingThumbnail200 = nil
         if days.isEmpty && !revisit {

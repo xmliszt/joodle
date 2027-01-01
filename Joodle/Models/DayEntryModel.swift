@@ -554,7 +554,8 @@ final class DayEntry {
     let key = dateString
     let matches = FetchDescriptor<DayEntry>(predicate: #Predicate { $0.dateString == key })
     let preferences = traces?.preferences ?? .shared
-    let removed = try DoodlePhoto.deleteEntries(writer.fetch(matches), in: writer, imports: preferences.photoImports)
+    let removed = try DoodlePhoto.deleteEntries(
+      writer.fetch(matches), in: writer, deletePhotos: preferences.photoImports.current != nil)
     try commit(writer)
     preferences.rememberRemoval(removed)
   }
