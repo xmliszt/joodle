@@ -65,17 +65,36 @@ extension PhotoSafetyTests {
     try store.mainContext.save()
     let event = UUID()
     try fixture.holdingDeletion {
-      if alreadyImporting { deletion.beginImport(event) }
+      if alreadyImporting { deletion.observeImport(in: store, id: event) }
       try slot.deleteDoodle(in: store, traces: deletion)
-      if !alreadyImporting { deletion.beginImport(event) }
+      if !alreadyImporting { deletion.observeImport(in: store, id: event) }
       store.mainContext.insert(DoodlePhoto(photoID: id, imageData: jpeg, createdAt: .now, role: "kept"))
       try store.mainContext.save()
+      deletion.observeImport(in: store, id: event, endDate: .now, succeeded: true)
     }
     #expect(try fixture.photos(store).count == 1)
-    try await deletion.cleanupAfterImport(in: store, id: event)?.value
     store.mainContext.insert(DayEntry(body: "", calendarDate: fixture.day, drawingData: bytes))
     try store.mainContext.save()
     #expect(try DoodlePhoto.resolve(bytes, in: ModelContext(store))?.imageData == jpeg)
+    #expect(preferences.pendingPhotos[id] != nil)
+  }
+
+  @Test(arguments: [true, false])
+  func anImportCanMoveAPhotoWhileTheOldDayIsDeletedOrRedrawn(redraw: Bool) throws {
+    let store = try fixture.store()
+    let deletion = mirrored()
+    let slot = try fixture.first(store)
+    let id = try #require(slot.photo?.photoID)
+    deletion.observeImport(in: store, id: UUID())
+    if redraw {
+      let lines = try JSONEncoder().encode([fixture.line])
+      _ = try OnboardingViewModel.persistDrawing(lines, context: store.mainContext, date: fixture.day,
+        premium: true, limit: 7, revisit: true, traces: deletion)
+    } else {
+      let entry = try #require(try DayEntry.records(on: fixture.day, in: store.mainContext).first)
+      try entry.deleteAllForSameDate(in: store, traces: deletion)
+    }
+    #expect(try fixture.photos(store).map(\.photoID) == [id.uuidString])
     #expect(preferences.pendingPhotos[id] != nil)
   }
 

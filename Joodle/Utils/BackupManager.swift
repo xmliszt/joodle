@@ -310,6 +310,7 @@ final class BackupManager {
 
     let context = ModelContext(container)
     context.autosaveEnabled = false
+    let revision = preferences.photoImports.current
     var removed = Set<UUID>()
     if !entries.isEmpty {
       let replaced = try context.fetch(FetchDescriptor<DayEntry>())
@@ -318,7 +319,7 @@ final class BackupManager {
         context.insert(entry)
       }
       try Task.checkCancellation()
-      removed = try DoodlePhoto.deleteEntries(replaced, in: context)
+      removed = try DoodlePhoto.deleteEntries(replaced, in: context, imports: preferences.photoImports)
     }
 
     try Task.checkCancellation()
@@ -362,6 +363,7 @@ final class BackupManager {
       guard localPhotos.isSubset(of: remaining) else { throw CocoaError(.fileReadNoSuchFile) }
     }
     try Task.checkCancellation()
+    if !removed.isEmpty, revision != preferences.photoImports.current { throw CancellationError() }
     try commit(context)
     preferences.rememberRemoval(removed)
     return RestoreResult(

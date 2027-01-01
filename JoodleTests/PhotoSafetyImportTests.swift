@@ -13,8 +13,8 @@ extension PhotoSafetyTests {
     let id = fixture.kept.photoID
     try insert(id, in: store)
     preferences.updatePendingPhotos { $0[id] = PendingPhoto(noted: .distantPast, firstLook: .distantPast) }
-    deletion.beginImport(first)
-    deletion.beginImport(second)
+    deletion.observeImport(in: store, id: first)
+    deletion.observeImport(in: store, id: second)
     #expect(deletion.cleanupAfterImport(in: store, id: first, succeeded: false) == nil)
     if paused {
       preferences.pauseCloudSync()
@@ -38,9 +38,11 @@ extension PhotoSafetyTests {
     try insert(id, in: store)
     preferences.updatePendingPhotos { $0[id] = PendingPhoto(noted: .distantPast, firstLook: .distantPast) }
     let first = UUID()
-    deletion.beginImport(first)
     preferences.pauseCloudSync()
-    #expect(deletion.cleanupAfterImport(in: store, id: first) == nil)
+    deletion.observeImport(in: store, id: first)
+    #expect(preferences.photoImports.current == nil)
+    deletion.observeImport(in: store, id: first, endDate: .now, succeeded: true)
+    #expect(preferences.photoImports.current != nil)
     #expect(try fixture.photos(store).count == 1)
     preferences.resumeCloudSync(sharedValue: true)
     try await deletion.cleanupAfterImport(in: store)?.value
@@ -55,8 +57,8 @@ extension PhotoSafetyTests {
     let second = UUID()
     try insert(id, in: store)
     preferences.updatePendingPhotos { $0[id] = PendingPhoto(noted: .distantPast, firstLook: .distantPast) }
-    deletion.beginImport(first)
-    deletion.beginImport(second)
+    deletion.observeImport(in: store, id: first)
+    deletion.observeImport(in: store, id: second)
     #expect(deletion.cleanupAfterImport(in: store, id: first) == nil)
     #expect(try fixture.photos(store).count == 1)
     try await deletion.cleanupAfterImport(in: store, id: second)?.value

@@ -62,3 +62,43 @@ extension DoodlePhoto {
     _ = photoWriters.withLock { $0.remove(ObjectIdentifier(container)) }
   }
 }
+
+final class PhotoImports: Sendable {
+  private struct State {
+    var active = Set<UUID>()
+    var failed = false
+    var revision = UUID()
+  }
+
+  private let state = OSAllocatedUnfairLock(initialState: State())
+
+  var current: UUID? { state.withLock { $0.active.isEmpty ? $0.revision : nil } }
+
+  func invalidate() { state.withLock { $0.revision = UUID() } }
+
+  func begin(_ id: UUID) {
+    state.withLock {
+      $0.revision = UUID()
+      $0.active.insert(id)
+    }
+  }
+
+  func finish(_ id: UUID, succeeded: Bool) -> Bool {
+    state.withLock { state in
+      state.revision = UUID()
+      state.active.remove(id)
+      if !succeeded { state.failed = true }
+      guard state.active.isEmpty else { return false }
+      defer { state.failed = false }
+      return !state.failed
+    }
+  }
+
+  func commit(_ context: ModelContext, revision: UUID) throws -> Bool {
+    try state.withLock {
+      guard $0.revision == revision else { return false }
+      if context.hasChanges { try context.save() }
+      return true
+    }
+  }
+}

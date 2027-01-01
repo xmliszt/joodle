@@ -9,7 +9,6 @@ import Foundation
 import Observation
 import SwiftUI
 import SwiftData
-import os
 
 enum Pref {
   // MARK: - Step 1: Register Pref key here.
@@ -149,15 +148,6 @@ final class UserPreferences {
     didSet {
       _enableHapticWatcher = enableHaptic
     }
-  }
-
-  final class PhotoImports {
-    @MainActor var active = Set<UUID>()
-    @MainActor var failed = false
-    private let revision = OSAllocatedUnfairLock(initialState: UUID())
-
-    var current: UUID { revision.withLock { $0 } }
-    func invalidate() { revision.withLock { $0 = UUID() } }
   }
 
   let photoImports = PhotoImports()

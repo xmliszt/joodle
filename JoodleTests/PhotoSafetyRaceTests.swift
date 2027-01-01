@@ -34,7 +34,7 @@ extension PhotoSafetyTests {
       defaults.beforeRead = { [self] in
         switch change {
         case .pause: user.pauseCloudSync()
-        case .beginImport: deletion.beginImport(UUID())
+        case .beginImport: deletion.observeImport(in: store, id: UUID())
         case .failedImport: deletion.cleanupAfterImport(in: store, succeeded: false)
         case .nextImport: deletion.cleanupAfterImport(in: store, backgroundTime: { _ in nil })
         case .restore, .unrelatedSave:

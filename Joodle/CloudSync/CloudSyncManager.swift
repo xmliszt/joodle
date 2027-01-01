@@ -241,9 +241,7 @@ final class CloudSyncManager {
       object: nil,
       queue: .main
     ) { [weak self] notification in
-      Task { @MainActor in
-        self?.handleCloudKitEvent(notification)
-      }
+      MainActor.assumeIsolated { self?.handleCloudKitEvent(notification) }
     }
   }
 
@@ -266,11 +264,8 @@ final class CloudSyncManager {
     // The store can keep importing until restart even when the preference is off.
     if event.type == .import {
       let store = ModelContainerManager.shared
-      if event.endDate == nil {
-        store.tracedPhotos.beginImport(event.identifier)
-      } else {
-        store.tracedPhotos.cleanupAfterImport(in: store.container, id: event.identifier, succeeded: event.succeeded)
-      }
+      store.tracedPhotos.observeImport(
+        in: store.container, id: event.identifier, endDate: event.endDate, succeeded: event.succeeded)
     }
     guard userPreferences.isCloudSyncEnabled else { return }
 

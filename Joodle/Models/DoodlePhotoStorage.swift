@@ -97,10 +97,13 @@ extension DoodlePhoto {
   }
 
   /// Only consider links this write removed. Other photos can be waiting for their days to sync.
-  static func deleteUnlinked(_ drawings: [Data], in context: ModelContext) throws -> Set<UUID> {
+  static func deleteUnlinked(
+    _ drawings: [Data], in context: ModelContext, imports: PhotoImports
+  ) throws -> Set<UUID> {
     let links = drawings.compactMap { try? Reference.read($0) }
       .filter { $0.role.flatMap(PhotoLink.Role.init(rawValue:)) != nil }
     let ids = Set(links.map(\.photoID))
+    guard imports.current != nil else { return ids }
     var candidates = [UUID: [DoodlePhoto]]()
     for id in ids {
       let matches = try rows(for: id, in: context)
@@ -170,8 +173,7 @@ extension DoodlePhoto {
     let preferences = traces?.preferences ?? .shared
     preferences.rememberRemoval([old.photoID])
     let imports = preferences.photoImports
-    guard next == nil, imports.active.isEmpty else { return }
-    let revision = imports.current
+    guard next == nil, let revision = imports.current else { return }
     let expired = OSAllocatedUnfairLock(initialState: false)
     guard let end = backgroundTime({ expired.withLock { $0 = true } }) else { return }
     deletionQueue.async {
@@ -179,9 +181,9 @@ extension DoodlePhoto {
       let writer = ModelContext(container)
       writer.autosaveEnabled = false
       do {
-        _ = try deleteUnlinked([drawing], in: writer)
+        _ = try deleteUnlinked([drawing], in: writer, imports: imports)
         // iOS ends an app that it suspends while the shared store is locked.
-        if writer.hasChanges, !expired.withLock({ $0 }), imports.current == revision { try writer.save() }
+        if !expired.withLock({ $0 }) { _ = try imports.commit(writer, revision: revision) }
       } catch {
         NSLog("Photo deletion failed: %@", error.localizedDescription)
       }
@@ -189,9 +191,11 @@ extension DoodlePhoto {
   }
 
   @discardableResult
-  static func deleteEntries(_ entries: [DayEntry], in context: ModelContext) throws -> Set<UUID> {
+  static func deleteEntries(
+    _ entries: [DayEntry], in context: ModelContext, imports: PhotoImports = UserPreferences.shared.photoImports
+  ) throws -> Set<UUID> {
     let removed = entries.flatMap(\.doodles).map(\.drawingData)
     entries.forEach(context.delete)
-    return try deleteUnlinked(removed, in: context)
+    return try deleteUnlinked(removed, in: context, imports: imports)
   }
 }

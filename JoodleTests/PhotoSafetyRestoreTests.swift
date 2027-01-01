@@ -38,6 +38,40 @@ extension PhotoSafetyTests {
     #expect(try fixture.photos(store).isEmpty)
   }
 
+  @Test(arguments: [true, false])
+  func aRestoreThatStagesPhotoRemovalRetriesIfAnImportIntervenes(hadPhoto: Bool) throws {
+    let source = try restoreStore()
+    let directory = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    _ = try fixture.first(source)
+    let url = try backup(of: source, in: directory)
+    let config = ModelConfiguration(url: directory.appendingPathComponent("demo.store"), cloudKitDatabase: .none)
+    let store = try ModelContainer(for: DayEntry.self, DayMood.self, DoodlePhoto.self, configurations: config)
+    if hadPhoto { _ = try fixture.first(store) }
+    let manager = BackupManager.shared
+    let plan = try manager.prepareRestore(from: url, into: store)
+    var checks = 0
+    let deletion = mirrored()
+    func restore() throws {
+      _ = try manager.restoreBackup(plan, into: store, preferences: preferences, freeSpace: { _ in
+        checks += 1
+        if checks == 2 { deletion.observeImport(in: store, id: UUID()) }
+        return Int.max
+      })
+    }
+    if hadPhoto {
+      #expect(throws: CancellationError.self) { try restore() }
+      #expect(preferences.pendingPhotos.isEmpty)
+      _ = try manager.restoreBackup(plan, into: store, preferences: preferences)
+      #expect(try fixture.photos(store).count == 2)
+      #expect(preferences.pendingPhotos.count == 1)
+    } else {
+      try restore()
+      #expect(try fixture.photos(store).count == 1)
+    }
+    #expect(checks == 2)
+  }
+
   @Test func cleanupCannotRemoveTheJPEGARestoreIsAboutToReuse() async throws {
     let store = try restoreStore()
     let deletion = mirrored()
@@ -163,7 +197,7 @@ extension PhotoSafetyTests {
     if earlyImport { try await deletion.cleanupAfterImport(in: store)?.value }
     let later = Date.now.addingTimeInterval(41 * 86_400)
     let first = UUID(), second = UUID()
-    deletion.beginImport(first)
+    deletion.observeImport(in: store, id: first)
     if delivery != .replacement {
       store.mainContext.insert(DoodlePhoto(photoID: id, imageData: jpeg, createdAt: later, role: "kept"))
       try store.mainContext.save()
@@ -180,7 +214,7 @@ extension PhotoSafetyTests {
     if delivery == .restoredTogether { try importDay() }
     try await deletion.cleanupAfterImport(in: store, id: first, now: later)?.value
     #expect(preferences.pendingPhotos[id]?.firstLook == later)
-    deletion.beginImport(second)
+    deletion.observeImport(in: store, id: second)
     if delivery != .restoredTogether { try importDay() }
     try await deletion.cleanupAfterImport(in: store, id: second, now: later.addingTimeInterval(60))?.value
     #expect(try DoodlePhoto.resolve(bytes, in: ModelContext(store))?.imageData == jpeg)

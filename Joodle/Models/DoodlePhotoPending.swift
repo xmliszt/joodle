@@ -40,8 +40,8 @@ extension TracedPhotoDeletion {
     try DoodlePhoto.reservePhotos(in: container)
     defer { DoodlePhoto.releasePhotos(in: container) }
     try time.perform {
-      guard current, !changed.withLock({ $0 }), preferences.photoImports.current == revision else { return }
-      if writer.hasChanges { try writer.save() }
+      guard current, !changed.withLock({ $0 }),
+            try preferences.photoImports.commit(writer, revision: revision) else { return }
       preferences.updatePendingPhotos { pending in
         for (id, photo) in due where pending[id] == photo { pending[id] = waiting[id] }
       }
