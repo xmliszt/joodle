@@ -30,9 +30,14 @@ extension DayMood {
 
   /// Save a mood picked for a day.
   /// - Returns: Whether the day has this mood now.
-  static func savePicked(_ mood: Mood?, on day: CalendarDate, in context: ModelContext, now: Date = Date()) -> Bool {
+  static func savePicked(
+    _ mood: Mood?, on day: CalendarDate, in context: ModelContext, now: Date = Date(),
+    track: (AnalyticsManager.Event) -> Void = { AnalyticsManager.shared.track($0) }
+  ) -> Bool {
     do {
-      return try save(mood, on: day, in: context, now: now) || current(on: day, in: context)?.mood == mood
+      let changed = try save(mood, on: day, in: context, now: now)
+      if changed, mood != nil { track(.moodPicked) }
+      return try changed || current(on: day, in: context)?.mood == mood
     } catch {
       return false
     }

@@ -105,6 +105,7 @@ struct DrawingCanvasView: View {
   /// (e.g. DI device entry-switch) cannot overwrite another entry's doodle data.
   @State private var drawingStateLoaded = false
   @State private var drawingSlot: DayEntry.DrawingSlot?
+  @State private var saveVisit = DoodleSaveEvent.Visit()
   @State private var savedPaths: [Path] = []
   @State private var needsThumbnails = false
 
@@ -1348,6 +1349,7 @@ struct DrawingCanvasView: View {
   }
 
   private func loadExistingDrawing() {
+    saveVisit = .init()
     if !isMockMode, cameraContext.strip.saving { cameraContext.reset() }
     cameraContext.strip.hint = PhotoHint()
     // Reset inspiration prompt for new session
@@ -1681,6 +1683,11 @@ struct DrawingCanvasView: View {
           try save.write(strokes, via: photos, in: modelContext, trial: preparedTrace,
                          current: preparedTrace == nil ? nil : currentTraceTarget(),
                          premium: subscriptionManager.hasPremiumAccess)
+        }
+        if let event = saveVisit.record(saved, replacing: slot, tutorial: isMockMode) {
+          Task.detached(priority: .utility) {
+            AnalyticsManager.shared.track(.doodleSaved, properties: event.properties)
+          }
         }
         guard let saved else {
           saveFailure = try .init(rejected: slot, in: modelContext)

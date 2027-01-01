@@ -30,8 +30,6 @@ final class AnalyticsManager {
     enum Event: String {
         // Onboarding
         case onboardingStepViewed = "onboarding_step_viewed"
-        case onboardingCompleted = "onboarding_completed"
-        case onboardingSkipped = "onboarding_skipped"
         case onboardingDrawingCreated = "onboarding_drawing_created"
 
         // Navigation & UI
@@ -109,6 +107,8 @@ final class AnalyticsManager {
         case trialEndedSheetShown = "trial_ended_sheet_shown"
 
         // Drawing
+        case doodleSaved = "doodle_saved"
+        case moodPicked = "mood_picked"
         case drawingMoved = "drawing_moved"
     }
 
@@ -121,6 +121,8 @@ final class AnalyticsManager {
         case timestamp = "timestamp"
 
         // Entry
+        case isNew = "is_new"
+        case hasPhoto = "has_photo"
         case hasDrawing = "has_drawing"
         case hasText = "has_text"
         case isToday = "is_today"
@@ -130,6 +132,7 @@ final class AnalyticsManager {
         case textLength = "text_length"
 
         // Onboarding
+        case isRevisit = "is_revisit"
         case step = "step"
         case stepName = "step_name"
         case stepIndex = "step_index"
@@ -241,20 +244,11 @@ final class AnalyticsManager {
 
     // MARK: Onboarding
 
-    func trackOnboardingStep(_ stepName: String, stepIndex: Int) {
+    func trackOnboardingStep(_ stepName: String, stepIndex: Int, isRevisit: Bool) {
         track(.onboardingStepViewed, properties: [
             .stepName: stepName,
-            .stepIndex: stepIndex
-        ])
-    }
-
-    func trackOnboardingCompleted() {
-        track(.onboardingCompleted)
-    }
-
-    func trackOnboardingSkipped(atStep stepName: String) {
-        track(.onboardingSkipped, properties: [
-            .stepName: stepName
+            .stepIndex: stepIndex,
+            .isRevisit: isRevisit
         ])
     }
 

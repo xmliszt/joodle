@@ -63,7 +63,10 @@ struct AfterDoodlePromptTests {
     let prompt = try #require(makePrompt())
     // A clock that is still on the day before makes the prompt's day a future one.
     let now = today.displayDate.addingTimeInterval(moodIsRefused ? -24 * 3600 : 0)
-    #expect(prompt.save(mood: .good, note: "Sunny", entry: nil, in: context, now: now) == !moodIsRefused)
+    var events: [AnalyticsManager.Event] = []
+    #expect(prompt.save(mood: .good, note: "Sunny", entry: nil, in: context, now: now,
+                        track: { events.append($0) }) == !moodIsRefused)
+    #expect(events == (moodIsRefused ? [] : [.moodPicked]))
     #expect(try DayMood.current(on: today, in: context)?.mood == (moodIsRefused ? nil : .good))
     #expect(try DayEntry.records(on: today, in: context).map(\.body) == (moodIsRefused ? [] : ["Sunny"]))
   }
@@ -77,23 +80,30 @@ struct AfterDoodlePromptTests {
     let prompt = try #require(makePrompt())
     let now = today.displayDate
 
-    #expect(!prompt.save(mood: .good, note: "Sunny", entry: entry, in: context, now: now) { _ in
+    var events: [AnalyticsManager.Event] = []
+    func track(_ event: AnalyticsManager.Event) { events.append(event) }
+    #expect(!prompt.save(mood: .good, note: "Sunny", entry: entry, in: context, now: now, track: track) { _ in
       throw CocoaError(.fileWriteUnknown)
     })
+    #expect(events.isEmpty)
     #expect(try DayMood.current(on: today, in: context) == nil)
     #expect(try DayEntry.records(on: today, in: context).map(\.body) == (dayHasEntry ? [""] : []))
 
-    #expect(prompt.save(mood: .good, note: "Sunny", entry: entry, in: context, now: now))
+    #expect(prompt.save(mood: .good, note: "Sunny", entry: entry, in: context, now: now, track: track))
+    #expect(events == [.moodPicked])
     let stored = ModelContext(context.container)
     #expect(try DayMood.current(on: today, in: stored)?.mood == .good)
     #expect(try DayEntry.records(on: today, in: stored).map(\.body) == ["Sunny"])
   }
 
-  @Test func theNoteIsSavedWhenTheDayAlreadyHasTheMood() throws {
+  @Test(arguments: [Mood.good, nil])
+  func savingOnlyANoteDoesNotCountAMood(mood: Mood?) throws {
     let context = try makeContext()
     try DayMood.save(.good, on: today, in: context, now: today.displayDate)
+    var events: [AnalyticsManager.Event] = []
     #expect(try #require(makePrompt()).save(
-      mood: .good, note: "Sunny", entry: nil, in: context, now: today.displayDate))
+      mood: mood, note: "Sunny", entry: nil, in: context, now: today.displayDate, track: { events.append($0) }))
+    #expect(events.isEmpty)
     #expect(try DayEntry.records(on: today, in: context).map(\.body) == ["Sunny"])
   }
 
@@ -103,8 +113,10 @@ struct AfterDoodlePromptTests {
     context.insert(doodle)
     context.insert(DayEntry(body: "Sunny", calendarDate: today))
     try context.save()
+    var events: [AnalyticsManager.Event] = []
     #expect(try #require(makePrompt()).save(
-      mood: .good, note: "Sunny", entry: doodle, in: context, now: today.displayDate))
+      mood: .good, note: "Sunny", entry: doodle, in: context, now: today.displayDate, track: { events.append($0) }))
+    #expect(events == [.moodPicked])
     let stored = ModelContext(context.container)
     #expect(try DayEntry.records(on: today, in: stored).map(\.body).sorted() == ["", "Sunny"])
     #expect(try DayMood.current(on: today, in: stored)?.mood == .good)

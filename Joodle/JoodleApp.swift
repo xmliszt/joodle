@@ -496,15 +496,6 @@ struct JoodleApp: App {
             .environment(\.userPreferences, UserPreferences.shared)
             .preferredColorScheme(colorScheme)
             .font(.appFont(size: 17))
-            .onChange(of: hasCompletedOnboarding) { _, completed in
-              if completed {
-                // Track onboarding completion
-                AnalyticsManager.shared.trackOnboardingCompleted()
-
-                // Check if restart is pending for iCloud sync
-                checkPendingRestartAfterOnboarding()
-              }
-            }
         } else if !showLaunchScreen {
           // Defer mounting the main content until the launch screen dismisses.
           // On cold launch straight into the grid, mounting ContentView as the

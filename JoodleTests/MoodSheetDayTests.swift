@@ -59,16 +59,22 @@ struct MoodSheetDayTests {
 
   // MARK: - Save
 
-  @Test func pickingTheMoodTheDayAlreadyHasSucceeds() throws {
+  @Test(arguments: [Mood.good, .great, nil])
+  func onlyANewMoodIsCounted(pick: Mood?) throws {
     let context = try makeContext()
     try DayMood.save(.good, on: today, in: context, now: noon)
-    #expect(DayMood.savePicked(.good, on: today, in: context, now: noon))
+    var events: [AnalyticsManager.Event] = []
+    #expect(DayMood.savePicked(pick, on: today, in: context, now: noon, track: { events.append($0) }))
+    #expect(events == (pick == .great ? [.moodPicked] : []))
   }
 
   @Test(arguments: [nil, "low"])
   func aFailedSaveLeavesTheDayAsItWas(stored: String?) throws {
     let context = try makeReadOnlyContext(storing: stored)
-    #expect(!DayMood.savePicked(.great, on: today, in: context, now: noon.addingTimeInterval(60)))
+    var events: [AnalyticsManager.Event] = []
+    #expect(!DayMood.savePicked(.great, on: today, in: context, now: noon.addingTimeInterval(60),
+                                track: { events.append($0) }))
+    #expect(events.isEmpty)
     let record = try DayMood.current(on: today, in: context)
     #expect(record?.moodRawValue == stored)
     #expect(record?.updatedAt == stored.map { _ in noon })
