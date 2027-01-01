@@ -20,13 +20,6 @@ struct TodayDoodleProvider: TimelineProvider {
   }
 
   func getSnapshot(in context: Context, completion: @escaping (TodayDoodleEntry) -> Void) {
-    if context.family.showsSampleDoodle(isPreview: context.isPreview) {
-      let sample = TodayDoodleData(
-        dateString: WidgetDataManager.dateString(from: Date()), text: nil,
-        drawingData: WidgetDataManager.sampleDoodles().first)
-      completion(TodayDoodleEntry(date: Date(), todayData: sample, hasPremiumAccess: true))
-      return
-    }
     let hasPremiumAccess = WidgetDataManager.shared.hasPremiumAccess()
     let todayData = hasPremiumAccess ? getEntry(for: Date(), in: WidgetDataManager.shared.loadAllEntries()) : nil
     let entry = TodayDoodleEntry(
@@ -84,14 +77,6 @@ extension TodayDoodleData {
     }
     return Date()
   }
-
-  var hasText: Bool {
-    text != nil && !text!.isEmpty
-  }
-
-  var hasDrawing: Bool {
-    drawingData != nil && !drawingData!.isEmpty
-  }
 }
 
 // MARK: - Widget View
@@ -118,7 +103,10 @@ struct TodayDoodleWidgetView: View {
         case .systemLarge:
           LargeTodayDoodleView(todayData: todayData)
         case .accessoryRectangular where todayData.hasDrawing || todayData.hasText:
-          RectangularTodayDoodleView(todayData: todayData)
+          RectangularTodayDoodleView(day: todayData, date: todayData.formattedDate) {
+            TodayDoodleJoodleView(drawingData: $0, family: .accessoryRectangular)
+          }
+          .containerBackground(for: .widget) { Color.clear }
         case .accessoryCircular:
           CircularTodayDoodleView(todayData: todayData)
         default:
@@ -223,41 +211,6 @@ struct CircularTodayDoodleView: View {
         Color.clear
       }
     }
-  }
-}
-
-// MARK: - Rectangular (Lock Screen) Widget View
-
-private struct RectangularTodayDoodleView: View {
-  let todayData: TodayDoodleData
-
-  var body: some View {
-    GeometryReader { geometry in
-      let size = geometry.size
-      let minimumNoteWidth: CGFloat = 76
-      let spacing: CGFloat = 8
-      let side = min(size.height, max(0, size.width - minimumNoteWidth - spacing))
-      HStack(spacing: spacing) {
-        if todayData.hasDrawing, let drawingData = todayData.drawingData {
-          TodayDoodleJoodleView(drawingData: drawingData, family: .accessoryRectangular)
-            .frame(width: side, height: side)
-        }
-        if todayData.hasText, let text = todayData.text {
-          Text(text)
-            .lineLimit(3)
-            .privacySensitive()
-        } else {
-          Text(todayData.formattedDate)
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
-            .minimumScaleFactor(0.2)
-        }
-      }
-      .font(.appFootnote(weight: .medium))
-      .frame(width: size.width, height: size.height, alignment: .leading)
-    }
-    .padding(-lockScreenPictureInset)
-    .containerBackground(for: .widget) { Color.clear }
   }
 }
 
@@ -402,10 +355,16 @@ struct TodayDoodleJoodleView: View {
     Canvas { context, size in
       let paths = decodePaths(from: drawingData)
 
-      // Calculate scale to fit drawing in widget
-      let scale = min(size.width / DOODLE_CANVAS_SIZE, size.height / DOODLE_CANVAS_SIZE)
-      let offsetX = (size.width - DOODLE_CANVAS_SIZE * scale) / 2
-      let offsetY = (size.height - DOODLE_CANVAS_SIZE * scale) / 2
+      let canvas = CGRect(x: 0, y: 0, width: DOODLE_CANVAS_SIZE, height: DOODLE_CANVAS_SIZE)
+      var bounds = canvas
+      // Center the visible strokes beside the date or note, preserving small marks.
+      if family == .accessoryRectangular {
+        let ink = paths.lazy.flatMap(\.points).reduce(CGRect.null) { $0.union(CGRect(origin: $1, size: .zero)) }
+        if !ink.isNull { bounds = ink.insetBy(dx: -4, dy: -4) }
+      }
+      let scale = min(size.width / bounds.width, size.height / bounds.height, size.width / (DOODLE_CANVAS_SIZE * 0.7))
+      let offsetX = size.width / 2 - bounds.midX * scale
+      let offsetY = size.height / 2 - bounds.midY * scale
 
       // Use consistent line width (5.0) that scales proportionally
       // This ensures the doodle looks "normal" regardless of widget size,

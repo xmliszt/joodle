@@ -9,7 +9,10 @@ import AVFoundation
 import SwiftUI
 
 @MainActor
-func finishInterruptedStroke(drawing: Binding<Bool>, path: Binding<Path>, commit: () -> Void) {
+func finishInterruptedStroke(
+  drawing: Binding<Bool>, path: Binding<Path>, endTouch: () -> Void = {}, commit: () -> Void
+) {
+  endTouch()
   guard drawing.wrappedValue else { return }
   drawing.wrappedValue = false
   var elementCount = 0
@@ -47,10 +50,8 @@ struct CanvasButtonsConfig {
   /// When true, hide clear/undo/redo entirely (camera mode)
   let hideStrokeButtons: Bool
 
-  /// Whether the eraser tool is currently toggled on. Drives the eraser button's
-  /// active (accent) state and switches the canvas gesture from drawing to
-  /// stroke-erasing. Only wired by the main editor; other canvases leave it off.
-  let isEraserActive: Bool
+  let tool: Binding<CanvasTool>?
+  var isEraserActive: Bool { tool?.wrappedValue.erasing == true }
   /// Toggles the eraser tool. When non-nil the clear button becomes a pill that
   /// pairs the trash with the eraser (see the sketch); nil keeps the plain
   /// circular trash button (onboarding / placeholder canvases).
@@ -72,7 +73,7 @@ struct CanvasButtonsConfig {
     leadingExtra: AnyView? = nil,
     trailingExtra: AnyView? = nil,
     hideStrokeButtons: Bool = false,
-    isEraserActive: Bool = false,
+    tool: Binding<CanvasTool>? = nil,
     onToggleEraser: (() -> Void)? = nil,
     onEraseBegan: (() -> Void)? = nil
   ) {
@@ -88,7 +89,7 @@ struct CanvasButtonsConfig {
     self.leadingExtra = leadingExtra
     self.trailingExtra = trailingExtra
     self.hideStrokeButtons = hideStrokeButtons
-    self.isEraserActive = isEraserActive
+    self.tool = tool
     self.onToggleEraser = onToggleEraser
     self.onEraseBegan = onEraseBegan
   }
@@ -305,12 +306,6 @@ struct SharedCanvasView<TrailingHeader: View>: View {
   /// Whether the current erase drag has already snapshotted undo state, so the
   /// whole drag is a single undo step.
   @State private var eraseDidSnapshot = false
-  /// True for the lifetime of an erase drag. Latched at drag start so the drag
-  /// stays an erase even if the canvas empties mid-stroke and the parent flips
-  /// erase mode off — otherwise `onEnded` would skip its cleanup (stranding the
-  /// touch indicator) and the tail of the drag would start drawing on the now-
-  /// empty canvas.
-  @State private var isErasingDrag = false
   /// Start of the latest one-finger drag, so a two-finger drag can claim it.
   @State private var lastDragStart: CGPoint?
   /// Start of the one-finger drag a two-finger drag took over; its remaining
@@ -444,9 +439,7 @@ struct SharedCanvasView<TrailingHeader: View>: View {
       currentPathIsDot = false
       isDrawing = false
       maxDistanceFromStart = 0
-      isErasingDrag = false
-      eraserTouchPoint = nil
-      eraseDidSnapshot = false
+      endToolTouch()
       FeatureTipManager.shared.markSeen(anchorID: FeatureTipDefinitions.AnchorID.photoCanvasPan)
     }
     onBackdropPan(CGSize(width: translation.width / displayScale, height: translation.height / displayScale))
@@ -740,19 +733,21 @@ struct SharedCanvasView<TrailingHeader: View>: View {
                 if value.startLocation == claimedDragStart { return }
                 self.claimedDragStart = nil
               }
+              let tool = buttonsConfig?.tool
+              // A touch that iOS cancels early can leave its tool behind.
+              if tool?.wrappedValue.touch == nil || value.startLocation != lastDragStart {
+                tool?.wrappedValue.beginTouch()
+              }
               lastDragStart = value.startLocation
               let point = value.location
-
-              if isErasingDrag || buttonsConfig?.isEraserActive == true {
-                isErasingDrag = true
-                if buttonsConfig?.isEraserActive == true {
-                  eraseStrokes(at: point)
-                } else {
-                  // Erase mode ended mid-drag (canvas emptied) — hide the
-                  // indicator and swallow the rest of the drag so it can't draw.
-                  eraserTouchPoint = nil
-                }
+              switch tool?.wrappedValue.touch {
+              case .erase:
+                eraseStrokes(at: point)
                 return
+              case .finished:
+                return
+              case .draw, nil:
+                break
               }
 
               let isInBounds =
@@ -790,12 +785,8 @@ struct SharedCanvasView<TrailingHeader: View>: View {
                 claimedDragStart = nil
                 return
               }
-              if isErasingDrag || buttonsConfig?.isEraserActive == true {
-                eraserTouchPoint = nil
-                eraseDidSnapshot = false
-                isErasingDrag = false
-                return
-              }
+              defer { endToolTouch() }
+              if let tool = buttonsConfig?.tool, tool.wrappedValue.touch != .draw { return }
 
               // Use max distance traveled to determine if this was a tap (dot) or stroke
               // This correctly handles cases where user draws a path returning to start
@@ -831,22 +822,21 @@ struct SharedCanvasView<TrailingHeader: View>: View {
         )
         .onChange(of: trackingStroke) { _, tracking in
           guard !tracking else { return }
-          finishInterruptedStroke(drawing: $isDrawing, path: $currentPath, commit: onCommitStroke)
+          finishInterruptedStroke(
+            drawing: $isDrawing, path: $currentPath, endTouch: endToolTouch, commit: onCommitStroke)
           claimedDragStart = nil
           maxDistanceFromStart = 0
-          eraserTouchPoint = nil
-          eraseDidSnapshot = false
-          isErasingDrag = false
         }
         .onChange(of: photoStrip?.adjusting) { _, adjusting in
-          guard adjusting == true, isDrawing else { return }
+          guard adjusting == true, isDrawing || eraserTouchPoint != nil else { return }
           claimedDragStart = lastDragStart
-          finishInterruptedStroke(drawing: $isDrawing, path: $currentPath, commit: onCommitStroke)
+          finishInterruptedStroke(
+            drawing: $isDrawing, path: $currentPath, endTouch: endToolTouch, commit: onCommitStroke)
         }
 
         // Eraser touch indicator — a 12pt-radius accent circle at the finger so
         // the user sees exactly what the next move will erase.
-        if buttonsConfig?.isEraserActive == true, let touch = eraserTouchPoint {
+        if buttonsConfig?.tool?.wrappedValue.touch == .erase, let touch = eraserTouchPoint {
           Circle()
             .strokeBorder(Color.appAccent, lineWidth: 1.5)
             .background(Circle().fill(Color.appAccent.opacity(0.15)))
@@ -988,14 +978,6 @@ struct SharedCanvasView<TrailingHeader: View>: View {
       // than deep-comparing the whole `[Path]` array every render.
       rebuildWiggleSources()
     }
-    .onChange(of: buttonsConfig?.isEraserActive) { _, _ in
-      // Clear any transient erase state on every toggle so a leftover touch
-      // point from a prior session can't paint a stray indicator circle the
-      // moment the eraser is switched back on.
-      eraserTouchPoint = nil
-      eraseDidSnapshot = false
-      isErasingDrag = false
-    }
     .onChange(of: captureFlashID) { _, newID in
       guard newID != nil else { return }
       withAnimation(.linear(duration: 0.04)) {
@@ -1054,6 +1036,12 @@ struct SharedCanvasView<TrailingHeader: View>: View {
       committed
       current
     }
+  }
+
+  private func endToolTouch() {
+    buttonsConfig?.tool?.wrappedValue.endTouch(empty: paths.isEmpty)
+    eraserTouchPoint = nil
+    eraseDidSnapshot = false
   }
 
   /// Remove every committed stroke within the eraser's reach of `point`. The

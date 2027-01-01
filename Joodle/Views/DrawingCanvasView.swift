@@ -72,10 +72,7 @@ struct DrawingCanvasView: View {
   @State private var showClearConfirmation = false
   /// Photo offset when the current two-finger drag began; nil between drags.
   @State private var backdropPanStartOffset: CGSize?
-  /// Whether the eraser tool is toggled on. Auto-clears whenever the canvas
-  /// empties (undo-to-empty, clear, dismiss) so it never persists as a mode
-  /// across doodles.
-  @State private var isEraserActive = false
+  @State private var tool = CanvasTool()
   /// Size and resulting path count of the last applied auto-trace, so a re-trace
   /// can replace it instead of stacking a second drawing on top of the first —
   /// but only while the user hasn't drawn anything since (see `applyAutoTrace`).
@@ -262,7 +259,7 @@ struct DrawingCanvasView: View {
     // still has data while the canvas in front of the user is blank, and the
     // trash unmounts at that same moment.
     guard isCameraFeatureActive, !isLoadingExistingDoodle,
-          paths.isEmpty, currentPath.isEmpty, !isCameraLive else {
+          !showsStrokeButtons, !isCameraLive else {
       return false
     }
     // In the camera tutorial, hide the button once a reference has been
@@ -408,13 +405,13 @@ struct DrawingCanvasView: View {
             .tint(.primary)
           }
 
-          if !paths.isEmpty || !currentPath.isEmpty {
+          if showsStrokeButtons {
             Button(action: toggleEraser) {
               Label("Eraser", systemImage: "eraser")
             }
             .disabled(isDismissing || !canEditOrCreate)
-            .tint(isEraserActive ? .appAccent : .primary)
-            .accessibilityAddTraits(isEraserActive ? .isSelected : [])
+            .tint(tool.erasing ? .appAccent : .primary)
+            .accessibilityAddTraits(tool.erasing ? .isSelected : [])
 
             Button(role: .destructive) {
               showClearConfirmation = true
@@ -429,12 +426,16 @@ struct DrawingCanvasView: View {
     }
   }
 
+  private var showsStrokeButtons: Bool {
+    tool.erasing || !paths.isEmpty || !currentPath.isEmpty
+  }
+
   private var canvasButtonsConfig: CanvasButtonsConfig {
     CanvasButtonsConfig(
       onClear: clearDrawing,
       onUndo: undoLastStroke,
       onRedo: redoLastStroke,
-      canClear: !paths.isEmpty || !currentPath.isEmpty,
+      canClear: showsStrokeButtons,
       canUndo: !undoStack.isEmpty,
       canRedo: !redoStack.isEmpty,
       isUndoHistoryLoading: undoHistoryPending,
@@ -449,7 +450,7 @@ struct DrawingCanvasView: View {
       }(),
       trailingExtra: isCameraLive ? AnyView(albumPickerButton) : nil,
       hideStrokeButtons: isCameraLive,
-      isEraserActive: isEraserActive,
+      tool: $tool,
       onToggleEraser: toggleEraser,
       onEraseBegan: {
         saveStateToUndoStack()
@@ -697,13 +698,8 @@ struct DrawingCanvasView: View {
       cameraContext.strip.editsDoodle = edits
     }
     .onChange(of: paths.isEmpty) { _, isEmpty in
-      // The eraser pill is only present while strokes exist (same visibility as
-      // the trash). Once the canvas empties — via erasing, undo, or clear — the
-      // pill is replaced by the camera button, so drop erase mode too.
       cameraContext.strip.hasLines = !isEmpty
-      if isEmpty, isEraserActive {
-        isEraserActive = false
-      }
+      if isEmpty { tool.canvasEmptied() }
     }
     .onChange(of: saveDismissTrigger.wrappedValue) { _, requested in
       // Parent (e.g. tap-outside) asked us to save and dismiss.
@@ -1294,8 +1290,8 @@ struct DrawingCanvasView: View {
   }
 
   private func toggleEraser() {
+    tool.toggle()
     Haptic.play(with: .light)
-    isEraserActive.toggle()
   }
 
   private func saveStateToUndoStack() {
@@ -1305,6 +1301,7 @@ struct DrawingCanvasView: View {
 
   private func undoLastStroke() {
     guard !undoStack.isEmpty else { return }
+    tool.finishErasing()
 
     // Save current state to redo stack
     redoStack.append((paths, pathMetadata))
@@ -1614,7 +1611,7 @@ struct DrawingCanvasView: View {
     isSaving = false
     isDismissing = false
     lastAutoTrace = nil
-    isEraserActive = false
+    tool = CanvasTool()
   }
 
   private func saveMockDrawing() {
