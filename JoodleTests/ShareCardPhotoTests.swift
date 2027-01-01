@@ -108,7 +108,8 @@ extension DoodlePhotoTests {
       in: store, colorScheme: look.scheme)
     let edge = try (0..<image.height).filter { try near(look.border, image.pixel(atX: place.x + 3, y: $0)) }
     let y = try #require(edge.isEmpty ? nil : edge[edge.count / 2])
-    #expect(try near(look.border, image.pixel(atX: place.x + Int(place.width) - 1, y: y)))
+    // Stay one pixel clear of the antialiased edge against the gap.
+    #expect(try near(look.border, image.pixel(atX: place.x + Int(place.width) - 2, y: y)))
     #expect(try near(look.scheme == .dark ? [0, 0, 0] : [255, 255, 255], image.pixel(atX: place.x + Int(place.width) + 2, y: y)))
     #expect(try near(blue, image.pixel(atX: place.x + Int(place.width) + 6, y: y)))
   }
@@ -334,10 +335,11 @@ extension DoodlePhotoTests {
     let preview = try #require(renderer.cgImage)
     let file = try await card(style, entry: entry, mood: .good, in: store, showWatermark: false)
     let inner = try #require(file.cropping(to: CGRect(origin: CGPoint(x: 60, y: 60), size: style.cardSize)))
-    let photo = try #require(inner.cropping(to: square))
+    // Preview and export round the edges of the cell to different pixels.
+    let inside = square.insetBy(dx: 1, dy: 1)
+    let photo = try #require(inner.cropping(to: inside))
     #expect(try photo.pixelCount(of: [255, 255, 255]) < photo.width * photo.height / 3)
-    // The preview starts between other pixels, which is up to 3 levels on these small squares.
-    #expect(try difference(#require(preview.cropping(to: square)), photo) < 3)
+    #expect(try difference(#require(preview.cropping(to: inside)), photo) < 3)
   }
 
   @MainActor @Test func aPhotoThatArrivesWhileTheCardIsOpenIsLoaded() async throws {
