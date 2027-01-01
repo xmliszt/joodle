@@ -66,7 +66,8 @@ extension TracedPhotoDeletion {
 
   func checkPending(
     _ snapshot: PendingPhotos, ids: Set<UUID>, account: String, importID: UUID,
-    now: Date, in container: ModelContainer, time: PhotoCleanupTime
+    now: Date, in container: ModelContainer, time: PhotoCleanupTime,
+    deleteAll: ((ModelContext) throws -> Void)? = nil
   ) async throws {
     let changed = OSAllocatedUnfairLock(initialState: false)
     let observer = NotificationCenter.default.addObserver(forName: ModelContext.willSave, object: nil, queue: nil) { note in
@@ -78,18 +79,32 @@ extension TracedPhotoDeletion {
     let writer = try time.perform { ModelContext(container) }
     writer.autosaveEnabled = false
     var pending = snapshot
-    guard try pending.check(ids, now: now, in: writer, time: time), self.account() == account else { return }
+    if deleteAll != nil {
+      pending.requestDeletion(now: now)
+      for row in try time.perform({ try writer.fetch(traces) }) {
+        try time.perform { writer.delete(row) }
+      }
+    }
+    guard try pending.check(ids, now: now, in: writer, time: time), self.account() == account else {
+      throw CancellationError()
+    }
     let result = pending
     let current = await MainActor.run {
       preferences.completedPhotoImport?.id == importID && preferences[pendingPhotos: account] == snapshot
     }
     try DoodlePhoto.reservePhotos(in: container)
     defer { DoodlePhoto.releasePhotos(in: container) }
-    guard current, !changed.withLock({ $0 }) else { return }
-    if writer.hasChanges { try time.perform { try writer.save() } }
+    guard current, !changed.withLock({ $0 }) else { throw CancellationError() }
+    try time.perform {
+      if let deleteAll { try deleteAll(writer) }
+      else if writer.hasChanges { try writer.save() }
+    }
     try await MainActor.run {
-      guard preferences[pendingPhotos: account] == snapshot else { return }
-      try time.perform { preferences[pendingPhotos: account] = result }
+      guard preferences[pendingPhotos: account] == snapshot else { throw CancellationError() }
+      try time.perform {
+        if deleteAll != nil { recordDeletion(now, account: account) }
+        preferences[pendingPhotos: account] = result
+      }
     }
   }
 }

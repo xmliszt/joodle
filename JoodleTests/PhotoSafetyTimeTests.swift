@@ -5,6 +5,30 @@ import os
 @testable import Joodle
 
 extension PhotoSafetyTests {
+  @Test func aRefusedOrFailedExplicitPurgeCannotSaveTheAnswerOrPartOfTheDeletion() async throws {
+    let store = try fixture.store()
+    let deletion = mirrored()
+    let account = try #require(deletion.account())
+    let waiting = UUID()
+    let snapshot = PendingPhotos(replaced: [waiting: .now])
+    preferences[pendingPhotos: account] = snapshot
+    try insert(waiting, in: store)
+    try insert(UUID(), role: "traced", in: store)
+    #expect(deletion.cleanupAfterImport(in: store) == nil)
+    #expect(throws: CancellationError.self) {
+      try deletion.deleteAll(in: store, backgroundTime: { _ in nil })
+    }
+    await #expect(throws: CocoaError.self) {
+      try await deletion.deleteAll(in: store, commit: { _ in throw CocoaError(.fileWriteUnknown) })?.value
+    }
+    #expect(try fixture.photos(store).count == 2)
+    #expect(preferences[pendingPhotos: account] == snapshot)
+    #expect(preferences.tracedPhotoDeletionDates.isEmpty)
+    try await deletion.deleteAll(in: store)?.value
+    #expect(try fixture.photos(store).isEmpty)
+    #expect(preferences.tracedPhotoDeletionDates[account] != nil)
+  }
+
   @Test func expirationDoesNotBlockTheOperationThatAlreadyHasTheStore() throws {
     let time = PhotoCleanupTime()
     var expire: (@MainActor @Sendable () -> Void)?

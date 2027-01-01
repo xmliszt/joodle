@@ -10,7 +10,7 @@ struct TracedPhotoDeletion {
   private var wantsSync: Bool { preferences.isCloudSyncEnabled && signedIn() }
   private var cutoff: Date? { account().flatMap { preferences.tracedPhotoDeletionDates[$0] } }
 
-  private var traces: FetchDescriptor<DoodlePhoto> {
+  var traces: FetchDescriptor<DoodlePhoto> {
     FetchDescriptor(predicate: #Predicate { $0.role == "traced" })
   }
 
@@ -25,24 +25,40 @@ struct TracedPhotoDeletion {
   @MainActor @discardableResult
   func deleteAll(
     in container: ModelContainer, now: Date = .now,
-    commit: (ModelContext) throws -> Void = { try $0.save() }
+    backgroundTime: DoodlePhoto.BackgroundTime = { DoodlePhoto.backgroundTime(named: "DeletePhotos", expired: $0) },
+    commit: @escaping (ModelContext) throws -> Void = { try $0.save() }
   ) throws -> Task<Void, Error>? {
     // A sync preference change only takes effect on the next launch.
     let mirrored = isMirrored(container)
     let account = mirrored ? self.account() : nil
     guard mirrored == wantsSync, !mirrored || account != nil else { throw CocoaError(.fileWriteNoPermission) }
+    if let account, let completed = preferences.completedPhotoImport, completed.account == account {
+      let pending = preferences[pendingPhotos: account]
+      let ids = Set(pending.removed.keys).union(pending.replaced.keys)
+      if !ids.isEmpty {
+        let time = PhotoCleanupTime()
+        guard time.begin(backgroundTime) else { throw CancellationError() }
+        return Task.detached(priority: .userInitiated) {
+          defer { time.finish() }
+          try await checkPending(pending, ids: ids, account: account, importID: completed.id,
+                                 now: now, in: container, time: time, deleteAll: commit)
+        }
+      }
+    }
     let writer = ModelContext(container)
     try writer.fetch(traces).forEach(writer.delete)
     try commit(writer)
     if let account {
-      let previous = preferences.tracedPhotoDeletionDates[account] ?? .distantPast
-      preferences.tracedPhotoDeletionDates[account] = max(now, previous)
+      recordDeletion(now, account: account)
       preferences[pendingPhotos: account].requestDeletion(now: now)
-      if preferences.completedPhotoImport?.account == account {
-        return cleanupAfterImport(in: container, now: now)
-      }
     }
     return nil
+  }
+
+  @MainActor
+  func recordDeletion(_ now: Date, account: String) {
+    let previous = preferences.tracedPhotoDeletionDates[account] ?? .distantPast
+    preferences.tracedPhotoDeletionDates[account] = max(now, previous)
   }
 
   @MainActor

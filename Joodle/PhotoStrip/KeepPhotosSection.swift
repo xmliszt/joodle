@@ -39,6 +39,7 @@ struct KeepPhotosSection: View {
   private var syncChangePending: Bool { ModelContainerManager.shared.needsRestartForSyncChange }
   @Environment(\.userPreferences) private var preferences
   @State private var change = PhotoRetentionChange()
+  @State private var deleting = false
 
   var body: some View {
     Section {
@@ -50,11 +51,20 @@ struct KeepPhotosSection: View {
           }
         }))
         .tint(.appAccent)
+        .disabled(deleting)
         .alert("Delete traced photos?", isPresented: $change.confirmDeletion) {
           Button("Cancel", role: .cancel) {}
           Button("Delete", role: .destructive) {
-            change.delete(preferences: preferences, syncChangePending: syncChangePending) {
-              try traces.deleteAll(in: modelContext.container)
+            guard !syncChangePending else {
+              change.restartRequired = true
+              return
+            }
+            deleting = true
+            let deletion = Task { try await traces.deleteAll(in: modelContext.container)?.value }
+            Task {
+              let result = await deletion.result
+              change.delete(preferences: preferences) { _ = try result.get() }
+              deleting = false
             }
           }
         } message: {
