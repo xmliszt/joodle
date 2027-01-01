@@ -104,6 +104,23 @@ extension PhotoSafetyTests {
     #expect(preferences.tracedPhotoDeletionDates[account] != nil)
   }
 
+  @Test func anUnreadableDayPreventsAPartialPurge() async throws {
+    let store = try fixture.store()
+    let deletion = mirrored()
+    let account = try #require(deletion.account())
+    let id = UUID()
+    preferences[pendingPhotos: account].replaced[id] = .now
+    try insert(id, in: store)
+    try insert(UUID(), role: "traced", in: store)
+    store.mainContext.insert(DayEntry(body: "", calendarDate: fixture.day, drawingData: Data([1])))
+    try store.mainContext.save()
+    #expect(deletion.cleanupAfterImport(in: store) == nil)
+    await #expect(throws: CancellationError.self) { try await deletion.deleteAll(in: store)?.value }
+    #expect(try fixture.photos(store).count == 2)
+    #expect(preferences.tracedPhotoDeletionDates.isEmpty)
+    #expect(preferences[pendingPhotos: account].replaced[id] != nil)
+  }
+
   @Test func expirationDoesNotBlockTheOperationThatAlreadyHasTheStore() throws {
     let time = PhotoCleanupTime()
     var expire: (@MainActor @Sendable () -> Void)?
