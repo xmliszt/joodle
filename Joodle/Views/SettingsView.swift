@@ -2177,10 +2177,10 @@ struct BackupRestoreSettingsView: View {
     Task {
       defer { activity.isBackingUp = false }
       do {
-        let backup = try await Task.detached(priority: .userInitiated) {
+        let backup = try await BackupManager.runInteractive("SaveBackup") {
           let manager = BackupManager.shared
           return try await manager.writeNextBackup(of: container, to: manager.iCloudBackupsDirectory())
-        }.value
+        }
         UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: BackupScheduler.lastAutoBackupAtKey)
         activity.backupMessage = backup.missingPhotoCount > 0
           ? String(localized: "Backup saved without \(backup.missingPhotoCount) photos that aren't on this device.")

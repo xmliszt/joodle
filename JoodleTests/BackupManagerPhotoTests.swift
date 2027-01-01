@@ -1,6 +1,9 @@
 import CoreGraphics
+import ImageIO
+import UniformTypeIdentifiers
 import Foundation
 import SwiftData
+import os
 import Testing
 @testable import Joodle
 
@@ -36,12 +39,73 @@ final class BackupManagerPhotoTests {
     context.insert(DoodlePhoto(photoID: link.photoID, imageData: data ?? jpeg, createdAt: .now, role: role))
   }
 
+  @Test(arguments: ["Joodle_Data_Backup_keep", "Joodle_Moods_Backup_1.JSON"])
+  func aRenamedBackupProtectsItsPhotos(name: String) throws {
+    addPhoto(kept)
+    let copy = directory.appendingPathComponent(name)
+    try FileManager.default.moveItem(at: backUp([kept]), to: copy)
+    #expect(try manager.listBackups(in: directory).map(\.url.lastPathComponent) == [name])
+    try files.prune(prefix: BackupManager.backupFilePrefix, now: .now)
+    try files.prune(prefix: BackupManager.backupFilePrefix, now: .now.addingTimeInterval(31 * 86400))
+    #expect(try manager.prepareRestore(from: copy, into: journal()).missingPhotoCount == 0)
+  }
+
+  @Test(arguments: [("Joodle_Data_Backup_keep", Data([0])), (".Joodle_Moods_Backup_keep.icloud", Data("[]".utf8))])
+  func anUnreadableRenamedCopyStopsPhotoRemoval(name: String, contents: Data) throws {
+    addPhoto(kept)
+    try manager.deleteBackup(at: backUp([kept]))
+    try files.prune(now: .now)
+    try contents.write(to: directory.appendingPathComponent(name))
+    #expect(throws: (any Error).self) {
+      try files.prune(prefix: BackupManager.backupFilePrefix, now: .now.addingTimeInterval(31 * 86400))
+    }
+    #expect(try Data(contentsOf: files.url(for: kept.photoID)) == jpeg)
+  }
+
+  @Test func retentionCountsOnlyTheNamesJoodleWritesAndNeverRemovesFoldersOrLinks() throws {
+    let fm = FileManager.default
+    let prefix = BackupManager.backupFilePrefix
+    let folder = directory.appendingPathComponent(prefix + "1.json", isDirectory: true)
+    let link = directory.appendingPathComponent(prefix + "2.json")
+    try fm.createDirectory(at: folder, withIntermediateDirectories: false)
+    let note = folder.appendingPathComponent("note")
+    try jpeg.write(to: note)
+    try fm.createSymbolicLink(at: link, withDestinationURL: note)
+    #expect(try manager.listBackups(in: directory).isEmpty)
+    for url in [folder, link] {
+      #expect(throws: (any Error).self) { try manager.deleteBackup(at: url) }
+    }
+    let names = ["keep.json", "02.json", "3.JSON", "4.txt", "5 2.json", "-6.json", "7", "\(UInt.max).json"]
+    for name in names { try Data("[]".utf8).write(to: directory.appendingPathComponent(prefix + name)) }
+    for second in 10...17 { _ = try backUp([], now: Date(timeIntervalSince1970: Double(second))) }
+    let listed = try manager.listBackups(in: directory).map(\.url.lastPathComponent)
+    #expect(listed.count == names.count + 7)
+    #expect(names.allSatisfy { listed.contains(prefix + $0) })
+    #expect(try Data(contentsOf: link) == jpeg)
+  }
+
+  @Test func cleanupDoesNotFollowALinkToAnotherPhotoFolder() throws {
+    addPhoto(kept)
+    try manager.deleteBackup(at: backUp([kept]))
+    let photo = files.url(for: kept.photoID)
+    let other = directory.appendingPathComponent("Other")
+    try FileManager.default.moveItem(at: photo.deletingLastPathComponent(), to: other)
+    try FileManager.default.createSymbolicLink(at: photo.deletingLastPathComponent(), withDestinationURL: other)
+    #expect(throws: CocoaError.self) {
+      try files.prune(now: .now)
+    }
+    #expect(try files.write([kept.photoID], from: context.container) == 1)
+    #expect(try Data(contentsOf: photo) == jpeg)
+  }
+
   @Test func tracedLinksAreRemovedFromEitherSlotWithoutChangingTheJournal() throws {
     for (first, second) in [(kept, traced), (traced, kept)] {
       let entry = DayEntry(body: "note", calendarDate: day, drawingData: try drawing(first))
       entry.appendDoodle(drawingData: try drawing(second), thumbnail20: Data([1]), thumbnail200: nil)
       let data = try manager.serializeEntries([entry], moods: [])
       let rows = try JSONDecoder().decode([DayEntryDTO].self, from: data)
+      let again = try JSONDecoder().decode([DayEntryDTO].self, from: manager.serializeEntries([entry], moods: []))
+      #expect(rows.first?.drawingData == again.first?.drawingData && rows.first?.extraDoodlesData == again.first?.extraDoodlesData)
       let primary = try #require(rows.first?.drawingData)
       let extras = try JSONDecoder().decode([Doodle].self, from: #require(rows.first?.extraDoodlesData))
       #expect(extras.first?.id == entry.doodles.last?.id)
@@ -177,7 +241,12 @@ final class BackupManagerPhotoTests {
     #expect(fm.fileExists(atPath: old.path))
     #expect(fm.fileExists(atPath: late.path))
     try manager.deleteBackup(at: linked)
-    try files.prune(prefix: BackupManager.backupFilePrefix, now: now.addingTimeInterval(1))
+    try files.prune(now: now)
+    let end = now.addingTimeInterval(30 * 86400)
+    try files.prune(prefix: BackupManager.backupFilePrefix, now: end)
+    #expect(fm.fileExists(atPath: old.path))
+    #expect(fm.fileExists(atPath: late.path))
+    try files.prune(prefix: BackupManager.backupFilePrefix, now: end.addingTimeInterval(1))
     #expect(!fm.fileExists(atPath: old.path))
     #expect(!fm.fileExists(atPath: late.path))
     #expect(fm.fileExists(atPath: original.path))
@@ -501,13 +570,13 @@ final class BackupManagerPhotoTests {
     #expect(try Data(contentsOf: file) == jpeg)
   }
 
-  @Test func aBackupLeavesAPhotoFileThatIsOnlyInICloudAlone() throws {
+  @Test func aBackupLeavesEvictedPhotosAloneEvenWithLocalPixels() throws {
     addPhoto(kept)
     _ = try backUp([kept])
     let file = files.url(for: kept.photoID)
     try Data().write(to: file)
     for state in [URLUbiquitousItemDownloadingStatus.notDownloaded, .downloaded] {
-      #expect(try files.write([kept.photoID], from: nil, status: { _ in state }) == 0)
+      #expect(try files.write([kept.photoID], from: context.container, status: { _ in state }) == 0)
       #expect(try Data(contentsOf: file).isEmpty)
     }
     #expect(try files.write([kept.photoID], from: context.container, status: { _ in .current }) == 0)
@@ -536,10 +605,33 @@ final class BackupManagerPhotoTests {
     #expect(try Data(contentsOf: file) == jpeg)
   }
 
+  @Test func anEvictedPhotoGetsThirtyDaysFromTheFirstScanWithoutItsBackup() throws {
+    addPhoto(kept)
+    let url = try backUp([kept])
+    let file = files.url(for: kept.photoID)
+    let now = Date.now.addingTimeInterval(31 * 86400)
+    let prefix = BackupManager.backupFilePrefix
+    let arriving = try Data(contentsOf: url)
+    try FileManager.default.removeItem(at: url)
+    #expect(try files.write([kept.photoID], from: context.container, now: now, status: { _ in .notDownloaded }) == 0)
+    try files.prune(prefix: prefix, now: now)
+    #expect(try Data(contentsOf: file) == jpeg)
+    try arriving.write(to: url)
+    try files.prune(prefix: prefix, now: now.addingTimeInterval(86400))
+    try FileManager.default.removeItem(at: url)
+    try files.prune(prefix: prefix, now: now.addingTimeInterval(32 * 86400))
+    #expect(try Data(contentsOf: file) == jpeg)
+    try files.prune(prefix: prefix, now: now.addingTimeInterval(63 * 86400))
+    #expect(!FileManager.default.fileExists(atPath: file.path))
+    _ = try backUp([kept], now: now.addingTimeInterval(64 * 86400))
+    #expect(try Data(contentsOf: file) == jpeg)
+  }
+
   @Test func anUndownloadedOrOutdatedBackupStopsPruning() throws {
     addPhoto(kept)
     let url = try backUp([kept])
     try manager.deleteBackup(at: url)
+    try files.prune(now: .now)
     _ = try backUp([])
     let file = files.url(for: kept.photoID)
     let now = Date.now.addingTimeInterval(32 * 86400)
@@ -550,6 +642,8 @@ final class BackupManagerPhotoTests {
       #expect(FileManager.default.fileExists(atPath: file.path))
     }
     try files.prune(prefix: BackupManager.backupFilePrefix, now: now, status: { _ in .current })
+    #expect(FileManager.default.fileExists(atPath: file.path))
+    try files.prune(prefix: BackupManager.backupFilePrefix, now: now.addingTimeInterval(31 * 86400))
     #expect(!FileManager.default.fileExists(atPath: file.path))
   }
 
@@ -592,18 +686,22 @@ final class BackupManagerPhotoTests {
     let folder = file.deletingLastPathComponent()
     let other = folder.appendingPathComponent(UUID().uuidString + ".txt")
     let subfolder = files.url(for: UUID())
+    let lower = folder.appendingPathComponent("00112233-aabb-ccdd-eeff-001122334455.jpg")
     let fm = FileManager.default
     try fm.createDirectory(at: subfolder, withIntermediateDirectories: true)
     try Data([1]).write(to: other)
-    for path in [file, url, other, subfolder] {
+    try jpeg.write(to: lower)
+    for path in [file, url, other, subfolder, lower] {
       try fm.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1)], ofItemAtPath: path.path)
     }
     for i in 1...7 { _ = try backUp([], now: now.addingTimeInterval(TimeInterval(i))) }
     #expect(try manager.listBackups(in: directory).count == 7)
     #expect(!fm.fileExists(atPath: url.path))
+    try files.prune(prefix: BackupManager.backupFilePrefix, now: now.addingTimeInterval(31 * 86400))
     #expect(!fm.fileExists(atPath: file.path))
     #expect(fm.fileExists(atPath: other.path))
     #expect(fm.fileExists(atPath: subfolder.path))
+    #expect(try Data(contentsOf: lower) == jpeg)
   }
 
   @Test func aBackupThatArrivesDuringCleanupProtectsItsPhoto() throws {
@@ -611,6 +709,7 @@ final class BackupManagerPhotoTests {
     let original = try backUp([kept])
     let arriving = try Data(contentsOf: original)
     try manager.deleteBackup(at: original)
+    try files.prune(now: .now)
     _ = try backUp([], now: .now.addingTimeInterval(1))
     let late = directory.appendingPathComponent("late.json")
     #expect(throws: CocoaError.self) {
@@ -694,6 +793,7 @@ final class BackupManagerPhotoTests {
         try manager.writeBackup([], moods: [], to: directory)
       }
       #expect(throws: CancellationError.self) { try manager.restoreBackup(plan, into: store) }
+      #expect(throws: CancellationError.self) { try manager.deleteBackup(at: url) }
     }.value
     #expect(try manager.listBackups(in: directory).count == 1)
     #expect(try ModelContext(store).fetchCount(FetchDescriptor<DayEntry>()) == 0)
@@ -736,8 +836,16 @@ final class BackupManagerPhotoTests {
     let id = kept.photoID
     try FileManager.default.removeItem(at: files.url(for: id))
     await Task {
-      withUnsafeCurrentTask { $0?.cancel() }
+      #expect(throws: CancellationError.self) {
+        try files.requestDownloads(for: [id], in: store, status: { _ in
+          withUnsafeCurrentTask { $0?.cancel() }
+          return .notDownloaded
+        }, download: { _ in Issue.record("Requested after cancellation") })
+      }
       #expect(throws: CancellationError.self) { try files.write([id], from: nil) }
+      #expect(throws: CancellationError.self) {
+        try files.requestDownloads(for: [id], in: store, status: { _ in Issue.record("Read after cancellation"); return nil })
+      }
       #expect(throws: CancellationError.self) { try manager.prepareRestore(from: url, into: store) }
       #expect(throws: CancellationError.self) { try manager.restoreBackup(plan, into: store) }
     }.value
@@ -779,7 +887,7 @@ final class BackupManagerPhotoTests {
     }
   }
 
-  @Test func onlyOldUnclaimedPhotosNeedOtherBackupContents() throws {
+  @Test func onlyUnclaimedPhotosNeedOtherBackupContents() throws {
     let now = Date.now
     let prefix = BackupManager.backupFilePrefix
     let file = files.url(for: kept.photoID)
@@ -793,7 +901,6 @@ final class BackupManagerPhotoTests {
     try files.prune(prefix: prefix, now: now, status: check)
     addPhoto(kept)
     _ = try backUp([kept])
-    try files.prune(prefix: prefix, now: now, status: check)
     try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 10)], ofItemAtPath: file.path)
     try files.prune(prefix: prefix, now: now, keeping: [kept.photoID], status: check)
     #expect(reads == 0)
@@ -814,6 +921,31 @@ final class BackupManagerPhotoTests {
     #expect(try ModelContext(target).fetchCount(FetchDescriptor<DayEntry>()) == 0)
     let result = try manager.restoreBackup(plan, into: target, freeSpace: { _ in minimum })
     #expect(result.entryCount == 1)
+  }
+
+  @Test func preparationRequestsAllCloudPhotosBeforeReadingTheFirst() throws {
+    let second = PhotoLink(role: .kept)
+    for photo in [kept, second] { addPhoto(photo) }
+    let url = try backUp([kept, second])
+    var requests = [URL]()
+    let plan = try manager.prepareRestore(from: url, into: journal(), photoStatus: { file in
+      guard requests.contains(file) else { return .notDownloaded }
+      #expect(requests.count == 2)
+      return .current
+    }, download: { requests.append($0) })
+    #expect(Set(requests) == [files.url(for: kept.photoID), files.url(for: second.photoID)])
+    #expect(plan.cloudPhotoCount == 0 && plan.missingPhotoCount == 0)
+  }
+
+  @Test func preparationSkipsLocalAndCurrentPhotos() throws {
+    let second = PhotoLink(role: .kept)
+    addPhoto(kept)
+    let url = try backUp([kept, second])
+    try jpeg.write(to: files.url(for: second.photoID))
+    let plan = try manager.prepareRestore(from: url, into: context.container, photoStatus: { file in
+      file == self.files.url(for: self.kept.photoID) ? .notDownloaded : .current
+    }, download: { _ in Issue.record("Requested an available photo") })
+    #expect(plan.cloudPhotoCount == 0 && plan.missingPhotoCount == 0)
   }
 
   @Test func aFailedCloudDownloadCanBeRetriedOrRestoredAsLines() throws {
@@ -854,9 +986,30 @@ final class BackupManagerPhotoTests {
     #expect(corrupt.missingPhotoCount == 1)
     let placeholder = file.deletingLastPathComponent().appendingPathComponent(".\(file.lastPathComponent).icloud")
     try FileManager.default.moveItem(at: file, to: placeholder)
-    let evicted = try manager.prepareRestore(from: url, into: journal())
-    #expect(evicted.cloudPhotoCount == 1)
-    #expect(evicted.missingPhotoCount == 0)
+    var requests: [URL] = []
+    for _ in 1...2 {
+      let evicted = try manager.prepareRestore(from: url, into: journal(), photoStatus: { _ in nil },
+                                               download: { requests.append($0) })
+      #expect(evicted.cloudPhotoCount == 1)
+      #expect(evicted.missingPhotoCount == 0)
+    }
+    #expect(requests == [file, file])
+    try jpeg.write(to: file)
+    let ready = try manager.prepareRestore(from: url, into: journal(), photoStatus: { _ in .current })
+    #expect(ready.cloudPhotoCount == 0 && ready.missingPhotoCount == 0)
+  }
+
+  @Test(arguments: [(2049, 12), (12, 2049), (2048, 2048)])
+  func aBackupPhotoMustFitTheCanvasLimit(size: (Int, Int)) throws {
+    let url = try backUp([kept])
+    let file = files.url(for: kept.photoID)
+    try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+    let image = try DoodlePhotoTests().square(size.0, height: size.1)
+    let destination = try #require(CGImageDestinationCreateWithURL(file as CFURL, UTType.jpeg.identifier as CFString, 1, nil))
+    CGImageDestinationAddImage(destination, image, nil)
+    try #require(CGImageDestinationFinalize(destination))
+    let plan = try manager.prepareRestore(from: url, into: journal())
+    #expect(plan.missingPhotoCount == (max(size.0, size.1) > 2048 ? 1 : 0))
   }
 
   @Test func anotherStartDuringBackupReturnsWithoutReadingEntriesOrWritingACopy() throws {
@@ -890,5 +1043,317 @@ final class BackupManagerPhotoTests {
     let rows = try JSONDecoder().decode([DayEntryDTO].self, from: Data(contentsOf: backup.url))
     #expect(Set(rows.map(\.body)) == ["before", "during"])
     #expect(backup.entryCount == 2)
+  }
+
+  @Test func aCanceledCleanupKeepsEveryCopyAndStopsReading() async throws {
+    let prefix = BackupManager.backupFilePrefix
+    for n in 1...8 { try Data("[]".utf8).write(to: directory.appendingPathComponent("\(prefix)\(n).json")) }
+    let files = self.files
+    await Task {
+      withUnsafeCurrentTask { $0?.cancel() }
+      #expect(throws: CancellationError.self) { try files.prune(prefix: prefix, now: .now) }
+    }.value
+    #expect(try manager.listBackups(in: directory).count == 8)
+    addPhoto(kept)
+    try manager.deleteBackup(at: backUp([kept]))
+    try files.prune(now: .now)
+    await Task {
+      var reads = 0
+      #expect(throws: CancellationError.self) {
+        try files.prune(now: .now.addingTimeInterval(31 * 86400)) { _ in
+          reads += 1
+          withUnsafeCurrentTask { $0?.cancel() }
+          return .current
+        }
+      }
+      #expect(reads == 1)
+    }.value
+    #expect(try Data(contentsOf: files.url(for: kept.photoID)) == jpeg)
+  }
+
+  @Test func aPhotoRenewedDuringTheScanIsKept() throws {
+    addPhoto(kept)
+    try manager.deleteBackup(at: backUp([kept]))
+    try files.prune(now: .now)
+    _ = try backUp([])
+    let file = files.url(for: kept.photoID)
+    let now = Date.now.addingTimeInterval(31 * 86400)
+    try files.prune(now: now) { _ in
+      try FileManager.default.setAttributes([.modificationDate: now], ofItemAtPath: file.path)
+      return .current
+    }
+    #expect(try Data(contentsOf: file) == jpeg)
+  }
+
+  @Test @MainActor func interactiveWorkResumesAfterDenialAndExpirationEvenIfAlreadyActive() async throws {
+    let expire = OSAllocatedUnfairLock<(@MainActor @Sendable () -> Void)?>(initialState: nil)
+    let starts = OSAllocatedUnfairLock(initialState: 0)
+    var checks = 0
+    let attempts = OSAllocatedUnfairLock(initialState: 0)
+    let result = try await BackupManager.runInteractive("Test", backgroundTime: { expired in
+      if attempts.withLock({ $0 += 1; return $0 }) == 1 { return nil }
+      expire.withLock { $0 = expired }
+      return {}
+    }, isActive: {
+      checks += 1
+      return checks > 1
+    }) {
+      let start = starts.withLock { $0 += 1; return $0 }
+      if start == 1 {
+        await MainActor.run { expire.withLock { $0 }?() }
+        throw CocoaError(.userCancelled)
+      }
+      return start
+    }
+    #expect(result == 2 && attempts.withLock { $0 } == 3)
+    #expect(checks == 3)
+  }
+
+  @Test func ordinaryFailureDoesNotBecomeACancellation() async {
+    await #expect(throws: CocoaError.self) {
+      try await BackupManager.withBackgroundTime("Test", backgroundTime: { _ in {} }) { throw CocoaError(.fileReadUnknown) }
+    }
+  }
+
+  @Test func deniedBackgroundTimeNeverStartsWork() async {
+    await #expect(throws: CancellationError.self) {
+      try await BackupManager.withBackgroundTime("Test", backgroundTime: { _ in nil }) {
+        Issue.record("Started without background time")
+      }
+    }
+  }
+
+  @Test func expirationWhileStagingAPhotoLeavesTheJournalAndEndsTimeOnce() async throws {
+    addPhoto(kept)
+    let url = try backUp([kept])
+    let config = ModelConfiguration(url: directory.appendingPathComponent("Journal.store"), cloudKitDatabase: .none)
+    let target = try ModelContainer(for: DayEntry.self, DayMood.self, DoodlePhoto.self, configurations: config)
+    let writer = ModelContext(target)
+    writer.insert(DayEntry(body: "old", calendarDate: day))
+    try writer.save()
+    let plan = try manager.prepareRestore(from: url, into: target)
+    let expire = OSAllocatedUnfairLock<(@MainActor @Sendable () -> Void)?>(initialState: nil)
+    let ends = OSAllocatedUnfairLock(initialState: 0)
+    await #expect(throws: CancellationError.self) {
+      try await BackupManager.withBackgroundTime("Test", backgroundTime: { expired in
+        expire.withLock { $0 = expired }
+        return { ends.withLock { $0 += 1 } }
+      }) {
+        var calls = 0
+        return try BackupManager.shared.restoreBackup(plan, into: target, freeSpace: { _ in
+          calls += 1
+          if calls == 2 {
+            #expect(ends.withLock { $0 } == 0)
+            DispatchQueue.main.sync { MainActor.assumeIsolated { expire.withLock { $0 }?() } }
+          }
+          return Int.max
+        })
+      }
+    }
+    #expect(ends.withLock { $0 } == 1)
+    let reader = ModelContext(target)
+    #expect(try reader.fetch(FetchDescriptor<DayEntry>()).map(\.body) == ["old"])
+    #expect(try reader.fetchCount(FetchDescriptor<DoodlePhoto>()) == 0)
+  }
+
+  @Test func theDailyCheckRemovesPhotosWithoutCreatingABackupWhenAutomaticBackupIsOff() async throws {
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    defaults.set(false, forKey: BackupScheduler.autoBackupEnabledKey)
+    addPhoto(kept)
+    try manager.deleteBackup(at: backUp([kept]))
+    try files.prune(now: .now)
+    let photo = files.url(for: kept.photoID)
+    let later = Date.now.addingTimeInterval(31 * 86400)
+    defaults.set(later.timeIntervalSince1970, forKey: BackupScheduler.lastAutoBackupAtKey)
+    var checks = 0
+    for offset in [0, 86399, 86400] {
+      try await BackupScheduler.shared.runDailyCheck(defaults: defaults, now: later.addingTimeInterval(Double(offset)),
+        directory: { create in
+          #expect(!create)
+          checks += 1
+          return self.directory
+        }, backup: { _ in Issue.record("Created a backup"); return true })
+    }
+    #expect(checks == 2)
+    #expect(!FileManager.default.fileExists(atPath: photo.path))
+    #expect(try manager.listBackups(in: directory).isEmpty)
+    #expect(defaults.double(forKey: BackupScheduler.lastAutoBackupAtKey) == later.timeIntervalSince1970)
+  }
+
+  @Test func aBusyWriterLeavesTheAutomaticBackupDue() async throws {
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    var attempts = 0
+    for _ in 1...3 {
+      try await BackupScheduler.shared.runDailyCheck(defaults: defaults, now: Date(timeIntervalSince1970: 1), directory: { create in
+        #expect(create)
+        return self.directory
+      }, backup: { _ in
+        attempts += 1
+        return attempts == 2
+      })
+    }
+    #expect(attempts == 2)
+    #expect(defaults.double(forKey: BackupScheduler.lastAutoBackupAtKey) > 0)
+  }
+
+  @Test func restoreRefusesAFileReplacedByALink() throws {
+    let fm = FileManager.default
+    let now = Date.now
+    let url = try backUp([], now: now)
+    let other = directory.appendingPathComponent("personal")
+    try fm.moveItem(at: url, to: other)
+    try fm.createSymbolicLink(at: url, withDestinationURL: other)
+    #expect(throws: CocoaError.self) { try manager.prepareRestore(from: url, into: journal()) }
+    #expect(try fm.destinationOfSymbolicLink(atPath: url.path) == other.path)
+  }
+
+  @Test func aLinkCannotStandInForAPhoto() throws {
+    let fm = FileManager.default
+    addPhoto(kept)
+    let url = try backUp([kept])
+    let file = files.url(for: kept.photoID)
+    let other = directory.appendingPathComponent("personal")
+    try fm.moveItem(at: file, to: other)
+    try fm.createSymbolicLink(at: file, withDestinationURL: other)
+    #expect(try manager.prepareRestore(from: url, into: journal()).missingPhotoCount == 1)
+    #expect(try fm.destinationOfSymbolicLink(atPath: file.path) == other.path)
+  }
+
+  @Test func aLinkedBackupDirectoryIsNeverScanned() throws {
+    let link = directory.appendingPathComponent("JoodleBackups")
+    let url = try backUp([])
+    try FileManager.default.createSymbolicLink(at: link, withDestinationURL: directory)
+    #expect(throws: CocoaError.self) { try manager.deleteBackup(at: link.appendingPathComponent(url.lastPathComponent)) }
+    #expect(FileManager.default.fileExists(atPath: url.path))
+    #expect(throws: CocoaError.self) { try manager.listBackups(in: link) }
+    #expect(throws: CocoaError.self) { try manager.cleanPhotos(in: link, now: .now) }
+    #expect(throws: CocoaError.self) { try manager.writeBackup([], moods: [], to: link) }
+  }
+
+  @Test func deletionReturnsBeforePhotoCleanupStarts() throws {
+    addPhoto(kept)
+    let url = try backUp([kept])
+    try manager.deleteBackup(at: url)
+    #expect(try manager.listBackups(in: directory).isEmpty)
+    try files.prune(now: .now.addingTimeInterval(31 * 86400))
+    #expect(try Data(contentsOf: files.url(for: kept.photoID)) == jpeg)
+  }
+
+  @Test func aFailedRemovalDoesNotReportTheBackupAsDeleted() throws {
+    let url = try backUp([])
+    let fm = FileManager.default
+    try fm.setAttributes([.posixPermissions: 0o555], ofItemAtPath: directory.path)
+    defer { try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: directory.path) }
+    #expect(throws: CocoaError.self) { try manager.deleteBackup(at: url) }
+    #expect(fm.fileExists(atPath: url.path))
+  }
+
+  @Test func cleanupAloneSkipsJournalRetentionAndIgnoresFoldersNamedLikeBackups() throws {
+    addPhoto(kept)
+    try manager.deleteBackup(at: backUp([kept]))
+    try files.prune(now: .now)
+    let prefix = BackupManager.backupFilePrefix
+    for name in [prefix + "9.json", "Notes.icloud"] {
+      try FileManager.default.createDirectory(at: directory.appendingPathComponent(name), withIntermediateDirectories: false)
+    }
+    for n in 1...8 { try Data("[]".utf8).write(to: directory.appendingPathComponent("\(prefix)\(n).json")) }
+    try files.prune(now: .now.addingTimeInterval(31 * 86400))
+    #expect(try manager.listBackups(in: directory).count == 8)
+    #expect(!FileManager.default.fileExists(atPath: files.url(for: kept.photoID).path))
+  }
+
+  @Test func aNewerPhotoRestartsTheGracePeriodBeforeItsBackupArrives() throws {
+    addPhoto(kept)
+    try manager.deleteBackup(at: backUp([kept]))
+    try files.prune(now: .now)
+    let file = files.url(for: kept.photoID)
+    let later = Date.now.addingTimeInterval(31 * 86400)
+    try FileManager.default.setAttributes([.modificationDate: later], ofItemAtPath: file.path)
+    try files.prune(now: later)
+    #expect(try Data(contentsOf: file) == jpeg)
+  }
+
+  @Test(arguments: [false, true])
+  func aBackupThatChangesDuringCleanupProtectsThePhotoEvenWithTheSameDate(replaced: Bool) throws {
+    addPhoto(kept)
+    try manager.deleteBackup(at: backUp([kept]))
+    try files.prune(now: .now)
+    let url = try backUp([])
+    let date = Date(timeIntervalSince1970: 1_700_000_000)
+    try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: url.path)
+    var reads = 0
+    #expect(throws: CocoaError.self) {
+      try files.prune(now: .now.addingTimeInterval(31 * 86400)) { _ in
+        reads += 1
+        if replaced, reads == 1 {
+          try Data("[]".utf8).write(to: url, options: .atomic)
+          try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: url.path)
+        }
+        return !replaced && reads == 2 ? .downloaded : .current
+      }
+    }
+    #expect(reads == 2)
+    #expect(try Data(contentsOf: files.url(for: kept.photoID)) == jpeg)
+  }
+
+  @Test func aMissingFolderRestartsTheGracePeriodWhenThePhotoReturns() throws {
+    addPhoto(kept)
+    try manager.deleteBackup(at: backUp([kept]))
+    try files.prune(now: .now)
+    let photo = files.url(for: kept.photoID)
+    let folder = photo.deletingLastPathComponent()
+    let away = directory.appendingPathComponent("away")
+    try FileManager.default.moveItem(at: folder, to: away)
+    let later = Date.now.addingTimeInterval(31 * 86400)
+    try files.prune(now: later)
+    try FileManager.default.moveItem(at: away, to: folder)
+    try files.prune(now: later)
+    #expect(try Data(contentsOf: photo) == jpeg)
+  }
+
+  @Test func cancellationReachesTheRegisteredFileCoordinator() async throws {
+    final class Coordinator: NSFileCoordinator {
+      let cancelled = OSAllocatedUnfairLock(initialState: false)
+      override func cancel() { cancelled.withLock { $0 = true } }
+    }
+    let cancelled = try await Task {
+      try await BackupManager.perform {
+        let coordinator = Coordinator()
+        _ = try BackupManager.fileCoordinator(coordinator)
+        withUnsafeCurrentTask { $0?.cancel() }
+        return coordinator.cancelled.withLock { $0 }
+      }
+    }.value
+    #expect(cancelled)
+  }
+
+  @Test func expirationAfterPublishingStillCountsTheBackup() async throws {
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let directory = self.directory
+    let now = Date.now
+    try await Task {
+      try await BackupScheduler.shared.runDailyCheck(defaults: defaults, now: now, directory: { _ in directory }, backup: { _ in
+        withUnsafeCurrentTask { $0?.cancel() }
+        return true
+      })
+    }.value
+    #expect(defaults.double(forKey: BackupScheduler.lastAutoBackupAtKey) == now.timeIntervalSince1970)
+  }
+
+  @Test func aFutureBackupDateIsDueNow() async throws {
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let now = Date.now
+    defaults.set(now.timeIntervalSince1970 + 1, forKey: BackupScheduler.lastAutoBackupAtKey)
+    try await BackupScheduler.shared.runDailyCheck(defaults: defaults, now: now,
+      directory: { _ in self.directory }, backup: { _ in true })
+    #expect(defaults.double(forKey: BackupScheduler.lastAutoBackupAtKey) == now.timeIntervalSince1970)
   }
 }

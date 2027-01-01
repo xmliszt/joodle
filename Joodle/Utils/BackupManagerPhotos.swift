@@ -1,4 +1,5 @@
 import Foundation
+import ImageIO
 import SwiftData
 
 private extension Data {
@@ -23,7 +24,11 @@ extension DayEntryDTO {
         extras[index].drawingData = bytes
       }
     }
-    if changed { self.extraDoodlesData = try JSONEncoder().encode(extras) }
+    if changed {
+      let encoder = JSONEncoder()
+      encoder.outputFormatting = .sortedKeys
+      self.extraDoodlesData = try encoder.encode(extras)
+    }
   }
 }
 
@@ -35,6 +40,7 @@ struct BackupDrawings {
     var ids = Set<UUID>()
     var rows = entries
     for index in rows.indices {
+      try Task.checkCancellation()
       try rows[index].updateDrawings(keepUnreadableExtras: true) { bytes in
         // One damaged drawing must not stop the other days.
         guard bytes.mayContainPhoto,
@@ -49,7 +55,7 @@ struct BackupDrawings {
           }
         }
         strokes[0].removeValue(forKey: "photo")
-        return try JSONSerialization.data(withJSONObject: strokes)
+        return try JSONSerialization.data(withJSONObject: strokes, options: .sortedKeys)
       }
     }
     self.rows = rows
@@ -89,21 +95,26 @@ struct BackupPhotoFiles {
   ) throws {
     let fm = FileManager.default
     let file = url(for: id)
+    if fm.fileExists(atPath: folder.path) { try BackupManager.requireDirectory(folder) }
     if fm.fileExists(atPath: file.path) {
       if let state = try status(file), state != .current { return }
       let info = try file.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
       if let size = info.fileSize, size > 0 {
         if let date = info.contentModificationDate, date <= now.addingTimeInterval(-Self.gracePeriod / 2) {
+          try Task.checkCancellation()
           try fm.setAttributes([.modificationDate: now], ofItemAtPath: file.path)
         }
         return
       }
     }
+    try Task.checkCancellation()
     if hasPlaceholder(for: file) { return }
     guard let container else { throw CocoaError(.fileReadNoSuchFile) }
     let rows = try DoodlePhoto.rows(for: id, in: ModelContext(container))
     guard let bytes = DoodlePhoto.image(in: rows, role: .kept)?.data else { throw CocoaError(.fileReadCorruptFile) }
+    try Task.checkCancellation()
     try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+    try Task.checkCancellation()
     try bytes.write(to: file, options: .atomic)
   }
 
@@ -113,71 +124,112 @@ struct BackupPhotoFiles {
     return try current.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey]).ubiquitousItemDownloadingStatus
   }
 
-  private func backupDates() throws -> [URL: Date] {
+  private struct BackupVersion: Equatable {
+    let modified: Date
+    let fileNumber: UInt64
+  }
+
+  private func backupVersions(
+    status: (URL) throws -> URLUbiquitousItemDownloadingStatus?
+  ) throws -> [URL: BackupVersion] {
     let urls = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.contentModificationDateKey])
-    guard !urls.contains(where: { $0.lastPathComponent.hasSuffix(".json.icloud") }) else {
-      throw CocoaError(.fileReadNoSuchFile)
-    }
-    var dates = [URL: Date]()
-    for url in urls where url.pathExtension == "json" {
-      guard let date = try url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate else {
+    var versions = [URL: BackupVersion]()
+    for url in urls {
+      try Task.checkCancellation()
+      guard url.pathExtension == "json" || url.pathExtension == "icloud"
+              || BackupManager.offers(url.lastPathComponent) else { continue }
+      let info = try FileManager.default.attributesOfItem(atPath: url.path)
+      guard info[.type] as? FileAttributeType == .typeRegular else { continue }
+      guard url.pathExtension != "icloud" else { throw CocoaError(.fileReadNoSuchFile) }
+      guard let modified = info[.modificationDate] as? Date, let number = info[.systemFileNumber] as? UInt64 else {
         throw CocoaError(.fileReadUnknown)
       }
-      dates[url] = date
+      if let state = try status(url), state != .current { throw CocoaError(.fileReadNoSuchFile) }
+      versions[url] = BackupVersion(modified: modified, fileNumber: number)
     }
-    return dates
+    return versions
   }
 
   func prune(
-    prefix: String, now: Date, keeping: Set<UUID> = [],
+    prefix: String? = nil, now: Date, keeping: Set<UUID> = [],
     status: (URL) throws -> URLUbiquitousItemDownloadingStatus? = downloadStatus
   ) throws {
-    var error: NSError?
-    var result: Result<Void, Error> = .failure(CocoaError(.fileWriteUnknown))
-    NSFileCoordinator().coordinate(writingItemAt: directory, options: .forMerging, error: &error) { local in
-      result = Result {
-        try BackupPhotoFiles(directory: local).pruneLocal(prefix: prefix, now: now, keeping: keeping, status: status)
+    try Task.checkCancellation()
+    try BackupManager.requireDirectory(directory)
+    if let prefix {
+      try coordinate { local in
+        let backups = try BackupManager.shared.listBackups(in: local.directory).filter { backup in
+          let stem = backup.url.deletingPathExtension().lastPathComponent
+          guard let seconds = Int(stem.dropFirst(prefix.count)), seconds >= 0 else { return false }
+          return backup.url.lastPathComponent == "\(prefix)\(seconds).json"
+        }
+        for backup in backups.dropFirst(BackupManager.maxRetainedBackups) {
+          try Task.checkCancellation()
+          try? BackupManager.shared.deleteBackup(at: backup.url)
+        }
       }
     }
-    if let error { throw error }
-    try result.get()
-  }
 
-  private func pruneLocal(
-    prefix: String, now: Date, keeping: Set<UUID>, status: (URL) throws -> URLUbiquitousItemDownloadingStatus?
-  ) throws {
     let fm = FileManager.default
-    let backups = try BackupManager.shared.listBackups(in: directory)
-      .filter { $0.url.lastPathComponent.hasPrefix(prefix) }
-    for backup in backups.dropFirst(BackupManager.maxRetainedBackups) {
-      try? fm.removeItem(at: backup.url)
-    }
-
+    let key = "unreferencedBackupPhotos." + directory.path
+    let defaults = UserDefaults.standard
+    let previous = defaults.dictionary(forKey: key) as? [String: Date] ?? [:]
+    // An incomplete scan cannot establish that a photo stayed unreferenced.
+    try Task.checkCancellation()
+    defaults.removeObject(forKey: key)
     guard fm.fileExists(atPath: folder.path) else { return }
-    let cutoff = now.addingTimeInterval(-Self.gracePeriod)
+    try BackupManager.requireDirectory(folder)
     let keys: Set<URLResourceKey> = [.isRegularFileKey, .contentModificationDateKey]
-    var candidates: [(url: URL, id: UUID)] = []
+    var candidates: [(id: UUID, modified: Date)] = []
     for file in try fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: Array(keys)) {
-      guard file.pathExtension == "jpg", let id = UUID(uuidString: file.deletingPathExtension().lastPathComponent),
-            !keeping.contains(id) else { continue }
+      try Task.checkCancellation()
+      guard let id = UUID(uuidString: file.deletingPathExtension().lastPathComponent),
+            file.lastPathComponent == id.uuidString + ".jpg", !keeping.contains(id) else { continue }
       let info = try file.resourceValues(forKeys: keys)
-      if info.isRegularFile == true, let date = info.contentModificationDate, date < cutoff {
-        candidates.append((file, id))
+      if info.isRegularFile == true, let date = info.contentModificationDate {
+        candidates.append((id, date))
       }
     }
     guard !candidates.isEmpty else { return }
 
-    // A backup on another device may still be arriving. Check every remaining reference before deletion.
-    let dates = try backupDates()
+    let versions = try backupVersions(status: status)
     var referenced = Set<UUID>()
-    for backup in dates.keys {
-      if let state = try status(backup), state != .current { throw CocoaError(.fileReadNoSuchFile) }
+    for backup in versions.keys {
+      try Task.checkCancellation()
       referenced.formUnion(try autoreleasepool { try references(in: backup) })
     }
-    guard try dates == backupDates() else { throw CocoaError(.fileReadUnknown) }
-    for file in candidates where !referenced.contains(file.id) {
-      try fm.removeItem(at: file.url)
+    try coordinate { local in
+      guard try versions == local.backupVersions(status: status) else { throw CocoaError(.fileReadUnknown) }
+      var unreferenced = [String: Date]()
+      for file in candidates where !referenced.contains(file.id) {
+        try Task.checkCancellation()
+        let id = file.id.uuidString
+        let since = max(previous[id] ?? now, file.modified)
+        if now.timeIntervalSince(since) > Self.gracePeriod {
+          let url = local.url(for: file.id)
+          guard try url.resourceValues(forKeys: keys).contentModificationDate == file.modified else { continue }
+          try BackupManager.shared.deleteBackup(at: url)
+        } else {
+          unreferenced[id] = since
+        }
+      }
+      try Task.checkCancellation()
+      defaults.set(unreferenced, forKey: key)
     }
+  }
+
+  private func coordinate(_ action: (BackupPhotoFiles) throws -> Void) throws {
+    try Task.checkCancellation()
+    var error: NSError?
+    var result: Result<Void, Error> = .failure(CocoaError(.fileWriteUnknown))
+    try BackupManager.fileCoordinator().coordinate(writingItemAt: directory, options: .forMerging, error: &error) { local in
+      result = Result {
+        try Task.checkCancellation()
+        try action(BackupPhotoFiles(directory: local))
+      }
+    }
+    if let error { throw error }
+    try result.get()
   }
 
   private func references(in url: URL) throws -> Set<UUID> {
@@ -185,6 +237,7 @@ struct BackupPhotoFiles {
     let entries = try decoder.decode([DayEntryDTO].self, from: Data(contentsOf: url, options: .mappedIfSafe))
     var ids = Set<UUID>()
     for var entry in entries {
+      try Task.checkCancellation()
       try entry.updateDrawings { bytes in
         if bytes.mayContainPhoto, let id = try DoodlePhoto.Reference.read(bytes)?.photoID {
           ids.insert(id)
@@ -206,22 +259,45 @@ struct BackupPhotoFiles {
     case file(Data, replacing: [PersistentIdentifier])
   }
 
-  func source(
-    for id: UUID, in context: ModelContext,
+  func requestDownloads(
+    for ids: Set<UUID>, in container: ModelContainer,
     status: (URL) throws -> URLUbiquitousItemDownloadingStatus? = downloadStatus,
     download: (URL) throws -> Void = FileManager.default.startDownloadingUbiquitousItem(at:)
+  ) throws {
+    for id in ids {
+      try Task.checkCancellation()
+      let file = url(for: id)
+      let evicted = (try? status(file)).map { $0 != .current } ?? hasPlaceholder(for: file)
+      guard evicted else { continue }
+      try autoreleasepool {
+        let rows = try DoodlePhoto.rows(for: id, in: ModelContext(container))
+        guard DoodlePhoto.image(in: rows, role: .kept) == nil else { return }
+        try Task.checkCancellation()
+        try? download(file)
+      }
+    }
+  }
+
+  func source(
+    for id: UUID, in context: ModelContext,
+    status: (URL) throws -> URLUbiquitousItemDownloadingStatus? = downloadStatus
   ) throws -> Source? {
+    try Task.checkCancellation()
     let rows = try DoodlePhoto.rows(for: id, in: context)
     if let image = DoodlePhoto.image(in: rows, role: .kept) { return .local(image.id) }
     let damaged = rows.filter { $0.role == "kept" }.map(\.persistentModelID)
     let file = url(for: id)
+    if !FileManager.default.fileExists(atPath: file.path), hasPlaceholder(for: file) {
+      return .inCloud
+    }
     do {
-      let bytes = try Self.read(file, validateImage: true, status: status, download: download)
+      let bytes = try Self.read(file, validateImage: true, status: status, download: { _ in })
       return .file(bytes, replacing: damaged)
     } catch let error as CocoaError where error.code == .fileReadCorruptFile {
       return nil
     } catch {
-      return (try? status(file)) != nil || hasPlaceholder(for: file) ? .inCloud : nil
+      try Task.checkCancellation()
+      return (try? status(file)) != nil ? .inCloud : nil
     }
   }
 
@@ -232,12 +308,18 @@ struct BackupPhotoFiles {
     download: (URL) throws -> Void = FileManager.default.startDownloadingUbiquitousItem(at:)
   ) throws -> Data {
     func load(_ local: URL) throws -> Data {
+      guard try BackupManager.isRegularFile(local) else { throw CocoaError(.fileReadCorruptFile) }
       guard validateImage else { return try Data(contentsOf: local, options: .alwaysMapped) }
       // Keep both reads on the same file even if a new version replaces it.
       let file = try FileHandle(forReadingFrom: local)
       defer { try? file.close() }
       let size = try autoreleasepool {
-        guard let bytes = try file.readToEnd(), DoodlePhotoJPEG.isImage(bytes) else {
+        guard let bytes = try file.readToEnd(),
+              let source = CGImageSourceCreateWithData(bytes as CFData, nil),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = properties[kCGImagePropertyPixelWidth] as? Int,
+              let height = properties[kCGImagePropertyPixelHeight] as? Int,
+              max(width, height) <= DoodlePhotoJPEG.maximumSide, DoodlePhotoJPEG.isImage(bytes) else {
           throw CocoaError(.fileReadCorruptFile)
         }
         return bytes.count
@@ -249,12 +331,14 @@ struct BackupPhotoFiles {
       return Data(bytesNoCopy: address, count: size, deallocator: .unmap)
     }
     guard let state = try status(url) else { return try load(url) }
+    try Task.checkCancellation()
     if state != .current { try download(url) }
     // Requesting a download returns immediately. A coordinated read waits for the bytes.
     var error: NSError?
     var result: Result<Data, Error> = .failure(CocoaError(.fileReadUnknown))
-    NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &error) { local in
+    try BackupManager.fileCoordinator().coordinate(readingItemAt: url, options: [], error: &error) { local in
       result = Result {
+        try Task.checkCancellation()
         guard try status(local) == .current else { throw CocoaError(.fileReadNoSuchFile) }
         return try load(local)
       }

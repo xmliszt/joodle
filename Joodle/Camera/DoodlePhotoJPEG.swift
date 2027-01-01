@@ -3,6 +3,7 @@ import ImageIO
 import UniformTypeIdentifiers
 
 struct DoodlePhotoJPEG {
+  static let maximumSide = 2048
   let data: Data
 
   static func isImage(_ bytes: Data) -> Bool {
@@ -19,7 +20,7 @@ struct DoodlePhotoJPEG {
 
   /// Encode the upright square before the canvas applies its transform.
   init(square: CGImage) throws {
-    let side = min(square.width, 2048)
+    let side = min(square.width, Self.maximumSide)
     let bytes = NSMutableData()
     guard square.width == square.height, let space = CGColorSpace(name: CGColorSpace.sRGB),
           let context = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8,
