@@ -77,6 +77,10 @@ struct CloudSyncActivity {
     enabled && (waitingForSync || hasActiveEvents)
   }
 
+  func showsSyncProgress(enabled: Bool) -> Bool {
+    isSyncing(enabled: enabled) && !hasFailed
+  }
+
   static func wasSuccessful(_ succeeded: Bool, error: Error?) -> Bool {
     succeeded && error == nil
   }
@@ -143,6 +147,7 @@ final class CloudSyncManager {
     set { activity.lastObservedImport = newValue }
   }
   var isSyncing: Bool { activity.isSyncing(enabled: appCloudEnabled) }
+  var showsSyncProgress: Bool { activity.showsSyncProgress(enabled: appCloudEnabled) }
   var shouldWaitForManualBackup: Bool { activity.shouldWaitForManualBackup() }
 
   // A missing start notification must not leave the app waiting after sync is enabled.

@@ -803,7 +803,7 @@ struct SettingsView: View {
       Image(systemName: "exclamationmark.triangle.fill")
         .foregroundStyle(.orange)
         .font(.appCaption())
-    } else if cloudSyncManager.isSyncing {
+    } else if cloudSyncManager.showsSyncProgress {
       HStack(spacing: 6) {
         Text("Syncing")
           .font(.appCaption())
