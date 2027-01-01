@@ -108,6 +108,41 @@ extension PhotoSafetyTests {
     #expect(try DoodlePhoto.resolve(bytes, in: ModelContext(phone))?.imageData == photo.imageData)
   }
 
+  @Test(arguments: [true, false])
+  func aRestoredPhotoWinsOverPlainLinesWhenTheTwoDaysMerge(photoFirst: Bool) async throws {
+    let store = try fixture.store()
+    let deletion = mirrored()
+    let slot = try fixture.first(store)
+    let bytes = try #require(slot.data)
+    let id = try #require(slot.photo?.photoID)
+    let jpeg = try #require(try DoodlePhoto.resolve(bytes, in: store.mainContext)?.imageData)
+    _ = try slot.save(paths: [fixture.line], photo: nil, in: store, traces: deletion)
+    #expect(try fixture.photos(store).isEmpty)
+    let pending = preferences.pendingPhotos
+    func importPhoto() throws {
+      store.mainContext.insert(DoodlePhoto(photoID: id, imageData: jpeg, createdAt: .now, role: "kept"))
+      try store.mainContext.save()
+    }
+    if photoFirst { try importPhoto() }
+    let other = DayEntry(body: "", calendarDate: fixture.day, drawingData: bytes)
+    other.createdAt = .distantPast
+    store.mainContext.insert(other)
+    try store.mainContext.save()
+    let entries = try DayEntry.records(on: fixture.day, in: store.mainContext)
+    try #require(DayEntry.mergeSelectedDuplicates(entries, in: store.mainContext))
+    #expect(preferences.pendingPhotos == pending)
+    let first = Date.now.addingTimeInterval(30 * 86_400)
+    try await deletion.cleanupAfterImport(in: store, now: first)?.value
+    if !photoFirst { try importPhoto() }
+    try await deletion.cleanupAfterImport(in: store, now: first.addingTimeInterval(86_400))?.value
+    let reader = ModelContext(store)
+    let day = try #require(try DayEntry.records(on: fixture.day, in: reader).first)
+    #expect(day.doodleCount == 1)
+    let merged = try #require(day.drawingData)
+    #expect(try DoodlePhoto.resolve(merged, in: reader)?.imageData == jpeg)
+    #expect(preferences.pendingPhotos.isEmpty)
+  }
+
   enum Return: CaseIterable { case replacement, restoredTogether, restoredPhotoFirst }
 
   @Test(arguments: Return.allCases, [true, false])
