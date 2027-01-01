@@ -24,7 +24,11 @@ extension DayEntryDTO {
         extras[index].drawingData = bytes
       }
     }
-    if changed { self.extraDoodlesData = try JSONEncoder().encode(extras) }
+    if changed {
+      let encoder = JSONEncoder()
+      encoder.outputFormatting = .sortedKeys
+      self.extraDoodlesData = try encoder.encode(extras)
+    }
   }
 }
 
@@ -51,7 +55,7 @@ struct BackupDrawings {
           }
         }
         strokes[0].removeValue(forKey: "photo")
-        return try JSONSerialization.data(withJSONObject: strokes)
+        return try JSONSerialization.data(withJSONObject: strokes, options: .sortedKeys)
       }
     }
     self.rows = rows
@@ -92,10 +96,8 @@ struct BackupPhotoFiles {
     let fm = FileManager.default
     let file = url(for: id)
     if fm.fileExists(atPath: folder.path) { try BackupManager.requireDirectory(folder) }
-    try BackupManager.checkDestination(file)
-    let exists = fm.fileExists(atPath: file.path)
-    let evicted = exists ? try status(file).map { $0 != .current } ?? false : placeholder(for: file) != nil
-    if exists, !evicted {
+    if fm.fileExists(atPath: file.path) {
+      if let state = try status(file), state != .current { return }
       let info = try file.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
       if let size = info.fileSize, size > 0 {
         if let date = info.contentModificationDate, date <= now.addingTimeInterval(-Self.gracePeriod / 2) {
@@ -106,14 +108,10 @@ struct BackupPhotoFiles {
       }
     }
     try Task.checkCancellation()
-    let bytes = try container.flatMap { store in
-      let rows = try DoodlePhoto.rows(for: id, in: ModelContext(store))
-      return DoodlePhoto.image(in: rows, role: .kept)?.data
-    }
-    guard let bytes else {
-      if evicted { return }
-      throw CocoaError(.fileReadNoSuchFile)
-    }
+    if hasPlaceholder(for: file) { return }
+    guard let container else { throw CocoaError(.fileReadNoSuchFile) }
+    let rows = try DoodlePhoto.rows(for: id, in: ModelContext(container))
+    guard let bytes = DoodlePhoto.image(in: rows, role: .kept)?.data else { throw CocoaError(.fileReadCorruptFile) }
     try Task.checkCancellation()
     try fm.createDirectory(at: folder, withIntermediateDirectories: true)
     try Task.checkCancellation()
@@ -250,9 +248,9 @@ struct BackupPhotoFiles {
     return ids
   }
 
-  private func placeholder(for file: URL) -> URL? {
+  private func hasPlaceholder(for file: URL) -> Bool {
     let placeholder = folder.appendingPathComponent(".\(file.lastPathComponent).icloud")
-    return (try? BackupManager.isRegularFile(placeholder)) == true ? placeholder : nil
+    return FileManager.default.fileExists(atPath: placeholder.path)
   }
 
   enum Source {
@@ -271,7 +269,7 @@ struct BackupPhotoFiles {
     if let image = DoodlePhoto.image(in: rows, role: .kept) { return .local(image.id) }
     let damaged = rows.filter { $0.role == "kept" }.map(\.persistentModelID)
     let file = url(for: id)
-    if !FileManager.default.fileExists(atPath: file.path), placeholder(for: file) != nil {
+    if !FileManager.default.fileExists(atPath: file.path), hasPlaceholder(for: file) {
       try Task.checkCancellation()
       try? download(file)
       return .inCloud
@@ -294,7 +292,6 @@ struct BackupPhotoFiles {
     download: (URL) throws -> Void = FileManager.default.startDownloadingUbiquitousItem(at:)
   ) throws -> Data {
     func load(_ local: URL) throws -> Data {
-      try BackupManager.requireDirectory(local.deletingLastPathComponent())
       guard try BackupManager.isRegularFile(local) else { throw CocoaError(.fileReadCorruptFile) }
       guard validateImage else { return try Data(contentsOf: local, options: .alwaysMapped) }
       // Keep both reads on the same file even if a new version replaces it.

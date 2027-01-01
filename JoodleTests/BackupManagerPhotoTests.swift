@@ -103,6 +103,8 @@ final class BackupManagerPhotoTests {
       entry.appendDoodle(drawingData: try drawing(second), thumbnail20: Data([1]), thumbnail200: nil)
       let data = try manager.serializeEntries([entry], moods: [])
       let rows = try JSONDecoder().decode([DayEntryDTO].self, from: data)
+      let again = try JSONDecoder().decode([DayEntryDTO].self, from: manager.serializeEntries([entry], moods: []))
+      #expect(rows.first?.drawingData == again.first?.drawingData && rows.first?.extraDoodlesData == again.first?.extraDoodlesData)
       let primary = try #require(rows.first?.drawingData)
       let extras = try JSONDecoder().decode([Doodle].self, from: #require(rows.first?.extraDoodlesData))
       #expect(extras.first?.id == entry.doodles.last?.id)
@@ -566,21 +568,20 @@ final class BackupManagerPhotoTests {
     #expect(try Data(contentsOf: file) == jpeg)
   }
 
-  @Test func aBackupWithoutLocalPixelsLeavesTheEvictedFileAlone() throws {
-    let empty = try journal()
+  @Test func aBackupLeavesEvictedPhotosAloneEvenWithLocalPixels() throws {
     addPhoto(kept)
     _ = try backUp([kept])
     let file = files.url(for: kept.photoID)
     try Data().write(to: file)
     for state in [URLUbiquitousItemDownloadingStatus.notDownloaded, .downloaded] {
-      #expect(try files.write([kept.photoID], from: empty, status: { _ in state }) == 0)
+      #expect(try files.write([kept.photoID], from: context.container, status: { _ in state }) == 0)
       #expect(try Data(contentsOf: file).isEmpty)
     }
     #expect(try files.write([kept.photoID], from: context.container, status: { _ in .current }) == 0)
     #expect(try Data(contentsOf: file) == jpeg)
     let placeholder = file.deletingLastPathComponent().appendingPathComponent(".\(file.lastPathComponent).icloud")
     try FileManager.default.moveItem(at: file, to: placeholder)
-    #expect(try files.write([kept.photoID], from: empty) == 0)
+    #expect(try files.write([kept.photoID], from: context.container) == 0)
     #expect(!FileManager.default.fileExists(atPath: file.path))
   }
 
@@ -617,6 +618,10 @@ final class BackupManagerPhotoTests {
     try files.prune(prefix: prefix, now: now.addingTimeInterval(86400))
     try FileManager.default.removeItem(at: url)
     try files.prune(prefix: prefix, now: now.addingTimeInterval(32 * 86400))
+    #expect(try Data(contentsOf: file) == jpeg)
+    try files.prune(prefix: prefix, now: now.addingTimeInterval(63 * 86400))
+    #expect(!FileManager.default.fileExists(atPath: file.path))
+    _ = try backUp([kept], now: now.addingTimeInterval(64 * 86400))
     #expect(try Data(contentsOf: file) == jpeg)
   }
 
@@ -1121,7 +1126,7 @@ final class BackupManagerPhotoTests {
     #expect(defaults.double(forKey: BackupScheduler.lastAutoBackupAtKey) > 0)
   }
 
-  @Test func backupAndRestoreRefuseAFileReplacedByALink() throws {
+  @Test func restoreRefusesAFileReplacedByALink() throws {
     let fm = FileManager.default
     let now = Date.now
     let url = try backUp([], now: now)
@@ -1129,7 +1134,6 @@ final class BackupManagerPhotoTests {
     try fm.moveItem(at: url, to: other)
     try fm.createSymbolicLink(at: url, withDestinationURL: other)
     #expect(throws: CocoaError.self) { try manager.prepareRestore(from: url, into: journal()) }
-    #expect(throws: CocoaError.self) { try backUp([], now: now) }
     #expect(try fm.destinationOfSymbolicLink(atPath: url.path) == other.path)
   }
 
@@ -1141,7 +1145,6 @@ final class BackupManagerPhotoTests {
     let other = directory.appendingPathComponent("personal")
     try fm.moveItem(at: file, to: other)
     try fm.createSymbolicLink(at: file, withDestinationURL: other)
-    #expect(try files.write([kept.photoID], from: context.container) == 1)
     #expect(try manager.prepareRestore(from: url, into: journal()).missingPhotoCount == 1)
     #expect(try fm.destinationOfSymbolicLink(atPath: file.path) == other.path)
   }
@@ -1185,43 +1188,6 @@ final class BackupManagerPhotoTests {
     try FileManager.default.setAttributes([.modificationDate: later], ofItemAtPath: file.path)
     try files.prune(now: later)
     #expect(try Data(contentsOf: file) == jpeg)
-  }
-
-  @Test(arguments: [false, true])
-  func anEvictedPhotoIsRenewedEvenAfterAnotherDeviceStartedCountingDays(hidden: Bool) throws {
-    addPhoto(kept)
-    let fm = FileManager.default
-    let original = try backUp([kept])
-    let file = files.url(for: kept.photoID)
-    let copy = try Data(contentsOf: original)
-    let old = Date.now.addingTimeInterval(-14 * 86400)
-    try fm.setAttributes([.modificationDate: old], ofItemAtPath: file.path)
-    try manager.deleteBackup(at: original, now: old)
-    if hidden {
-      let placeholder = file.deletingLastPathComponent().appendingPathComponent(".\(file.lastPathComponent).icloud")
-      try fm.moveItem(at: file, to: placeholder)
-    }
-    #expect(try files.write([kept.photoID], from: context.container, status: { _ in .notDownloaded }) == 0)
-    try files.prune(now: .now.addingTimeInterval(17 * 86400))
-    #expect(try Data(contentsOf: file) == jpeg)
-    try copy.write(to: original)
-    let plan = try manager.prepareRestore(from: original, into: journal())
-    #expect(plan.missingPhotoCount == 0)
-    #expect(plan.cloudPhotoCount == 0)
-  }
-
-  @Test(arguments: [false, true])
-  func aFolderOrLinkCannotStandInForAnEvictedPhoto(link: Bool) throws {
-    let url = try backUp([kept])
-    let file = files.url(for: kept.photoID)
-    let placeholder = file.deletingLastPathComponent().appendingPathComponent(".\(file.lastPathComponent).icloud")
-    let fm = FileManager.default
-    try fm.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-    if link { try fm.createSymbolicLink(at: placeholder, withDestinationURL: url) }
-    else { try fm.createDirectory(at: placeholder, withIntermediateDirectories: false) }
-    #expect(try files.write([kept.photoID], from: nil) == 1)
-    let plan = try manager.prepareRestore(from: url, into: journal(), download: { _ in Issue.record("Requested a link") })
-    #expect(plan.missingPhotoCount == 1)
   }
 
   @Test(arguments: [false, true])

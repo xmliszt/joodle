@@ -162,7 +162,6 @@ final class BackupManager {
       let dest = directory.appendingPathComponent("\(prefix)\(Int(now.timeIntervalSince1970)).json")
       return try publishing.withLock {
         try Self.requireDirectory(directory)
-        try Self.checkDestination(dest)
         let missing = try photos.write(drawings.photoIDs, from: entries.first?.modelContext?.container, now: now)
         try Task.checkCancellation()
         try data.write(to: dest, options: .atomic)
@@ -191,14 +190,6 @@ final class BackupManager {
   static func requireDirectory(_ url: URL) throws {
     let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
     guard attributes[.type] as? FileAttributeType == .typeDirectory else { throw CocoaError(.fileReadUnknown) }
-  }
-
-  static func checkDestination(_ url: URL) throws {
-    do {
-      guard try isRegularFile(url) else { throw CocoaError(.fileWriteFileExists) }
-    } catch CocoaError.fileReadNoSuchFile {
-      return
-    }
   }
 
   static func isRegularFile(_ url: URL) throws -> Bool {
