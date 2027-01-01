@@ -23,7 +23,7 @@ struct SinglePictureView<Lines: View>: View {
       let pixels = Int(side * displayScale)
       Group {
         if let image = WidgetDataManager.shared.loadPicture(.single, for: drawingData, pixels: pixels) {
-          if family == .accessoryCircular || family == .accessoryRectangular {
+          if family.isLockScreenDoodle {
             let radius = family == .accessoryCircular ? side / 2 : side * 0.15
             lockScreenPicture(image, side: side, pixels: pixels)
               .clipShape(RoundedRectangle(cornerRadius: radius, style: .circular))
@@ -43,7 +43,7 @@ struct SinglePictureView<Lines: View>: View {
 
   private func lockScreenPicture(_ image: CGImage, side: CGFloat, pixels: Int) -> some View {
     ZStack {
-      if !isLuminanceReduced && !redactionReasons.contains(.privacy) {
+      if WidgetPicture.showsLockScreenPhoto(dimmed: isLuminanceReduced, redactions: redactionReasons) {
         Image(decorative: image, scale: 1)
           .resizable()
           .opacity(0.55)

@@ -20,7 +20,7 @@ struct TodayDoodleProvider: TimelineProvider {
   }
 
   func getSnapshot(in context: Context, completion: @escaping (TodayDoodleEntry) -> Void) {
-    if context.isPreview, context.family == .accessoryCircular || context.family == .accessoryRectangular {
+    if context.family.showsSampleDoodle(isPreview: context.isPreview) {
       let sample = TodayDoodleData(
         dateString: WidgetDataManager.dateString(from: Date()), text: nil,
         drawingData: WidgetDataManager.sampleDoodles().first)
@@ -38,22 +38,11 @@ struct TodayDoodleProvider: TimelineProvider {
   }
 
   func getTimeline(in context: Context, completion: @escaping (Timeline<TodayDoodleEntry>) -> Void) {
-    let currentDate = Date()
-    let hasPremiumAccess = WidgetDataManager.shared.hasPremiumAccess()
-    let todayData = hasPremiumAccess ? getTodayEntry() : nil
-
-    let entry = TodayDoodleEntry(
-      date: currentDate,
-      todayData: todayData,
-      hasPremiumAccess: hasPremiumAccess
-    )
-
-    // Refresh on the next 2-hour boundary so a multi-doodle day rotates to a
-    // fresh doodle over the course of the day (capped at midnight to flip days).
-    let nextUpdate = nextDoodleRotation(after: currentDate)
-
-    let timeline = Timeline(entries: WidgetDataManager.shared.subscriptionStatus.timeline(startingWith: entry), policy: .after(nextUpdate))
-    completion(timeline)
+    let now = Date()
+    let status = WidgetDataManager.shared.subscriptionStatus
+    let entries = TodayDoodleEntry.timeline(
+      now: now, todayData: status.allowsAccess(at: now) ? getTodayEntry() : nil, status: status)
+    completion(Timeline(entries: entries, policy: .after(nextDoodleRotation(after: now))))
   }
 
   private func getTodayEntry() -> TodayDoodleData? {
@@ -90,20 +79,7 @@ struct TodayDoodleProvider: TimelineProvider {
   }
 }
 
-// MARK: - Timeline Entry
-
-struct TodayDoodleEntry: TimelineEntry, PremiumWidgetEntry {
-  var date: Date
-  let todayData: TodayDoodleData?
-  var hasPremiumAccess: Bool
-}
-
-struct TodayDoodleData {
-  /// The timezone-agnostic date string in "yyyy-MM-dd" format
-  let dateString: String
-  let text: String?
-  let drawingData: Data?
-
+extension TodayDoodleData {
   /// Computed display date from dateString (for UI components that need Date)
   var date: Date {
     let components = dateString.split(separator: "-")
@@ -118,6 +94,14 @@ struct TodayDoodleData {
       return Calendar.current.date(from: dateComponents) ?? Date()
     }
     return Date()
+  }
+
+  func formattedDate(locale: Locale) -> String {
+    let formatter = DateFormatter()
+    formatter.locale = locale
+    formatter.dateStyle = .medium
+    formatter.timeStyle = .none
+    return formatter.string(from: date)
   }
 
   var hasText: Bool {
@@ -277,18 +261,25 @@ private struct RectangularTodayDoodleView: View {
       let size = geometry.size
       let minimumNoteWidth: CGFloat = 76
       let spacing: CGFloat = 8
-      let side = todayData.hasText ? min(size.height, max(0, size.width - minimumNoteWidth - spacing)) : size.height
+      let side = min(size.height, max(0, size.width - minimumNoteWidth - spacing))
       HStack(spacing: spacing) {
-        if todayData.hasDrawing, let drawingData = todayData.drawingData {
+        if let drawingData = todayData.drawingData {
           TodayDoodleJoodleView(drawingData: drawingData, family: .accessoryRectangular)
             .frame(width: side, height: side)
         }
-        if todayData.hasText, let text = todayData.text {
+        if let text = todayData.lockScreenNote {
           Text(text)
             .font(.appFootnote(weight: .medium))
             .lineLimit(3)
             .frame(maxWidth: .infinity, alignment: .leading)
             .privacySensitive()
+        } else {
+          Text(todayData.formattedDate(locale: .current))
+            .font(.appFootnote(weight: .medium))
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .minimumScaleFactor(0.6)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
       }
       .frame(width: size.width, height: size.height)
@@ -336,7 +327,7 @@ struct MediumTodayDoodleView: View {
     VStack(spacing: 0) {
       // Top bar with date
       HStack {
-        Text(formatDate(todayData.date))
+        Text(todayData.formattedDate(locale: WidgetDataManager.shared.loadAppLocale() ?? .current))
           .font(.appFont(size: 12))
           .foregroundColor(.secondary)
         Spacer()
@@ -378,14 +369,6 @@ struct MediumTodayDoodleView: View {
     .containerBackground(for: .widget) {
       Color(UIColor.systemBackground)
     }
-  }
-
-  private func formatDate(_ date: Date) -> String {
-    let formatter = DateFormatter()
-    formatter.locale = WidgetDataManager.shared.loadAppLocale() ?? .current
-    formatter.dateStyle = .medium
-    formatter.timeStyle = .none
-    return formatter.string(from: date)
   }
 }
 
