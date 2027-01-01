@@ -43,13 +43,12 @@ struct TracedPhotoDeletion {
     guard mirrored == wantsSync, !mirrored || account != nil else { throw CocoaError(.fileWriteNoPermission) }
     if let account, let completed = preferences.completedPhotoImport, completed.account == account {
       let pending = preferences[pendingPhotos: account]
-      let ids = Set(pending.removed.keys).union(pending.replaced.keys)
-      if !ids.isEmpty {
+      if !pending.isEmpty {
         let time = PhotoCleanupTime()
         guard time.begin(backgroundTime) else { throw CancellationError() }
         return Task.detached(priority: .userInitiated) {
           defer { time.finish() }
-          try await checkPending(pending, ids: ids, account: account, importID: completed.id,
+          try await checkPending(pending, ids: Set(pending.keys), account: account, importID: completed.id,
                                  now: now, in: container, time: time, deleteAll: commit)
         }
       }
@@ -57,10 +56,7 @@ struct TracedPhotoDeletion {
     let writer = ModelContext(container)
     try writer.fetch(traces).forEach(writer.delete)
     try commit(writer)
-    if let account {
-      recordDeletion(now, account: account)
-      preferences[pendingPhotos: account].requestDeletion(now: now)
-    }
+    if let account { recordDeletion(now, account: account) }
     return nil
   }
 
@@ -90,8 +86,10 @@ struct TracedPhotoDeletion {
           isMirrored(container), let account = account() else { return nil }
     preferences.completedPhotoImport = (id, account)
     let pending = preferences[pendingPhotos: account]
-    let ids = pending.due(now: now)
     let cutoff = preferences.tracedPhotoDeletionDates[account]
+    // An explicit purge before the first import also covers photos already waiting then.
+    let due = max(now.addingTimeInterval(-30 * 86_400), cutoff ?? .distantPast)
+    let ids = Set(pending.filter { $0.value <= due }.keys)
     guard cutoff != nil || !ids.isEmpty else { return nil }
     let time = PhotoCleanupTime()
     guard time.begin(backgroundTime) else { return nil }

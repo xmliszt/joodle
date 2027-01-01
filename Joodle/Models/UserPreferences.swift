@@ -545,10 +545,10 @@ final class UserPreferences {
   }
 
   @MainActor
-  subscript(pendingPhotos account: String) -> PendingPhotos {
+  subscript(pendingPhotos account: String) -> [UUID: Date] {
     get {
       let data = get(Pref.pendingPhotoDeletions)[account]
-      return data.flatMap { try? JSONDecoder().decode(PendingPhotos.self, from: $0) } ?? PendingPhotos()
+      return data.flatMap { try? JSONDecoder().decode([UUID: Date].self, from: $0) } ?? [:]
     }
     set {
       var accounts = get(Pref.pendingPhotoDeletions)
@@ -580,13 +580,6 @@ final class UserPreferences {
     isCloudSyncEnabled = false
     photoDeletionPermission = UUID()
     defaults.removeObject(forKey: Pref.tracedPhotoDeletionDates.key)
-    let inventory = get(Pref.pendingPhotoDeletions).compactMapValues { data -> Data? in
-      guard var photos = try? JSONDecoder().decode(PendingPhotos.self, from: data) else { return nil }
-      photos.replaced.merge(photos.removed, uniquingKeysWith: max)
-      photos.removed.removeAll()
-      return try? JSONEncoder().encode(photos)
-    }
-    set(Pref.pendingPhotoDeletions, inventory)
     set(Pref.isCloudSyncPaused, false)
   }
 

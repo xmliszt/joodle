@@ -17,7 +17,7 @@ extension PhotoSafetyTests {
     let next = UUID()
     let nextImport = UUID()
     let later = Date.now.addingTimeInterval(500)
-    preferences[pendingPhotos: account].replaced[id] = .now
+    preferences[pendingPhotos: account][id] = .now
     try insert(id, in: store)
     #expect(deletion.cleanupAfterImport(in: store) == nil)
     var expire: (@MainActor @Sendable () -> Void)?
@@ -37,9 +37,9 @@ extension PhotoSafetyTests {
           expire?()
           #expect(!ended.withLock { $0 })
         case .edit:
-          preferences[pendingPhotos: account].removed[next] = later
-          preferences[pendingPhotos: account].replaced[id] = later
-        case .removeAgain: preferences[pendingPhotos: account].removed[id] = later
+          preferences[pendingPhotos: account][next] = later
+          preferences[pendingPhotos: account][id] = later
+        case .removeAgain: preferences[pendingPhotos: account][id] = later
         case .disable: preferences.turnOffCloudSync()
         case .restart:
           preferences.turnOffCloudSync()
@@ -58,13 +58,13 @@ extension PhotoSafetyTests {
       store.mainContext.insert(DoodlePhoto(photoID: UUID(), imageData: nil, createdAt: .distantPast, role: "traced"))
       try store.mainContext.save()
       try await deletion.cleanupAfterImport(in: store, id: nextImport)?.value
-      #expect(try fixture.photos(store).isEmpty)
+      #expect(try fixture.photos(store).map(\.photoID) == [id.uuidString])
     }
-    if action == .removeAgain { #expect(preferences[pendingPhotos: account].removed[id] == later) }
+    if action == .removeAgain { #expect(preferences[pendingPhotos: account][id] == later) }
     if action == .edit {
       let pending = preferences[pendingPhotos: account]
-      #expect(pending.removed[next] == later)
-      #expect(pending.replaced[id] == later)
+      #expect(pending[next] == later)
+      #expect(pending[id] == later)
     }
   }
 
@@ -73,7 +73,7 @@ extension PhotoSafetyTests {
     let deletion = mirrored()
     let id = UUID()
     let account = try #require(deletion.account())
-    preferences[pendingPhotos: account].replaced[id] = .now
+    preferences[pendingPhotos: account][id] = .now
     try insert(id, in: store)
     #expect(mirrored("B").cleanupAfterImport(in: store) == nil)
     try await deletion.deleteAll(in: store)?.value
@@ -85,7 +85,7 @@ extension PhotoSafetyTests {
     let deletion = mirrored()
     let account = try #require(deletion.account())
     let waiting = UUID()
-    let snapshot = PendingPhotos(replaced: [waiting: .now])
+    let snapshot = [waiting: Date.now]
     preferences[pendingPhotos: account] = snapshot
     try insert(waiting, in: store)
     try insert(UUID(), role: "traced", in: store)
@@ -109,7 +109,7 @@ extension PhotoSafetyTests {
     let deletion = mirrored()
     let account = try #require(deletion.account())
     let id = UUID()
-    preferences[pendingPhotos: account].replaced[id] = .now
+    preferences[pendingPhotos: account][id] = .now
     try insert(id, in: store)
     try insert(UUID(), role: "traced", in: store)
     store.mainContext.insert(DayEntry(body: "", calendarDate: fixture.day, drawingData: Data([1])))
@@ -118,7 +118,7 @@ extension PhotoSafetyTests {
     await #expect(throws: CancellationError.self) { try await deletion.deleteAll(in: store)?.value }
     #expect(try fixture.photos(store).count == 2)
     #expect(preferences.tracedPhotoDeletionDates.isEmpty)
-    #expect(preferences[pendingPhotos: account].replaced[id] != nil)
+    #expect(preferences[pendingPhotos: account][id] != nil)
   }
 
   @Test func expirationDoesNotBlockTheOperationThatAlreadyHasTheStore() throws {
@@ -144,7 +144,7 @@ extension PhotoSafetyTests {
     let deletion = mirrored()
     let account = try #require(deletion.account())
     let id = UUID()
-    preferences[pendingPhotos: account].removed[id] = .now
+    preferences[pendingPhotos: account][id] = .distantPast
     try insert(id, in: store)
     try DoodlePhoto.reservePhotos(in: store)
     await #expect(throws: CocoaError.self) { try await deletion.cleanupAfterImport(in: store)?.value }

@@ -16,9 +16,9 @@ extension PhotoSafetyTests {
       try OnboardingViewModel.persistDrawing(lines, context: store.mainContext, date: fixture.day,
         premium: true, limit: 7, revisit: true, traces: deletion) { _ in throw CocoaError(.fileWriteUnknown) }
     }
-    #expect(preferences[pendingPhotos: account].removed.isEmpty)
+    #expect(preferences[pendingPhotos: account].isEmpty)
     _ = try OnboardingViewModel.persistDrawing(lines, context: store.mainContext, date: fixture.day,
       premium: true, limit: 7, revisit: true, traces: deletion)
-    #expect(preferences[pendingPhotos: account].removed[fixture.kept.photoID] != nil)
+    #expect(preferences[pendingPhotos: account][fixture.kept.photoID] != nil)
   }
 }

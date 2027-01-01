@@ -29,7 +29,7 @@ extension PhotoSafetyTests {
             let context = (change == .restore ? store : other).mainContext
             context.insert(DayEntry(body: "", calendarDate: fixture.day, drawingData: bytes))
             do { try context.save() } catch { Issue.record(error) }
-          case .edit: preferences[pendingPhotos: account].removed[next] = .now
+          case .edit: preferences[pendingPhotos: account][next] = .now
           case .expire: expire?()
           case .switchAccount: break
           }
@@ -37,7 +37,7 @@ extension PhotoSafetyTests {
       }
       return "A" as NSString
     })
-    preferences[pendingPhotos: account].removed[id] = .now
+    preferences[pendingPhotos: account][id] = .distantPast
     try insert(id, in: store)
     let task = deletion.cleanupAfterImport(in: store) { expiration in
       expire = expiration
@@ -47,8 +47,8 @@ extension PhotoSafetyTests {
     #expect(checked.withLock { $0 })
     let deleted = change == .unrelatedSave
     #expect(try fixture.photos(store).count == (deleted ? 0 : 1))
-    let pending = preferences[pendingPhotos: account].removed
-    #expect(pending[id] != nil)
+    let pending = preferences[pendingPhotos: account]
+    #expect((pending[id] == nil) == deleted)
     #expect((pending[next] != nil) == (change == .edit))
   }
 
@@ -56,11 +56,11 @@ extension PhotoSafetyTests {
     let store = try fixture.store()
     let deletion = mirrored()
     let account = try #require(deletion.account())
-    preferences[pendingPhotos: account].removed[UUID()] = .distantPast
+    preferences[pendingPhotos: account][UUID()] = .distantPast
     store.mainContext.insert(DayEntry(body: "", calendarDate: fixture.day, drawingData: Data([1])))
     try store.mainContext.save()
     try await deletion.cleanupAfterImport(in: store)?.value
-    #expect(preferences[pendingPhotos: account].removed.isEmpty)
+    #expect(preferences[pendingPhotos: account].isEmpty)
   }
 
   @Test func anEditDuringThePhotoCommitKeepsItsNewRequest() async throws {
@@ -70,16 +70,16 @@ extension PhotoSafetyTests {
     let id = UUID()
     let next = UUID()
     try insert(id, in: store)
-    preferences[pendingPhotos: account].removed[id] = .now
+    preferences[pendingPhotos: account][id] = .distantPast
     let observer = NotificationCenter.default.addObserver(forName: ModelContext.didSave, object: nil, queue: nil) { [self] note in
       guard let context = note.object as? ModelContext, context.container === store else { return }
       #expect(throws: CocoaError.self) { try DoodlePhoto.reservePhotos(in: store) }
-      DispatchQueue.main.sync { preferences[pendingPhotos: account].removed[next] = .now }
+      DispatchQueue.main.sync { preferences[pendingPhotos: account][next] = .now }
     }
     defer { NotificationCenter.default.removeObserver(observer) }
     try await deletion.cleanupAfterImport(in: store)?.value
     #expect(try fixture.photos(store).isEmpty)
-    #expect(preferences[pendingPhotos: account].removed[next] != nil)
+    #expect(preferences[pendingPhotos: account][next] != nil)
   }
 
   @Test func anUnknownAccountNeverStartsCleanupOrAdoptsARequest() throws {

@@ -157,17 +157,10 @@ extension DoodlePhoto {
       guard let account = deletion.account() else { return }
       let next: Reference?
       do { next = try replacement.flatMap { try Reference.read($0) } } catch { return }
-      if let next {
-        // An offline edit can still win with the old ID, even after a successful import.
-        var pending = deletion.preferences[pendingPhotos: account]
-        pending.removed[old.photoID] = nil
-        if old.photoID != next.photoID {
-          pending.replaced[old.photoID] = .now
-        }
-        deletion.preferences[pendingPhotos: account] = pending
-        return
-      }
-      deletion.preferences[pendingPhotos: account].removed[old.photoID] = .now
+      // An offline edit or a restored day can still arrive with the old ID.
+      deletion.preferences[pendingPhotos: account][old.photoID] =
+        next?.photoID == old.photoID ? nil : deletion.creationDate()
+      if next != nil { return }
     }
     let expired = OSAllocatedUnfairLock(initialState: false)
     guard let end = backgroundTime({ expired.withLock { $0 = true } }) else { return }

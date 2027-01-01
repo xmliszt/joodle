@@ -38,10 +38,13 @@ extension PhotoSafetyTests {
       _ = try slot.save(paths: [fixture.line], photo: nil, in: store, traces: deletion)
     }
     #expect(try fixture.photos(store).isEmpty)
-    #expect(Set(preferences[pendingPhotos: account].removed.keys) == [id])
+    #expect(Set(preferences[pendingPhotos: account].keys) == [id])
     try insert(id, in: store)
     try await deletion.cleanupAfterImport(in: store)?.value
+    #expect(try fixture.photos(store).count == 1)
+    try await deletion.cleanupAfterImport(in: store, now: Date.now.addingTimeInterval(31 * 86_400))?.value
     #expect(try fixture.photos(store).isEmpty)
+    #expect(preferences[pendingPhotos: account].isEmpty)
     let entries = try ModelContext(store).fetch(FetchDescriptor<DayEntry>())
     #expect(entries.count == (action == .photo ? 1 : 0))
   }
@@ -55,7 +58,7 @@ extension PhotoSafetyTests {
     #expect(throws: CocoaError.self) {
       try entry.deleteAllForSameDate(in: store, traces: mirrored()) { _ in throw CocoaError(.fileWriteUnknown) }
     }
-    #expect(preferences[pendingPhotos: account].removed.isEmpty)
+    #expect(preferences[pendingPhotos: account].isEmpty)
   }
 
   @Test func aDayWithMultipleMissingPhotosSchedulesEachOnlyForTheMirroredAccount() throws {
@@ -74,7 +77,7 @@ extension PhotoSafetyTests {
       try store.mainContext.save()
       try entry.deleteAllForSameDate(in: store, traces: current)
       let expected = current.isMirrored(store) && current.account() != nil ? Set(links.map(\.photoID)) : []
-      #expect(Set(preferences[pendingPhotos: account].removed.keys) == expected)
+      #expect(Set(preferences[pendingPhotos: account].keys) == expected)
     }
   }
 }
