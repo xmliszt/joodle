@@ -83,8 +83,16 @@ extension DoodlePhotoTests {
     throw CocoaError(.featureUnsupported)
   }
 
-  @MainActor private func pager(in view: UIView) -> UICollectionView? {
-    view as? UICollectionView ?? view.subviews.lazy.compactMap { pager(in: $0) }.first
+  @MainActor private func pagers(in view: UIView) -> [UICollectionView] {
+    (view as? UICollectionView).map { [$0] } ?? view.subviews.flatMap { pagers(in: $0) }
+  }
+
+  @MainActor private func pager(in view: UIView) -> UICollectionView? { pagers(in: view).first }
+
+  /// Return the animations that change the opacity of the layer or of a layer in it.
+  private func fades(in layer: CALayer) -> [CAAnimation] {
+    (layer.animationKeys() ?? []).filter { $0.contains("opacity") }.compactMap(layer.animation(forKey:))
+      + (layer.sublayers ?? []).flatMap { fades(in: $0) }
   }
 
   /// End a swipe to the second page.
@@ -163,6 +171,24 @@ extension DoodlePhotoTests {
       #expect(near(color, Self.red), "The card shows \(color)")
       try await Task.sleep(for: .milliseconds(10))
     }
+  }
+
+  @MainActor @Test func theNewPhotoStandsAtFullStrengthBelowTheOldOne() async throws {
+    let store = try store()
+    let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let entries = try [("2026-07-06", Self.red), ("2026-07-07", Self.blue)].map {
+      entry($0, try savedDrawing(.kept, color: $1, in: store))
+    }
+    let (day, host) = try show(entries, in: store, folder: folder)
+    defer { host.close() }
+    try await waitForCard(Self.red, in: host)
+    let old = try #require(pager(in: host.window))
+    day.entry = entries[1]
+    _ = try host.image()
+    let new = try #require(pagers(in: host.window).first { $0 !== old })
+    #expect(!new.visibleCells.isEmpty)
+    #expect(fades(in: new.layer).isEmpty)
   }
 
   @MainActor @Test func aCardThatFadesOutTakesNoTaps() async throws {
