@@ -15,6 +15,29 @@ extension PhotoSafetyTests {
     return try ModelContainer(for: DayEntry.self, DayMood.self, DoodlePhoto.self, configurations: configuration)
   }
 
+  @Test func restoreNotesAMissingPhotoOnlyAfterReplacingItsDay() async throws {
+    let store = try restoreStore()
+    let directory = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    store.mainContext.insert(DayEntry(body: "old", calendarDate: "2025-01-01"))
+    try store.mainContext.save()
+    let url = try backup(of: store, in: directory)
+    store.mainContext.insert(DayEntry(body: "", calendarDate: fixture.day, drawingData: try fixture.drawing(fixture.kept)))
+    try store.mainContext.save()
+    let manager = BackupManager.shared
+    let plan = try manager.prepareRestore(from: url, into: store)
+    #expect(throws: CocoaError.self) {
+      try manager.restoreBackup(plan, into: store, preferences: preferences, commit: { _ in throw CocoaError(.fileWriteUnknown) })
+    }
+    #expect(preferences.pendingPhotos.isEmpty)
+    _ = try manager.restoreBackup(plan, into: store, preferences: preferences)
+    try insert(fixture.kept.photoID, in: store)
+    let later = Date.now.addingTimeInterval(30 * 86_400)
+    try await mirrored().cleanupAfterImport(in: store, now: later)?.value
+    try await mirrored().cleanupAfterImport(in: store, now: later.addingTimeInterval(86_400))?.value
+    #expect(try fixture.photos(store).isEmpty)
+  }
+
   @Test func cleanupCannotRemoveTheJPEGARestoreIsAboutToReuse() async throws {
     let store = try restoreStore()
     let deletion = mirrored()

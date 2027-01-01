@@ -15,6 +15,30 @@ extension PhotoSafetyTests {
     #expect(try fixture.photos(store).map(\.photoID) == [id.uuidString])
   }
 
+  @Test(arguments: [true, false])
+  func aDayOrDoodleDeletedWhileAnotherDayIsUnreadableCanBeCleanedUpLater(wholeDay: Bool) async throws {
+    let store = try fixture.store()
+    let deletion = mirrored()
+    let slot = try fixture.first(store)
+    let bad = DayEntry(body: "", calendarDate: "2025-01-01")
+    bad.extraDoodlesData = Data("x".utf8)
+    store.mainContext.insert(bad)
+    try store.mainContext.save()
+    if wholeDay {
+      let entry = try #require(try DayEntry.records(on: fixture.day, in: store.mainContext).first)
+      try entry.deleteAllForSameDate(in: store, traces: deletion)
+    } else {
+      try slot.deleteDoodle(in: store, traces: deletion)
+    }
+    #expect(try fixture.photos(store).count == 1)
+    store.mainContext.delete(bad)
+    try store.mainContext.save()
+    let later = Date.now.addingTimeInterval(30 * 86_400)
+    try await deletion.cleanupAfterImport(in: store, now: later)?.value
+    try await deletion.cleanupAfterImport(in: store, now: later.addingTimeInterval(86_400))?.value
+    #expect(try fixture.photos(store).isEmpty)
+  }
+
   enum Removal: CaseIterable { case day, doodle, photo }
 
   @Test(arguments: Removal.allCases, [true, false])

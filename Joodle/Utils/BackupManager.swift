@@ -286,7 +286,7 @@ final class BackupManager {
 
   /// Apply the confirmed backup, checking again in case a photo disappeared during confirmation.
   func restoreBackup(
-    _ plan: RestorePlan, into container: ModelContainer,
+    _ plan: RestorePlan, into container: ModelContainer, preferences: UserPreferences = .shared,
     freeSpace: (URL) throws -> Int? = DoodlePhoto.freeSpace,
     commit: (ModelContext) throws -> Void = { try $0.save() }
   ) throws -> RestoreResult {
@@ -310,6 +310,7 @@ final class BackupManager {
 
     let context = ModelContext(container)
     context.autosaveEnabled = false
+    var removed = Set<UUID>()
     if !entries.isEmpty {
       let replaced = try context.fetch(FetchDescriptor<DayEntry>())
       for entry in entries {
@@ -317,7 +318,7 @@ final class BackupManager {
         context.insert(entry)
       }
       try Task.checkCancellation()
-      try DoodlePhoto.deleteEntries(replaced, in: context)
+      removed = try DoodlePhoto.deleteEntries(replaced, in: context)
     }
 
     try Task.checkCancellation()
@@ -362,6 +363,7 @@ final class BackupManager {
     }
     try Task.checkCancellation()
     try commit(context)
+    preferences.rememberRemoval(removed)
     return RestoreResult(
       entryCount: entries.count, hasOnlyMoods: entries.isEmpty && dtos.contains { $0.mood != nil })
   }
