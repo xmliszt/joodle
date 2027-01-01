@@ -153,6 +153,9 @@ struct ICloudBackupListView: View {
           try BackupManager.shared.deleteBackup(at: file.url)
         }
         backups.removeAll { $0.id == file.id }
+        try? await BackupManager.withBackgroundTime("CleanBackupPhotos") {
+          try BackupManager.shared.cleanPhotos(in: file.url.deletingLastPathComponent(), now: .now)
+        }
       } catch {
         resultMessage = String(localized: "Couldn't delete backup: \(error.localizedDescription)")
         showResultAlert = true

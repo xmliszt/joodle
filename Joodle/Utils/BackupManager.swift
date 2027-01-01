@@ -215,21 +215,14 @@ final class BackupManager {
       .sorted { $0.createdAt > $1.createdAt }
   }
 
-  func deleteBackup(at url: URL, now: Date = .now) throws {
-    try publishing.withLock {
-      try Self.removeFile(at: url)
-      try? BackupPhotoFiles(directory: url.deletingLastPathComponent()).prune(now: now)
-    }
-  }
-
   func cleanPhotos(in directory: URL, now: Date) throws {
     try publishing.withLock { try BackupPhotoFiles(directory: directory).prune(now: now) }
   }
 
-  static func removeFile(at url: URL) throws {
+  func deleteBackup(at url: URL) throws {
     // Never recurse into a directory, even if Files replaces the item after the check.
-    try requireDirectory(url.deletingLastPathComponent())
-    guard try isRegularFile(url) else { throw CocoaError(.fileWriteUnknown) }
+    try Self.requireDirectory(url.deletingLastPathComponent())
+    guard try Self.isRegularFile(url) else { throw CocoaError(.fileWriteUnknown) }
     try Task.checkCancellation()
     guard unlink(url.path) == 0 else { throw CocoaError(.fileWriteUnknown) }
   }

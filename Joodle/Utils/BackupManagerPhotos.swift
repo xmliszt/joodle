@@ -165,7 +165,7 @@ struct BackupPhotoFiles {
         }
         for backup in backups.dropFirst(BackupManager.maxRetainedBackups) {
           try Task.checkCancellation()
-          try? BackupManager.removeFile(at: backup.url)
+          try? BackupManager.shared.deleteBackup(at: backup.url)
         }
       }
     }
@@ -208,7 +208,7 @@ struct BackupPhotoFiles {
         if now.timeIntervalSince(since) > Self.gracePeriod {
           let url = local.url(for: file.id)
           guard try url.resourceValues(forKeys: keys).contentModificationDate == file.modified else { continue }
-          try BackupManager.removeFile(at: url)
+          try BackupManager.shared.deleteBackup(at: url)
         } else {
           unreferenced[id] = since
         }

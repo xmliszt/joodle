@@ -54,6 +54,7 @@ final class BackupManagerPhotoTests {
   func anUnreadableRenamedCopyStopsPhotoRemoval(name: String, contents: Data) throws {
     addPhoto(kept)
     try manager.deleteBackup(at: backUp([kept]))
+    try files.prune(now: .now)
     try contents.write(to: directory.appendingPathComponent(name))
     #expect(throws: (any Error).self) {
       try files.prune(prefix: BackupManager.backupFilePrefix, now: .now.addingTimeInterval(31 * 86400))
@@ -239,7 +240,8 @@ final class BackupManagerPhotoTests {
     try files.prune(prefix: BackupManager.backupFilePrefix, now: now)
     #expect(fm.fileExists(atPath: old.path))
     #expect(fm.fileExists(atPath: late.path))
-    try manager.deleteBackup(at: linked, now: now)
+    try manager.deleteBackup(at: linked)
+    try files.prune(now: now)
     let end = now.addingTimeInterval(30 * 86400)
     try files.prune(prefix: BackupManager.backupFilePrefix, now: end)
     #expect(fm.fileExists(atPath: old.path))
@@ -629,6 +631,7 @@ final class BackupManagerPhotoTests {
     addPhoto(kept)
     let url = try backUp([kept])
     try manager.deleteBackup(at: url)
+    try files.prune(now: .now)
     _ = try backUp([])
     let file = files.url(for: kept.photoID)
     let now = Date.now.addingTimeInterval(32 * 86400)
@@ -706,6 +709,7 @@ final class BackupManagerPhotoTests {
     let original = try backUp([kept])
     let arriving = try Data(contentsOf: original)
     try manager.deleteBackup(at: original)
+    try files.prune(now: .now)
     _ = try backUp([], now: .now.addingTimeInterval(1))
     let late = directory.appendingPathComponent("late.json")
     #expect(throws: CocoaError.self) {
@@ -1015,6 +1019,7 @@ final class BackupManagerPhotoTests {
     #expect(try manager.listBackups(in: directory).count == 8)
     addPhoto(kept)
     try manager.deleteBackup(at: backUp([kept]))
+    try files.prune(now: .now)
     await Task {
       var reads = 0
       #expect(throws: CancellationError.self) {
@@ -1032,6 +1037,7 @@ final class BackupManagerPhotoTests {
   @Test func aPhotoRenewedDuringTheScanIsKept() throws {
     addPhoto(kept)
     try manager.deleteBackup(at: backUp([kept]))
+    try files.prune(now: .now)
     _ = try backUp([])
     let file = files.url(for: kept.photoID)
     let now = Date.now.addingTimeInterval(31 * 86400)
@@ -1090,6 +1096,7 @@ final class BackupManagerPhotoTests {
     defaults.set(false, forKey: BackupScheduler.autoBackupEnabledKey)
     addPhoto(kept)
     try manager.deleteBackup(at: backUp([kept]))
+    try files.prune(now: .now)
     let photo = files.url(for: kept.photoID)
     let later = Date.now.addingTimeInterval(31 * 86400)
     defaults.set(later.timeIntervalSince1970, forKey: BackupScheduler.lastAutoBackupAtKey)
@@ -1158,6 +1165,15 @@ final class BackupManagerPhotoTests {
     #expect(throws: CocoaError.self) { try manager.writeBackup([], moods: [], to: link) }
   }
 
+  @Test func deletionReturnsBeforePhotoCleanupStarts() throws {
+    addPhoto(kept)
+    let url = try backUp([kept])
+    try manager.deleteBackup(at: url)
+    #expect(try manager.listBackups(in: directory).isEmpty)
+    try files.prune(now: .now.addingTimeInterval(31 * 86400))
+    #expect(try Data(contentsOf: files.url(for: kept.photoID)) == jpeg)
+  }
+
   @Test func aFailedRemovalDoesNotReportTheBackupAsDeleted() throws {
     let url = try backUp([])
     let fm = FileManager.default
@@ -1170,6 +1186,7 @@ final class BackupManagerPhotoTests {
   @Test func cleanupAloneSkipsJournalRetentionAndIgnoresFoldersNamedLikeBackups() throws {
     addPhoto(kept)
     try manager.deleteBackup(at: backUp([kept]))
+    try files.prune(now: .now)
     let prefix = BackupManager.backupFilePrefix
     for name in [prefix + "9.json", "Notes.icloud"] {
       try FileManager.default.createDirectory(at: directory.appendingPathComponent(name), withIntermediateDirectories: false)
@@ -1183,6 +1200,7 @@ final class BackupManagerPhotoTests {
   @Test func aNewerPhotoRestartsTheGracePeriodBeforeItsBackupArrives() throws {
     addPhoto(kept)
     try manager.deleteBackup(at: backUp([kept]))
+    try files.prune(now: .now)
     let file = files.url(for: kept.photoID)
     let later = Date.now.addingTimeInterval(31 * 86400)
     try FileManager.default.setAttributes([.modificationDate: later], ofItemAtPath: file.path)
@@ -1194,6 +1212,7 @@ final class BackupManagerPhotoTests {
   func aBackupThatChangesDuringCleanupProtectsThePhotoEvenWithTheSameDate(replaced: Bool) throws {
     addPhoto(kept)
     try manager.deleteBackup(at: backUp([kept]))
+    try files.prune(now: .now)
     let url = try backUp([])
     let date = Date(timeIntervalSince1970: 1_700_000_000)
     try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: url.path)
@@ -1215,6 +1234,7 @@ final class BackupManagerPhotoTests {
   @Test func aMissingFolderRestartsTheGracePeriodWhenThePhotoReturns() throws {
     addPhoto(kept)
     try manager.deleteBackup(at: backUp([kept]))
+    try files.prune(now: .now)
     let photo = files.url(for: kept.photoID)
     let folder = photo.deletingLastPathComponent()
     let away = directory.appendingPathComponent("away")
