@@ -1072,4 +1072,47 @@ final class BackupManagerPhotoTests {
     #expect(try reader.fetch(FetchDescriptor<DayEntry>()).map(\.body) == ["old"])
     #expect(try reader.fetchCount(FetchDescriptor<DoodlePhoto>()) == 0)
   }
+
+  @Test func theDailyCheckRemovesPhotosWithoutCreatingABackupWhenAutomaticBackupIsOff() async throws {
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    defaults.set(false, forKey: BackupScheduler.autoBackupEnabledKey)
+    addPhoto(kept)
+    try manager.deleteBackup(at: backUp([kept]))
+    let photo = files.url(for: kept.photoID)
+    let later = Date.now.addingTimeInterval(31 * 86400)
+    defaults.set(later.timeIntervalSince1970, forKey: BackupScheduler.lastAutoBackupAtKey)
+    var checks = 0
+    for offset in [0, 86399, 86400] {
+      try await BackupScheduler.shared.runDailyCheck(defaults: defaults, now: later.addingTimeInterval(Double(offset)),
+        directory: { create in
+          #expect(!create)
+          checks += 1
+          return self.directory
+        }, backup: { _ in Issue.record("Created a backup"); return true })
+    }
+    #expect(checks == 2)
+    #expect(!FileManager.default.fileExists(atPath: photo.path))
+    #expect(try manager.listBackups(in: directory).isEmpty)
+    #expect(defaults.double(forKey: BackupScheduler.lastAutoBackupAtKey) == later.timeIntervalSince1970)
+  }
+
+  @Test func aBusyWriterLeavesTheAutomaticBackupDue() async throws {
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    var attempts = 0
+    for _ in 1...3 {
+      try await BackupScheduler.shared.runDailyCheck(defaults: defaults, directory: { create in
+        #expect(create)
+        return self.directory
+      }, backup: { _ in
+        attempts += 1
+        return attempts == 2
+      })
+    }
+    #expect(attempts == 2)
+    #expect(defaults.double(forKey: BackupScheduler.lastAutoBackupAtKey) > 0)
+  }
 }
