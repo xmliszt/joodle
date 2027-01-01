@@ -50,6 +50,8 @@ extension PhotoSafetyTests {
                       in: store, traces: deletion)
     let manager = BackupManager.shared
     let plan = try manager.prepareRestore(from: url, into: store)
+    let first = Date.now.addingTimeInterval(30 * 86_400)
+    try await deletion.cleanupAfterImport(in: store, now: first)?.value
     let (ready, signal) = AsyncStream.makeStream(of: Void.self)
     let resume = DispatchSemaphore(value: 0)
     let restore = Task.detached {
@@ -60,7 +62,7 @@ extension PhotoSafetyTests {
         try writer.save()
       })
     }
-    let later = Date.now.addingTimeInterval(31 * 86_400)
+    let later = first.addingTimeInterval(86_400)
     do {
       defer { resume.signal() }
       var iterator = ready.makeAsyncIterator()
@@ -106,6 +108,52 @@ extension PhotoSafetyTests {
     #expect(try DoodlePhoto.resolve(bytes, in: ModelContext(phone))?.imageData == photo.imageData)
   }
 
+  enum Return: CaseIterable { case replacement, restoredTogether, restoredPhotoFirst }
+
+  @Test(arguments: Return.allCases, [true, false])
+  func aDayArrivingAfterFortyOneDaysStillHasItsPhoto(delivery: Return, earlyImport: Bool) async throws {
+    let store = try fixture.store()
+    let deletion = mirrored()
+    let slot = try fixture.first(store)
+    let bytes = try #require(slot.data)
+    let id = try #require(slot.photo?.photoID)
+    let jpeg = try #require(try DoodlePhoto.resolve(bytes, in: store.mainContext)?.imageData)
+    if delivery == .replacement {
+      _ = try slot.save(paths: [fixture.line], photo: fixture.kept, newImage: DoodlePhotoJPEG(square: fixture.square(8)),
+                        in: store, traces: deletion)
+    } else {
+      try slot.deleteDoodle(in: store, traces: deletion)
+      #expect(try fixture.photos(store).isEmpty)
+    }
+    if earlyImport { try await deletion.cleanupAfterImport(in: store)?.value }
+    let later = Date.now.addingTimeInterval(41 * 86_400)
+    let first = UUID(), second = UUID()
+    deletion.beginImport(first)
+    if delivery != .replacement {
+      store.mainContext.insert(DoodlePhoto(photoID: id, imageData: jpeg, createdAt: later, role: "kept"))
+      try store.mainContext.save()
+    }
+    func importDay() throws {
+      let writer = ModelContext(store)
+      if let day = try DayEntry.records(on: fixture.day, in: writer).first {
+        day.drawingData = bytes
+      } else {
+        writer.insert(DayEntry(body: "", calendarDate: fixture.day, drawingData: bytes))
+      }
+      try writer.save()
+    }
+    if delivery == .restoredTogether { try importDay() }
+    try await deletion.cleanupAfterImport(in: store, id: first, now: later)?.value
+    #expect(preferences.pendingPhotos[id]?.firstLook == later)
+    deletion.beginImport(second)
+    if delivery != .restoredTogether { try importDay() }
+    try await deletion.cleanupAfterImport(in: store, id: second, now: later.addingTimeInterval(60))?.value
+    #expect(try DoodlePhoto.resolve(bytes, in: ModelContext(store))?.imageData == jpeg)
+    try await deletion.cleanupAfterImport(in: store, now: later.addingTimeInterval(86_400))?.value
+    #expect(preferences.pendingPhotos.isEmpty)
+    #expect(try DoodlePhoto.resolve(bytes, in: ModelContext(store))?.imageData == jpeg)
+  }
+
   @Test(arguments: [true, false])
   func aReplacementWaitsThirtyDaysAndOnlyAnUnlinkedPhotoGoes(linked: Bool) async throws {
     let store = try fixture.store()
@@ -121,6 +169,9 @@ extension PhotoSafetyTests {
     let now = Date.now
     try await deletion.cleanupAfterImport(in: store, now: now.addingTimeInterval(29 * 86_400))?.value
     #expect(try DoodlePhoto.resolve(bytes, in: ModelContext(store)) != nil)
+    try await deletion.cleanupAfterImport(in: store, now: now.addingTimeInterval(30 * 86_400))?.value
+    #expect(try DoodlePhoto.resolve(bytes, in: ModelContext(store)) != nil)
+    #expect(deletion.cleanupAfterImport(in: store, now: now.addingTimeInterval(31 * 86_400 - 1)) == nil)
     try await deletion.cleanupAfterImport(in: store, now: now.addingTimeInterval(31 * 86_400))?.value
     #expect(try (DoodlePhoto.resolve(bytes, in: ModelContext(store)) != nil) == linked)
     #expect(try fixture.photos(store).count == (linked ? 2 : 1))

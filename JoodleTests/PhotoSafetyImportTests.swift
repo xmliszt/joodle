@@ -12,7 +12,7 @@ extension PhotoSafetyTests {
     let second = UUID()
     let id = fixture.kept.photoID
     try insert(id, in: store)
-    preferences.updatePendingPhotos { $0[id] = .distantPast }
+    preferences.updatePendingPhotos { $0[id] = PendingPhoto(noted: .distantPast, firstLook: .distantPast) }
     deletion.beginImport(first)
     deletion.beginImport(second)
     #expect(deletion.cleanupAfterImport(in: store, id: first, succeeded: false) == nil)
@@ -39,7 +39,7 @@ extension PhotoSafetyTests {
     let first = UUID()
     let second = UUID()
     try insert(id, in: store)
-    preferences.updatePendingPhotos { $0[id] = .distantPast }
+    preferences.updatePendingPhotos { $0[id] = PendingPhoto(noted: .distantPast, firstLook: .distantPast) }
     deletion.beginImport(first)
     deletion.beginImport(second)
     #expect(preferences.photoImports.completed == nil)
@@ -76,6 +76,7 @@ extension PhotoSafetyTests {
     try deletion.deleteLateArrivals(in: store)
     #expect(try fixture.photos(store).count == 4)
     try await mirrored("B").cleanupAfterImport(in: store, now: later)?.value
+    try await mirrored("B").cleanupAfterImport(in: store, now: later.addingTimeInterval(86_400))?.value
     #expect(try fixture.photos(store).compactMap(\.role).sorted() == ["future", "kept"])
     #expect(try fixture.photos(store).contains { $0.photoID == other.uuidString })
     #expect(preferences.pendingPhotos.isEmpty)
@@ -92,16 +93,17 @@ extension PhotoSafetyTests {
     let missing = UUID()
     let recent = UUID()
     let later = now.addingTimeInterval(1)
-    preferences.updatePendingPhotos { $0 = [held: now, missing: now, recent: later] }
+    let note = PendingPhoto(noted: now)
+    preferences.updatePendingPhotos { $0 = [held: note, missing: note, recent: PendingPhoto(noted: later)] }
     try insert(held, in: store)
     let month = now.addingTimeInterval(30 * 86_400)
     try await deletion.cleanupAfterImport(in: store, now: month.addingTimeInterval(-1))?.value
     #expect(preferences.pendingPhotos.count == 3)
     #expect(try fixture.photos(store).count == 1)
     try await deletion.cleanupAfterImport(in: store, now: month)?.value
-    #expect(preferences.pendingPhotos == [recent: later])
-    #expect(try fixture.photos(store).isEmpty)
-    try await deletion.cleanupAfterImport(in: store, now: month.addingTimeInterval(1))?.value
+    #expect(preferences.pendingPhotos == [held: PendingPhoto(noted: now, firstLook: month), recent: PendingPhoto(noted: later)])
+    #expect(try fixture.photos(store).count == 1)
+    try await deletion.cleanupAfterImport(in: store, now: month.addingTimeInterval(86_400))?.value
     #expect(preferences.pendingPhotos.isEmpty)
   }
 
@@ -134,33 +136,44 @@ extension PhotoSafetyTests {
     #expect(try fixture.photos(store).count == (restored ? 1 : 0))
   }
 
-  enum Day: CaseIterable { case first, extra, unreadableDrawing, unreadableExtras }
+  enum Day: CaseIterable {
+    case first, extra, note, emptyBytes, emptyList, damagedLines, damagedExtras, fourDoodles
+  }
 
   @Test(arguments: Day.allCases)
-  func aRestoredLinkCancelsDeletionAndAnUnreadableDayDefersIt(day: Day) async throws {
+  func aDamagedDayDefersTheNextScanForADayAndAnEmptyDrawingDoesNot(day: Day) async throws {
     let store = try fixture.store()
     let deletion = mirrored()
     let id = fixture.kept.photoID
-    preferences.updatePendingPhotos { $0[id] = .distantPast }
+    preferences.updatePendingPhotos { $0[id] = PendingPhoto(noted: .distantPast, firstLook: .distantPast) }
     try insert(id, in: store)
-    let entry = DayEntry(body: "", calendarDate: fixture.day)
+    let entry = DayEntry(body: "note", calendarDate: fixture.day)
     let bytes = try fixture.drawing(fixture.kept)
     let lines = try JSONEncoder().encode([fixture.line])
     switch day {
     case .first: entry.drawingData = bytes
     case .extra: entry.setDoodles([Doodle(drawingData: lines), Doodle(drawingData: bytes)])
-    case .unreadableDrawing: entry.drawingData = Data([0])
-    case .unreadableExtras: entry.extraDoodlesData = Data([0])
+    case .note: break
+    case .emptyBytes: entry.drawingData = Data()
+    case .emptyList: entry.drawingData = Data("[]".utf8)
+    case .damagedLines: entry.drawingData = Data("[{".utf8)
+    case .damagedExtras: entry.extraDoodlesData = Data("x".utf8)
+    case .fourDoodles:
+      entry.extraDoodlesData = try JSONEncoder().encode((0..<4).map { _ in Doodle(drawingData: lines) })
     }
     store.mainContext.insert(entry)
     try store.mainContext.save()
-    try await deletion.cleanupAfterImport(in: store)?.value
-    #expect(try fixture.photos(store).count == 1)
-    let readable = day == .first || day == .extra
-    #expect(preferences.pendingPhotos.isEmpty == readable)
+    let now = Date.now
+    try await deletion.cleanupAfterImport(in: store, now: now)?.value
+    let linked = day == .first || day == .extra
+    let unreadable = day == .damagedLines || day == .damagedExtras || day == .fourDoodles
+    #expect(try fixture.photos(store).count == (linked || unreadable ? 1 : 0))
+    #expect(preferences.pendingPhotos[id]?.firstLook == (unreadable ? now : nil))
     store.mainContext.delete(entry)
     try store.mainContext.save()
-    try await deletion.cleanupAfterImport(in: store)?.value
-    #expect(try fixture.photos(store).count == (readable ? 1 : 0))
+    #expect(deletion.cleanupAfterImport(in: store, now: now.addingTimeInterval(86_399)) == nil)
+    try await deletion.cleanupAfterImport(in: store, now: now.addingTimeInterval(86_400))?.value
+    #expect(try fixture.photos(store).count == (linked ? 1 : 0))
+    #expect(preferences.pendingPhotos.isEmpty)
   }
 }

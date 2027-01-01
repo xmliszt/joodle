@@ -65,7 +65,10 @@ extension PhotoSafetyTests {
     try insert(id, in: store)
     try await deletion.cleanupAfterImport(in: store)?.value
     #expect(try fixture.photos(store).count == 1)
-    try await deletion.cleanupAfterImport(in: store, now: Date.now.addingTimeInterval(31 * 86_400))?.value
+    let later = Date.now.addingTimeInterval(30 * 86_400)
+    try await deletion.cleanupAfterImport(in: store, now: later)?.value
+    #expect(try fixture.photos(store).count == 1)
+    try await deletion.cleanupAfterImport(in: store, now: later.addingTimeInterval(86_400))?.value
     #expect(try fixture.photos(store).isEmpty)
     #expect(preferences.pendingPhotos.isEmpty)
     let entries = try ModelContext(store).fetch(FetchDescriptor<DayEntry>())

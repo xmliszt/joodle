@@ -59,17 +59,16 @@ struct TracedPhotoDeletion {
     preferences.photoImports.completed = id
     let pending = preferences.pendingPhotos
     let cutoff = self.cutoff
-    let due = now.addingTimeInterval(-30 * 86_400)
-    let ids = Set(pending.filter { $0.value <= due }.keys)
-    guard cutoff != nil || !ids.isEmpty else { return nil }
+    let due = pending.filter { $0.value.isDue(at: now) }
+    guard cutoff != nil || !due.isEmpty else { return nil }
     let time = PhotoCleanupTime()
     guard time.begin(backgroundTime) else { return nil }
     return Task.detached(priority: .utility) {
       defer { time.finish() }
       do {
         if let cutoff { try deleteLateArrivals(in: container, through: cutoff, time: time) }
-        if !ids.isEmpty {
-          try await checkPending(pending, ids: ids, importID: id, in: container, time: time)
+        if !due.isEmpty {
+          try await checkPending(pending, due: due, now: now, importID: id, in: container, time: time)
         }
       } catch is CancellationError {}
     }

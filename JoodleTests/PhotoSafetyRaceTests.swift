@@ -28,7 +28,7 @@ extension PhotoSafetyTests {
     let defaults = try #require(ScanDefaults(suiteName: suite))
     let user = UserPreferences(defaults: defaults)
     let deletion = user.tracedPhotos(isMirrored: { _ in true }, identity: { nil })
-    user.updatePendingPhotos { $0[id] = .distantPast }
+    user.updatePendingPhotos { $0[id] = PendingPhoto(noted: .distantPast, firstLook: .distantPast) }
     try insert(id, in: store)
     let task = deletion.cleanupAfterImport(in: store) { expiration in
       defaults.beforeRead = { [self] in
@@ -58,7 +58,7 @@ extension PhotoSafetyTests {
   @Test func missingIDsExpireWithoutTryingToReadDays() async throws {
     let store = try fixture.store()
     let deletion = mirrored()
-    preferences.updatePendingPhotos { $0[UUID()] = .distantPast }
+    preferences.updatePendingPhotos { $0[UUID()] = PendingPhoto(noted: .distantPast, firstLook: .distantPast) }
     store.mainContext.insert(DayEntry(body: "", calendarDate: fixture.day, drawingData: Data([1])))
     try store.mainContext.save()
     try await deletion.cleanupAfterImport(in: store)?.value
@@ -71,7 +71,7 @@ extension PhotoSafetyTests {
     let id = UUID()
     let next = UUID()
     try insert(id, in: store)
-    preferences.updatePendingPhotos { $0[id] = .distantPast }
+    preferences.updatePendingPhotos { $0[id] = PendingPhoto(noted: .distantPast, firstLook: .distantPast) }
     let observer = NotificationCenter.default.addObserver(forName: ModelContext.didSave, object: nil, queue: nil) { [self] note in
       guard let context = note.object as? ModelContext, context.container === store else { return }
       #expect(throws: CocoaError.self) { try DoodlePhoto.reservePhotos(in: store) }

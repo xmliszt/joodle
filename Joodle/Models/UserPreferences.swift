@@ -546,11 +546,11 @@ final class UserPreferences {
 
   private static let pendingPhotoLock = NSLock()
 
-  var pendingPhotos: [UUID: Date] {
-    (try? JSONDecoder().decode([UUID: Date].self, from: get(Pref.pendingPhotoDeletions))) ?? [:]
+  var pendingPhotos: [UUID: PendingPhoto] {
+    (try? JSONDecoder().decode([UUID: PendingPhoto].self, from: get(Pref.pendingPhotoDeletions))) ?? [:]
   }
 
-  func updatePendingPhotos(_ update: (inout [UUID: Date]) -> Void) {
+  func updatePendingPhotos(_ update: (inout [UUID: PendingPhoto]) -> Void) {
     Self.pendingPhotoLock.withLock {
       var pending = pendingPhotos
       update(&pending)
@@ -561,7 +561,7 @@ final class UserPreferences {
   func rememberRemoval(_ ids: Set<UUID>) {
     guard !ids.isEmpty else { return }
     updatePendingPhotos { pending in
-      for id in ids { pending[id] = .now }
+      for id in ids { pending[id] = PendingPhoto(noted: .now) }
     }
   }
 
