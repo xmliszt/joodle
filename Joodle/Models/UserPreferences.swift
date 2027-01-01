@@ -149,8 +149,17 @@ final class UserPreferences {
       _enableHapticWatcher = enableHaptic
     }
   }
+  @ObservationIgnored var completedPhotoImport: (id: UUID, account: String)?
+  @ObservationIgnored var photoImports = Set<UUID>()
+
   var isCloudSyncEnabled: Bool = Pref.isCloudSyncEnabled.defaultValue {
-    didSet { _isCloudSyncEnabledWatcher = isCloudSyncEnabled }
+    didSet {
+      _isCloudSyncEnabledWatcher = isCloudSyncEnabled
+      if !isCloudSyncEnabled {
+        completedPhotoImport = nil
+        photoImports.removeAll()
+      }
+    }
   }
   var accentColor: ThemeColor = Pref.accentColor.defaultValue {
     didSet {

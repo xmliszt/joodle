@@ -276,6 +276,7 @@ final class CloudSyncManager {
       isSyncing = true
       switch event.type {
       case .import:
+        ModelContainerManager.shared.tracedPhotos.beginImport(event.identifier)
         syncProgress = isInitialSync ? String(localized: "Restoring data from iCloud...") : String(localized: "Downloading from iCloud...")
       case .export:
         syncProgress = String(localized: "Uploading to iCloud...")
@@ -300,7 +301,7 @@ final class CloudSyncManager {
     case .import:
       // Data came down from CloudKit
       let store = ModelContainerManager.shared
-      store.tracedPhotos.cleanupAfterImport(in: store.container, succeeded: event.succeeded)
+      store.tracedPhotos.cleanupAfterImport(in: store.container, id: event.identifier, succeeded: event.succeeded)
       lastObservedImport = event.endDate
       WidgetHelper.shared.markWidgetDataOutdated()
       WidgetHelper.shared.scheduleWidgetDataUpdate(in: store.container.mainContext, reload: .ifChanged)

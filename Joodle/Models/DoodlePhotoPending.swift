@@ -1,9 +1,58 @@
 import Foundation
 import SwiftData
+import os
 
 struct PendingPhotos: Codable, Equatable {
   var replaced = [UUID: Date]()
   var removed = [UUID: Date]()
+
+  static let month: TimeInterval = 30 * 24 * 60 * 60
+
+  mutating func requestDeletion(now: Date) {
+    for id in replaced.keys { removed[id] = now }
+    replaced.removeAll()
+  }
+
+  func due(now: Date) -> Set<UUID> {
+    let old = replaced.filter { now.timeIntervalSince($0.value) >= Self.month }
+    return Set(removed.keys).union(old.keys)
+  }
+
+  /// A missing row ages out of the list. An existing replacement has no safe automatic deletion date.
+  mutating func check(_ ids: Set<UUID>, now: Date, in reader: ModelContext, time: PhotoCleanupTime) throws -> Bool {
+    var candidates = [UUID: [DoodlePhoto]]()
+    for id in ids {
+      let rows = try time.perform { try DoodlePhoto.rows(for: id, in: reader) }
+      if let date = removed[id] {
+        if rows.isEmpty {
+          if now.timeIntervalSince(date) >= Self.month { removed[id] = nil }
+        } else {
+          candidates[id] = rows
+          removed[id] = nil
+        }
+        replaced[id] = nil
+      } else {
+        replaced[id] = rows.isEmpty ? nil : now
+      }
+    }
+    guard !candidates.isEmpty else { return true }
+    let days = try time.perform { try reader.fetch(FetchDescriptor<DayEntry>()) }
+    for day in days {
+      let drawings = try time.perform { day.canEditDoodles ? day.drawingBytes : nil }
+      guard let drawings else { return false }
+      for drawing in drawings {
+        do {
+          if let link = try DoodlePhoto.Reference.read(drawing) { candidates[link.photoID] = nil }
+        } catch { return false }
+      }
+    }
+    for rows in candidates.values {
+      try time.perform {
+        for row in rows where row.role.flatMap(PhotoLink.Role.init(rawValue:)) != nil { reader.delete(row) }
+      }
+    }
+    return true
+  }
 }
 
 extension TracedPhotoDeletion {
@@ -13,5 +62,32 @@ extension TracedPhotoDeletion {
     var pending = preferences[pendingPhotos: account]
     for id in missing { pending.removed[id] = .now }
     preferences[pendingPhotos: account] = pending
+  }
+
+  func checkPending(
+    _ snapshot: PendingPhotos, ids: Set<UUID>, account: String, importID: UUID,
+    now: Date, in container: ModelContainer, time: PhotoCleanupTime
+  ) async throws {
+    let changed = OSAllocatedUnfairLock(initialState: false)
+    let observer = NotificationCenter.default.addObserver(forName: ModelContext.willSave, object: nil, queue: nil) { note in
+      if let context = note.object as? ModelContext, context.container === container {
+        changed.withLock { $0 = true }
+      }
+    }
+    defer { NotificationCenter.default.removeObserver(observer) }
+    let writer = try time.perform { ModelContext(container) }
+    writer.autosaveEnabled = false
+    var pending = snapshot
+    guard try pending.check(ids, now: now, in: writer, time: time), self.account() == account else { return }
+    let result = pending
+    let current = await MainActor.run {
+      preferences.completedPhotoImport?.id == importID && preferences[pendingPhotos: account] == snapshot
+    }
+    guard current, !changed.withLock({ $0 }) else { return }
+    if writer.hasChanges { try time.perform { try writer.save() } }
+    try await MainActor.run {
+      guard preferences[pendingPhotos: account] == snapshot else { return }
+      try time.perform { preferences[pendingPhotos: account] = result }
+    }
   }
 }
