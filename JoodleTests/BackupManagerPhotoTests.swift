@@ -310,6 +310,7 @@ final class BackupManagerPhotoTests {
     #expect(try DoodlePhoto.rows(for: traced.photoID, in: unchanged).count == 1)
 
     _ = try manager.restoreBackup(plan, into: store)
+    DoodlePhoto.finishDeletions()
     let reader = ModelContext(store)
     let restored = try #require(try reader.fetch(FetchDescriptor<DayEntry>()).first)
     #expect(restored.doodles.compactMap { PhotoLink.read($0.drawingData) } == [kept, kept])

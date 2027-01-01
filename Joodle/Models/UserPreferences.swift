@@ -553,7 +553,6 @@ final class UserPreferences {
   }
 
   func rememberRemoval(_ ids: Set<UUID>) {
-    guard !ids.isEmpty else { return }
     updatePendingPhotos { pending in
       for id in ids { pending[id] = PendingPhoto(noted: .now) }
     }

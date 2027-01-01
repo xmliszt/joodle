@@ -62,31 +62,51 @@ extension PhotoSafetyTests {
     }
   }
 
-  enum DuringScan: CaseIterable { case pause, restore, edit, expire, unrelatedSave, nextImport, failedImport, beginImport }
-
-  @Test(arguments: DuringScan.allCases)
-  func aChangeDuringTheBackgroundScanCannotDiscardPhotosOrNewRequests(change: DuringScan) async throws {
+  @Test(arguments: [true, false])
+  func aSaveInTheScannedJournalProtectsAPhotoLinkedAfterTheFetch(sameStore: Bool) async throws {
     let store = try fixture.store()
-    let other = try fixture.store()
+    let target = try sameStore ? store : fixture.store()
+    let id = fixture.kept.photoID
+    let bytes = try fixture.drawing(fixture.kept)
+    let day = fixture.day
+    try insert(id, in: store)
+    let lines = try JSONEncoder().encode([fixture.line])
+    store.mainContext.insert(DayEntry(body: "", calendarDate: "2025-01-01", drawingData: lines))
+    try store.mainContext.save()
+    preferences.updatePendingPhotos { $0[id] = PendingPhoto(noted: .distantPast, firstLook: .distantPast) }
+    let pending = preferences.pendingPhotos
+    let revision = try #require(preferences.photoImports.current)
+    try await mirrored().checkPending(pending, due: pending, now: .now, revision: revision,
+                                      in: store, time: PhotoCleanupTime()) { drawing in
+      let writer = ModelContext(target)
+      writer.insert(DayEntry(body: "", calendarDate: day, drawingData: bytes))
+      try writer.save()
+      return try DoodlePhoto.Reference.read(drawing)
+    }
+    #expect(try DayEntry.records(on: day, in: ModelContext(target)).first?.drawingData == bytes)
+    #expect(try fixture.photos(store).count == (sameStore ? 1 : 0))
+    #expect((preferences.pendingPhotos[id] != nil) == sameStore)
+  }
+
+  enum AfterScan: CaseIterable { case pause, edit, expire, nextImport, failedImport, beginImport }
+
+  @Test(arguments: AfterScan.allCases)
+  func aChangeAfterTheBackgroundScanCannotDiscardPhotosOrNewRequests(change: AfterScan) async throws {
+    let store = try fixture.store()
     let id = fixture.kept.photoID
     let next = UUID()
-    let bytes = try fixture.drawing(fixture.kept)
     let defaults = try #require(ScanDefaults(suiteName: suite))
     let user = UserPreferences(defaults: defaults)
     let deletion = user.tracedPhotos(isMirrored: { _ in true }, identity: { nil })
     user.updatePendingPhotos { $0[id] = PendingPhoto(noted: .distantPast, firstLook: .distantPast) }
     try insert(id, in: store)
     let task = deletion.cleanupAfterImport(in: store) { expiration in
-      defaults.beforeRead = { [self] in
+      defaults.beforeRead = {
         switch change {
         case .pause: user.pauseCloudSync()
         case .beginImport: deletion.trackImport(in: store, isImport: true, id: UUID())
         case .failedImport: deletion.cleanupAfterImport(in: store, succeeded: false)
         case .nextImport: deletion.cleanupAfterImport(in: store, backgroundTime: { _ in nil })
-        case .restore, .unrelatedSave:
-          let context = (change == .restore ? store : other).mainContext
-          context.insert(DayEntry(body: "", calendarDate: fixture.day, drawingData: bytes))
-          do { try context.save() } catch { Issue.record(error) }
         case .edit: user.rememberRemoval([next])
         case .expire: expiration()
         }
@@ -95,10 +115,9 @@ extension PhotoSafetyTests {
     }
     try await task?.value
     #expect(defaults.beforeRead == nil)
-    let deleted = change == .unrelatedSave
-    #expect(try fixture.photos(store).count == (deleted ? 0 : 1))
+    #expect(try fixture.photos(store).count == 1)
     let pending = user.pendingPhotos
-    #expect((pending[id] == nil) == deleted)
+    #expect(pending[id] != nil)
     #expect((pending[next] != nil) == (change == .edit))
   }
 
@@ -137,7 +156,7 @@ extension PhotoSafetyTests {
     let drawing = try #require(slot.data)
     try store.mainContext.delete(model: DayEntry.self)
     try store.mainContext.save()
-    DoodlePhoto.deleteUnlinkedInBackground(drawing, keeping: Data([1]), in: store, traces: mirrored())
+    DoodlePhoto.deleteUnlinkedInBackground([drawing], keeping: Data([1]), in: store, preferences: preferences)
     #expect(try fixture.photos(store).count == 1)
     #expect(preferences.pendingPhotos.isEmpty)
   }

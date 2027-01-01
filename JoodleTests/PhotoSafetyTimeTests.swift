@@ -72,7 +72,7 @@ extension PhotoSafetyTests {
     let bytes = try #require(slot.data)
     let deletion = mirrored()
     deletion.trackImport(in: store, isImport: true, id: UUID())
-    DoodlePhoto.deleteUnlinkedInBackground(bytes, keeping: nil, in: store, traces: deletion) { _ in
+    DoodlePhoto.deleteUnlinkedInBackground([bytes], keeping: nil, in: store, preferences: preferences) { _ in
       Issue.record("An unfinished import requested deletion time")
       return nil
     }

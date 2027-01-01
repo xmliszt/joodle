@@ -94,6 +94,9 @@ extension PhotoSafetyTests {
       let entry = try #require(try DayEntry.records(on: fixture.day, in: store.mainContext).first)
       try entry.deleteAllForSameDate(in: store, traces: deletion)
     }
+    let saved = try DayEntry.records(on: fixture.day, in: ModelContext(store))
+    #expect(saved.count == (redraw ? 1 : 0))
+    #expect(saved.first?.doodles.first?.drawingData != slot.data)
     #expect(try fixture.photos(store).map(\.photoID) == [id.uuidString])
     #expect(preferences.pendingPhotos[id] != nil)
   }

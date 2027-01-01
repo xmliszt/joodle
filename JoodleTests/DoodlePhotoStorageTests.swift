@@ -114,7 +114,7 @@ import os
     let drawing = try unlinkedDrawing(store)
     let calls = OSAllocatedUnfairLock(initialState: [String]())
     try holdingDeletion {
-      DoodlePhoto.deleteUnlinkedInBackground(drawing, keeping: nil, in: store) { _ in
+      DoodlePhoto.deleteUnlinkedInBackground([drawing], keeping: nil, in: store) { _ in
         calls.withLock { $0.append("begin") }
         return { calls.withLock { $0.append("end") } }
       }
@@ -128,14 +128,14 @@ import os
   @Test func aDeletionWithoutBackgroundTimeLeavesThePhoto() throws {
     let store = try store()
     let drawing = try unlinkedDrawing(store)
-    DoodlePhoto.deleteUnlinkedInBackground(drawing, keeping: nil, in: store) { _ in nil }
+    DoodlePhoto.deleteUnlinkedInBackground([drawing], keeping: nil, in: store) { _ in nil }
     #expect(try photos(store).count == 1)
   }
 
   @Test func aDeletionWhoseBackgroundTimeEndsLeavesThePhoto() throws {
     let store = try store()
     let drawing = try unlinkedDrawing(store)
-    DoodlePhoto.deleteUnlinkedInBackground(drawing, keeping: nil, in: store) { expired in
+    DoodlePhoto.deleteUnlinkedInBackground([drawing], keeping: nil, in: store) { expired in
       expired()
       return {}
     }
@@ -151,13 +151,15 @@ import os
     return drawing
   }
 
-  @Test func deletingADayDeletesItsPhotosAtOnce() throws {
+  @Test func deletingADaySavesBeforeRemovingItsPhotos() throws {
     let store = try store()
     _ = try first(store)
     try holdingDeletion {
       try #require(try DayEntry.records(on: day, in: store.mainContext).first).deleteAllForSameDate(in: store)
-      #expect(try storedPhotoCount(store) == 0)
+      #expect(try ModelContext(store).fetchCount(FetchDescriptor<DayEntry>()) == 0)
+      #expect(try storedPhotoCount(store) == 1)
     }
+    #expect(try photos(store).isEmpty)
   }
 
   @Test func editingPlacementPreservesThePhotoAndOnlyTheFirstStrokeCarriesIt() throws {
@@ -390,7 +392,10 @@ import os
     #expect(existing.drawingData == slot.data)
     #expect(try photos(store).count == 1)
     #expect(try DayEntry.records(on: day, in: ModelContext(store)).first?.drawingData == slot.data)
-    _ = try OnboardingViewModel.persistDrawing(data, context: context, date: day, premium: true, limit: 7, revisit: true)
+    try holdingDeletion {
+      _ = try OnboardingViewModel.persistDrawing(data, context: context, date: day, premium: true, limit: 7, revisit: true)
+      #expect(try storedPhotoCount(store) == 1)
+    }
     #expect(existing.drawingData == data)
     try context.save()
     let saved = try #require(try DayEntry.records(on: day, in: ModelContext(store)).first)

@@ -14,7 +14,8 @@ struct PendingPhoto: Codable, Equatable {
 extension TracedPhotoDeletion {
   func checkPending(
     _ snapshot: [UUID: PendingPhoto], due: [UUID: PendingPhoto], now: Date,
-    revision: UUID, in container: ModelContainer, time: PhotoCleanupTime
+    revision: UUID, in container: ModelContainer, time: PhotoCleanupTime,
+    read: (Data) throws -> DoodlePhoto.Reference? = DoodlePhoto.Reference.read
   ) async throws {
     let changed = OSAllocatedUnfairLock(initialState: false)
     let observer = NotificationCenter.default.addObserver(forName: ModelContext.didSave, object: nil, queue: nil) { note in
@@ -33,7 +34,7 @@ extension TracedPhotoDeletion {
       waiting[id] = PendingPhoto(noted: photo.noted, firstLook: now)
       if photo.firstLook != nil { candidates[id] = rows }
     }
-    if try DoodlePhoto.deleteUnlinked(candidates, in: writer, time: time) {
+    if try DoodlePhoto.deleteUnlinked(candidates, in: writer, time: time, read: read) {
       for id in candidates.keys { waiting[id] = nil }
     }
     let current = await MainActor.run { preferences.pendingPhotos == snapshot }

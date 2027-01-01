@@ -553,11 +553,7 @@ final class DayEntry {
     defer { if writer.hasChanges { writer.rollback() } }
     let key = dateString
     let matches = FetchDescriptor<DayEntry>(predicate: #Predicate { $0.dateString == key })
-    let preferences = traces?.preferences ?? .shared
-    let removed = try DoodlePhoto.deleteEntries(
-      writer.fetch(matches), in: writer, deletePhotos: preferences.photoImports.current != nil)
-    try commit(writer)
-    preferences.rememberRemoval(removed)
+    try DoodlePhoto.deleteEntries(writer.fetch(matches), in: writer, preferences: traces?.preferences ?? .shared, commit: commit)
   }
 }
 
@@ -690,7 +686,8 @@ extension DayEntry {
       }
       try commit(context)
       if let replaced {
-        DoodlePhoto.deleteUnlinkedInBackground(replaced, keeping: replacement, in: context.container, traces: traces)
+        DoodlePhoto.deleteUnlinkedInBackground(
+          [replaced], keeping: replacement, in: context.container, preferences: traces?.preferences ?? .shared)
       }
       return clearedSlot ?? DrawingSlot(date: date, entry: target, index: savedIndex)
     }

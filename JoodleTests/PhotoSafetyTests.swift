@@ -69,7 +69,7 @@ import Testing
     let store = try fixture.store()
     let slot = try fixture.first(store)
     let bytes = Data(#"[{"photo":{"photoID":"\#(UUID())","role":"future"}}]"#.utf8)
-    DoodlePhoto.deleteUnlinkedInBackground(bytes, keeping: slot.data, in: store, traces: mirrored())
+    DoodlePhoto.deleteUnlinkedInBackground([bytes], keeping: slot.data, in: store, preferences: preferences)
     #expect(preferences.pendingPhotos.isEmpty)
   }
 

@@ -31,6 +31,7 @@ extension PhotoSafetyTests {
     }
     #expect(preferences.pendingPhotos.isEmpty)
     _ = try manager.restoreBackup(plan, into: store, preferences: preferences)
+    DoodlePhoto.finishDeletions()
     try insert(fixture.kept.photoID, in: store)
     let later = Date.now.addingTimeInterval(30 * 86_400)
     try await mirrored().cleanupAfterImport(in: store, now: later)?.value
@@ -39,37 +40,26 @@ extension PhotoSafetyTests {
   }
 
   @Test(arguments: [true, false])
-  func aRestoreThatStagesPhotoRemovalRetriesIfAnImportIntervenes(hadPhoto: Bool) throws {
-    let source = try restoreStore()
+  func restoreSavesBeforeRemovingPhotosAndDefersRemovalDuringImport(importing: Bool) throws {
+    let store = try restoreStore()
     let directory = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }
-    _ = try fixture.first(source)
-    let url = try backup(of: source, in: directory)
-    let config = ModelConfiguration(url: directory.appendingPathComponent("demo.store"), cloudKitDatabase: .none)
-    let store = try ModelContainer(for: DayEntry.self, DayMood.self, DoodlePhoto.self, configurations: config)
-    if hadPhoto { _ = try fixture.first(store) }
+    store.mainContext.insert(DayEntry(body: "restored", calendarDate: "2025-01-01"))
+    try store.mainContext.save()
+    let url = try backup(of: store, in: directory)
+    let slot = try fixture.first(store)
+    let id = try #require(slot.photo?.photoID)
     let manager = BackupManager.shared
     let plan = try manager.prepareRestore(from: url, into: store)
-    var checks = 0
-    let deletion = mirrored()
-    func restore() throws {
-      _ = try manager.restoreBackup(plan, into: store, preferences: preferences, freeSpace: { _ in
-        checks += 1
-        if checks == 2 { deletion.trackImport(in: store, isImport: true, id: UUID()) }
-        return Int.max
-      })
-    }
-    if hadPhoto {
-      #expect(throws: CancellationError.self) { try restore() }
+    if importing { preferences.photoImports.begin(UUID()) }
+    _ = try manager.restoreBackup(plan, into: store, preferences: preferences, commit: { writer in
+      try writer.save()
+      #expect(try fixture.storedPhotoCount(store) == 1)
       #expect(preferences.pendingPhotos.isEmpty)
-      _ = try manager.restoreBackup(plan, into: store, preferences: preferences)
-      #expect(try fixture.photos(store).count == 2)
-      #expect(preferences.pendingPhotos.count == 1)
-    } else {
-      try restore()
-      #expect(try fixture.photos(store).count == 1)
-    }
-    #expect(checks == 2)
+    })
+    #expect(try ModelContext(store).fetch(FetchDescriptor<DayEntry>()).map(\.body) == ["restored"])
+    #expect(Set(preferences.pendingPhotos.keys) == [id])
+    #expect(try fixture.photos(store).count == (importing ? 1 : 0))
   }
 
   @Test func cleanupCannotRemoveTheJPEGARestoreIsAboutToReuse() async throws {
