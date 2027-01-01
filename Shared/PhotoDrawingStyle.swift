@@ -10,6 +10,10 @@ struct PhotoBorder {
   static func calendar(side: CGFloat) -> Self { Self(radius: side / 5, width: 2) }
   static let widget = Self(radius: 4, width: 2)
   static let card = Self(radius: 20, width: 3)
+
+  static func widgetPhoto(showsMood: Bool) -> RoundedRectangle {
+    RoundedRectangle(cornerRadius: showsMood ? widget.photoRadius : 0)
+  }
 }
 
 enum PhotoDrawingStyle {

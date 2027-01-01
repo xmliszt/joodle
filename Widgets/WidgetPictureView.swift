@@ -47,15 +47,16 @@ struct GridDoodleView: View {
   var body: some View {
     if let image = WidgetDataManager.shared.loadPicture(.cell, for: drawingData, pixels: WidgetPicture.cell.rawValue) {
       let border = PhotoBorder.widget
+      let corners = PhotoBorder.widgetPhoto(showsMood: showsMood)
       Image(decorative: image, scale: 1).photoStyle()
-        .clipShape(RoundedRectangle(cornerRadius: showsMood ? border.photoRadius : 0))
+        .clipShape(corners)
         .inSystemTone()
         .padding(showsMood ? border.inset : 0)
         .overlay {
           if showsMood {
             FullColorLayer(size: CGSize(width: side, height: side)) {
               LinesOnPhoto(drawing: drawingData, color: color, side: side - 2 * border.inset)
-                .clipShape(RoundedRectangle(cornerRadius: border.photoRadius))
+                .clipShape(corners)
                 .padding(border.inset)
                 .overlay { RoundedRectangle(cornerRadius: border.radius).strokeBorder(color, lineWidth: border.width) }
             }
