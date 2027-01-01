@@ -40,13 +40,18 @@ final class BackupSchedulerTests {
   }
 
   @Test func aColdStartWaitsForAnInterruptedFirstImportBeforeAnyNewEvent() async throws {
-    try await check(at: now.addingTimeInterval(-86400))
+    try await check(at: now)
     _ = activity.record(UUID(), type: .import, startDate: now, endDate: nil, succeeded: false)
     activity = CloudSyncActivity(defaults: defaults)
     #expect(!activity.hasActiveEvents)
+    let nextVisit = now.addingTimeInterval(25 * 3600)
     #expect(!activity.shouldWaitForManualBackup(now: now))
-    try await check(at: now)
+    try await check(at: nextVisit)
     #expect(writes.withLock { $0 } == 0)
+    try await check(at: now.addingTimeInterval(7 * 86400 - 1))
+    #expect(writes.withLock { $0 } == 0)
+    try await check(at: now.addingTimeInterval(7 * 86400))
+    #expect(writes.withLock { $0 } == 1)
   }
 
   @Test func theFirstBackupWaitsADayEvenBetweenSuccessfulImportParts() async throws {
@@ -107,7 +112,7 @@ final class BackupSchedulerTests {
     #expect(requests == [now.addingTimeInterval(86400)])
   }
 
-  @Test func relaunchKeepsTheScheduledDateAndABackgroundRunSchedulesTomorrow() {
+  @Test func nextBackupDateUsesTheFirstCheckLastBackupOrBackgroundRun() {
     let tomorrow = now.addingTimeInterval(86400)
     #expect(scheduler.nextBackupDate(in: defaults, now: now) == tomorrow)
     #expect(scheduler.nextBackupDate(in: defaults, now: now.addingTimeInterval(60)) == tomorrow)

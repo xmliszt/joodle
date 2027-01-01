@@ -89,7 +89,9 @@ actor BackupScheduler {
     if isAutoBackupEnabled(in: defaults) {
       guard nextBackupDate(in: defaults, now: now) <= now else { return }
       let folder = try directory(true)
-      guard !CloudSyncActivity.shouldWaitForImport(in: defaults, now: now, limit: Self.intervalSeconds),
+      let hasBackup = defaults.double(forKey: Self.lastAutoBackupAtKey) > 0
+      let importLimit = hasBackup ? Self.intervalSeconds : 7 * Self.intervalSeconds
+      guard !CloudSyncActivity.shouldWaitForImport(in: defaults, now: now, limit: importLimit),
             try backup(folder) else { return }
       defaults.set(now.timeIntervalSince1970, forKey: Self.lastAutoBackupAtKey)
       onBackup()
