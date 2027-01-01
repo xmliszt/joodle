@@ -15,6 +15,8 @@ enum ShareCardStyle: String, CaseIterable, Identifiable {
   // Week & Month grid styles
   case weekGrid = "Week Grid"
   case monthGrid = "Month Grid"
+  case weekPhotoRoll = "Week Photo Roll"
+  case monthPhotoRoll = "Month Photo Roll"
   case yearGridDots = "Year Grid"
   case yearGridJoodles = "Year Grid with Joodles"
   case yearGridJoodlesOnly = "Year Grid with Joodles Only"
@@ -41,7 +43,7 @@ enum ShareCardStyle: String, CaseIterable, Identifiable {
     switch self {
     case .minimal, .excerpt, .detailed, .anniversary, .dayMoodDoodle, .dayMoodFace:
       return "photo.on.rectangle"
-    case .weekGrid, .monthGrid, .yearGridDots, .yearGridJoodles, .yearGridJoodlesOnly,
+    case .weekGrid, .monthGrid, .weekPhotoRoll, .monthPhotoRoll, .yearGridDots, .yearGridJoodles, .yearGridJoodlesOnly,
          .weekMoodDoodles, .weekMoodFaces, .monthMoodDoodles, .monthMoodFaces, .yearMoodDoodles, .yearMoodFaces:
       return "calendar"
     case .animatedMinimalVideo, .animatedExcerptVideo, .animatedWigglyMinimalVideo, .animatedWigglyExcerptVideo:
@@ -63,6 +65,8 @@ enum ShareCardStyle: String, CaseIterable, Identifiable {
       return "Week Grid"
     case .monthGrid:
       return "Month Grid"
+    case .weekPhotoRoll, .monthPhotoRoll:
+      return "Photo Roll"
     case .yearGridDots:
       return "Year Grid"
     case .yearGridJoodles:
@@ -108,6 +112,10 @@ enum ShareCardStyle: String, CaseIterable, Identifiable {
       return "Your week in doodles"
     case .monthGrid:
       return "Your month in doodles"
+    case .weekPhotoRoll:
+      return "Your week on film"
+    case .monthPhotoRoll:
+      return "Your month on film"
     case .dayMoodDoodle:
       return "Your doodle in the color of the day’s mood"
     case .dayMoodFace:
@@ -137,14 +145,16 @@ enum ShareCardStyle: String, CaseIterable, Identifiable {
     }
   }
 
+  var isPhotoRoll: Bool { self == .weekPhotoRoll || self == .monthPhotoRoll }
+
   /// Whether this style is a week grid style
   var isWeekStyle: Bool {
-    Self.weekGridStyles.contains(self)
+    self == .weekPhotoRoll || Self.weekGridStyles.contains(self)
   }
 
   /// Whether this style is a month grid style
   var isMonthStyle: Bool {
-    Self.monthGridStyles.contains(self)
+    self == .monthPhotoRoll || Self.monthGridStyles.contains(self)
   }
 
   /// What a style shows for a day.
@@ -257,7 +267,7 @@ enum ShareCardStyle: String, CaseIterable, Identifiable {
   /// Size for the actual share card, this is the dimension of the image/video saved.
   var cardSize: CGSize {
     switch self {
-    case .weekGrid, .weekMoodDoodles, .weekMoodFaces:
+    case .weekGrid, .weekMoodDoodles, .weekMoodFaces, .weekPhotoRoll:
       return CGSize(width: 1080, height: 540)
     case .animatedMinimalVideo, .animatedExcerptVideo, .animatedWigglyMinimalVideo, .animatedWigglyExcerptVideo:
       return CGSize(width: 1080, height: 1080)
@@ -288,7 +298,7 @@ enum ShareCardStyle: String, CaseIterable, Identifiable {
 
   /// Return the days whose photos this card shows. A year is too small for photos.
   func photoEntries(day: DayEntry?, week: [DayEntry], month: [DayEntry]) -> [DayEntry] {
-    if moodDisplay == .faces || isYearGridStyle { return [] }
+    if moodDisplay == .faces || isYearGridStyle || isPhotoRoll { return [] }
     if isWeekStyle { return week }
     if isMonthStyle { return month }
     return [day].compactMap { $0 }
@@ -297,7 +307,7 @@ enum ShareCardStyle: String, CaseIterable, Identifiable {
   /// Size for the preview in the carousel, this is the display size on device
   var previewSize: CGSize {
     switch self {
-    case .weekGrid, .weekMoodDoodles, .weekMoodFaces:
+    case .weekGrid, .weekMoodDoodles, .weekMoodFaces, .weekPhotoRoll:
       return CGSize(width: 300, height: 150)
     default:
       return CGSize(width: 300, height: 300)

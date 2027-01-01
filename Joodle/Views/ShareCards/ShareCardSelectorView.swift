@@ -71,13 +71,12 @@ struct ShareCardSelectorView: View {
   @Environment(\.modelContext) private var modelContext
   @Environment(\.cloudSyncManager) private var sync
 
+  @StateObject private var subscriptionManager = SubscriptionManager.shared
   @State private var scope: ShareCardScope = .year
   @State private var selectedStyle: ShareCardStyle = .minimal
   @State private var isSharing = false
   @State private var shareItem: ShareItem?
   @State private var previewColorScheme: ColorScheme = (UserPreferences.shared.preferredColorScheme ?? .light)
-
-  // No longer caching rendered images - using views directly for real-time rendering
 
   // Year grid data (loaded when in yearGrid mode)
   @State private var yearEntries: [ShareCardDayEntry] = []
@@ -98,6 +97,8 @@ struct ShareCardSelectorView: View {
 
   // Pictures for the previews of the selected scope, and the day's photo for its video previews
   @State private var previews = ShareCardPreviews()
+  @State private var photoRoll: PhotoRollPage?
+  @Environment(\.locale) private var locale
 
   // Every day's mood, for the mood cards
   @State private var moodsByDate: [String: Mood] = [:]
@@ -153,7 +154,7 @@ struct ShareCardSelectorView: View {
 
   /// Check if user is a Joodle Pro subscriber
   private var isJoodlePro: Bool {
-    SubscriptionManager.shared.hasPremiumAccess
+    subscriptionManager.hasPremiumAccess
   }
 
   /// The dedicated wiggly cards are Joodle Pro–only. Free users can browse
@@ -174,7 +175,7 @@ struct ShareCardSelectorView: View {
   }
 
   private var availableStyles: [ShareCardStyle] {
-    guard scope == .day, let day else { return scope.gridStyles }
+    guard scope == .day, let day else { return PhotoRollPage.styles(scope: scope, page: photoRoll) }
     let isFuture = Calendar.current.startOfDay(for: day.date) > Calendar.current.startOfDay(for: Date())
     return ShareCardStyle.dayStyles(for: day.entry, isFuture: isFuture)
   }
@@ -327,6 +328,9 @@ struct ShareCardSelectorView: View {
       .onAppear {
         setupInitialState()
       }
+      .task(id: rollRequest) { [request = rollRequest] in
+        await loadPhotoRoll(request)
+      }
       .tracksEarliestYear($earliestYear)
       .onMoodsChange { loadMoods() }
       .modifier(ShareCardPictureLoader(request: pictureRequest(for: scope.pictureStyle), preview: $previews.finished))
@@ -338,7 +342,7 @@ struct ShareCardSelectorView: View {
       }
       .task {
         // Verify subscription status when accessing share cards (premium feature)
-        await SubscriptionManager.shared.verifySubscriptionForAccess()
+        await subscriptionManager.verifySubscriptionForAccess()
       }
       .interactiveDismissDisabled(isSharing || isExportingAnimated)
       .alert("Error", isPresented: $exportFailed) {
@@ -443,11 +447,11 @@ struct ShareCardSelectorView: View {
           themeToggleButton
             .glassEffect(.regular.interactive())
             .disabled(isSharing || isExportingAnimated)
-          shareButton
+          shareButton(waitingForRoll: waitingForRoll, action: shareAction(shareCard))
             .glassEffect(.regular.interactive())
             .disabled(isSharing || shareItem != nil || isExportingAnimated)
           if showsInstagramButton {
-            instagramShareButton
+            instagramShareButton(waitingForRoll: waitingForRoll, action: shareAction(shareToInstagram))
               .glassEffect(.regular.interactive())
               .disabled(isSharing || isSharingToInstagram || isExportingAnimated)
           }
@@ -457,18 +461,22 @@ struct ShareCardSelectorView: View {
       HStack(spacing: 12) {
         themeToggleButton
           .disabled(isSharing || isExportingAnimated)
-        shareButton
+        shareButton(waitingForRoll: waitingForRoll, action: shareAction(shareCard))
           .disabled(isSharing || shareItem != nil || isExportingAnimated)
         if showsInstagramButton {
-          instagramShareButton
+          instagramShareButton(waitingForRoll: waitingForRoll, action: shareAction(shareToInstagram))
             .disabled(isSharing || isSharingToInstagram || isExportingAnimated)
         }
       }
     }
   }
 
-  private var shareButton: some View {
-    Button(action: shareAction(shareCard)) {
+  private var waitingForRoll: Bool {
+    selectedStyle.isPhotoRoll && photoRoll?.displayedImage(for: rollRequest) == nil
+  }
+
+  func shareButton(waitingForRoll: Bool, action: @escaping () -> Void) -> some View {
+    Button(action: action) {
       HStack(spacing: 12) {
         if isSharing || isExportingAnimated {
           Text(exportProgress, format: .percent.precision(.fractionLength(0)))
@@ -490,6 +498,7 @@ struct ShareCardSelectorView: View {
       .background(.appAccent)
       .clipShape(Capsule())
     }
+    .disabled(waitingForRoll)
   }
 
   // MARK: - Theme Toggle Button
@@ -512,8 +521,8 @@ struct ShareCardSelectorView: View {
   // MARK: - Instagram Share Button
 
   @ViewBuilder
-  private var instagramShareButton: some View {
-    Button(action: shareAction(shareToInstagram)) {
+  func instagramShareButton(waitingForRoll: Bool, action: @escaping () -> Void) -> some View {
+    Button(action: action) {
       ZStack {
         if isSharingToInstagram {
           ProgressView()
@@ -531,6 +540,7 @@ struct ShareCardSelectorView: View {
       .background(instagramGradient)
       .clipShape(Circle())
     }
+    .disabled(waitingForRoll)
     .featureTip(FeatureTipDefinitions.AnchorID.instagramShare)
   }
 
@@ -590,6 +600,21 @@ struct ShareCardSelectorView: View {
     moodsByDate = ShareCardRenderer.shared.loadMoods(from: modelContext)
   }
 
+  private var rollRequest: PhotoRollPage.Request? {
+    PhotoRollPage.period(scope: scope, year: selectedYear, month: selectedMonth, weekStart: selectedWeekStart).map {
+      .init(period: $0, importedAt: sync.lastObservedImport, prepare: PhotoRollPage.prepare(for: selectedStyle),
+            locale: locale, theme: UserPreferences.shared.accentColor, scheme: previewColorScheme, watermark: exportWatermark)
+    }
+  }
+
+  private func loadPhotoRoll(_ request: PhotoRollPage.Request?) async {
+    guard let request else { photoRoll = nil; return }
+    await PhotoRollPage.update(request, after: photoRoll, in: modelContext.container) { page in
+      selectedStyle = PhotoRollPage.selection(selectedStyle, scope: scope, page: page)
+      photoRoll = page
+    }
+  }
+
   private func pictureRequest(for style: ShareCardStyle) -> ShareCardPreview.Request {
     let entries = style.photoEntries(day: day?.entry, week: weekEntries, month: monthEntries)
     let pictureStyle = previews.selection(for: style, scope: scope).style
@@ -597,10 +622,15 @@ struct ShareCardSelectorView: View {
   }
 
   /// Capture the pictures displayed with this button, even if a load finishes before the next redraw.
-  private func shareAction(_ export: @escaping (ShareCardPictures) -> Void) -> () -> Void {
+  private func shareAction(_ export: @escaping (ShareCardPictures, UIImage?) -> Void) -> () -> Void {
+    if selectedStyle.isPhotoRoll {
+      return { [photoRoll] in
+        photoRoll?.share(selected: selectedStyle, current: rollRequest) { export([:], $0) }
+      }
+    }
     let preview = previews.selection(for: selectedStyle, scope: scope).preview
     let displayed = pictureRequest(for: selectedStyle)
-    return { preview.share(displayed: displayed, current: pictureRequest(for: selectedStyle), using: export) }
+    return { preview.share(displayed: displayed, current: pictureRequest(for: selectedStyle)) { export($0, nil) } }
   }
 
   private func loadYearData(for year: Int) {
@@ -821,7 +851,24 @@ struct ShareCardSelectorView: View {
   private func cardPreview(style: ShareCardStyle, width: CGFloat) -> some View {
     let scale = width / style.previewSize.width
     ZStack {
-      if style.isAnimatedStyle {
+      if style.isPhotoRoll {
+        if let photoRoll, let image = photoRoll.image {
+          Image(uiImage: image)
+            .resizable()
+            .frame(width: style.previewSize.width, height: style.previewSize.width * image.size.height / image.size.width)
+            .accessibilityLabel(Text(style.displayName))
+            .accessibilityValue(Text(verbatim: photoRoll.accessibilityValue))
+        } else if let photoRoll, let pictures = photoRoll.placeholder(
+          selected: selectedStyle == style, grid: previews.finished.pictures) {
+          let request = photoRoll.request
+          cardPreviewContainer(style: style) {
+            PhotoRollCard(period: request.period, pictures: pictures,
+                          theme: request.theme, locale: request.locale, scheme: request.scheme, watermark: request.watermark)
+              .environment(\.colorScheme, request.scheme)
+          }
+          .accessibilityHidden(true)
+        }
+      } else if style.isAnimatedStyle {
         // Animated preview with DrawingDisplayView looping
         animatedCardPreview(style: style)
       } else {
@@ -1096,7 +1143,7 @@ struct ShareCardSelectorView: View {
     shareItem = ShareItem(items: [fileURL])
   }
 
-  private func shareCard(pictures: ShareCardPictures) {
+  private func shareCard(pictures: ShareCardPictures, rollImage: UIImage?) {
     // Wiggly cards are Joodle Pro–only — route free users to the paywall.
     guard !selectedStyleRequiresPro else {
       showPaywall = true
@@ -1142,7 +1189,7 @@ struct ShareCardSelectorView: View {
         selectedMonth: capturedMonth,
         startOfWeek: capturedStartOfWeek,
         moods: capturedMoods,
-        pictures: pictures
+        pictures: pictures, rollImage: rollImage
       )
 
       await MainActor.run {
@@ -1156,7 +1203,7 @@ struct ShareCardSelectorView: View {
   }
   
   @MainActor
-  private static func renderCardToImageBackground(
+  static func renderCardToImageBackground(
     mode: ShareCardMode,
     style: ShareCardStyle,
     watermarkSetting: Bool,
@@ -1169,8 +1216,9 @@ struct ShareCardSelectorView: View {
     selectedMonth: Int = 1,
     startOfWeek: String = "sunday",
     moods: WidgetMoods? = nil,
-    pictures: ShareCardPictures
+    pictures: ShareCardPictures, rollImage: UIImage?
   ) -> UIImage? {
+    if let rollImage { return rollImage }
     switch mode {
     case .entry(let entry, let date):
       return ShareCardRenderer.shared.renderCard(
@@ -1220,7 +1268,7 @@ struct ShareCardSelectorView: View {
     }
   }
 
-  private func shareToInstagram(pictures: ShareCardPictures) {
+  private func shareToInstagram(pictures: ShareCardPictures, rollImage: UIImage?) {
     // Wiggly cards are Joodle Pro–only — route free users to the paywall.
     guard !selectedStyleRequiresPro else {
       showPaywall = true
@@ -1260,7 +1308,7 @@ struct ShareCardSelectorView: View {
         selectedMonth: capturedMonth,
         startOfWeek: capturedStartOfWeek,
         moods: capturedMoods,
-        pictures: pictures
+        pictures: pictures, rollImage: rollImage
       )
 
       await MainActor.run {

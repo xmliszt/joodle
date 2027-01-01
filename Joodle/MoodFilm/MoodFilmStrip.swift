@@ -150,7 +150,7 @@ private struct FilmExposure: View {
     ShaderLibrary.moodFilm(
       .float2(size), .float(path.scale), .float(reel.travel.position * FilmGauge.framePitch),
       .float2(path.flatReach, path.bend), .float2(tilt), .float(scheme == .dark ? 1 : 0),
-      .float(doodle == nil ? 1 : 0), .float(reduceTransparency ? 1 : 0), .float(reel.travel.engagement),
+      .float(doodle == nil ? 1 : 0), .float(reduceTransparency ? 1 : 0), .float(reel.travel.engagement), .float(0),
       .image(Image(uiImage: edgePrint ?? UIImage())),
       .colorArray(Mood.frames.map(Mood.color)))
   }

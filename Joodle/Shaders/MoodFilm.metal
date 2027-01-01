@@ -94,15 +94,15 @@ static inline float2 reflections(float3 normal, float2 p, float2 tilt) {
 /// whole stage in the effect; it is not ink.
 [[ stitchable ]]
 half4 moodFilm(float2 position, SwiftUI::Layer content, float2 size, float scale, float travel,
-               float2 bend, float2 tilt, float dark, float faces, float solid, float engaged,
+               float2 bend, float2 tilt, float dark, float faces, float solid, float engaged, float photos,
                texture2d<half> atlas, device const half4 *inks, int inkCount) {
     using namespace film;
     float2 p = (position - size * 0.5) / scale;
-    float pixel = 0.36 / scale;
+    float pixel = (photos > 0 ? 0.7 : 0.36) / scale;
     Surface s = surface(p, bend.x, bend.y);
     float2 q = float2(s.along + travel, s.across);
 
-    float outer = max(abs(q.y) - halfHeight, s.overshoot);
+    float outer = max(abs(q.y) - halfHeight, photos > 0 ? abs(p.x) - bend.x : s.overshoot);
     float2 hole = perforationOffset(q);
     float2 seen = float2(hole.x * max(s.facing, 0.12), hole.y);
     float cut = latch::bevel(seen, perforation * float2(max(s.facing, 0.12), 1), perforationRadius * max(s.facing, 0.3));
@@ -123,6 +123,7 @@ half4 moodFilm(float2 position, SwiftUI::Layer content, float2 size, float scale
     float ink = saturate((float(content.sample(inkPosition).a) - 0.012) / 0.988);
 
     if (cover <= 0) {
+        if (photos > 0) return 0;
         float4 under = float4(0, 0, 0, shade);
         if (outer < 0) {
             float2 pin = float2(abs(p.x) - 71.25, abs(p.y) - perforationRow);
@@ -140,7 +141,7 @@ half4 moodFilm(float2 position, SwiftUI::Layer content, float2 size, float scale
     }
 
     int frame = int(floor(q.x / framePitch + 0.5));
-    bool exposed = frame >= 0 && frame < inkCount;
+    bool exposed = photos == 0 && frame >= 0 && frame < inkCount;
     float2 inFrame = float2(q.x - float(frame) * framePitch, q.y);
     float window = latch::bevel(inFrame, film::window, 1.8);
     float opening = exposed ? 1.0 - smoothstep(-pixel - 0.12, pixel + 0.12, window) : 0.0;
