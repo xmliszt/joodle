@@ -39,8 +39,7 @@ extension TracedPhotoDeletion {
 
   func checkPending(
     _ snapshot: [UUID: Date], ids: Set<UUID>, account: String, importID: UUID,
-    now: Date, in container: ModelContainer, time: PhotoCleanupTime,
-    deleteAll: ((ModelContext) throws -> Void)? = nil
+    now: Date, in container: ModelContainer, time: PhotoCleanupTime
   ) async throws {
     let changed = OSAllocatedUnfairLock(initialState: false)
     let observer = NotificationCenter.default.addObserver(forName: ModelContext.didSave, object: nil, queue: nil) { note in
@@ -51,11 +50,6 @@ extension TracedPhotoDeletion {
     defer { NotificationCenter.default.removeObserver(observer) }
     let writer = try time.perform { ModelContext(container) }
     writer.autosaveEnabled = false
-    if deleteAll != nil {
-      for row in try time.perform({ try writer.fetch(traces) }) {
-        try time.perform { writer.delete(row) }
-      }
-    }
     try deleteUnlinked(ids, in: writer, time: time)
     guard self.account() == account else { throw CancellationError() }
     let session = await MainActor.run {
@@ -66,11 +60,9 @@ extension TracedPhotoDeletion {
     defer { DoodlePhoto.releasePhotos(in: container) }
     guard let session, !changed.withLock({ $0 }) else { throw CancellationError() }
     try time.perform {
-      if let deleteAll { try deleteAll(writer) }
-      else if writer.hasChanges { try writer.save() }
+      if writer.hasChanges { try writer.save() }
       DispatchQueue.main.sync {
         guard preferences.photoImports === session, self.account() == account else { return }
-        if deleteAll != nil { recordDeletion(now, account: account) }
         var current = preferences[pendingPhotos: account]
         for id in ids where current[id] == snapshot[id] { current[id] = nil }
         preferences[pendingPhotos: account] = current

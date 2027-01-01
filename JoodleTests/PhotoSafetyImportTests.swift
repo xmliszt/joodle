@@ -33,37 +33,6 @@ extension PhotoSafetyTests {
     #expect(preferences[pendingPhotos: account].isEmpty)
   }
 
-  @Test(arguments: [true, false])
-  func aNewEditRevokesAnEarlierRemovalOfTheSamePhoto(replace: Bool) async throws {
-    let store = try fixture.store()
-    let deletion = mirrored()
-    let account = try #require(deletion.account())
-    let slot = try fixture.first(store)
-    var link = try #require(slot.photo)
-    preferences[pendingPhotos: account][link.photoID] = .now
-    try await deletion.deleteAll(in: store, now: Date.now.addingTimeInterval(60))?.value
-    #expect(preferences[pendingPhotos: account][link.photoID] != nil)
-    link.radians += 1
-    let jpeg = try DoodlePhotoJPEG(square: fixture.square(8))
-    _ = try slot.save(paths: [fixture.line], photo: link, newImage: replace ? jpeg : nil, in: store, traces: deletion)
-    #expect((preferences[pendingPhotos: account][link.photoID] != nil) == replace)
-    try await deletion.cleanupAfterImport(in: store)?.value
-    #expect(try fixture.photos(store).count == (replace ? 2 : 1))
-  }
-
-  @Test func aSecondPurgeIncludesReplacementsAfterAClockCorrection() async throws {
-    let store = try fixture.store()
-    let deletion = mirrored()
-    let slot = try fixture.first(store)
-    try deletion.deleteAll(in: store, now: Date.now.addingTimeInterval(3600))
-    let saved = try #require(try slot.save(paths: [fixture.line], photo: fixture.kept,
-      newImage: DoodlePhotoJPEG(square: fixture.square(8)), in: store, traces: deletion))
-    try deletion.deleteAll(in: store)
-    #expect(try fixture.photos(store).count == 2)
-    try await deletion.cleanupAfterImport(in: store)?.value
-    #expect(try fixture.photos(store).map(\.photoID) == [saved.photo?.photoID.uuidString])
-  }
-
   @Test func aPartialImportCannotAuthorizeDeletion() async throws {
     let store = try fixture.store()
     let deletion = mirrored()
@@ -72,12 +41,10 @@ extension PhotoSafetyTests {
     let first = UUID()
     let second = UUID()
     try insert(id, in: store)
-    preferences[pendingPhotos: account][id] = .now
-    #expect(deletion.cleanupAfterImport(in: store) == nil)
+    preferences[pendingPhotos: account][id] = .distantPast
     deletion.beginImport(first)
     deletion.beginImport(second)
     #expect(preferences.photoImports.completed == nil)
-    try await deletion.deleteAll(in: store)?.value
     #expect(deletion.cleanupAfterImport(in: store, id: first) == nil)
     #expect(try fixture.photos(store).count == 1)
     try await deletion.cleanupAfterImport(in: store, id: second)?.value
@@ -143,27 +110,34 @@ extension PhotoSafetyTests {
     #expect(preferences[pendingPhotos: account].isEmpty)
   }
 
-  @Test(arguments: [true, false])
-  func deletingTracesIncludesWaitingKeptRowsOnceAnImportHasCompleted(imported: Bool) async throws {
+  @Test(arguments: [true, false], [true, false])
+  func deletingTracesLeavesKeptPhotosAndTheirRemovalDatesAlone(imported: Bool, restored: Bool) async throws {
     let store = try fixture.store()
     let deletion = mirrored()
     let account = try #require(deletion.account())
     let slot = try fixture.first(store)
-    let old = try #require(slot.photo?.photoID)
-    let saved = try #require(try slot.save(paths: [fixture.line], photo: fixture.kept,
-                                           newImage: DoodlePhotoJPEG(square: fixture.square(8)), in: store, traces: deletion))
-    let linked = try #require(saved.photo?.photoID)
-    preferences[pendingPhotos: account][linked] = .now
-    try insert(UUID(), role: "traced", in: store)
-    if imported { #expect(deletion.cleanupAfterImport(in: store) == nil) }
-    try await deletion.deleteAll(in: store)?.value
-    if !imported {
-      #expect(try fixture.photos(store).count == 2)
-      #expect(preferences[pendingPhotos: account][old] != nil)
-      try await deletion.cleanupAfterImport(in: store)?.value
+    let bytes = try #require(slot.data)
+    let id = try #require(slot.photo?.photoID)
+    let jpeg = try #require(try DoodlePhoto.resolve(bytes, in: store.mainContext)?.imageData)
+    try slot.deleteDoodle(in: store, traces: deletion)
+    #expect(try fixture.photos(store).isEmpty)
+    if imported { try await deletion.cleanupAfterImport(in: store)?.value }
+    let pending = preferences[pendingPhotos: account]
+    try deletion.deleteAll(in: store)
+    try await deletion.cleanupAfterImport(in: store)?.value
+    #expect(preferences[pendingPhotos: account] == pending)
+    store.mainContext.insert(DoodlePhoto(photoID: id, imageData: jpeg, createdAt: .now, role: "kept"))
+    try store.mainContext.save()
+    try await deletion.cleanupAfterImport(in: store)?.value
+    if restored {
+      store.mainContext.insert(DayEntry(body: "", calendarDate: fixture.day, drawingData: bytes))
+      try store.mainContext.save()
+      #expect(try DoodlePhoto.resolve(bytes, in: ModelContext(store)) != nil)
     }
-    #expect(try fixture.photos(store).map(\.photoID) == [linked.uuidString])
-    #expect(preferences[pendingPhotos: account].isEmpty)
+    let later = Date.now.addingTimeInterval(30 * 86_400)
+    try await deletion.cleanupAfterImport(in: store, now: later)?.value
+    try await deletion.cleanupAfterImport(in: store, now: later.addingTimeInterval(86_400))?.value
+    #expect(try fixture.photos(store).count == (restored ? 1 : 0))
   }
 
   enum Day: CaseIterable { case first, extra, unreadableDrawing, unreadableExtras }

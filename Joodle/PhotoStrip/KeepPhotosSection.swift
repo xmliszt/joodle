@@ -21,28 +21,12 @@ struct PhotoRetentionChange {
     }
   }
 
-  private mutating func canDelete(_ syncChangePending: Bool) -> Bool {
-    restartRequired = syncChangePending
-    return !restartRequired
-  }
-
   mutating func delete(preferences: UserPreferences, syncChangePending: Bool = false, remove: () throws -> Void) {
-    guard canDelete(syncChangePending) else { return }
+    restartRequired = syncChangePending
+    guard !restartRequired else { return }
     do {
       try remove()
       preferences.keepPhotos = false
-    } catch {
-      failed = true
-    }
-  }
-
-  mutating func deletePhotos(
-    preferences: UserPreferences, syncChangePending: Bool, remove: () throws -> Task<Void, Error>?
-  ) async {
-    guard canDelete(syncChangePending) else { return }
-    do {
-      let result = try await remove()?.result
-      delete(preferences: preferences) { _ = try result?.get() }
     } catch {
       failed = true
     }
@@ -55,7 +39,6 @@ struct KeepPhotosSection: View {
   private var syncChangePending: Bool { ModelContainerManager.shared.needsRestartForSyncChange }
   @Environment(\.userPreferences) private var preferences
   @State private var change = PhotoRetentionChange()
-  @State private var deleting = false
 
   var body: some View {
     Section {
@@ -67,18 +50,11 @@ struct KeepPhotosSection: View {
           }
         }))
         .tint(.appAccent)
-        .disabled(deleting)
         .alert("Delete traced photos?", isPresented: $change.confirmDeletion) {
           Button("Cancel", role: .cancel) {}
           Button("Delete", role: .destructive) {
-            deleting = true
-            Task {
-              var decision = change
-              await decision.deletePhotos(preferences: preferences, syncChangePending: syncChangePending) {
-                try traces.deleteAll(in: modelContext.container)
-              }
-              change = decision
-              deleting = false
+            change.delete(preferences: preferences, syncChangePending: syncChangePending) {
+              try traces.deleteAll(in: modelContext.container)
             }
           }
         } message: {

@@ -10,7 +10,7 @@ struct TracedPhotoDeletion {
   private var wantsSync: Bool { preferences.isCloudSyncEnabled && signedIn() }
   private var cutoff: Date? { account().flatMap { preferences.tracedPhotoDeletionDates[$0] } }
 
-  var traces: FetchDescriptor<DoodlePhoto> {
+  private var traces: FetchDescriptor<DoodlePhoto> {
     FetchDescriptor(predicate: #Predicate { $0.role == "traced" })
   }
 
@@ -22,52 +22,21 @@ struct TracedPhotoDeletion {
     max(now, (cutoff ?? .distantPast).addingTimeInterval(1))
   }
 
-  @MainActor @discardableResult
   func deleteAll(
     in container: ModelContainer, now: Date = .now,
-    commit: @escaping (ModelContext) throws -> Void = { try $0.save() }
-  ) throws -> Task<Void, Error>? {
-    try deleteAll(in: container, now: now, backgroundTime: {
-      DoodlePhoto.backgroundTime(named: "DeletePhotos", expired: $0)
-    }, commit: commit)
-  }
-
-  @MainActor @discardableResult
-  func deleteAll(
-    in container: ModelContainer, now: Date = .now, backgroundTime: DoodlePhoto.BackgroundTime,
-    commit: @escaping (ModelContext) throws -> Void
-  ) throws -> Task<Void, Error>? {
+    commit: (ModelContext) throws -> Void = { try $0.save() }
+  ) throws {
     // A sync preference change only takes effect on the next launch.
     let mirrored = isMirrored(container)
     let account = mirrored ? self.account() : nil
     guard mirrored == wantsSync, !mirrored || account != nil else { throw CocoaError(.fileWriteNoPermission) }
-    if let account, preferences.photoImports.account == account, let completed = preferences.photoImports.completed {
-      let pending = preferences[pendingPhotos: account]
-      if !pending.isEmpty {
-        let time = PhotoCleanupTime()
-        guard time.begin(backgroundTime) else { throw CancellationError() }
-        return Task.detached(priority: .userInitiated) {
-          defer { time.finish() }
-          try await checkPending(pending, ids: Set(pending.keys), account: account, importID: completed,
-                                 now: now, in: container, time: time, deleteAll: commit)
-        }
-      }
-    }
     let writer = ModelContext(container)
     try writer.fetch(traces).forEach(writer.delete)
     try commit(writer)
     if let account {
-      recordDeletion(now, account: account)
-      // A clock correction can put earlier notes beyond the purge date.
-      preferences[pendingPhotos: account] = preferences[pendingPhotos: account].mapValues { min($0, now) }
+      let previous = preferences.tracedPhotoDeletionDates[account] ?? .distantPast
+      preferences.tracedPhotoDeletionDates[account] = max(now, previous)
     }
-    return nil
-  }
-
-  @MainActor
-  func recordDeletion(_ now: Date, account: String) {
-    let previous = preferences.tracedPhotoDeletionDates[account] ?? .distantPast
-    preferences.tracedPhotoDeletionDates[account] = max(now, previous)
   }
 
   @MainActor
@@ -88,12 +57,10 @@ struct TracedPhotoDeletion {
     defer { preferences.photoImports.failed = false }
     guard !preferences.photoImports.failed, preferences.isCloudSyncEnabled,
           isMirrored(container), let account = account() else { return nil }
-    preferences.photoImports.account = account
     preferences.photoImports.completed = id
     let pending = preferences[pendingPhotos: account]
     let cutoff = preferences.tracedPhotoDeletionDates[account]
-    // An explicit purge before the first import also covers photos already waiting then.
-    let due = max(now.addingTimeInterval(-30 * 86_400), cutoff ?? .distantPast)
+    let due = now.addingTimeInterval(-30 * 86_400)
     let ids = Set(pending.filter { $0.value <= due }.keys)
     guard cutoff != nil || !ids.isEmpty else { return nil }
     let time = PhotoCleanupTime()

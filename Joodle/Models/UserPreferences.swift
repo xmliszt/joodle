@@ -151,7 +151,6 @@ final class UserPreferences {
   }
 
   final class PhotoImports {
-    var account: String?
     var completed: UUID?
     var active = Set<UUID>()
     var failed = false
