@@ -69,8 +69,8 @@ struct PhotoRollPage {
     request == current ? image : nil
   }
 
-  func share(current: Request?, using export: (UIImage) -> Void) {
-    guard let image = displayedImage(for: current) else { return }
+  func share(selected: ShareCardStyle, current: Request?, using export: (UIImage) -> Void) {
+    guard selected.isPhotoRoll, let image = displayedImage(for: current) else { return }
     export(image)
   }
 

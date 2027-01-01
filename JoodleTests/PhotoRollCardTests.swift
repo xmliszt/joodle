@@ -64,22 +64,17 @@ extension DoodlePhotoTests {
 
   @MainActor @Test func aLongDateFitsBetweenTheFrameNumberAndTheYear() throws {
     let date = CalendarDate(year: 2026, month: 9, day: 28).displayDate
-    let formatter = DateFormatter()
-    formatter.locale = Locale(identifier: "en_US")
-    formatter.dateFormat = "MMMM d"
-    let title = formatter.string(from: date).uppercased()
-    let image = UIGraphicsImageRenderer(size: CGSize(width: 200, height: 40)).image { _ in
-      FilmPrint.text(title, size: 10.6, at: CGPoint(x: 100, y: 20), maxWidth: 82)
+    let atlas = FilmPrint.photos(dates: [date], full: true, columns: 1, locale: Locale(identifier: "lij_IT"))
+    let image = try #require(atlas.cgImage)
+    let bytes = try image.bytes()
+    // The date has 82 points at 3x, centered on the first frame.
+    let marked = (100..<396).filter { x in
+      (54..<108).contains { y in bytes[(y * image.width + x) * 4] > 100 }
     }
-    let pixels = try #require(image.cgImage)
-    let bytes = try pixels.bytes()
-    let columns = stride(from: 0, to: bytes.count, by: 4).compactMap { index in
-      bytes[index] > 100 ? index / 4 % pixels.width : nil
-    }
-    let left = try #require(columns.min())
-    let right = try #require(columns.max())
-    #expect(CGFloat(left) >= 59 * image.scale)
-    #expect(CGFloat(right) <= 141 * image.scale)
+    let left = try #require(marked.first)
+    let right = try #require(marked.last)
+    #expect(left >= 132 && right <= 381)
+    #expect(right - left > 180)
   }
 
   @Test func anUnreadablePhotoCannotLeaveAnEmptyFrame() async throws {

@@ -35,7 +35,8 @@ extension DoodlePhotoTests {
       .init(period: .month(year: 2026, month: 12), importedAt: sync, prepare: prepare,
             locale: .current, theme: .orange, scheme: scheme, watermark: false)
     }
-    let light = try await PhotoRollPage.load(request(.light), after: nil, in: store)
+    var light: PhotoRollPage?
+    await PhotoRollPage.update(request(.light), after: nil, in: store) { light = $0 }
     let original = try #require(light?.pictures.first?.image)
     try context.delete(model: DoodlePhoto.self)
     try context.save()
@@ -114,8 +115,10 @@ extension DoodlePhotoTests {
     #expect(page.image?.size.height == style.cardSize.height + 120)
     #expect(page.displayedImage(for: request(period)) == nil)
     var shared: [UIImage] = []
-    page.share(current: request(period)) { shared.append($0) }
-    page.share(current: current) { shared.append($0) }
+    let faces: ShareCardStyle = scope == .month ? .monthMoodFaces : .weekMoodFaces
+    page.share(selected: faces, current: current) { shared.append($0) }
+    page.share(selected: style, current: request(period)) { shared.append($0) }
+    page.share(selected: style, current: current) { shared.append($0) }
     #expect(shared.count == 1 && shared.first === page.image)
     #expect(!style.forcesWiggle && !style.isAnimatedStyle)
     #expect(style.isMonthStyle == (scope == .month))
@@ -152,8 +155,8 @@ extension DoodlePhotoTests {
     var share: Bool?
     var instagram: Bool?
     let buttons = HStack {
-      sheet.shareButton(waitingForRoll: waiting).buttonStyle(DestinationStyle { share = $0 })
-      sheet.instagramShareButton(waitingForRoll: waiting).buttonStyle(DestinationStyle { instagram = $0 })
+      sheet.shareButton(waitingForRoll: waiting, action: {}).buttonStyle(DestinationStyle { share = $0 })
+      sheet.instagramShareButton(waitingForRoll: waiting, action: {}).buttonStyle(DestinationStyle { instagram = $0 })
     }
     let host = try HostedView(buttons, size: CGSize(width: 402, height: 200))
     defer { host.close() }

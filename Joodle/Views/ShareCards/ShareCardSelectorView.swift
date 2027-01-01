@@ -447,11 +447,11 @@ struct ShareCardSelectorView: View {
           themeToggleButton
             .glassEffect(.regular.interactive())
             .disabled(isSharing || isExportingAnimated)
-          shareButton(waitingForRoll: waitingForRoll)
+          shareButton(waitingForRoll: waitingForRoll, action: shareAction(shareCard))
             .glassEffect(.regular.interactive())
             .disabled(isSharing || shareItem != nil || isExportingAnimated)
           if showsInstagramButton {
-            instagramShareButton(waitingForRoll: waitingForRoll)
+            instagramShareButton(waitingForRoll: waitingForRoll, action: shareAction(shareToInstagram))
               .glassEffect(.regular.interactive())
               .disabled(isSharing || isSharingToInstagram || isExportingAnimated)
           }
@@ -461,10 +461,10 @@ struct ShareCardSelectorView: View {
       HStack(spacing: 12) {
         themeToggleButton
           .disabled(isSharing || isExportingAnimated)
-        shareButton(waitingForRoll: waitingForRoll)
+        shareButton(waitingForRoll: waitingForRoll, action: shareAction(shareCard))
           .disabled(isSharing || shareItem != nil || isExportingAnimated)
         if showsInstagramButton {
-          instagramShareButton(waitingForRoll: waitingForRoll)
+          instagramShareButton(waitingForRoll: waitingForRoll, action: shareAction(shareToInstagram))
             .disabled(isSharing || isSharingToInstagram || isExportingAnimated)
         }
       }
@@ -475,8 +475,8 @@ struct ShareCardSelectorView: View {
     selectedStyle.isPhotoRoll && photoRoll?.displayedImage(for: rollRequest) == nil
   }
 
-  func shareButton(waitingForRoll: Bool) -> some View {
-    Button(action: shareAction(shareCard)) {
+  func shareButton(waitingForRoll: Bool, action: @escaping () -> Void) -> some View {
+    Button(action: action) {
       HStack(spacing: 12) {
         if isSharing || isExportingAnimated {
           Text(exportProgress, format: .percent.precision(.fractionLength(0)))
@@ -521,8 +521,8 @@ struct ShareCardSelectorView: View {
   // MARK: - Instagram Share Button
 
   @ViewBuilder
-  func instagramShareButton(waitingForRoll: Bool) -> some View {
-    Button(action: shareAction(shareToInstagram)) {
+  func instagramShareButton(waitingForRoll: Bool, action: @escaping () -> Void) -> some View {
+    Button(action: action) {
       ZStack {
         if isSharingToInstagram {
           ProgressView()
@@ -625,7 +625,7 @@ struct ShareCardSelectorView: View {
   private func shareAction(_ export: @escaping (ShareCardPictures, UIImage?) -> Void) -> () -> Void {
     if selectedStyle.isPhotoRoll {
       return { [photoRoll] in
-        photoRoll?.share(current: rollRequest) { export([:], $0) }
+        photoRoll?.share(selected: selectedStyle, current: rollRequest) { export([:], $0) }
       }
     }
     let preview = previews.selection(for: selectedStyle, scope: scope).preview
