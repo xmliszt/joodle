@@ -94,24 +94,12 @@ where Base.Entry: MoodDisplayEntry {
     }
     let doodleDays = entry.dayEntries.filter { $0.drawingData != nil || $0.thumbnail != nil }.map(\.dateString)
     guard entry.moods?.needsSampleDoodles(on: doodleDays) == true else { return }
-    let doodles = Self.sampleDoodles()
+    let doodles = WidgetDataManager.sampleDoodles()
     guard !doodles.isEmpty else { return }
     entry.moods = sample
     entry.dayEntries = sample.moodsByDate.keys.sorted().enumerated().map { index, day in
       WidgetDayEntry(
         dateString: day, hasText: false, hasDrawing: true, thumbnail: nil, drawingData: doodles[index % doodles.count])
     }
-  }
-
-  /// Return a few made-up doodles as drawing data.
-  private static func sampleDoodles() -> [Data] {
-    guard let url = Bundle.main.url(forResource: "sample-doodles", withExtension: "json"),
-          let data = try? Data(contentsOf: url),
-          let doodles = try? JSONDecoder().decode([[DoodlePathData]].self, from: data)
-    else {
-      assertionFailure("sample-doodles.json is missing or unreadable")
-      return []
-    }
-    return doodles.compactMap { try? JSONEncoder().encode($0) }
   }
 }

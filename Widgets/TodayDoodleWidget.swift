@@ -20,6 +20,13 @@ struct TodayDoodleProvider: TimelineProvider {
   }
 
   func getSnapshot(in context: Context, completion: @escaping (TodayDoodleEntry) -> Void) {
+    if context.isPreview, context.family == .accessoryCircular || context.family == .accessoryRectangular {
+      let sample = TodayDoodleData(
+        dateString: WidgetDataManager.dateString(from: Date()), text: nil,
+        drawingData: WidgetDataManager.sampleDoodles().first)
+      completion(TodayDoodleEntry(date: Date(), todayData: sample, hasPremiumAccess: true))
+      return
+    }
     let hasPremiumAccess = WidgetDataManager.shared.hasPremiumAccess()
     let todayData = hasPremiumAccess ? getTodayEntry() : nil
     let entry = TodayDoodleEntry(
@@ -145,6 +152,8 @@ struct TodayDoodleWidgetView: View {
           MediumTodayDoodleView(todayData: todayData)
         case .systemLarge:
           LargeTodayDoodleView(todayData: todayData)
+        case .accessoryRectangular:
+          RectangularTodayDoodleView(todayData: todayData)
         case .accessoryCircular:
           CircularTodayDoodleView(todayData: todayData)
         default:
@@ -169,6 +178,27 @@ struct TodayDoodleWidgetLockedView: View {
   }
 
   var body: some View {
+    if family == .accessoryRectangular {
+      HStack(spacing: 8) {
+        Image(systemName: "crown.fill")
+          .font(.appTitle3())
+        VStack(alignment: .leading, spacing: 2) {
+          Text("Joodle Pro")
+            .font(.appCaption(weight: .bold))
+          Text("Upgrade to unlock widgets")
+            .font(.appCaption2())
+            .foregroundStyle(.secondary)
+            .lineLimit(2)
+            .minimumScaleFactor(0.8)
+        }
+      }
+      .padding(-lockScreenPictureInset)
+    } else {
+      lockedView
+    }
+  }
+
+  private var lockedView: some View {
     VStack(spacing: family == .systemLarge ? 16 : 8) {
       Image(systemName: "crown.fill")
         .font(.appFont(size: family == .systemLarge ? 40 : 24))
@@ -234,6 +264,37 @@ struct CircularTodayDoodleView: View {
         Color.clear
       }
     }
+  }
+}
+
+// MARK: - Rectangular (Lock Screen) Widget View
+
+private struct RectangularTodayDoodleView: View {
+  let todayData: TodayDoodleData
+
+  var body: some View {
+    GeometryReader { geometry in
+      let size = geometry.size
+      let minimumNoteWidth: CGFloat = 76
+      let spacing: CGFloat = 8
+      let side = todayData.hasText ? min(size.height, max(0, size.width - minimumNoteWidth - spacing)) : size.height
+      HStack(spacing: spacing) {
+        if todayData.hasDrawing, let drawingData = todayData.drawingData {
+          TodayDoodleJoodleView(drawingData: drawingData, family: .accessoryRectangular)
+            .frame(width: side, height: side)
+        }
+        if todayData.hasText, let text = todayData.text {
+          Text(text)
+            .font(.appFootnote(weight: .medium))
+            .lineLimit(3)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .privacySensitive()
+        }
+      }
+      .frame(width: size.width, height: size.height)
+    }
+    .padding(-lockScreenPictureInset)
+    .containerBackground(for: .widget) { Color.clear }
   }
 }
 
@@ -471,6 +532,15 @@ struct NoTodayDoodleView: View {
       .containerBackground(for: .widget) {
         Color.clear
       }
+    } else if family == .accessoryRectangular {
+      VStack(spacing: 4) {
+        Image(systemName: "scribble.variable")
+          .font(.appFont(size: 24))
+        Text("No Joodle today")
+          .font(.appCaption())
+      }
+      .foregroundStyle(.secondary)
+      .containerBackground(for: .widget) { Color.clear }
     } else {
       VStack(alignment: .center, spacing: 8) {
         Image(systemName: "scribble.variable")
@@ -501,6 +571,6 @@ struct TodayDoodleWidget: Widget {
     }
     .configurationDisplayName("Today's Joodle")
     .description("Shows today's Joodle entry.")
-    .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .accessoryCircular])
+    .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .accessoryCircular, .accessoryRectangular])
   }
 }

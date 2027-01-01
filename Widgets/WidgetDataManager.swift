@@ -347,6 +347,18 @@ struct WidgetDataManager {
     }
   }
 
+  /// Return a few made-up doodles as drawing data.
+  static func sampleDoodles() -> [Data] {
+    guard let url = Bundle.main.url(forResource: "sample-doodles", withExtension: "json"),
+          let data = try? Data(contentsOf: url),
+          let doodles = try? JSONDecoder().decode([[DoodlePathData]].self, from: data)
+    else {
+      assertionFailure("sample-doodles.json is missing or unreadable")
+      return []
+    }
+    return doodles.compactMap { try? JSONEncoder().encode($0) }
+  }
+
   /// Return the "yyyy-MM-dd" date that entries and moods are stored under.
   static func dateString(from date: Date) -> String {
     let components = Calendar.current.dateComponents([.year, .month, .day], from: date)

@@ -1,6 +1,9 @@
 import SwiftUI
 import WidgetKit
 
+// WidgetKit offers 58 pt inside a 72 pt Lock Screen slot, even with content margins disabled.
+let lockScreenPictureInset: CGFloat = 7
+
 /// The only picture of a widget. Without a kept photo it shows `lines`.
 struct SinglePictureView<Lines: View>: View {
   let drawingData: Data
@@ -10,19 +13,20 @@ struct SinglePictureView<Lines: View>: View {
 
   @Environment(\.widgetFamily) private var family
   @Environment(\.displayScale) private var displayScale
-
   @Environment(\.isLuminanceReduced) private var isLuminanceReduced
   @Environment(\.redactionReasons) private var redactionReasons
 
   var body: some View {
     GeometryReader { geometry in
-      let side = min(geometry.size.width, geometry.size.height)
+      let inset = family == .accessoryCircular ? lockScreenPictureInset : 0
+      let side = min(geometry.size.width, geometry.size.height) + 2 * inset
       let pixels = Int(side * displayScale)
       Group {
         if let image = WidgetDataManager.shared.loadPicture(.single, for: drawingData, pixels: pixels) {
-          if family == .accessoryCircular {
+          if family == .accessoryCircular || family == .accessoryRectangular {
+            let radius = family == .accessoryCircular ? side / 2 : side * 0.15
             lockScreenPicture(image, side: side, pixels: pixels)
-              .clipShape(Circle())
+              .clipShape(RoundedRectangle(cornerRadius: radius, style: .circular))
           } else {
             Image(decorative: image, scale: 1).photoStyle()
               .frame(width: side, height: side)
