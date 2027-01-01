@@ -796,12 +796,12 @@ struct DrawingCanvasView: View {
         }
       }
     } message: {
-      Text("Joodle needs camera access to capture reference photos for tracing. Enable it in Settings.")
+      Text("Joodle needs camera access to take photos you can trace or draw on. Enable it in Settings.")
     }
     .alert("Photo Not Saved", isPresented: saveToAlbumDeniedAlertBinding) {
       Button("OK", role: .cancel) {}
     } message: {
-      Text("Joodle couldn't save this reference photo to your album. To turn saving back on, go to Settings > General > Customization > Save photos to album.")
+      Text("Joodle couldn't save this photo to your album. To turn saving back on, go to Settings > General > Customization > Save photos to album.")
     }
     .alert("Nothing to Trace", isPresented: autoTraceEmptyAlertBinding) {
       Button("OK", role: .cancel) {}

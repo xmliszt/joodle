@@ -26,7 +26,7 @@ enum TutorialStepType: String, CaseIterable, Identifiable {
         case .scrubbing: return "Browse Your Joodles"
         case .quickSwitchToday: return "Quick Travel to Today"
         case .drawAndEdit: return "Draw and Edit Joodle"
-        case .cameraReference: return "Trace Doodle From Camera"
+        case .cameraReference: return "Trace or Draw on a Photo"
         case .switchYear: return "Navigate Years"
         case .addReminder: return "Set an Anniversary Alarm"
         case .moveDrawing: return "Move a Doodle"

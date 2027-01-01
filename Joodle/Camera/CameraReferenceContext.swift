@@ -510,7 +510,7 @@ final class CameraReferenceContext: ObservableObject {
     captureFlashID = UUID()
     #if targetEnvironment(simulator)
     // No camera to capture from — synthesize a placeholder reference photo so
-    // the "trace over your reference" step is reachable on the simulator.
+    // the drawing step is reachable on the simulator.
     isCapturing = true
     resetBackdropTransform()
     let rendered = await controller.latestSquareFrame(

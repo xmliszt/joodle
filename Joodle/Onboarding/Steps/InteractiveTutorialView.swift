@@ -858,7 +858,7 @@ struct InteractiveTutorialView: View {
             return
         }
 
-        // The camera-reference "trace over your reference" step (Step D)
+        // The final camera step (Step D)
         // highlights the whole drawing canvas and advances when the canvas is
         // dismissed. Its anchor only resolves to a real frame while the canvas
         // is open; if anything closed it out of band during the capture -> trace

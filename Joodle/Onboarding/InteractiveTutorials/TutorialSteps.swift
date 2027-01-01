@@ -140,7 +140,7 @@ struct TutorialSteps {
             type: .cameraReference,
             highlightAnchor: .button(id: .cameraButton),
             tooltip: TutorialTooltip(
-                message: "Tap to use your camera as a tracing reference",
+                message: "Tap to take a photo you can trace or draw on",
                 position: .below
             ),
             endCondition: .cameraLiveEntered
@@ -165,7 +165,7 @@ struct TutorialSteps {
             type: .cameraReference,
             highlightAnchor: .drawingCanvas,
             tooltip: TutorialTooltip(
-                message: "Trace over your reference if you like, then tap ✓ to save",
+                message: "Trace the photo or draw on it, then tap ✓ to save",
                 position: .below
             ),
             endCondition: .viewDismissed(viewId: "drawingCanvas")
