@@ -63,7 +63,10 @@ struct AfterDoodlePromptTests {
     let prompt = try #require(makePrompt())
     // A clock that is still on the day before makes the prompt's day a future one.
     let now = today.displayDate.addingTimeInterval(moodIsRefused ? -24 * 3600 : 0)
-    #expect(prompt.save(mood: .good, note: "Sunny", entry: nil, in: context, now: now) == !moodIsRefused)
+    var events: [AnalyticsManager.Event] = []
+    #expect(prompt.save(mood: .good, note: "Sunny", entry: nil, in: context, now: now,
+                        track: { events.append($0) }) == !moodIsRefused)
+    #expect(events == (moodIsRefused ? [] : [.moodPicked]))
     #expect(try DayMood.current(on: today, in: context)?.mood == (moodIsRefused ? nil : .good))
     #expect(try DayEntry.records(on: today, in: context).map(\.body) == (moodIsRefused ? [] : ["Sunny"]))
   }
@@ -110,8 +113,10 @@ struct AfterDoodlePromptTests {
     context.insert(doodle)
     context.insert(DayEntry(body: "Sunny", calendarDate: today))
     try context.save()
+    var events: [AnalyticsManager.Event] = []
     #expect(try #require(makePrompt()).save(
-      mood: .good, note: "Sunny", entry: doodle, in: context, now: today.displayDate))
+      mood: .good, note: "Sunny", entry: doodle, in: context, now: today.displayDate, track: { events.append($0) }))
+    #expect(events == [.moodPicked])
     let stored = ModelContext(context.container)
     #expect(try DayEntry.records(on: today, in: stored).map(\.body).sorted() == ["", "Sunny"])
     #expect(try DayMood.current(on: today, in: stored)?.mood == .good)
