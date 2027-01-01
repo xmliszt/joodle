@@ -14,7 +14,6 @@ struct PhotoStripTests {
   @Test func aPullDuringOpeningTracksTheMovingCanvasEdge() async throws {
     let context = LayoutFixture.iPhone17.context
     let camera = CameraReferenceContext()
-    camera.backdropImage = UIImage(systemName: "photo")
     @Bindable var strip = camera.strip
     strip.visible = false
     let canvas = DynamicIslandExpandedView(
@@ -28,6 +27,7 @@ struct PhotoStripTests {
     try await Task.sleep(for: .milliseconds(100))
     strip.visible = true
     try await Task.sleep(for: .milliseconds(50))
+    camera.backdropImage = UIImage(systemName: "photo")
     strip.install(stop: .tracing, layout: .init(), reduced: false, animated: false)
     try await Task.sleep(for: .milliseconds(50))
     strip.drag(500)

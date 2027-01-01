@@ -38,18 +38,10 @@ private enum DIConfig {
   /// behind the DI cutout, so it stays damped to tuck away cleanly.
   static let collapseSpring: Animation = .spring(response: 0.25, dampingFraction: 0.8, blendDuration: 0.25)
 
-  /// Width-only spring on expand: far snappier than `expandSpring` so the
-  /// container shoots sideways across the DI cutout (concealing it) while the
-  /// vertical growth is still barely under way. On collapse the width rides the
-  /// calmer `collapseSpring` so it stays wide (still concealing the cutout)
-  /// while the height tucks away first — see `heightLeadSpring`.
+  /// The inner content uses its own width spring as it expands and the scene spring as it collapses.
   static let widthLeadSpring: Animation = .spring(response: 0.4, dampingFraction: 0.9)
 
-  /// Height-only spring on collapse: the mirror of `widthLeadSpring`. On the way
-  /// out the vertical dimension leads (tucking the container up into the pill)
-  /// while the width lags behind on the slower `collapseSpring`, so the reverse
-  /// of the expand choreography plays. Well-damped so the height never
-  /// overshoots and peeks out from behind the DI cutout.
+  /// The glass tucks into the cutout ahead of the content on collapse.
   static let heightLeadSpring: Animation = .spring(response: 0.25, dampingFraction: 0.9)
 
   // MARK: Glass backdrop reveal
@@ -439,6 +431,16 @@ struct DynamicIslandExpandedView<Content: View>: View {
     }
   }
 
+  @ViewBuilder
+  private func photoControls(inFront: Bool) -> some View {
+    if let photoContext {
+      PhotoCanvasControls(
+        camera: photoContext, isExpanded: isExpanded, inFront: inFront,
+        radius: isExpanded ? containerCornerRadii.maxRadius : collapsedCornerRadius
+      )
+    }
+  }
+
   var body: some View {
     ZStack {
       // Backdrop when expanded: a subtle dim instead of a blur material — the
@@ -536,14 +538,6 @@ struct DynamicIslandExpandedView<Content: View>: View {
           y: DIConfig.darkShadowYOffsetPt
         )
         .opacity(isExpanded || !fadesIntoCutout ? 1 : 0)
-        // Chrome (clip shape, rim-light overlay, background, bloom, shadow)
-        // shares the height's spring on *both* directions. This matters most for
-        // the clipped corner radius: it animates between the screen-concentric
-        // radius and the DI-capsule radius, and must shrink in lockstep with the
-        // height. If it lagged on a slower spring the `RoundedRectangle` clamp
-        // (radius → height/2) would overtake it and the corner would snap to a
-        // capsule instantly instead of rounding smoothly.
-        .animation(isExpanded ? DIConfig.expandSpring : DIConfig.heightLeadSpring, value: isExpanded)
         // Tap gesture to absorb tap in the visible container to prevent dismiss
         .onTapGesture {}
         // Absorb every other touch sequence over the container, not just taps:
@@ -559,19 +553,16 @@ struct DynamicIslandExpandedView<Content: View>: View {
           }
         })
 
-        .background {
-          if let photoContext, isExpanded, photoContext.backdropImage != nil,
-             photoContext.mode != .live, !photoContext.strip.active {
-            PhotoCanvasControls(camera: photoContext, radius: containerCornerRadii.maxRadius)
-          }
-        }
-        .overlay {
-          if let photoContext, isExpanded, photoContext.backdropImage != nil,
-             photoContext.mode != .live, photoContext.strip.active {
-            PhotoCanvasControls(camera: photoContext, radius: containerCornerRadii.maxRadius)
-              .transition(.identity)
-          }
-        }
+        .background { photoControls(inFront: false) }
+        .overlay { photoControls(inFront: true) }
+        // Chrome (clip shape, rim-light overlay, background, bloom, shadow)
+        // shares the height's spring on *both* directions. This matters most for
+        // the clipped corner radius: it animates between the screen-concentric
+        // radius and the DI-capsule radius, and must shrink in lockstep with the
+        // height. If it lagged on a slower spring the `RoundedRectangle` clamp
+        // (radius → height/2) would overtake it and the corner would snap to a
+        // capsule instantly instead of rounding smoothly.
+        .animation(isExpanded ? DIConfig.expandSpring : DIConfig.heightLeadSpring, value: isExpanded)
 
         // Spacer to push the actual visible content to the top
         Spacer()
