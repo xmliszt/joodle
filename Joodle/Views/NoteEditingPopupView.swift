@@ -35,7 +35,7 @@ struct NoteEditingPopupView: View {
         .opacity(isAnimating ? 1 : 0)
         .animation(.easeInOut(duration: 0.2), value: isAnimating)
         .onTapGesture {
-          dismiss(saving: noteText)
+          dismiss()
         }
 
       // Bottom-anchored layout — card is always fully visible above the keyboard
@@ -88,7 +88,7 @@ struct NoteEditingPopupView: View {
       }
     }
     .alert("Couldn’t Save", isPresented: $saveFailed) {
-      Button("Discard Note", role: .destructive) { dismiss(saving: initialText) }
+      Button("Discard Note", role: .destructive) { dismiss(discarding: true) }
       Button("OK", role: .cancel) { isFocused = true }
     }
     .hidesFeatureTips()
@@ -100,12 +100,16 @@ struct NoteEditingPopupView: View {
     }
   }
 
-  private func dismiss(saving text: String) {
+  private func dismiss(discarding: Bool = false) {
     guard isAnimating else { return }
     isFocused = false
     isAnimating = false
+    saveAfterKeyboardDismissal($noteText, discarding: discarding)
+  }
+
+  func saveAfterKeyboardDismissal(_ draft: Binding<String>, discarding: Bool) {
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-      guard onSave(text) else {
+      guard onSave(discarding ? initialText : draft.wrappedValue) else {
         isAnimating = true
         saveFailed = true
         return
