@@ -26,6 +26,10 @@ extension Log {
 }
 
 extension DoodlePhotoTests {
+  @Test func aMoodPhotoInTheWeekAndMonthWidgetsHasAOnePointCorner() {
+    #expect(PhotoBorder.widget.photoRadius == 1)
+  }
+
   /// The widgets' files of one test.
   private final class WidgetFiles {
     let group = URL.temporaryDirectory.appending(path: UUID().uuidString)
