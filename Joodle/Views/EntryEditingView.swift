@@ -434,6 +434,8 @@ struct EntryEditingView: View {
           }
         }
         .tabViewStyle(.page(indexDisplayMode: .never))
+        // A card fades as one picture. Without the group its background fades on its own and covers the photo below.
+        .compositingGroup()
         // The old day fades out over the new one. A pager that changes its pages itself shows an empty card first.
         .id(photoDayChanges)
         .zIndex(-Double(photoDayChanges))
@@ -1119,7 +1121,8 @@ private struct DoodleCardView: View {
   let onTap: () -> Void
 
   var body: some View {
-    Group {
+    // A page needs one view around its branches. The pager fades in a page again when its branch changes.
+    ZStack {
       if isPlaceholder {
         VStack(spacing: 10) {
           Image(systemName: "plus")
