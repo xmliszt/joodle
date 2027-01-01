@@ -233,13 +233,17 @@ struct BackupPhotoFiles {
     if let image = DoodlePhoto.image(in: rows, role: .kept) { return .local(image.id) }
     let damaged = rows.filter { $0.role == "kept" }.map(\.persistentModelID)
     let file = url(for: id)
+    if hasPlaceholder(for: file) {
+      try? download(file)
+      return .inCloud
+    }
     do {
       let bytes = try Self.read(file, validateImage: true, status: status, download: download)
       return .file(bytes, replacing: damaged)
     } catch let error as CocoaError where error.code == .fileReadCorruptFile {
       return nil
     } catch {
-      return (try? status(file)) != nil || hasPlaceholder(for: file) ? .inCloud : nil
+      return (try? status(file)) != nil ? .inCloud : nil
     }
   }
 

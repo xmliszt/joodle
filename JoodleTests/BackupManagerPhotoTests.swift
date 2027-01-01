@@ -1,4 +1,6 @@
 import CoreGraphics
+import ImageIO
+import UniformTypeIdentifiers
 import Foundation
 import SwiftData
 import Testing
@@ -937,9 +939,27 @@ final class BackupManagerPhotoTests {
     #expect(corrupt.missingPhotoCount == 1)
     let placeholder = file.deletingLastPathComponent().appendingPathComponent(".\(file.lastPathComponent).icloud")
     try FileManager.default.moveItem(at: file, to: placeholder)
-    let evicted = try manager.prepareRestore(from: url, into: journal())
-    #expect(evicted.cloudPhotoCount == 1)
-    #expect(evicted.missingPhotoCount == 0)
+    var requests: [URL] = []
+    for _ in 1...2 {
+      let evicted = try manager.prepareRestore(from: url, into: journal(), photoStatus: { _ in nil },
+                                               download: { requests.append($0) })
+      #expect(evicted.cloudPhotoCount == 1)
+      #expect(evicted.missingPhotoCount == 0)
+    }
+    #expect(requests == [file, file])
+  }
+
+  @Test(arguments: [(2049, 12), (12, 2049), (2048, 2048)])
+  func aBackupPhotoMustFitTheCanvasLimit(size: (Int, Int)) throws {
+    let url = try backUp([kept])
+    let file = files.url(for: kept.photoID)
+    try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+    let image = try DoodlePhotoTests().square(size.0, height: size.1)
+    let destination = try #require(CGImageDestinationCreateWithURL(file as CFURL, UTType.jpeg.identifier as CFString, 1, nil))
+    CGImageDestinationAddImage(destination, image, nil)
+    try #require(CGImageDestinationFinalize(destination))
+    let plan = try manager.prepareRestore(from: url, into: journal())
+    #expect(plan.missingPhotoCount == (max(size.0, size.1) > 2048 ? 1 : 0))
   }
 
   @Test func anotherStartDuringBackupReturnsWithoutReadingEntriesOrWritingACopy() throws {

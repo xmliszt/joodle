@@ -3,6 +3,7 @@ import ImageIO
 import UniformTypeIdentifiers
 
 struct DoodlePhotoJPEG {
+  private static let maximumSide = 2048
   let data: Data
 
   static func isImage(_ bytes: Data) -> Bool {
@@ -13,13 +14,17 @@ struct DoodlePhotoJPEG {
     ] as CFDictionary
     // ImageIO can report a complete thumbnail even when half the JPEG is missing.
     guard bytes.suffix(2) == Data([0xff, 0xd9]),
-          let source = CGImageSourceCreateWithData(bytes as CFData, nil) else { return false }
+          let source = CGImageSourceCreateWithData(bytes as CFData, nil),
+          let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+          let width = properties[kCGImagePropertyPixelWidth] as? Int,
+          let height = properties[kCGImagePropertyPixelHeight] as? Int,
+          max(width, height) <= maximumSide else { return false }
     return CGImageSourceCreateThumbnailAtIndex(source, 0, options) != nil
   }
 
   /// Encode the upright square before the canvas applies its transform.
   init(square: CGImage) throws {
-    let side = min(square.width, 2048)
+    let side = min(square.width, Self.maximumSide)
     let bytes = NSMutableData()
     guard square.width == square.height, let space = CGColorSpace(name: CGColorSpace.sRGB),
           let context = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8,
