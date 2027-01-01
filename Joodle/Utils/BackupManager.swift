@@ -41,8 +41,7 @@ final class BackupManager {
   }
 
   // Task cancellation alone cannot wake a coordinated read waiting for iCloud.
-  static func fileCoordinator() throws -> NSFileCoordinator {
-    let coordinator = NSFileCoordinator()
+  static func fileCoordinator(_ coordinator: NSFileCoordinator = NSFileCoordinator()) throws -> NSFileCoordinator {
     pending?.withLock { $0 = coordinator }
     try Task.checkCancellation()
     return coordinator

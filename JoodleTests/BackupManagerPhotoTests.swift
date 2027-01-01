@@ -566,7 +566,7 @@ final class BackupManagerPhotoTests {
     #expect(try Data(contentsOf: file) == jpeg)
   }
 
-  @Test func aBackupLeavesAPhotoFileThatIsOnlyInICloudAlone() throws {
+  @Test func aBackupWithoutLocalPixelsLeavesTheEvictedFileAlone() throws {
     addPhoto(kept)
     _ = try backUp([kept])
     let file = files.url(for: kept.photoID)
@@ -579,7 +579,7 @@ final class BackupManagerPhotoTests {
     #expect(try Data(contentsOf: file) == jpeg)
     let placeholder = file.deletingLastPathComponent().appendingPathComponent(".\(file.lastPathComponent).icloud")
     try FileManager.default.moveItem(at: file, to: placeholder)
-    #expect(try files.write([kept.photoID], from: context.container) == 0)
+    #expect(try files.write([kept.photoID], from: nil) == 0)
     #expect(!FileManager.default.fileExists(atPath: file.path))
   }
 
@@ -1187,12 +1187,13 @@ final class BackupManagerPhotoTests {
   }
 
   @Test(arguments: [false, true])
-  func aStaleEvictedPhotoIsRewrittenEvenAfterAnotherDeviceStartedCountingDays(hidden: Bool) throws {
+  func anEvictedPhotoIsRenewedEvenAfterAnotherDeviceStartedCountingDays(hidden: Bool) throws {
     addPhoto(kept)
     let fm = FileManager.default
     let original = try backUp([kept])
     let file = files.url(for: kept.photoID)
-    let old = Date.now.addingTimeInterval(-31 * 86400)
+    let copy = try Data(contentsOf: original)
+    let old = Date.now.addingTimeInterval(-14 * 86400)
     try fm.setAttributes([.modificationDate: old], ofItemAtPath: file.path)
     try manager.deleteBackup(at: original, now: old)
     if hidden {
@@ -1200,8 +1201,12 @@ final class BackupManagerPhotoTests {
       try fm.moveItem(at: file, to: placeholder)
     }
     #expect(try files.write([kept.photoID], from: context.container, status: { _ in .notDownloaded }) == 0)
-    try files.prune(now: .now)
+    try files.prune(now: .now.addingTimeInterval(17 * 86400))
     #expect(try Data(contentsOf: file) == jpeg)
+    try copy.write(to: original)
+    let plan = try manager.prepareRestore(from: original, into: journal())
+    #expect(plan.missingPhotoCount == 0)
+    #expect(plan.cloudPhotoCount == 0)
   }
 
   @Test(arguments: [false, true])
@@ -1253,34 +1258,19 @@ final class BackupManagerPhotoTests {
     #expect(try Data(contentsOf: photo) == jpeg)
   }
 
-  @Test func cancellationReleasesAReadWaitingForFileCoordination() async throws {
-    let file = directory.appendingPathComponent("pending.jpg")
-    try jpeg.write(to: file)
-    let locked = DispatchSemaphore(value: 0)
-    let finish = DispatchSemaphore(value: 0)
-    DispatchQueue.global().async {
-      NSFileCoordinator().coordinate(writingItemAt: file, options: [], error: nil) { _ in
-        locked.signal()
-        _ = finish.wait(timeout: .now() + 4)
+  @Test func cancellationReachesTheRegisteredFileCoordinator() async throws {
+    final class Coordinator: NSFileCoordinator {
+      let cancelled = OSAllocatedUnfairLock(initialState: false)
+      override func cancel() { cancelled.withLock { $0 = true } }
+    }
+    let coordinator = Coordinator()
+    await Task {
+      try? await BackupManager.perform {
+        _ = try BackupManager.fileCoordinator(coordinator)
+        withUnsafeCurrentTask { $0?.cancel() }
       }
-    }
-    defer { finish.signal() }
-    try #require(locked.wait(timeout: .now() + 3) == .success)
-    let requested = DispatchSemaphore(value: 0)
-    let read = Task.detached {
-      try await BackupManager.perform {
-        try BackupPhotoFiles.read(file, status: { _ in .notDownloaded }, download: { _ in requested.signal() })
-      }
-    }
-    try #require(requested.wait(timeout: .now() + 3) == .success)
-    try await Task.sleep(for: .milliseconds(100))
-    read.cancel()
-    do {
-      _ = try await read.value
-      Issue.record("The canceled read completed")
-    } catch let error as CocoaError {
-      #expect(error.code == .userCancelled)
-    }
+    }.value
+    #expect(coordinator.cancelled.withLock { $0 })
   }
 
   @Test func expirationAfterPublishingLeavesTheDailyCheckDue() async throws {

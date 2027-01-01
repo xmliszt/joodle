@@ -97,7 +97,7 @@ struct BackupPhotoFiles {
     if fm.fileExists(atPath: file.path) {
       let info = try file.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
       if let state = try status(file), state != .current {
-        if let date = info.contentModificationDate, date > renewal { return }
+        if container == nil { return }
       } else if let size = info.fileSize, size > 0 {
         if let date = info.contentModificationDate, date <= renewal {
           try Task.checkCancellation()
@@ -106,9 +106,7 @@ struct BackupPhotoFiles {
         return
       }
     }
-    if let placeholder = placeholder(for: file),
-       let date = try placeholder.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
-       date > renewal { return }
+    if container == nil, placeholder(for: file) != nil { return }
     guard let container else { throw CocoaError(.fileReadNoSuchFile) }
     try Task.checkCancellation()
     let rows = try DoodlePhoto.rows(for: id, in: ModelContext(container))
@@ -270,7 +268,7 @@ struct BackupPhotoFiles {
     if let image = DoodlePhoto.image(in: rows, role: .kept) { return .local(image.id) }
     let damaged = rows.filter { $0.role == "kept" }.map(\.persistentModelID)
     let file = url(for: id)
-    if placeholder(for: file) != nil {
+    if !FileManager.default.fileExists(atPath: file.path), placeholder(for: file) != nil {
       try Task.checkCancellation()
       try? download(file)
       return .inCloud
