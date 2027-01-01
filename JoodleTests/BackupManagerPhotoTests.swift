@@ -42,6 +42,7 @@ final class BackupManagerPhotoTests {
     let copy = directory.appendingPathComponent(name)
     try FileManager.default.moveItem(at: backUp([kept]), to: copy)
     #expect(try manager.listBackups(in: directory).map(\.url.lastPathComponent) == [name])
+    try files.prune(prefix: BackupManager.backupFilePrefix, now: .now)
     try files.prune(prefix: BackupManager.backupFilePrefix, now: .now.addingTimeInterval(31 * 86400))
     #expect(try manager.prepareRestore(from: copy, into: journal()).missingPhotoCount == 0)
   }
@@ -231,7 +232,13 @@ final class BackupManagerPhotoTests {
     #expect(fm.fileExists(atPath: old.path))
     #expect(fm.fileExists(atPath: late.path))
     try manager.deleteBackup(at: linked)
-    try files.prune(prefix: BackupManager.backupFilePrefix, now: now.addingTimeInterval(1))
+    let end = now.addingTimeInterval(30 * 86400)
+    try files.prune(prefix: BackupManager.backupFilePrefix, now: end)
+    #expect(fm.fileExists(atPath: old.path))
+    #expect(fm.fileExists(atPath: late.path))
+    try files.prune(prefix: BackupManager.backupFilePrefix, now: end.addingTimeInterval(1))
+    #expect(fm.fileExists(atPath: old.path))
+    try files.prune(prefix: BackupManager.backupFilePrefix, now: end.addingTimeInterval(31 * 86400))
     #expect(!fm.fileExists(atPath: old.path))
     #expect(!fm.fileExists(atPath: late.path))
     #expect(fm.fileExists(atPath: original.path))
@@ -590,6 +597,24 @@ final class BackupManagerPhotoTests {
     #expect(try Data(contentsOf: file) == jpeg)
   }
 
+  @Test func anEvictedPhotoGetsThirtyDaysFromTheFirstScanWithoutItsBackup() throws {
+    addPhoto(kept)
+    let url = try backUp([kept])
+    let file = files.url(for: kept.photoID)
+    let now = Date.now.addingTimeInterval(31 * 86400)
+    let prefix = BackupManager.backupFilePrefix
+    let arriving = try Data(contentsOf: url)
+    try manager.deleteBackup(at: url)
+    #expect(try files.write([kept.photoID], from: nil, now: now, status: { _ in .notDownloaded }) == 0)
+    try files.prune(prefix: prefix, now: now)
+    #expect(try Data(contentsOf: file) == jpeg)
+    try arriving.write(to: url)
+    try files.prune(prefix: prefix, now: now.addingTimeInterval(86400))
+    try manager.deleteBackup(at: url)
+    try files.prune(prefix: prefix, now: now.addingTimeInterval(32 * 86400))
+    #expect(try Data(contentsOf: file) == jpeg)
+  }
+
   @Test func anUndownloadedOrOutdatedBackupStopsPruning() throws {
     addPhoto(kept)
     let url = try backUp([kept])
@@ -604,6 +629,7 @@ final class BackupManagerPhotoTests {
       #expect(FileManager.default.fileExists(atPath: file.path))
     }
     try files.prune(prefix: BackupManager.backupFilePrefix, now: now, status: { _ in .current })
+    try files.prune(prefix: BackupManager.backupFilePrefix, now: now.addingTimeInterval(31 * 86400))
     #expect(!FileManager.default.fileExists(atPath: file.path))
   }
 
@@ -657,6 +683,7 @@ final class BackupManagerPhotoTests {
     for i in 1...7 { _ = try backUp([], now: now.addingTimeInterval(TimeInterval(i))) }
     #expect(try manager.listBackups(in: directory).count == 7)
     #expect(!fm.fileExists(atPath: url.path))
+    try files.prune(prefix: BackupManager.backupFilePrefix, now: now.addingTimeInterval(31 * 86400))
     #expect(!fm.fileExists(atPath: file.path))
     #expect(fm.fileExists(atPath: other.path))
     #expect(fm.fileExists(atPath: subfolder.path))
@@ -836,7 +863,7 @@ final class BackupManagerPhotoTests {
     }
   }
 
-  @Test func onlyOldUnclaimedPhotosNeedOtherBackupContents() throws {
+  @Test func onlyUnclaimedPhotosNeedOtherBackupContents() throws {
     let now = Date.now
     let prefix = BackupManager.backupFilePrefix
     let file = files.url(for: kept.photoID)
@@ -850,7 +877,6 @@ final class BackupManagerPhotoTests {
     try files.prune(prefix: prefix, now: now, status: check)
     addPhoto(kept)
     _ = try backUp([kept])
-    try files.prune(prefix: prefix, now: now, status: check)
     try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 10)], ofItemAtPath: file.path)
     try files.prune(prefix: prefix, now: now, keeping: [kept.photoID], status: check)
     #expect(reads == 0)

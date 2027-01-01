@@ -160,17 +160,21 @@ struct BackupPhotoFiles {
 
     guard fm.fileExists(atPath: folder.path) else { return }
     guard try fm.attributesOfItem(atPath: folder.path)[.type] as? FileAttributeType == .typeDirectory else { return }
-    let cutoff = now.addingTimeInterval(-Self.gracePeriod)
+    let key = "unreferencedBackupPhotos." + directory.path
+    let defaults = UserDefaults.standard
+    let previous = defaults.dictionary(forKey: key) as? [String: Date] ?? [:]
     let keys: Set<URLResourceKey> = [.isRegularFileKey, .contentModificationDateKey]
-    var candidates: [(url: URL, id: UUID)] = []
+    var candidates: [(url: URL, id: UUID, modified: Date)] = []
     for file in try fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: Array(keys)) {
       guard file.pathExtension == "jpg", let id = UUID(uuidString: file.deletingPathExtension().lastPathComponent),
             file.lastPathComponent == id.uuidString + ".jpg", !keeping.contains(id) else { continue }
       let info = try file.resourceValues(forKeys: keys)
-      if info.isRegularFile == true, let date = info.contentModificationDate, date < cutoff {
-        candidates.append((file, id))
+      if info.isRegularFile == true, let date = info.contentModificationDate {
+        candidates.append((file, id, date))
       }
     }
+    // An incomplete scan cannot establish that a photo stayed unreferenced.
+    defaults.removeObject(forKey: key)
     guard !candidates.isEmpty else { return }
 
     // A backup on another device may still be arriving. Check every remaining reference before deletion.
@@ -181,9 +185,17 @@ struct BackupPhotoFiles {
       referenced.formUnion(try autoreleasepool { try references(in: backup) })
     }
     guard try dates == backupDates() else { throw CocoaError(.fileReadUnknown) }
+    var unreferenced = [String: Date]()
     for file in candidates where !referenced.contains(file.id) {
-      try BackupManager.removeFile(at: file.url)
+      let id = file.id.uuidString
+      let since = max(previous[id] ?? now, file.modified)
+      if now.timeIntervalSince(since) > Self.gracePeriod {
+        try BackupManager.removeFile(at: file.url)
+      } else {
+        unreferenced[id] = since
+      }
     }
+    defaults.set(unreferenced, forKey: key)
   }
 
   private func references(in url: URL) throws -> Set<UUID> {
