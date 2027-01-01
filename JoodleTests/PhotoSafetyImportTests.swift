@@ -4,6 +4,42 @@ import Testing
 @testable import Joodle
 
 extension PhotoSafetyTests {
+  @Test func anOverlappingFailureRequiresAFreshImport() async throws {
+    let store = try fixture.store()
+    let deletion = mirrored()
+    let account = try #require(deletion.account())
+    let first = UUID()
+    let second = UUID()
+    let id = UUID()
+    try insert(id, in: store)
+    preferences[pendingPhotos: account].removed[id] = .now
+    deletion.beginImport(first)
+    deletion.beginImport(second)
+    #expect(deletion.cleanupAfterImport(in: store, id: first, succeeded: false) == nil)
+    #expect(deletion.cleanupAfterImport(in: store, id: second) == nil)
+    #expect(try fixture.photos(store).count == 1)
+    try await deletion.cleanupAfterImport(in: store)?.value
+    #expect(try fixture.photos(store).isEmpty)
+  }
+
+  @Test(arguments: [true, false])
+  func aNewEditRevokesAnEarlierRemovalOfTheSamePhoto(replace: Bool) async throws {
+    let store = try fixture.store()
+    let deletion = mirrored()
+    let account = try #require(deletion.account())
+    let slot = try fixture.first(store)
+    var link = try #require(slot.photo)
+    preferences[pendingPhotos: account].replaced[link.photoID] = .now
+    try await deletion.deleteAll(in: store)?.value
+    #expect(preferences[pendingPhotos: account].removed[link.photoID] != nil)
+    link.radians += 1
+    let jpeg = try DoodlePhotoJPEG(square: fixture.square(8))
+    _ = try slot.save(paths: [fixture.line], photo: link, newImage: replace ? jpeg : nil, in: store, traces: deletion)
+    #expect(preferences[pendingPhotos: account].removed.isEmpty)
+    try await deletion.cleanupAfterImport(in: store)?.value
+    #expect(try fixture.photos(store).count == (replace ? 2 : 1))
+  }
+
   @Test func aPartialImportCannotAuthorizeDeletion() async throws {
     let store = try fixture.store()
     let deletion = mirrored()

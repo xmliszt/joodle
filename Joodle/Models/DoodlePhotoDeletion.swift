@@ -58,7 +58,10 @@ struct TracedPhotoDeletion {
   ) -> Task<Void, Error>? {
     preferences.completedPhotoImport = nil
     preferences.photoImports.remove(id)
-    guard succeeded, preferences.photoImports.isEmpty, preferences.isCloudSyncEnabled,
+    if !succeeded { preferences.photoImportFailed = true }
+    guard preferences.photoImports.isEmpty else { return nil }
+    defer { preferences.photoImportFailed = false }
+    guard !preferences.photoImportFailed, preferences.isCloudSyncEnabled,
           isMirrored(container), let account = account() else { return nil }
     preferences.completedPhotoImport = (id, account)
     let pending = preferences[pendingPhotos: account]

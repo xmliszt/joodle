@@ -159,9 +159,12 @@ extension DoodlePhoto {
       do { next = try replacement.flatMap { try Reference.read($0) } } catch { return }
       if let next {
         // An offline edit can still win with the old ID, even after a successful import.
+        var pending = deletion.preferences[pendingPhotos: account]
+        pending.removed[old.photoID] = nil
         if old.photoID != next.photoID {
-          deletion.preferences[pendingPhotos: account].replaced[old.photoID] = .now
+          pending.replaced[old.photoID] = .now
         }
+        deletion.preferences[pendingPhotos: account] = pending
         return
       }
       if (try? rows(for: old.photoID, in: container.mainContext).isEmpty) == true {

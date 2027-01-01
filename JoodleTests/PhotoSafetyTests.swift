@@ -18,7 +18,7 @@ import Testing
     preferences.tracedPhotos(isMirrored: { _ in true }, identity: { user as NSString })
   }
 
-  @Test func roleChangesSurviveRelaunchUntilThePersonDeletesPhotos() throws {
+  @Test func roleChangesSurviveRelaunchAndSyncOptOutRevokesOnlyDeletionPermission() throws {
     let store = try fixture.store()
     let deletion = mirrored()
     let account = try #require(deletion.account())
@@ -40,8 +40,10 @@ import Testing
     #expect(relaunched[pendingPhotos: other].replaced.isEmpty)
     relaunched.pauseCloudSync()
     #expect(Set(relaunched[pendingPhotos: account].replaced.keys) == replaced)
+    relaunched[pendingPhotos: account].requestDeletion(now: .now)
     relaunched.turnOffCloudSync()
-    #expect(relaunched[pendingPhotos: account].replaced.isEmpty)
+    #expect(Set(relaunched[pendingPhotos: account].replaced.keys) == replaced)
+    #expect(relaunched[pendingPhotos: account].removed.isEmpty)
   }
 
   @Test(arguments: [true, false])
