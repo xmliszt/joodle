@@ -85,6 +85,7 @@ class OnboardingViewModel: ObservableObject {
         // Play haptic feedback on step transition
         Haptic.play(with: .light)
 
+        let revisit = isRevisitFromSettings
         if step == .onboardingCompletion {
             guard !shouldDismiss else { return }
             finishOnboarding()
@@ -92,7 +93,7 @@ class OnboardingViewModel: ObservableObject {
         }
 
         if let stepIndex = OnboardingStep.allCases.firstIndex(of: step) {
-            AnalyticsManager.shared.trackOnboardingStep(stepName(for: step), stepIndex: stepIndex)
+            AnalyticsManager.shared.trackOnboardingStep(stepName(for: step), stepIndex: stepIndex, isRevisit: revisit)
         }
 
         switch step {
