@@ -1,0 +1,87 @@
+import SwiftData
+import Testing
+import UIKit
+@testable import Joodle
+
+@MainActor
+struct DayMergeRestoreTests {
+  @Test(arguments: [false, true])
+  func cleanupAfterRestoreLeavesEditableDaysWithinTheFreeLimit(secondRestore: Bool) throws {
+    let manager = BackupManager.shared
+    let limit = SubscriptionManager.baseFreeJoodlesAllowed
+    let original = try (1..<limit).map { day in
+      let date = CalendarDate(year: 2026, month: 1, day: day)
+      let row = DayEntry(body: "", calendarDate: date, drawingData: Data([UInt8(day)]))
+      row.createdAt = try #require(DayEntry.stringToDate(date.dateString))
+      return row
+    }
+    let url = URL.temporaryDirectory.appending(path: UUID().uuidString + ".json")
+    defer { try? FileManager.default.removeItem(at: url) }
+    try manager.serializeEntries(original, moods: []).write(to: url)
+    func restore() throws -> ModelContainer {
+      let config = ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none)
+      let store = try ModelContainer(for: DayEntry.self, DayMood.self, DoodlePhoto.self, configurations: config)
+      let plan = try manager.prepareRestore(from: url, into: store)
+      _ = try manager.restoreBackup(plan, into: store)
+      return store
+    }
+    let stores = try secondRestore ? [restore(), restore()] : [restore()]
+    let keys = try stores.enumerated().map { index, store in
+      let rows = try store.mainContext.fetch(SubscriptionManager.drawnDays)
+      try #require(rows.count == original.count)
+      for (row, old) in zip(rows, original) {
+        #expect((1...1799).contains(row.createdAt.timeIntervalSince(old.createdAt)))
+        row.createdAt = old.createdAt.addingTimeInterval(Double(index + 1))
+      }
+      try store.mainContext.save()
+      return rows.map(\.createdAt)
+    }
+    for (index, store) in stores.enumerated() {
+      let writer = ModelContext(store)
+      let peer = secondRestore ? keys[1 - index] : original.map(\.createdAt)
+      for (i, remote) in original.enumerated() {
+        let copy = DayEntry(body: remote.body, calendarDate: try #require(remote.calendarDate), drawingData: remote.drawingData)
+        copy.createdAt = peer[i]
+        writer.insert(copy)
+      }
+      try writer.save()
+      #expect(try writer.fetchCount(SubscriptionManager.drawnDays) >= limit)
+      let context = ModelContext(store)
+      let result = DuplicateEntryCleanup.shared.forceCleanupDuplicates(modelContext: context)
+      #expect(result.deleted == original.count)
+      let days = try context.fetch(SubscriptionManager.drawnDays)
+      try #require(days.map(\.dateString) == original.map(\.dateString))
+      #expect(days.map(\.createdAt) == (secondRestore ? keys[0] : original.map(\.createdAt)))
+      #expect(days.count < limit && SubscriptionManager.canEditDay(days[limit - 2], in: days, limit: limit))
+      func slot(_ i: Int) throws -> DayEntry.DrawingSlot {
+        DayEntry.DrawingSlot(date: try #require(days[i].calendarDate), entry: days[i], index: 0)
+      }
+      let key = days[0].createdAt
+      _ = try slot(0).save(Data([9]), in: context)
+      _ = try slot(1).save(nil, in: context)
+      try slot(2).move(to: "2026-01-31", in: context)
+      let saved = try ModelContext(store).fetch(SubscriptionManager.drawnDays)
+      #expect(saved.first?.createdAt == key && saved.first?.drawingData == Data([9]))
+      #expect(saved.map(\.dateString) == [days[0].dateString] + original.dropFirst(3).map(\.dateString) + ["2026-01-31"])
+      #expect(saved.last?.drawingData == Data([3]))
+    }
+  }
+
+  @Test func yearWidgetCanDecodeThePrimaryPictureAfterMerging() throws {
+    let fixture = DoodlePhotoTests()
+    let drawing = DayEntry(body: "", calendarDate: fixture.day, drawingData: Data([1]))
+    drawing.drawingThumbnail20 = try DoodlePhotoJPEG(square: fixture.square(20)).data
+    drawing.drawingThumbnail200 = Data([2])
+    let note = DayEntry(body: "Hi", calendarDate: fixture.day)
+    let context = ModelContext(try fixture.store())
+    context.insert(note)
+    context.insert(drawing)
+    #expect(DayEntry.mergeSelectedDuplicates([note, drawing], in: context))
+    let snapshot = WidgetHelper.EntrySnapshot(drawing)
+    let image = UIImage(data: try #require(snapshot.thumbnail))?.cgImage
+    #expect(image?.width == 20)
+    let empty = DayEntry(body: "", calendarDate: fixture.day)
+    DayEntry.mergeDoodles(from: drawing, into: empty)
+    #expect(empty.drawingThumbnail20 == snapshot.thumbnail && empty.drawingThumbnail200 == Data([2]))
+  }
+}
