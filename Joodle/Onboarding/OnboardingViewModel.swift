@@ -240,6 +240,7 @@ class OnboardingViewModel: ObservableObject {
         _ data: Data?, context: ModelContext, date: CalendarDate,
         premium: Bool, limit: Int, revisit: Bool = false,
         onboardingDefaults: UserDefaults? = nil, review: ReviewRequestManager? = nil,
+        traces: TracedPhotoDeletion? = nil,
         commit: (ModelContext) throws -> Void = { try $0.save() }
     ) throws -> DrawingSave {
         if context.hasChanges { try context.save() }
@@ -277,7 +278,7 @@ class OnboardingViewModel: ObservableObject {
         do {
             try commit(context)
             if !missing.isEmpty {
-                ModelContainerManager.shared.tracedPhotos.rememberMissing(missing, in: context.container)
+                (traces ?? ModelContainerManager.shared.tracedPhotos).rememberMissing(missing, in: context.container)
             }
         } catch {
             onboardingDefaults?.removeObject(forKey: pendingFirstDrawingKey)
