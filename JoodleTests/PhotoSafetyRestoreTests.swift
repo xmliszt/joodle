@@ -55,7 +55,7 @@ extension PhotoSafetyTests {
     func restore() throws {
       _ = try manager.restoreBackup(plan, into: store, preferences: preferences, freeSpace: { _ in
         checks += 1
-        if checks == 2 { deletion.observeImport(in: store, id: UUID()) }
+        if checks == 2 { deletion.shouldReportSyncEvent(in: store, isImport: true, id: UUID()) }
         return Int.max
       })
     }
@@ -88,9 +88,10 @@ extension PhotoSafetyTests {
     try await deletion.cleanupAfterImport(in: store, now: first)?.value
     let (ready, signal) = AsyncStream.makeStream(of: Void.self)
     let resume = DispatchSemaphore(value: 0)
+    let restoring = UserPreferences(defaults: try #require(UserDefaults(suiteName: suite)))
     let restore = Task.detached {
       defer { signal.finish() }
-      return try manager.restoreBackup(plan, into: store, commit: { writer in
+      return try manager.restoreBackup(plan, into: store, preferences: restoring, commit: { writer in
         signal.yield()
         resume.wait()
         try writer.save()
@@ -123,7 +124,7 @@ extension PhotoSafetyTests {
 
     let manager = BackupManager.shared
     let plan = try manager.prepareRestore(from: url, into: tablet)
-    _ = try manager.restoreBackup(plan, into: tablet)
+    _ = try manager.restoreBackup(plan, into: tablet, preferences: preferences)
     let reader = ModelContext(tablet)
     let day = try #require(try DayEntry.records(on: fixture.day, in: reader).first)
     let bytes = try #require(day.drawingData)
@@ -197,7 +198,7 @@ extension PhotoSafetyTests {
     if earlyImport { try await deletion.cleanupAfterImport(in: store)?.value }
     let later = Date.now.addingTimeInterval(41 * 86_400)
     let first = UUID(), second = UUID()
-    deletion.observeImport(in: store, id: first)
+    deletion.shouldReportSyncEvent(in: store, isImport: true, id: first)
     if delivery != .replacement {
       store.mainContext.insert(DoodlePhoto(photoID: id, imageData: jpeg, createdAt: later, role: "kept"))
       try store.mainContext.save()
@@ -214,7 +215,7 @@ extension PhotoSafetyTests {
     if delivery == .restoredTogether { try importDay() }
     try await deletion.cleanupAfterImport(in: store, id: first, now: later)?.value
     #expect(preferences.pendingPhotos[id]?.firstLook == later)
-    deletion.observeImport(in: store, id: second)
+    deletion.shouldReportSyncEvent(in: store, isImport: true, id: second)
     if delivery != .restoredTogether { try importDay() }
     try await deletion.cleanupAfterImport(in: store, id: second, now: later.addingTimeInterval(60))?.value
     #expect(try DoodlePhoto.resolve(bytes, in: ModelContext(store))?.imageData == jpeg)

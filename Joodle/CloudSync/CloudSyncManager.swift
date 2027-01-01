@@ -261,13 +261,11 @@ final class CloudSyncManager {
       return
     }
 
-    // The store can keep importing until restart even when the preference is off.
-    if event.type == .import {
-      let store = ModelContainerManager.shared
-      store.tracedPhotos.observeImport(
-        in: store.container, id: event.identifier, endDate: event.endDate, succeeded: event.succeeded)
-    }
-    guard userPreferences.isCloudSyncEnabled else { return }
+    let store = ModelContainerManager.shared
+    guard store.tracedPhotos.shouldReportSyncEvent(
+      in: store.container, isImport: event.type == .import, id: event.identifier,
+      endDate: event.endDate, succeeded: event.succeeded
+    ) else { return }
 
     // Track in-progress events
     if event.endDate == nil {
@@ -302,7 +300,6 @@ final class CloudSyncManager {
     switch event.type {
     case .import:
       // Data came down from CloudKit
-      let store = ModelContainerManager.shared
       lastObservedImport = event.endDate
       WidgetHelper.shared.markWidgetDataOutdated()
       WidgetHelper.shared.scheduleWidgetDataUpdate(in: store.container.mainContext, reload: .ifChanged)

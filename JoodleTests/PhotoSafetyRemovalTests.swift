@@ -65,12 +65,12 @@ extension PhotoSafetyTests {
     try store.mainContext.save()
     let event = UUID()
     try fixture.holdingDeletion {
-      if alreadyImporting { deletion.observeImport(in: store, id: event) }
+      if alreadyImporting { deletion.shouldReportSyncEvent(in: store, isImport: true, id: event) }
       try slot.deleteDoodle(in: store, traces: deletion)
-      if !alreadyImporting { deletion.observeImport(in: store, id: event) }
+      if !alreadyImporting { deletion.shouldReportSyncEvent(in: store, isImport: true, id: event) }
       store.mainContext.insert(DoodlePhoto(photoID: id, imageData: jpeg, createdAt: .now, role: "kept"))
       try store.mainContext.save()
-      deletion.observeImport(in: store, id: event, endDate: .now, succeeded: true)
+      deletion.shouldReportSyncEvent(in: store, isImport: true, id: event, endDate: .now, succeeded: true)
     }
     #expect(try fixture.photos(store).count == 1)
     store.mainContext.insert(DayEntry(body: "", calendarDate: fixture.day, drawingData: bytes))
@@ -85,7 +85,7 @@ extension PhotoSafetyTests {
     let deletion = mirrored()
     let slot = try fixture.first(store)
     let id = try #require(slot.photo?.photoID)
-    deletion.observeImport(in: store, id: UUID())
+    deletion.shouldReportSyncEvent(in: store, isImport: true, id: UUID())
     if redraw {
       let lines = try JSONEncoder().encode([fixture.line])
       _ = try OnboardingViewModel.persistDrawing(lines, context: store.mainContext, date: fixture.day,
