@@ -436,19 +436,19 @@ final class DayEntry {
   }
 
   static func prefers(_ lhs: DayEntry, _ rhs: DayEntry) -> Bool {
-    let left = lhs.contentScore
-    let right = rhs.contentScore
-    if left != right { return left > right }
+    let score = lhs.contentScore
+    let otherScore = rhs.contentScore
+    if score != otherScore { return score > otherScore }
     if lhs.createdAt != rhs.createdAt { return lhs.createdAt < rhs.createdAt }
-    let a = lhs.doodles
-    let b = rhs.doodles
-    let drawings = a.map(\.drawingData)
-    let otherDrawings = b.map(\.drawingData)
+    let left = lhs.doodles
+    let right = rhs.doodles
+    let drawings = left.map(\.drawingData)
+    let otherDrawings = right.map(\.drawingData)
     if drawings != otherDrawings {
       return drawings.lexicographicallyPrecedes(otherDrawings) { $0.lexicographicallyPrecedes($1) }
     }
-    for (first, second) in zip(a, b) where first.id != second.id {
-      return first.id.uuidString < second.id.uuidString
+    for (a, b) in zip(left, right) {
+      if a.id != b.id { return a.id.uuidString < b.id.uuidString }
     }
     return lhs.body.utf8.lexicographicallyPrecedes(rhs.body.utf8)
   }
@@ -480,8 +480,11 @@ final class DayEntry {
       drawings.formUnion(entry.doodles.map(\.drawingData))
     }
     let ranked = entries.sorted(by: prefers)
-    // Indistinguishable leaders have no shared identity. Neither is safe to delete.
-    if ranked.count > 1 && !prefers(ranked[0], ranked[1]) { return false }
+    if let first = ranked.first, let second = ranked.dropFirst().first {
+      if !prefers(first, second) { return false }
+      // A late drawing can reverse the order when only the extra doodles break a tie.
+      if first.body.isEmpty, first.createdAt == second.createdAt, first.drawingData == second.drawingData { return false }
+    }
     let existing = ranked.first?.doodles ?? []
     drawings.subtract(existing.map(\.drawingData))
     return existing.count + drawings.count + slots <= maxDoodlesPerDay

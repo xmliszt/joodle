@@ -61,6 +61,17 @@ struct DayMergeTests {
     let other = Doodle(drawingData: extra.drawingData)
     b.setDoodles([b.doodles[0], other])
     #expect(DayEntry.prefers(a, b) != DayEntry.prefers(b, a))
+    #expect(DayEntry.canMerge([a, b]))
+    a.body = ""
+    b.body = ""
+    a.removeDoodle(at: 1)
+    third.createdAt = a.createdAt
+    #expect(!DayEntry.canMerge([a, b, third]))
+    #expect(DayEntry.canMerge([a, third]))
+    DayEntry.mergeDoodles(from: third, into: a)
+    #expect(!DayEntry.canMerge([a, b]))
+    b.createdAt.addTimeInterval(1)
+    #expect(DayEntry.canMerge([a, b]))
   }
 
   @Test(arguments: [2, 3])
