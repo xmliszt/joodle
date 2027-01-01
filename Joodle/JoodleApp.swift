@@ -695,7 +695,8 @@ struct JoodleApp: App {
       }
     }
     .modelContainer(modelContainer)
-    .onChange(of: appPhase) {
+    .onChange(of: appPhase, initial: true) {
+      if appPhase == .active { BackupScheduler.shared.runBackupIfOverdue() }
       if appPhase == .background { ReviewRequestManager.shared.appEnteredBackground() }
     }
   }
