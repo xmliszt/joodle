@@ -101,7 +101,7 @@ extension PhotoSafetyTests {
     let drawing = try #require(slot.data)
     try store.mainContext.delete(model: DayEntry.self)
     try store.mainContext.save()
-    DoodlePhoto.deleteUnlinkedInBackground(drawing, keeping: Data([1]), in: store, traces: mirrored())
+    DoodlePhoto.deletionAfterSave(drawing, keeping: Data([1]), in: store.mainContext, traces: mirrored())()
     #expect(try fixture.photos(store).count == 1)
   }
 }

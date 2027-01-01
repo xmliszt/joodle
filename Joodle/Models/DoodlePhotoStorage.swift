@@ -148,32 +148,44 @@ extension DoodlePhoto {
     return { app.endBackgroundTask(task) }
   }
 
-  /// Delete the photo a saved drawing no longer links, unless a day links it by then.
+  /// Capture the original rows before a restore can add another copy of their photo ID.
   @MainActor
-  static func deleteUnlinkedInBackground(
-    _ drawing: Data, keeping replacement: Data?, in container: ModelContainer,
-    traces: TracedPhotoDeletion? = nil,
-    backgroundTime: BackgroundTime = { backgroundTime(named: "DeleteReplacedPhoto", expired: $0) }
-  ) {
-    guard let old = try? Reference.read(drawing), old.role.flatMap(PhotoLink.Role.init(rawValue:)) != nil else { return }
+  static func deletionAfterSave(
+    _ drawing: Data, keeping replacement: Data?, in context: ModelContext, traces: TracedPhotoDeletion?,
+    backgroundTime: @escaping BackgroundTime = { backgroundTime(named: "DeleteReplacedPhoto", expired: $0) }
+  ) -> @MainActor () -> Void {
+    guard let old = try? Reference.read(drawing), old.role.flatMap(PhotoLink.Role.init(rawValue:)) != nil else { return {} }
+    let container = context.container
     let deletion = traces ?? UserPreferences.shared.tracedPhotos()
-    let originals: [PersistentIdentifier]?
-    if deletion.isMirrored(container) {
-      guard let account = deletion.account() else { return }
-      let next: Reference?
-      do { next = try replacement.flatMap { try Reference.read($0) } } catch { return }
-      // An offline edit or a restored day can still arrive with the old ID.
-      deletion.preferences[pendingPhotos: account][old.photoID] =
-        next?.photoID == old.photoID ? nil : deletion.creationDate()
-      if next != nil { return }
-      // A restore can insert another row with the same photo ID while this deletion waits.
+    guard deletion.isMirrored(container) else {
+      return { deleteUnlinkedInBackground(drawing, keeping: replacement, in: container, backgroundTime: backgroundTime) }
+    }
+    let next: Reference?
+    do { next = try replacement.flatMap { try Reference.read($0) } } catch { return {} }
+    let originals: [PersistentIdentifier]
+    if next == nil {
       let id = old.photoID.uuidString
       let rows = FetchDescriptor<DoodlePhoto>(predicate: #Predicate { $0.photoID == id })
-      guard let present = try? container.mainContext.fetchIdentifiers(rows), !present.isEmpty else { return }
-      originals = present
+      originals = (try? context.fetchIdentifiers(rows)) ?? []
     } else {
-      originals = nil
+      originals = []
     }
+    return {
+      guard let account = deletion.account() else { return }
+      deletion.preferences[pendingPhotos: account][old.photoID] =
+        next?.photoID == old.photoID ? nil : deletion.creationDate()
+      if !originals.isEmpty {
+        deleteUnlinkedInBackground(drawing, keeping: replacement, in: container, originals: originals,
+                                   backgroundTime: backgroundTime)
+      }
+    }
+  }
+
+  @MainActor
+  static func deleteUnlinkedInBackground(
+    _ drawing: Data, keeping replacement: Data?, in container: ModelContainer, originals: [PersistentIdentifier]? = nil,
+    backgroundTime: BackgroundTime
+  ) {
     let expired = OSAllocatedUnfairLock(initialState: false)
     guard let end = backgroundTime({ expired.withLock { $0 = true } }) else { return }
     deletionQueue.async {

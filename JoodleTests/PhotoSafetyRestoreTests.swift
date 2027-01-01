@@ -31,14 +31,17 @@ extension PhotoSafetyTests {
     let resume = DispatchSemaphore(value: 0)
     let restore = Task.detached {
       defer { signal.finish() }
-      return try manager.restoreBackup(plan, into: store) { writer in
+      return try manager.restoreBackup(plan, into: store, commit: { writer in
         signal.yield()
         guard resume.wait(timeout: .now() + 10) == .success else { throw CancellationError() }
         try writer.save()
-      }
+      })
     }
     let later = Date.now.addingTimeInterval(31 * 86_400)
-    for await _ in ready {
+    var iterator = ready.makeAsyncIterator()
+    let reachedSave: Void? = await iterator.next()
+    try #require(reachedSave != nil)
+    do {
       defer { resume.signal() }
       await #expect(throws: CocoaError.self) { try await deletion.cleanupAfterImport(in: store, now: later)?.value }
     }

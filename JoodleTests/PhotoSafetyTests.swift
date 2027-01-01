@@ -74,7 +74,7 @@ import Testing
     let slot = try fixture.first(store)
     let account = try #require(mirrored().account())
     let bytes = Data(#"[{"photo":{"photoID":"\#(UUID())","role":"future"}}]"#.utf8)
-    DoodlePhoto.deleteUnlinkedInBackground(bytes, keeping: slot.data, in: store, traces: mirrored())
+    DoodlePhoto.deletionAfterSave(bytes, keeping: slot.data, in: store.mainContext, traces: mirrored())()
     #expect(preferences[pendingPhotos: account].isEmpty)
   }
 

@@ -22,15 +22,16 @@ extension PhotoSafetyTests {
     let deletion = mirrored()
     let account = try #require(deletion.account())
     let drawing = try fixture.drawing(fixture.kept)
-    DoodlePhoto.deleteUnlinkedInBackground(drawing, keeping: nil, in: store, traces: deletion) { _ in
+    let afterSave = DoodlePhoto.deletionAfterSave(drawing, keeping: nil, in: store.mainContext, traces: deletion) { _ in
       Issue.record("A missing photo requested background time")
       return nil
     }
+    afterSave()
     #expect(preferences[pendingPhotos: account][fixture.kept.photoID] != nil)
   }
 
-  @Test(arguments: [true, false])
-  func aCopyArrivingWhileTheOriginalDeletionWaitsGetsTheSameGracePeriod(originalPresent: Bool) async throws {
+  @Test(arguments: [true, false], [true, false])
+  func aRestoredCopySurvivesTheOriginalDeletion(originalPresent: Bool, duringCommit: Bool) async throws {
     let store = try fixture.store()
     let slot = try fixture.first(store)
     let deletion = mirrored()
@@ -39,9 +40,17 @@ extension PhotoSafetyTests {
       try store.mainContext.delete(model: DoodlePhoto.self)
       try store.mainContext.save()
     }
+    func deliverCopy() throws {
+      let writer = ModelContext(store)
+      writer.insert(DoodlePhoto(photoID: id, imageData: nil, createdAt: .now, role: "kept"))
+      try writer.save()
+    }
     try fixture.holdingDeletion {
-      try slot.deleteDoodle(in: store, traces: deletion)
-      try insert(id, in: store)
+      _ = try slot.save(paths: [], photo: nil, in: store, traces: deletion, commit: { writer in
+        try writer.save()
+        if duringCommit { try deliverCopy() }
+      })
+      if !duringCommit { try deliverCopy() }
     }
     let copies = try fixture.photos(store)
     #expect(copies.count == 1)
@@ -80,6 +89,20 @@ extension PhotoSafetyTests {
     #expect(preferences[pendingPhotos: account].isEmpty)
     let entries = try ModelContext(store).fetch(FetchDescriptor<DayEntry>())
     #expect(entries.count == (action == .photo ? 1 : 0))
+  }
+
+  @Test func anAccountChangeDuringTheSaveLeavesThePhotoAlone() throws {
+    let store = try fixture.store()
+    var user = "A"
+    let deletion = preferences.tracedPhotos(isMirrored: { _ in true }, identity: { user as NSString })
+    let account = try #require(deletion.account())
+    let slot = try fixture.first(store)
+    _ = try slot.save(paths: [], photo: nil, in: store, traces: deletion, commit: { writer in
+      try writer.save()
+      user = "B"
+    })
+    #expect(try fixture.photos(store).count == 1)
+    #expect(preferences[pendingPhotos: account].isEmpty)
   }
 
   @Test func aFailedDayDeletionCannotScheduleALatePhoto() throws {

@@ -686,10 +686,11 @@ extension DayEntry {
         context.insert(target)
         savedIndex = 0
       }
-      try commit(context)
-      if let replaced {
-        DoodlePhoto.deleteUnlinkedInBackground(replaced, keeping: replacement, in: context.container, traces: traces)
+      let afterSave = replaced.map {
+        DoodlePhoto.deletionAfterSave($0, keeping: replacement, in: context, traces: traces)
       }
+      try commit(context)
+      afterSave?()
       return clearedSlot ?? DrawingSlot(date: date, entry: target, index: savedIndex)
     }
 
