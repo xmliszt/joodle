@@ -98,6 +98,8 @@ struct ShareCardSelectorView: View {
 
   // Pictures for the previews of the selected scope, and the day's photo for its video previews
   @State private var previews = ShareCardPreviews()
+  @State private var photoRoll: PhotoRollPage?
+  @Environment(\.locale) private var locale
 
   // Every day's mood, for the mood cards
   @State private var moodsByDate: [String: Mood] = [:]
@@ -174,7 +176,7 @@ struct ShareCardSelectorView: View {
   }
 
   private var availableStyles: [ShareCardStyle] {
-    guard scope == .day, let day else { return scope.gridStyles }
+    guard scope == .day, let day else { return PhotoRollPage.styles(scope: scope, page: photoRoll) }
     let isFuture = Calendar.current.startOfDay(for: day.date) > Calendar.current.startOfDay(for: Date())
     return ShareCardStyle.dayStyles(for: day.entry, isFuture: isFuture)
   }
@@ -326,6 +328,9 @@ struct ShareCardSelectorView: View {
       }
       .onAppear {
         setupInitialState()
+      }
+      .task(id: rollRequest) { [request = rollRequest] in
+        await loadPhotoRoll(request)
       }
       .tracksEarliestYear($earliestYear)
       .onMoodsChange { loadMoods() }
@@ -590,6 +595,21 @@ struct ShareCardSelectorView: View {
     moodsByDate = ShareCardRenderer.shared.loadMoods(from: modelContext)
   }
 
+  private var rollRequest: PhotoRollPage.Request? {
+    PhotoRollPage.period(scope: scope, year: selectedYear, month: selectedMonth, weekStart: selectedWeekStart).map {
+      .init(period: $0, importedAt: sync.lastObservedImport, prepare: PhotoRollPage.prepare(for: selectedStyle),
+            locale: locale, theme: UserPreferences.shared.accentColor, scheme: previewColorScheme, watermark: exportWatermark)
+    }
+  }
+
+  private func loadPhotoRoll(_ request: PhotoRollPage.Request?) async {
+    guard let request else { photoRoll = nil; return }
+    let page = try? await PhotoRollPage.load(request, after: photoRoll, in: modelContext.container)
+    guard !Task.isCancelled else { return }
+    selectedStyle = PhotoRollPage.selection(selectedStyle, scope: scope, page: page)
+    photoRoll = page
+  }
+
   private func pictureRequest(for style: ShareCardStyle) -> ShareCardPreview.Request {
     let entries = style.photoEntries(day: day?.entry, week: weekEntries, month: monthEntries)
     let pictureStyle = previews.selection(for: style, scope: scope).style
@@ -597,10 +617,16 @@ struct ShareCardSelectorView: View {
   }
 
   /// Capture the pictures displayed with this button, even if a load finishes before the next redraw.
-  private func shareAction(_ export: @escaping (ShareCardPictures) -> Void) -> () -> Void {
+  private func shareAction(_ export: @escaping (ShareCardPictures, UIImage?) -> Void) -> () -> Void {
+    if selectedStyle.isPhotoRoll {
+      return { [photoRoll] in
+        guard let image = photoRoll?.displayedImage(for: rollRequest) else { return }
+        export([:], image)
+      }
+    }
     let preview = previews.selection(for: selectedStyle, scope: scope).preview
     let displayed = pictureRequest(for: selectedStyle)
-    return { preview.share(displayed: displayed, current: pictureRequest(for: selectedStyle), using: export) }
+    return { preview.share(displayed: displayed, current: pictureRequest(for: selectedStyle)) { export($0, nil) } }
   }
 
   private func loadYearData(for year: Int) {
@@ -821,7 +847,16 @@ struct ShareCardSelectorView: View {
   private func cardPreview(style: ShareCardStyle, width: CGFloat) -> some View {
     let scale = width / style.previewSize.width
     ZStack {
-      if style.isAnimatedStyle {
+      if style.isPhotoRoll {
+        if let image = photoRoll?.image {
+          Image(uiImage: image)
+            .resizable()
+            .scaledToFit()
+            .frame(width: style.previewSize.width)
+            .accessibilityLabel(Text(style.displayName))
+            .accessibilityValue(Text(style.isWeekStyle ? weekDateRangeString : monthDisplayString))
+        }
+      } else if style.isAnimatedStyle {
         // Animated preview with DrawingDisplayView looping
         animatedCardPreview(style: style)
       } else {
@@ -1096,7 +1131,7 @@ struct ShareCardSelectorView: View {
     shareItem = ShareItem(items: [fileURL])
   }
 
-  private func shareCard(pictures: ShareCardPictures) {
+  private func shareCard(pictures: ShareCardPictures, rollImage: UIImage?) {
     // Wiggly cards are Joodle Pro–only — route free users to the paywall.
     guard !selectedStyleRequiresPro else {
       showPaywall = true
@@ -1142,7 +1177,7 @@ struct ShareCardSelectorView: View {
         selectedMonth: capturedMonth,
         startOfWeek: capturedStartOfWeek,
         moods: capturedMoods,
-        pictures: pictures
+        pictures: pictures, rollImage: rollImage
       )
 
       await MainActor.run {
@@ -1169,8 +1204,9 @@ struct ShareCardSelectorView: View {
     selectedMonth: Int = 1,
     startOfWeek: String = "sunday",
     moods: WidgetMoods? = nil,
-    pictures: ShareCardPictures
+    pictures: ShareCardPictures, rollImage: UIImage?
   ) -> UIImage? {
+    if let rollImage { return rollImage }
     switch mode {
     case .entry(let entry, let date):
       return ShareCardRenderer.shared.renderCard(
@@ -1220,7 +1256,7 @@ struct ShareCardSelectorView: View {
     }
   }
 
-  private func shareToInstagram(pictures: ShareCardPictures) {
+  private func shareToInstagram(pictures: ShareCardPictures, rollImage: UIImage?) {
     // Wiggly cards are Joodle Pro–only — route free users to the paywall.
     guard !selectedStyleRequiresPro else {
       showPaywall = true
@@ -1260,7 +1296,7 @@ struct ShareCardSelectorView: View {
         selectedMonth: capturedMonth,
         startOfWeek: capturedStartOfWeek,
         moods: capturedMoods,
-        pictures: pictures
+        pictures: pictures, rollImage: rollImage
       )
 
       await MainActor.run {

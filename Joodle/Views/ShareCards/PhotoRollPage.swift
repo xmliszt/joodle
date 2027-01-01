@@ -1,0 +1,67 @@
+import SwiftData
+import SwiftUI
+
+struct PhotoRollPage {
+  struct Request: Equatable {
+    let period: PhotoRoll
+    let importedAt: Date?
+    let prepare: Bool
+    let locale: Locale
+    let theme: ThemeColor
+    let scheme: ColorScheme
+    let watermark: Bool
+  }
+
+  let request: Request
+  let frames: [PhotoRoll.Frame]
+  let image: UIImage?
+
+  static func period(scope: ShareCardScope, year: Int, month: Int, weekStart: Date) -> PhotoRoll? {
+    switch scope {
+    case .week: .week(year: year, start: weekStart)
+    case .month: .month(year: year, month: month)
+    case .day, .year: nil
+    }
+  }
+
+  static func prepare(for style: ShareCardStyle) -> Bool {
+    style.isPhotoRoll || style == .weekMoodFaces || style == .monthMoodFaces
+  }
+
+  static func styles(scope: ShareCardScope, page: PhotoRollPage?) -> [ShareCardStyle] {
+    switch (scope, page?.request.period) {
+    case (.week, .week): scope.gridStyles + [.weekPhotoRoll]
+    case (.month, .month): scope.gridStyles + [.monthPhotoRoll]
+    default: scope.gridStyles
+    }
+  }
+
+  static func selection(_ selected: ShareCardStyle, scope: ShareCardScope, page: PhotoRollPage?) -> ShareCardStyle {
+    guard selected.isPhotoRoll, page == nil else { return selected }
+    return scope.gridStyles.last ?? selected
+  }
+
+  func displayedImage(for current: Request?) -> UIImage? {
+    request == current ? image : nil
+  }
+
+  @MainActor static func load(
+    _ request: Request, after previous: PhotoRollPage?, in container: ModelContainer
+  ) async throws -> PhotoRollPage? {
+    let frames: [PhotoRoll.Frame]
+    if let previous, previous.request.period == request.period, previous.request.importedAt == request.importedAt {
+      frames = previous.frames
+    } else {
+      frames = try await request.period.frames(in: container)
+    }
+    guard !frames.isEmpty else { return nil }
+    guard request.prepare else { return PhotoRollPage(request: request, frames: frames, image: nil) }
+    let pictures = try await request.period.pictures(frames, in: container)
+    try Task.checkCancellation()
+    guard !pictures.isEmpty else { return nil }
+    let card = PhotoRollCard(period: request.period, pictures: pictures, theme: request.theme,
+                             locale: request.locale, scheme: request.scheme, watermark: request.watermark)
+    guard let image = card.image() else { return nil }
+    return PhotoRollPage(request: request, frames: frames, image: image)
+  }
+}

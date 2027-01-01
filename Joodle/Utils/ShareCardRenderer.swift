@@ -258,7 +258,7 @@ class ShareCardRenderer {
     case .yearGridDots, .yearGridJoodles, .yearGridJoodlesOnly, .yearMoodDoodles, .yearMoodFaces:
       // Year grid styles should use renderYearGridCard instead
       EmptyView()
-    case .weekGrid, .monthGrid, .weekMoodDoodles, .weekMoodFaces, .monthMoodDoodles, .monthMoodFaces:
+    case .weekGrid, .monthGrid, .weekPhotoRoll, .monthPhotoRoll, .weekMoodDoodles, .weekMoodFaces, .monthMoodDoodles, .monthMoodFaces:
       // Week/month grid styles should use renderWeekGridCard/renderMonthGridCard instead
       EmptyView()
     case .animatedMinimalVideo, .animatedExcerptVideo, .animatedWigglyMinimalVideo, .animatedWigglyExcerptVideo:
