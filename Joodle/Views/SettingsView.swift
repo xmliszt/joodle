@@ -1666,7 +1666,7 @@ struct CustomizationSettingsView: View {
           Toggle(isOn: saveCapturedPhotoToAlbumBinding) {
             VStack(alignment: .leading, spacing: 4) {
               Text("Save photos to album")
-              Text("Save reference photos you capture for tracing to your Photos album")
+              Text("Save photos you take for your doodles to your Photos album")
                 .font(.appCaption())
                 .foregroundStyle(.secondary)
             }
@@ -1680,7 +1680,7 @@ struct CustomizationSettingsView: View {
               }
             }
           } message: {
-            Text("Joodle needs permission to add photos to your library. Enable Photos access in Settings to save captured reference photos.")
+            Text("Joodle needs permission to add photos to your library. Enable Photos access in Settings to save photos you take.")
           }
         }
       }

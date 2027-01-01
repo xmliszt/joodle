@@ -1,4 +1,4 @@
 "Today" = "Bugün";
 "Next Anniversary" = "Sonraki Yıl Dönümü";
-"NSCameraUsageDescription" = "Joodle, karalamanızı çizerken referans alacağınız hızlı fotoğraflar çekmek için kamerayı kullanır. Çektiğiniz fotoğraflar varsayılan olarak Fotoğraflar albümünüze de kaydedilir; bunu Ayarlar'dan kapatabilirsiniz.";
-"NSPhotoLibraryAddUsageDescription" = "Joodle, çizim için referans olarak çektiğiniz fotoğrafları Fotoğraflar albümünüze kaydeder. Bunu Ayarlar'dan kapatabilirsiniz.";
+"NSCameraUsageDescription" = "Joodle, üzerinden çizebileceğiniz veya üzerine çizim yapabileceğiniz fotoğraflar çekmek için kamerayı kullanır. Çektiğiniz fotoğraflar varsayılan olarak Fotoğraflar uygulamasındaki arşivinize de kaydedilir; bunu Ayarlar'dan kapatabilirsiniz.";
+"NSPhotoLibraryAddUsageDescription" = "Joodle, karalamalarınız için çektiğiniz fotoğrafları Fotoğraflar uygulamasındaki arşivinize kaydeder. Bunu Ayarlar'dan kapatabilirsiniz.";

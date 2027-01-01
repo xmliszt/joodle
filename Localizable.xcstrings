@@ -15582,42 +15582,42 @@
         }
       }
     },
-    "Joodle couldn't save this reference photo to your album. To turn saving back on, go to Settings > General > Customization > Save photos to album." : {
+    "Joodle couldn't save this photo to your album. To turn saving back on, go to Settings > General > Customization > Save photos to album." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Joodle n'a pas pu enregistrer cette photo de référence dans votre album. Pour réactiver l'enregistrement, allez dans Réglages > Général > Personnalisation > Enregistrer les photos dans l'album."
+            "value" : "Joodle n'a pas pu enregistrer cette photo dans votre album. Pour réactiver l'enregistrement, allez dans Réglages > Général > Personnalisation > Enregistrer les photos dans l'album."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Joodle はこの参考写真をアルバムに保存できませんでした。保存を再びオンにするには、「設定 > 一般 > カスタマイズ > 写真をアルバムに保存」を開いてください。"
+            "value" : "Joodle はこの写真をアルバムに保存できませんでした。保存を再びオンにするには、「設定 > 一般 > カスタマイズ > 写真をアルバムに保存」を開いてください。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Joodle에서 이 참고 사진을 앨범에 저장하지 못했습니다. 저장을 다시 켜려면 설정 > 일반 > 사용자화 > 사진을 앨범에 저장으로 이동하세요."
+            "value" : "Joodle에서 이 사진을 앨범에 저장하지 못했습니다. 저장을 다시 켜려면 설정 > 일반 > 사용자화 > 사진을 앨범에 저장으로 이동하세요."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Joodle bu referans fotoğrafını albümüne kaydedemedi. Kaydetmeyi yeniden açmak için Ayarlar > Genel > Özelleştirme > Fotoğrafları albüme kaydet yoluna git."
+            "value" : "Joodle bu fotoğrafı albümüne kaydedemedi. Kaydetmeyi yeniden açmak için Ayarlar > Genel > Özelleştirme > Fotoğrafları albüme kaydet yoluna git."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Joodle 无法将这张参考照片保存到你的相册。若要重新开启保存，请前往“设置 > 通用 > 自定义 > 将照片保存到相册”。"
+            "value" : "Joodle 无法将这张照片保存到你的相册。若要重新开启保存，请前往“设置 > 通用 > 自定义 > 将照片保存到相册”。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Joodle 無法將這張參考照片儲存到你的相簿。若要重新開啟儲存功能，請前往「設定 > 一般 > 自訂 > 將照片儲存到相簿」。"
+            "value" : "Joodle 無法將這張照片儲存到你的相簿。若要重新開啟儲存功能，請前往「設定 > 一般 > 自訂 > 將照片儲存到相簿」。"
           }
         }
       }
@@ -15706,82 +15706,82 @@
         }
       }
     },
-    "Joodle needs camera access to capture reference photos for tracing. Enable it in Settings." : {
+    "Joodle needs camera access to take photos you can trace or draw on. Enable it in Settings." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Joodle a besoin d'accéder à l'appareil photo pour capturer des photos de référence à décalquer. Activez-le dans les Réglages."
+            "value" : "Joodle a besoin d'accéder à l'appareil photo pour prendre des photos à décalquer ou sur lesquelles dessiner. Autorisez cet accès dans Réglages."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Joodle はトレース用の参考写真を撮影するためにカメラへのアクセスが必要です。設定で有効にしてください。"
+            "value" : "なぞったり、上から絵を描いたりできる写真を撮影するには、Joodle にカメラへのアクセスを許可する必要があります。設定で有効にしてください。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Joodle에서 따라 그리기용 참고 사진을 촬영하려면 카메라 접근 권한이 필요합니다. 설정에서 활성화해 주세요."
+            "value" : "사진을 찍어 따라 그리거나 사진 위에 그림을 그리려면 Joodle에 카메라 접근 권한을 허용해 주세요. 설정에서 켤 수 있습니다."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Joodle'ın, üzerinden çizim yapman için referans fotoğrafları çekmek üzere kamera erişimine ihtiyacı var. Ayarlar'dan aç."
+            "value" : "Joodle'ın, üzerinden veya üzerine çizebileceğin fotoğraflar çekmek için kamera erişimine ihtiyacı var. Ayarlar'dan aç."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Joodle 需要访问相机以拍摄用于描摹的参考照片。请在“设置”中开启。"
+            "value" : "Joodle 需要访问相机，才能拍摄供你描摹或在上面画画的照片。请在“设置”中开启。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Joodle 需要存取相機，以拍攝用於描摹的參考照片。請在「設定」中開啟。"
+            "value" : "Joodle 需要取用相機，才能拍攝讓你描圖或在上面畫畫的照片。請在「設定」中開啟。"
           }
         }
       }
     },
-    "Joodle needs permission to add photos to your library. Enable Photos access in Settings to save captured reference photos." : {
+    "Joodle needs permission to add photos to your library. Enable Photos access in Settings to save photos you take." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Joodle a besoin d'une autorisation pour ajouter des photos à votre photothèque. Activez l'accès aux photos dans les Réglages pour enregistrer les photos de référence capturées."
+            "value" : "Joodle a besoin d'une autorisation pour ajouter des photos à votre photothèque. Activez l'accès aux photos dans les Réglages pour enregistrer les photos que vous prenez."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Joodle が写真をライブラリに追加するには許可が必要です。撮影した参考写真を保存するには、設定で写真へのアクセスを有効にしてください。"
+            "value" : "Joodle が写真をライブラリに追加するには許可が必要です。撮影した写真を保存するには、設定で写真へのアクセスを有効にしてください。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Joodle에서 사진을 보관함에 추가하려면 권한이 필요합니다. 촬영한 참고 사진을 저장하려면 설정에서 사진 접근 권한을 활성화해 주세요."
+            "value" : "Joodle에서 사진을 보관함에 추가하려면 권한이 필요합니다. 촬영한 사진을 저장하려면 설정에서 사진 접근 권한을 활성화해 주세요."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Joodle'ın, fotoğrafları kitaplığına ekleyebilmesi için izne ihtiyacı var. Çektiğin referans fotoğrafları kaydetmek için Ayarlar'dan Fotoğraflar erişimini aç."
+            "value" : "Joodle'ın, fotoğrafları kitaplığına ekleyebilmesi için izne ihtiyacı var. Çektiğin fotoğrafları kaydetmek için Ayarlar'dan Fotoğraflar erişimini aç."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Joodle 需要权限才能将照片添加到你的照片图库。请在“设置”中开启照片访问权限，以保存拍摄的参考照片。"
+            "value" : "Joodle 需要权限才能将照片添加到你的照片图库。请在“设置”中开启照片访问权限，以保存拍摄的照片。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Joodle 需要權限才能將照片加入你的照片圖庫。請在「設定」中開啟照片取用權限，以儲存拍攝的參考照片。"
+            "value" : "Joodle 需要權限才能將照片加入你的照片圖庫。請在「設定」中開啟照片取用權限，以儲存拍攝的照片。"
           }
         }
       }
@@ -24845,42 +24845,42 @@
         }
       }
     },
-    "Save reference photos you capture for tracing to your Photos album" : {
+    "Save photos you take for your doodles to your Photos album" : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Enregistrer les photos de référence capturées pour le décalquage dans votre album Photos"
+            "value" : "Enregistrer dans Photos les clichés pris pour vos gribouillis"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "トレース用に撮影した参考写真を写真アルバムに保存します"
+            "value" : "落書き用に撮った写真を写真ライブラリに保存"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "따라 그리기용으로 촬영한 참고 사진을 사진 앨범에 저장합니다"
+            "value" : "낙서용으로 촬영한 사진을 사진 보관함에 저장합니다"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Çizim için çektiğin referans fotoğraflarını Fotoğraflar albümüne kaydet"
+            "value" : "Karalamaların için çektiğin fotoğrafları Fotoğraflar uygulamasındaki arşivine kaydet"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "将你为描摹拍摄的参考照片保存到“照片”相册"
+            "value" : "将你为涂鸦拍摄的照片保存到“照片”相册"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "將你為描摹拍攝的參考照片儲存到「照片」相簿"
+            "value" : "將你為塗鴉拍攝的照片儲存到「照片」相簿"
           }
         }
       }
@@ -27951,44 +27951,44 @@
         }
       }
     },
-    "Tap to use your camera as a tracing reference" : {
+    "Tap to take a photo you can trace or draw on" : {
       "comment" : "Text displayed in a tutorial tooltip when the user is in live camera mode and is prompted to tap the shutter button to capture a reference.",
       "isCommentAutoGenerated" : true,
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Appuyez pour utiliser votre appareil photo comme référence de traçage"
+            "value" : "Appuyez pour prendre une photo à décalquer ou sur laquelle dessiner"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "タップしてカメラをトレースの参照として使用します"
+            "value" : "タップして、なぞったり、上から絵を描いたりできる写真を撮りましょう"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "탭하여 카메라를 따라 그리기 참조로 사용하세요"
+            "value" : "탭해서 사진을 찍고 따라 그리거나 사진 위에 그려 보세요"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Kameranı çizim referansı olarak kullanmak için dokun"
+            "value" : "Üzerinden veya üzerine çizebileceğin bir fotoğraf çekmek için dokun"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "点按即可将相机用作描摹参考"
+            "value" : "点按即可拍一张照片，用来描摹或在上面画画"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "點按即可將相機用作描摹參考"
+            "value" : "點一下拍張照片，用來描圖或直接在上面畫畫"
           }
         }
       }
@@ -29429,86 +29429,86 @@
         }
       }
     },
-    "Trace Doodle From Camera" : {
+    "Trace or Draw on a Photo" : {
       "comment" : "Tutorial step description for tracing a doodle from the camera.",
       "isCommentAutoGenerated" : true,
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tracer un doodle depuis l'appareil photo"
+            "value" : "Décalquer une photo ou dessiner dessus"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "カメラから絵をなぞる"
+            "value" : "写真をなぞる・写真に描く"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "카메라로 그림 따라 그리기"
+            "value" : "사진 따라 그리기·사진 위에 그리기"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Kameradan çizerek kopyala"
+            "value" : "Fotoğrafın üzerinden veya üzerine çiz"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "通过相机描摹涂鸦"
+            "value" : "在照片上描摹或画画"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "透過相機描摹塗鴉"
+            "value" : "在照片上描圖或畫畫"
           }
         }
       }
     },
-    "Trace over your reference if you like, then tap ✓ to save" : {
+    "Trace the photo or draw on it, then tap ✓ to save" : {
       "comment" : "Text displayed in a tutorial tooltip when tracing over a camera reference.",
       "isCommentAutoGenerated" : true,
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Décalquez votre référence si vous le souhaitez, puis appuyez sur ✓ pour enregistrer"
+            "value" : "Décalquez la photo ou dessinez dessus, puis appuyez sur ✓ pour enregistrer"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "好みに合わせて参照をなぞり、✓ をタップして保存します"
+            "value" : "写真をなぞるか、上から絵を描いて、✓ をタップして保存します"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "원하면 참조를 따라 그린 다음 ✓를 탭하여 저장하세요"
+            "value" : "사진을 따라 그리거나 사진 위에 그린 다음 ✓를 탭하여 저장하세요"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "İstersen referansının üzerinden çiz, sonra kaydetmek için ✓ işaretine dokun"
+            "value" : "Fotoğrafın üzerinden veya üzerine çiz, sonra kaydetmek için ✓ işaretine dokun"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "如果愿意，可以描摹参考图，然后点按 ✓ 保存"
+            "value" : "描摹照片，或直接在上面画画，然后点按 ✓ 保存"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "可以照著參考圖描摹，然後點一下 ✓ 儲存"
+            "value" : "照著照片描圖，或直接在上面畫畫，然後點一下 ✓ 儲存"
           }
         }
       }
