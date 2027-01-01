@@ -55,9 +55,28 @@ struct ShareCardPreviews {
 
 struct ShareCardPreview {
   struct Request: Equatable {
-    let drawings: [Data]
+    var drawings: [Data]
     let style: ShareCardStyle
     let importedAt: Date?
+    var alternatives: [Data] = []
+
+    @MainActor
+    func load(in container: ModelContainer, show: (ShareCardPreview) -> Void) async {
+      var ready = Request(drawings: [], style: style, importedAt: importedAt)
+      var pictures = ShareCardPictures()
+      for batch in alternatives.isEmpty ? [drawings] : [drawings, alternatives] {
+        let loaded = await ShareCardPicture.load(batch, for: style, in: container)
+        guard !Task.isCancelled else { return }
+        ready.drawings += batch
+        pictures.merge(loaded) { first, _ in first }
+        show(ShareCardPreview(request: ready, pictures: pictures))
+      }
+    }
+
+    func covers(_ selection: Request) -> Bool {
+      style == selection.style && importedAt == selection.importedAt &&
+        Set(selection.drawings).isSubset(of: drawings)
+    }
   }
 
   var request: Request?
@@ -66,7 +85,7 @@ struct ShareCardPreview {
   /// Ignore taps while a picture is loading or the displayed drawings have changed.
   func share(displayed: Request, current: Request, using export: (ShareCardPictures) -> Void) {
     guard displayed.drawings == current.drawings else { return }
-    if request == current {
+    if request?.covers(current) == true {
       export(pictures)
     } else if !current.drawings.contains(where: { PhotoDrawing($0) != nil }) {
       export([:])
@@ -83,8 +102,7 @@ struct ShareCardPictureLoader: ViewModifier {
 
   func body(content: Content) -> some View {
     content.task(id: request) {
-      let loaded = await ShareCardPicture.load(request.drawings, for: request.style, in: context.container)
-      if !Task.isCancelled { preview = ShareCardPreview(request: request, pictures: loaded) }
+      await request.load(in: context.container) { preview = $0 }
     }
   }
 }
