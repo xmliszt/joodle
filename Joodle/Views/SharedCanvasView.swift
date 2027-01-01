@@ -733,11 +733,12 @@ struct SharedCanvasView<TrailingHeader: View>: View {
                 if value.startLocation == claimedDragStart { return }
                 self.claimedDragStart = nil
               }
+              let tool = buttonsConfig?.tool
+              if tool?.wrappedValue.touch == nil || value.startLocation != lastDragStart {
+                tool?.wrappedValue.beginTouch()
+              }
               lastDragStart = value.startLocation
               let point = value.location
-
-              let tool = buttonsConfig?.tool
-              if tool?.wrappedValue.touch == nil { tool?.wrappedValue.beginTouch() }
               switch tool?.wrappedValue.touch {
               case .erase:
                 eraseStrokes(at: point)
@@ -784,7 +785,7 @@ struct SharedCanvasView<TrailingHeader: View>: View {
                 return
               }
               defer { endToolTouch() }
-              if buttonsConfig?.isEraserActive == true { return }
+              if let tool = buttonsConfig?.tool, tool.wrappedValue.touch != .draw { return }
 
               // Use max distance traveled to determine if this was a tap (dot) or stroke
               // This correctly handles cases where user draws a path returning to start

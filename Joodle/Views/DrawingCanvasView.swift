@@ -1290,7 +1290,8 @@ struct DrawingCanvasView: View {
   }
 
   private func toggleEraser() {
-    if tool.toggle() { Haptic.play(with: .light) }
+    tool.toggle()
+    Haptic.play(with: .light)
   }
 
   private func saveStateToUndoStack() {
@@ -1318,7 +1319,6 @@ struct DrawingCanvasView: View {
 
   private func redoLastStroke() {
     guard !redoStack.isEmpty else { return }
-    tool.finishErasing()
 
     // Save current state to undo stack
     saveStateToUndoStack()

@@ -4,11 +4,8 @@ struct CanvasTool {
   private(set) var erasing = false
   private(set) var touch: Touch?
 
-  @discardableResult
-  mutating func toggle() -> Bool {
-    guard touch == nil else { return false }
+  mutating func toggle() {
     erasing.toggle()
-    return true
   }
 
   mutating func beginTouch() {
@@ -25,7 +22,7 @@ struct CanvasTool {
   }
 
   mutating func endTouch(empty: Bool) {
-    if empty || touch == .finished { erasing = false }
+    if empty { erasing = false }
     touch = nil
   }
 }

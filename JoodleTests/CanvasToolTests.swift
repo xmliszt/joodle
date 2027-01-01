@@ -5,7 +5,7 @@ import Testing
 
 struct CanvasToolTests {
   @Test(arguments: [true, false])
-  func erasingTheLastLineStopsTheDragEvenIfUndoRestoresInk(emptyAtLift: Bool) {
+  func erasingTheLastLineReturnsToThePenUnlessUndoRestoresInk(emptyAtLift: Bool) {
     var tool = CanvasTool()
     tool.toggle()
     tool.beginTouch()
@@ -13,9 +13,9 @@ struct CanvasToolTests {
     #expect(tool.erasing)
     #expect(tool.touch == .finished)
     tool.endTouch(empty: emptyAtLift)
-    #expect(!tool.erasing)
+    #expect(tool.erasing == !emptyAtLift)
     tool.beginTouch()
-    #expect(tool.touch == .draw)
+    #expect(tool.touch == (emptyAtLift ? .draw : .erase))
   }
 
   @Test func undoingTheLastLineDuringAPenStrokeKeepsDrawing() {
@@ -33,27 +33,26 @@ struct CanvasToolTests {
   }
 
   @Test(arguments: [true, false])
-  func aSecondFingerCannotSwitchToolsDuringAStroke(erase: Bool) {
+  func switchingToolsDuringAStrokeAffectsOnlyTheNextTouch(erase: Bool) {
     var tool = CanvasTool()
     if erase { tool.toggle() }
     tool.beginTouch()
-    #expect(tool.touch == (erase ? .erase : .draw))
-    let toggled = tool.toggle()
-    #expect(!toggled)
-    #expect(tool.erasing == erase)
-    tool.endTouch(empty: false)
-    #expect(tool.erasing == erase)
-    let accepted = tool.toggle()
-    #expect(accepted)
+    tool.toggle()
     #expect(tool.erasing != erase)
+    #expect(tool.touch == (erase ? .erase : .draw))
+    tool.endTouch(empty: false)
+    tool.beginTouch()
+    #expect(tool.touch == (erase ? .draw : .erase))
   }
 
-  @Test func undoDuringAPartialEraseStopsTheRestOfTheDrag() {
+  @Test func undoDuringAPartialEraseStopsTheDragAndKeepsTheEraser() {
     var tool = CanvasTool()
     tool.toggle()
     tool.beginTouch()
     tool.finishErasing()
     #expect(tool.touch == .finished)
+    tool.endTouch(empty: false)
+    #expect(tool.erasing)
   }
 
   @MainActor @Test func anInterruptedEraseReleasesTheToolWithoutCommittingInk() {
@@ -65,6 +64,7 @@ struct CanvasToolTests {
     }) {
       Issue.record("An erase committed a stroke")
     }
+    #expect(tool.touch == nil)
     #expect(!tool.erasing)
     tool.toggle()
     #expect(tool.erasing)
