@@ -66,6 +66,19 @@ extension PhotoSafetyTests {
     #expect(deletion.cleanupAfterImport(in: store) == nil)
   }
 
+  @Test func theQueueNeverStartsDuringAnImport() throws {
+    let store = try fixture.store()
+    let slot = try fixture.first(store)
+    let bytes = try #require(slot.data)
+    let deletion = mirrored()
+    deletion.observeImport(in: store, id: UUID())
+    DoodlePhoto.deleteUnlinkedInBackground(bytes, keeping: nil, in: store, traces: deletion) { _ in
+      Issue.record("An unfinished import requested deletion time")
+      return nil
+    }
+    #expect(preferences.pendingPhotos.count == 1)
+  }
+
   @Test func launchSkipsMirroredStoresAndNeedsBackgroundTimeBeforeChangingTheList() throws {
     let store = try fixture.store()
     preferences.updatePendingPhotos { $0[UUID()] = PendingPhoto(noted: .distantPast) }
@@ -77,6 +90,8 @@ extension PhotoSafetyTests {
       return nil
     } == nil)
     #expect(requested)
+    mirrored().observeImport(in: store, id: UUID())
+    #expect(local.cleanupAtLaunch(in: store) == nil)
     #expect(preferences.pendingPhotos.count == 1)
   }
 }
