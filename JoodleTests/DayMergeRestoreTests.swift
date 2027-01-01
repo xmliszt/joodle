@@ -95,7 +95,8 @@ struct DayMergeRestoreTests {
     let original = try fixture.store()
     let link = PhotoLink(role: .traced)
     let jpeg = try DoodlePhotoJPEG(square: fixture.square(12)).data
-    let ink = try fixture.drawing(link)
+    let line = PathData(points: [CGPoint(x: 0.039127528726560667, y: 16), CGPoint(x: 31, y: 16)])
+    let ink = try fixture.drawing(link, lines: [line])
     let row = DayEntry(body: "", calendarDate: fixture.day, drawingData: ink)
     let noon = try #require(DayEntry.stringToDate(row.dateString))
     row.createdAt = noon.addingTimeInterval(importWins ? 1 : 3)

@@ -61,7 +61,7 @@ struct DayMergeTests {
     let other = Doodle(drawingData: extra.drawingData)
     b.setDoodles([b.doodles[0], other])
     #expect(DayEntry.prefers(a, b) != DayEntry.prefers(b, a))
-    #expect(DayEntry.canMerge([a, b]))
+    #expect(!DayEntry.canMerge([a, b]))
     a.body = ""
     b.body = ""
     a.removeDoodle(at: 1)
@@ -98,6 +98,7 @@ struct DayMergeTests {
         row.drawingData = drawings[index]
         row.body = notes[index]
         if count == 3 {
+          row.createdAt.addTimeInterval(Double(index))
           row.drawingThumbnail20 = Data([UInt8(device)])
           row.drawingThumbnail200 = row === local.first ? jpeg : nil
         }
@@ -290,5 +291,68 @@ struct DayMergeTests {
     b.drawingData = nil
     b.body = "Note"
     #expect(DayEntry.canMerge([a, b]))
+  }
+
+  @Test func differentNotesWithTheSameScoreAndTimeStayOnTheirOwnRows() throws {
+    let context = ModelContext(try fixture.store())
+    let noon = try #require(DayEntry.stringToDate(fixture.day.dateString))
+    for note in ["Hi", "Yo"] {
+      let row = DayEntry(body: note, calendarDate: fixture.day)
+      row.createdAt = noon
+      context.insert(row)
+    }
+    try context.save()
+    let rows = try DayEntry.records(on: fixture.day, in: context)
+    #expect(!DayEntry.mergeSelectedDuplicates(rows, in: context))
+    #expect(try DayEntry.records(on: fixture.day, in: context).map(\.body).sorted() == ["Hi", "Yo"])
+  }
+
+  @Test(arguments: [true, false], [true, false])
+  func equalScoreNoonNotesKeepACommonRowAfterALateImport(photo: Bool, reversed: Bool) throws {
+    let noon = try #require(DayEntry.stringToDate(fixture.day.dateString))
+    let link = String(decoding: try JSONEncoder().encode(fixture.kept), as: UTF8.self)
+    func ink(_ x: Int, linked: Bool = false) -> Data {
+      let field = linked ? #""photo":\#(link),"# : ""
+      return Data(#"[{\#(field)"isDot":false,"points":[[0,0],[\#(x),16]]}]"#.utf8)
+    }
+    for late in [true, false] {
+      let context = ModelContext(try fixture.store())
+      let a = DayEntry(body: "Hi", calendarDate: fixture.day, drawingData: ink(31))
+      let b = DayEntry(body: "Yo", calendarDate: fixture.day, drawingData: ink(photo ? 32 : 31))
+      a.createdAt = noon
+      b.createdAt = noon
+      let order = !late && reversed ? [b, a] : [a, b]
+      context.insert(order[0])
+      try context.save()
+      if late {
+        let c = DayEntry(body: "", calendarDate: fixture.day, drawingData: ink(photo ? 31 : 33, linked: photo))
+        c.createdAt = noon.addingTimeInterval(5)
+        context.insert(c)
+        try #require(DayEntry.mergeSelectedDuplicates([a, c], in: context))
+        #expect(DayEntry.prefers(b, a))
+      }
+      context.insert(order[1])
+      try context.save()
+      let survivor = a.persistentModelID
+      #expect(DayEntry.mergeSelectedDuplicates(order, in: context) == (photo && !late))
+      let saved = try DayEntry.records(on: fixture.day, in: context)
+      #expect(saved.contains { $0.persistentModelID == survivor })
+    }
+  }
+
+  @Test func backupDecimalsMatchTheOriginalPointsButOtherStrokeFieldsStillMatter() throws {
+    let link = String(decoding: try JSONEncoder().encode(fixture.kept), as: UTF8.self)
+    let linked = Data(#"[{"photo":\#(link),"isDot":false,"points":[[0.03912752872656067,16],[31,16]]}]"#.utf8)
+    let plain = Data(#"[{"points":[[0.039127528726560667,16],[31,16]],"isDot":false}]"#.utf8)
+    let target = DayEntry(body: "", calendarDate: fixture.day, drawingData: plain)
+    let source = DayEntry(body: "", calendarDate: fixture.day, drawingData: linked)
+    #expect(DayEntry.mergeDoodles(from: source, into: target))
+    #expect(target.drawingBytes == [linked])
+    source.drawingData = Data(#"[{"points":[[0.039127528726560667,16],[31,16]],"isDot":true}]"#.utf8)
+    #expect(DayEntry.mergeDoodles(from: source, into: target))
+    #expect(target.doodleCount == 2)
+    source.drawingData = Data(#"[{"points":[[0.04,16],[31,16]],"isDot":false}]"#.utf8)
+    #expect(DayEntry.mergeDoodles(from: source, into: target))
+    #expect(target.doodleCount == 3)
   }
 }

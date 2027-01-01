@@ -263,6 +263,8 @@ import os
     #expect(records.count == 2)
     #expect(records.contains { $0.drawingData == other.data })
     #expect(records.contains { $0.drawingData == saved.data })
+    let noon = try #require(DayEntry.stringToDate(day.dateString))
+    for (index, row) in records.enumerated() { row.createdAt = noon.addingTimeInterval(Double(index)) }
     #expect(DayEntry.canMerge(records) == !fullDay)
     #expect(try photos(store).count == 2)
     let originalData = try #require(other.data)
@@ -309,6 +311,8 @@ import os
     let b = try first(store)
     let context = ModelContext(store)
     let rows = try DayEntry.records(on: day, in: context)
+    let noon = try #require(DayEntry.stringToDate(day.dateString))
+    for (index, row) in rows.enumerated() { row.createdAt = noon.addingTimeInterval(Double(index)) }
     #expect(DayEntry.mergeSelectedDuplicates(rows, in: context))
     let source = try #require(try DayEntry.records(on: day, in: context).first)
     let original = source.doodles.map(\.drawingData)

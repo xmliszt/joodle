@@ -347,7 +347,18 @@ final class DayEntry {
     if let first, let second, first != second { return nil }
     if first != nil { left[0].removeValue(forKey: "photo") }
     if second != nil { right[0].removeValue(forKey: "photo") }
-    guard NSArray(array: left).isEqual(to: right) else { return nil }
+    if !NSArray(array: left).isEqual(to: right) {
+      // A backup can write the same Double as a decimal that NSNumber compares differently.
+      let decoder = JSONDecoder()
+      guard let a = try? decoder.decode([DoodlePathData].self, from: current),
+            let b = try? decoder.decode([DoodlePathData].self, from: incoming),
+            a.map(\.points) == b.map(\.points) else { return nil }
+      for index in left.indices {
+        left[index].removeValue(forKey: "points")
+        right[index].removeValue(forKey: "points")
+      }
+      guard NSArray(array: left).isEqual(to: right) else { return nil }
+    }
     return first == nil ? incoming : current
   }
 
@@ -498,7 +509,7 @@ final class DayEntry {
     if let first = ranked.first, let second = ranked.dropFirst().first {
       if !prefers(first, second) { return false }
       // A prior merge can add extras or restore a photo. Either can reverse the byte order.
-      if first.body.isEmpty, first.createdAt == second.createdAt, first.contentScore == second.contentScore {
+      if first.createdAt == second.createdAt, first.contentScore == second.contentScore {
         if first.drawingData == second.drawingData { return false }
         for row in ranked where row.createdAt == first.createdAt {
           if row.drawingData.map(PhotoLink.mayBePresent) == true { return false }
