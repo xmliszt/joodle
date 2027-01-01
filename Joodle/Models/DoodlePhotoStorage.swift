@@ -98,7 +98,10 @@ extension DoodlePhoto {
 
   /// Only consider links this write removed. Other photos can be waiting for their days to sync.
   @discardableResult
-  static func deleteUnlinked(_ drawings: [Data], keeping replacement: Data? = nil, in context: ModelContext) throws -> Set<UUID> {
+  static func deleteUnlinked(
+    _ drawings: [Data], keeping replacement: Data? = nil, in context: ModelContext,
+    limitedTo originals: [PersistentIdentifier]? = nil
+  ) throws -> Set<UUID> {
     let removed = drawings.compactMap { try? Reference.read($0) }
     guard !removed.isEmpty else { return [] }
     let kept = replacement.flatMap { try? Reference.read($0) }?.photoID
@@ -118,7 +121,8 @@ extension DoodlePhoto {
       }
     }
     for (id, rows) in candidates where !remaining.contains(id) {
-      for row in rows where row.role.flatMap(PhotoLink.Role.init(rawValue:)) != nil {
+      for row in rows where row.role.flatMap(PhotoLink.Role.init(rawValue:)) != nil
+        && (originals?.contains(row.persistentModelID) ?? true) {
         context.delete(row)
       }
     }
@@ -153,6 +157,7 @@ extension DoodlePhoto {
   ) {
     guard let old = try? Reference.read(drawing), old.role.flatMap(PhotoLink.Role.init(rawValue:)) != nil else { return }
     let deletion = traces ?? UserPreferences.shared.tracedPhotos()
+    let originals: [PersistentIdentifier]?
     if deletion.isMirrored(container) {
       guard let account = deletion.account() else { return }
       let next: Reference?
@@ -161,6 +166,13 @@ extension DoodlePhoto {
       deletion.preferences[pendingPhotos: account][old.photoID] =
         next?.photoID == old.photoID ? nil : deletion.creationDate()
       if next != nil { return }
+      // A restore can insert another row with the same photo ID while this deletion waits.
+      let id = old.photoID.uuidString
+      let rows = FetchDescriptor<DoodlePhoto>(predicate: #Predicate { $0.photoID == id })
+      guard let present = try? container.mainContext.fetchIdentifiers(rows), !present.isEmpty else { return }
+      originals = present
+    } else {
+      originals = nil
     }
     let expired = OSAllocatedUnfairLock(initialState: false)
     guard let end = backgroundTime({ expired.withLock { $0 = true } }) else { return }
@@ -169,7 +181,7 @@ extension DoodlePhoto {
       let writer = ModelContext(container)
       writer.autosaveEnabled = false
       do {
-        try deleteUnlinked([drawing], keeping: replacement, in: writer)
+        try deleteUnlinked([drawing], keeping: replacement, in: writer, limitedTo: originals)
         // iOS ends an app that it suspends while the shared store is locked.
         if writer.hasChanges, !expired.withLock({ $0 }) { try writer.save() }
       } catch {

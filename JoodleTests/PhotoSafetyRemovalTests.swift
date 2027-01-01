@@ -17,6 +17,39 @@ extension PhotoSafetyTests {
 
   enum Removal: CaseIterable { case day, doodle, photo }
 
+  @Test func aMissingPhotoNeedsOnlyANoteWhileWaitingForTheRow() throws {
+    let store = try fixture.store()
+    let deletion = mirrored()
+    let account = try #require(deletion.account())
+    let drawing = try fixture.drawing(fixture.kept)
+    DoodlePhoto.deleteUnlinkedInBackground(drawing, keeping: nil, in: store, traces: deletion) { _ in
+      Issue.record("A missing photo requested background time")
+      return nil
+    }
+    #expect(preferences[pendingPhotos: account][fixture.kept.photoID] != nil)
+  }
+
+  @Test(arguments: [true, false])
+  func aCopyArrivingWhileTheOriginalDeletionWaitsGetsTheSameGracePeriod(originalPresent: Bool) async throws {
+    let store = try fixture.store()
+    let slot = try fixture.first(store)
+    let deletion = mirrored()
+    let id = try #require(slot.photo?.photoID)
+    if !originalPresent {
+      try store.mainContext.delete(model: DoodlePhoto.self)
+      try store.mainContext.save()
+    }
+    try fixture.holdingDeletion {
+      try slot.deleteDoodle(in: store, traces: deletion)
+      try insert(id, in: store)
+    }
+    let copies = try fixture.photos(store)
+    #expect(copies.count == 1)
+    #expect(copies.first?.imageData == nil)
+    try await deletion.cleanupAfterImport(in: store, now: Date.now.addingTimeInterval(31 * 86_400))?.value
+    #expect(try fixture.photos(store).isEmpty)
+  }
+
   @Test(arguments: Removal.allCases, [true, false])
   func explicitRemovalDeletesNowAndAlsoCatchesALateCopy(action: Removal, arrived: Bool) async throws {
     let store = try fixture.store()
