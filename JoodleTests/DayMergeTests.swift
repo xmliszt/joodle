@@ -40,7 +40,7 @@ struct DayMergeTests {
     #expect(!DayEntry.mergeSelectedDuplicates([b, a], in: context))
     #expect(try DayEntry.records(on: fixture.day, in: context).count == 2)
     let slots = [a, b].map { DayEntry.DrawingSlot(date: fixture.day, entry: $0, index: 0) }
-    #expect(try slots.contains { try $0.moveSource(in: context) != nil })
+    #expect(try slots.allSatisfy { try $0.moveSource(in: context) != nil })
     let next: CalendarDate = "2026-12-23"
     for slot in slots {
       #expect(throws: DayEntry.DrawingSlot.PhotoError.staleDrawing) { try slot.move(to: next, in: context) }
@@ -51,7 +51,7 @@ struct DayMergeTests {
     #expect(!DayEntry.canMerge([third, a, b]))
     b.body = "B"
     #expect(try slots[0].moveSource(in: context, requireUnique: true) === a)
-    #expect(DayEntry.prefers(a, b))
+    #expect(try slots[1].moveSource(in: context) == nil)
     b.body = ""
     #expect(DayEntry.prefers(a, b))
     b.body = "A"

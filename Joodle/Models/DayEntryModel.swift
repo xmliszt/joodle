@@ -591,8 +591,8 @@ extension DayEntry {
 
     func moveSource(in context: ModelContext, requireUnique: Bool = false) throws -> DayEntry? {
       let rows = try DayEntry.records(on: date, in: context)
-      guard data != nil, let source = rows.min(by: DayEntry.prefers), matches(source),
-        !requireUnique || rows.allSatisfy({ $0 === source || DayEntry.prefers(source, $0) })
+      guard data != nil, let source = rows.first(where: matches),
+        rows.allSatisfy({ $0 === source || (requireUnique ? DayEntry.prefers(source, $0) : !DayEntry.prefers($0, source)) })
       else { return nil }
       return source
     }
