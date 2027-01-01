@@ -45,6 +45,21 @@ struct TodayDoodleEntryTests {
     #expect(right >= left)
   }
 
+  @MainActor @Test func aLongDateWrapsToTwoLinesBesideThePicture() throws {
+    let drawing = try DoodlePhotoTests().drawing(PhotoLink(role: .kept))
+    let day = TodayDoodleData(dateString: "2027-10-30", text: nil, drawingData: drawing)
+    let view = RectangularTodayDoodleView(day: day, date: "2027年10月30日") { _ in Color.clear }
+      .frame(width: 132, height: 51)
+    let renderer = ImageRenderer(content: view)
+    renderer.scale = 2
+    let image = try #require(renderer.cgImage)
+    let bytes = try image.bytes()
+    let rows = (0..<image.height).map { y in
+      (0..<image.width).contains { x in bytes[(y * image.width + x) * 4 + 3] > 0 }
+    }
+    #expect(rows.split(separator: false).count == 2)
+  }
+
   @Test func hidesThePhotoWhenDimmedOrPrivate() {
     #expect(WidgetPicture.showsLockScreenPhoto(dimmed: false, redactions: []))
     #expect(!WidgetPicture.showsLockScreenPhoto(dimmed: true, redactions: []))
