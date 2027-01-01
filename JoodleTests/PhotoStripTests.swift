@@ -11,6 +11,34 @@ struct PhotoStripTests {
     return strip
   }
 
+  @Test func aPullDuringOpeningTracksTheMovingCanvasEdge() async throws {
+    let context = LayoutFixture.iPhone17.context
+    let camera = CameraReferenceContext()
+    camera.backdropImage = UIImage(systemName: "photo")
+    @Bindable var strip = camera.strip
+    strip.visible = false
+    let canvas = DynamicIslandExpandedView(
+      isExpanded: $strip.visible,
+      content: { Color.white.frame(height: 420) }, photoContext: camera
+    )
+    .environment(\.layoutContext, context)
+    .environment(\.layoutSpec, LayoutSpec.resolve(context))
+    let host = try HostedView(canvas, size: context.size)
+    defer { host.close(); strip.reset() }
+    try await Task.sleep(for: .milliseconds(100))
+    strip.visible = true
+    try await Task.sleep(for: .milliseconds(50))
+    strip.install(stop: .tracing, layout: .init(), reduced: false, animated: false)
+    try await Task.sleep(for: .milliseconds(50))
+    strip.drag(500)
+    let start = try #require(strip.pull.hold)
+    #expect(start.rim > 0)
+    for _ in 0..<40 where strip.travel == start.start {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(strip.travel != start.start)
+  }
+
   @Test func theFirstHintKeepsOtherTipsWaitingUntilTheStripSettles() {
     let strip = strip()
     var drawings = 0

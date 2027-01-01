@@ -7,13 +7,11 @@
 
 import SwiftUI
 
-/// Global frame of the expanded floating container, published up the view tree
-/// so siblings can line up with it. `.zero` while collapsed.
-struct DIContainerFramePreferenceKey: PreferenceKey {
-  static var defaultValue: CGRect = .zero
-  static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
-    let next = nextValue()
-    if next != .zero { value = next }
+/// Height for the controls outside the canvas, before the opening spring changes the frame.
+struct DIContainerHeightPreferenceKey: PreferenceKey {
+  static var defaultValue: CGFloat = 0
+  static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+    value = max(value, nextValue())
   }
 }
 
@@ -92,6 +90,43 @@ private enum DIConfig {
   static let bloomBlurPt: CGFloat = 6
   static let bloomYOffsetPt: CGFloat = 6
   static let bloomOpacity: Double =  0.7
+}
+
+// A photo can load after the spring starts. Lay out the glass and its controls together at each size.
+private struct IslandFrame: Layout {
+  let collapsed: CGSize
+  let width: CGFloat
+  var expansion: CGFloat
+
+  var animatableData: CGFloat {
+    get { expansion }
+    set { expansion = newValue }
+  }
+
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    let height = subviews[0].sizeThatFits(proposal).height
+    return CGSize(
+      width: max(0, collapsed.width + (width - collapsed.width) * expansion),
+      height: max(0, collapsed.height + (height - collapsed.height) * expansion))
+  }
+
+  func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    subviews[0].place(at: CGPoint(x: bounds.midX, y: bounds.minY), anchor: .top, proposal: proposal)
+  }
+}
+
+// The strip reads its rim in global coordinates, including the move from the cutout to the canvas.
+private struct IslandOffset: ViewModifier, Animatable {
+  var position: CGPoint
+
+  var animatableData: CGPoint.AnimatableData {
+    get { position.animatableData }
+    set { position.animatableData = newValue }
+  }
+
+  func body(content: Content) -> some View {
+    content.offset(x: position.x, y: position.y)
+  }
 }
 
 struct DynamicIslandExpandedView<Content: View>: View {
@@ -421,40 +456,38 @@ struct DynamicIslandExpandedView<Content: View>: View {
       // Invisible container
       // Optional to set background to make content below opaque
       VStack {
-        // Visible content
-        VStack(spacing: 0) {
-          // Top reserved space so content doesn't draw under the DI cutout.
-          if topContentInset > 0 {
-            Spacer()
-              .frame(maxWidth: .infinity, maxHeight: topContentInset)
-          }
+        IslandFrame(collapsed: collapsedSize, width: expandedContentWidth, expansion: isExpanded ? 1 : 0) {
+          // Visible content
+          VStack(spacing: 0) {
+            // Top reserved space so content doesn't draw under the DI cutout.
+            if topContentInset > 0 {
+              Spacer()
+                .frame(maxWidth: .infinity, maxHeight: topContentInset)
+            }
 
-          // The content
-          content
-            .frame(width: expandedContentWidth)
-            .clipShape(RoundedRectangle(cornerRadius: contentCornerRadius, style: .continuous))
+            // The content
+            content
+              .frame(width: expandedContentWidth)
+              .clipShape(RoundedRectangle(cornerRadius: contentCornerRadius, style: .continuous))
+          }
+          .opacity(isExpanded ? 1 : 0)
+          .scaleEffect(isExpanded ? 1 : 0)
+          .animation(isExpanded ? DIConfig.expandSpring : DIConfig.collapseSpring, value: isExpanded)
+          // The content width leads on expansion. The glass and its controls share the height spring.
+          .frame(width: isExpanded ? expandedContentWidth : collapsedSize.width)
+          .animation(
+            isExpanded ? DIConfig.widthLeadSpring : DIConfig.collapseSpring,
+            value: isExpanded
+          )
+          .background {
+            GeometryReader { proxy in
+              Color.clear.preference(key: DIContainerHeightPreferenceKey.self, value: isExpanded ? proxy.size.height : 0)
+            }
+          }
+          .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+            heightAboveCanvas = height > 0 ? height - canvasHeight : nil
+          }
         }
-        .opacity(isExpanded ? 1 : 0)
-        .scaleEffect(isExpanded ? 1 : 0)
-        .animation(isExpanded ? DIConfig.expandSpring : DIConfig.collapseSpring, value: isExpanded)
-        // Width on a much faster spring than height *on expand* so the
-        // horizontal expansion decisively leads: the container snaps sideways
-        // across the DI cutout and conceals it while the vertical growth
-        // (standard spring, ~4× slower) is still barely under way. On collapse
-        // the roles reverse — width rides the calmer `collapseSpring` so it
-        // stays wide while the height leads (see the height frame below).
-        .frame(width: isExpanded ? expandedContentWidth : collapsedSize.width)
-        .animation(
-          isExpanded ? DIConfig.widthLeadSpring : DIConfig.collapseSpring,
-          value: isExpanded
-        )
-        // Height is the mirror image of the width spring: on expand it lags
-        // (slow `expandSpring`) so the width leads; on collapse it leads
-        // (snappy `heightLeadSpring`) so the container tucks up vertically
-        // first while the width is still shrinking behind it.
-        .frame(
-          height: isExpanded ? nil : collapsedSize.height,
-          alignment: .top)
         .animation(
           isExpanded ? DIConfig.expandSpring : DIConfig.heightLeadSpring,
           value: isExpanded
@@ -462,16 +495,6 @@ struct DynamicIslandExpandedView<Content: View>: View {
         // Black at the top to blend into the dynamic island cutout, fading
         // into clear refractive glass toward the bottom when expanded.
         .background(containerBackground)
-        // Publish the visible container's on-screen frame so siblings can dodge
-        // its bottom edge. `.zero` while collapsed, so consumers ignore it then.
-        .background(
-          GeometryReader { proxy in
-            Color.clear.preference(
-              key: DIContainerFramePreferenceKey.self,
-              value: isExpanded ? proxy.frame(in: .global) : .zero
-            )
-          }
-        )
         // Corner radius matches border of the device
         .clipShape(containerShape)
         // Rim light along the clipped edge — drawn above the clip so the
@@ -535,7 +558,6 @@ struct DynamicIslandExpandedView<Content: View>: View {
             strip.hint.pause(now: Date())
           }
         })
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { heightAboveCanvas = $0 > 0 ? $0 - canvasHeight : nil }
 
         .background {
           if let photoContext, isExpanded, photoContext.backdropImage != nil,
@@ -557,7 +579,7 @@ struct DynamicIslandExpandedView<Content: View>: View {
       .frame(maxWidth: .infinity, maxHeight: .infinity)
       // Seat it over the cutout while collapsed, in the safe region's center
       // below it while expanded.
-      .offset(x: containerXOffset, y: containerYOffset)
+      .modifier(IslandOffset(position: CGPoint(x: containerXOffset, y: containerYOffset)))
     }
     // The whole scene, side insets included, so a cutout in a side sensor bar
     // (Duo cover) is reachable in scene coordinates.
