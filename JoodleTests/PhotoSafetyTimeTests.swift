@@ -63,4 +63,18 @@ extension PhotoSafetyTests {
     preferences.pauseCloudSync()
     #expect(deletion.cleanupAfterImport(in: store) == nil)
   }
+
+  @Test func launchSkipsMirroredStoresAndNeedsBackgroundTimeBeforeChangingTheList() throws {
+    let store = try fixture.store()
+    preferences.updatePendingPhotos { $0[UUID()] = PendingPhoto(noted: .distantPast) }
+    #expect(mirrored().cleanupAtLaunch(in: store) == nil)
+    let local = preferences.tracedPhotos(identity: { nil })
+    var requested = false
+    #expect(local.cleanupAtLaunch(in: store) { _ in
+      requested = true
+      return nil
+    } == nil)
+    #expect(requested)
+    #expect(preferences.pendingPhotos.count == 1)
+  }
 }

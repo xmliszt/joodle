@@ -57,8 +57,24 @@ struct TracedPhotoDeletion {
     defer { preferences.photoImports.failed = false }
     guard !preferences.photoImports.failed, preferences.isCloudSyncEnabled, isMirrored(container) else { return nil }
     preferences.photoImports.completed = id
+    return cleanup(in: container, now: now, cutoff: cutoff, backgroundTime: backgroundTime)
+  }
+
+  @MainActor
+  func cleanupAtLaunch(
+    in container: ModelContainer, now: Date = .now,
+    backgroundTime: DoodlePhoto.BackgroundTime = { DoodlePhoto.backgroundTime(named: "PhotoCleanup", expired: $0) }
+  ) -> Task<Void, Error>? {
+    guard !isMirrored(container) else { return nil }
+    return cleanup(in: container, now: now, cutoff: nil, backgroundTime: backgroundTime)
+  }
+
+  @MainActor
+  private func cleanup(
+    in container: ModelContainer, now: Date, cutoff: Date?, backgroundTime: DoodlePhoto.BackgroundTime
+  ) -> Task<Void, Error>? {
+    let id = preferences.photoImports.completed
     let pending = preferences.pendingPhotos
-    let cutoff = self.cutoff
     let due = pending.filter { $0.value.isDue(at: now) }
     guard cutoff != nil || !due.isEmpty else { return nil }
     let time = PhotoCleanupTime()

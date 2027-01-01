@@ -38,7 +38,7 @@ extension TracedPhotoDeletion {
 
   func checkPending(
     _ snapshot: [UUID: PendingPhoto], due: [UUID: PendingPhoto], now: Date,
-    importID: UUID, in container: ModelContainer, time: PhotoCleanupTime
+    importID: UUID?, in container: ModelContainer, time: PhotoCleanupTime
   ) async throws {
     let changed = OSAllocatedUnfairLock(initialState: false)
     let observer = NotificationCenter.default.addObserver(forName: ModelContext.didSave, object: nil, queue: nil) { note in

@@ -176,4 +176,38 @@ extension PhotoSafetyTests {
     #expect(try (DoodlePhoto.resolve(bytes, in: ModelContext(store)) != nil) == linked)
     #expect(try fixture.photos(store).count == (linked ? 2 : 1))
   }
+
+  @Test(arguments: [true, false])
+  func anUnmirroredLaunchChecksReplacementsAcrossRestarts(syncWhenReplaced: Bool) async throws {
+    let directory = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    func open() throws -> ModelContainer {
+      let config = ModelConfiguration(url: directory.appendingPathComponent("demo.store"), cloudKitDatabase: .none)
+      return try ModelContainer(for: DayEntry.self, DoodlePhoto.self, configurations: config)
+    }
+    if !syncWhenReplaced { preferences.turnOffCloudSync() }
+    let id: UUID
+    do {
+      let store = try open()
+      let slot = try fixture.first(store)
+      id = try #require(slot.photo?.photoID)
+      let deletion = preferences.tracedPhotos(isMirrored: { _ in syncWhenReplaced }, identity: { nil })
+      _ = try slot.save(paths: [fixture.line], photo: fixture.kept, newImage: DoodlePhotoJPEG(square: fixture.square(8)),
+                        in: store, traces: deletion)
+      #expect(try fixture.photos(store).count == 2)
+    }
+    preferences.turnOffCloudSync()
+    let noted = try #require(preferences.pendingPhotos[id]?.noted)
+    for hour in [29 * 24, 30 * 24, 31 * 24 - 1, 31 * 24] {
+      let store = try open()
+      let user = UserPreferences(defaults: try #require(UserDefaults(suiteName: suite)))
+      let deletion = user.tracedPhotos(identity: { nil })
+      let now = noted.addingTimeInterval(Double(hour * 3600))
+      try await deletion.cleanupAtLaunch(in: store, now: now)?.value
+      #expect(try fixture.photos(store).count == (hour == 31 * 24 ? 1 : 2))
+      #expect(user.pendingPhotos.isEmpty == (hour == 31 * 24))
+      #expect((user.pendingPhotos[id]?.firstLook != nil) == (hour >= 30 * 24 && hour < 31 * 24))
+    }
+  }
 }
