@@ -33,16 +33,16 @@ extension PhotoSafetyTests {
       defer { signal.finish() }
       return try manager.restoreBackup(plan, into: store, commit: { writer in
         signal.yield()
-        guard resume.wait(timeout: .now() + 10) == .success else { throw CancellationError() }
+        resume.wait()
         try writer.save()
       })
     }
     let later = Date.now.addingTimeInterval(31 * 86_400)
-    var iterator = ready.makeAsyncIterator()
-    let reachedSave: Void? = await iterator.next()
-    try #require(reachedSave != nil)
     do {
       defer { resume.signal() }
+      var iterator = ready.makeAsyncIterator()
+      let reachedSave: Void? = await iterator.next()
+      try #require(reachedSave != nil)
       await #expect(throws: CocoaError.self) { try await deletion.cleanupAfterImport(in: store, now: later)?.value }
     }
     _ = try await restore.value
