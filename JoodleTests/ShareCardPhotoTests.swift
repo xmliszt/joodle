@@ -299,6 +299,14 @@ extension DoodlePhotoTests {
 
   // MARK: - Video
 
+  @MainActor @Test func aVideoNeedsAnEntryWithADrawing() async throws {
+    for entry in [nil, DayEntry(body: "", calendarDate: day), DayEntry(body: "", calendarDate: day, drawingData: Data())] {
+      let url = try await ShareCardRenderer.shared.renderAnimatedVideo(
+        style: .animatedMinimalVideo, entry: entry, date: day.displayDate, colorScheme: .light, pictures: [:])
+      #expect(url == nil)
+    }
+  }
+
   @MainActor @Test(arguments: [(.animatedMinimalVideo, .minimal), (.animatedExcerptVideo, .excerpt)] as [(ShareCardStyle, ShareCardStyle)])
   func aVideoStartsWithThePhotoAloneAndEndsWithThePictureOfTheCard(style: ShareCardStyle, still: ShareCardStyle) async throws {
     let store = try store()

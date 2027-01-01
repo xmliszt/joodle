@@ -279,6 +279,7 @@ class ShareCardRenderer {
   ///   - pictures: The kept photo of the drawing, when it has one
   ///   - progressCallback: Optional callback for progress updates (0.0 to 1.0)
   /// - Returns: URL to the temporary video file
+  @MainActor
   func renderAnimatedVideo(
     style: ShareCardStyle,
     entry: DayEntry?,
@@ -288,7 +289,7 @@ class ShareCardRenderer {
     pictures: ShareCardPictures,
     progressCallback: ((Double) -> Void)? = nil
   ) async throws -> URL? {
-    guard let entry = entry, entry.drawingData != nil else {
+    guard let entry else {
       return nil
     }
 
@@ -296,7 +297,7 @@ class ShareCardRenderer {
       return nil
     }
 
-    guard let frames = await AnimatedDrawingRenderer().cardFrames(
+    guard let frames = AnimatedDrawingRenderer().cardFrames(
       entry: entry,
       date: date,
       style: style,
