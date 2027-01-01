@@ -8,7 +8,7 @@ extension PhotoSafetyTests {
     var beforeRead: (() -> Void)?
 
     override func object(forKey key: String) -> Any? {
-      if key == Pref.pendingPhotoDeletions.key, let action = beforeRead {
+      if Thread.isMainThread, key == Pref.pendingPhotoDeletions.key, let action = beforeRead {
         beforeRead = nil
         action()
       }

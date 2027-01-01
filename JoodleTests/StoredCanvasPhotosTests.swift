@@ -63,7 +63,8 @@ extension DoodlePhotoTests {
     #expect(saved.photo?.role == .traced)
     #expect(saved.photo?.photoID != positioned.photo?.photoID)
     let rows = try photos(store.container)
-    #expect(rows.count == 1 && rows.first?.imageData == original)
+    #expect(rows.count == 2)
+    #expect(rows.allSatisfy { $0.imageData == original })
     let data = try #require(saved.data)
     #expect(try JSONDecoder().decode([PathData].self, from: data).first?.points == line.points)
     let kept = CanvasPhoto(image: moved.image, position: pose, role: .kept)
@@ -108,11 +109,11 @@ extension DoodlePhotoTests {
     let saved = try #require(try store.save(slot, paths: nil, photo: photo, replacing: original,
                                             encoded: EncodedCanvasPhoto(original.image)))
     #expect(saved.photo?.photoID != slot.photo?.photoID)
-    #expect(try photos(store.container).count == 1)
+    #expect(try photos(store.container).count == 2)
     #expect(try store.load(saved, enabled: true)?.image.cgImage?.width == 32)
     let cleared = try #require(try store.save(saved, paths: [], photo: nil, replacing: photo))
     #expect(cleared.data == nil)
-    #expect(try photos(store.container).isEmpty)
+    #expect(try photos(store.container).map(\.photoID) == [slot.photo?.photoID.uuidString])
   }
 
   @MainActor
