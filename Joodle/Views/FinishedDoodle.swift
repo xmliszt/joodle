@@ -100,7 +100,7 @@ struct DoodlePictureReader<Content: View>: View {
           let picture = await sources.cache.picture(for: request, in: context.container)
           guard !Task.isCancelled else { return }
           loaded = picture.map { PhotoThumbnail.Result(request: request, picture: $0) }
-          if picture == nil, size == .calendar { sources.retry(request) }
+          if picture == nil, size.isCalendar { sources.retry(request) }
         }
     } else if let drawing, sources?.pending == drawing {
       content(.pending)
@@ -135,7 +135,8 @@ struct FinishedDoodle<Lines: View>: View {
   @ViewBuilder let lines: Lines
 
   var body: some View {
-    DoodlePictureReader(drawing: drawing, size: size) { display in
+    let bordered = size.isCalendar && borderColor != nil
+    DoodlePictureReader(drawing: drawing, size: bordered ? .borderedCalendar(side: side) : size) { display in
       switch display {
       case .photo(let picture): photo(picture)
       case .pending: Color.clear.frame(width: side, height: side)
@@ -144,24 +145,25 @@ struct FinishedDoodle<Lines: View>: View {
     }
   }
 
+  private var borderColor: Color? { moving ? .appAccent : tint }
+
   private func photo(_ picture: PhotoPicture) -> some View {
-    let border = moving ? Color.appAccent : tint
-    let width: CGFloat = size == .calendar ? 2 : 3
-    let radius: CGFloat = size == .calendar ? 9 : 20
-    let inset = border == nil ? 0 : width + 1
+    let border: PhotoBorder = size.isCalendar ? .calendar(side: side) : .card
+    let inset = borderColor == nil ? 0 : border.inset
     let photo = Image(picture.photo, scale: 1, label: Text("Doodle on a photo")).resizable()
       .overlay { PhotoLines(mask: picture.lines, color: color) }
     return Group {
-      if size == .calendar {
+      if size.isCalendar {
         photo
       } else {
-        photo.clipShape(RoundedRectangle(cornerRadius: 16))
+        photo.clipShape(RoundedRectangle(cornerRadius: border.photoRadius))
       }
     }
     .padding(inset)
     .frame(width: side, height: side)
     .overlay {
-      RoundedRectangle(cornerRadius: radius).strokeBorder(border ?? .clear, lineWidth: width)
+      RoundedRectangle(cornerRadius: border.radius, style: size.isCalendar ? .circular : .continuous)
+        .strokeBorder(borderColor ?? .clear, lineWidth: border.width)
     }
     .transition(.identity)
   }

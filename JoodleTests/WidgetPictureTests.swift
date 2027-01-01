@@ -7,6 +7,7 @@ import CoreGraphics
 import Foundation
 import SQLite3
 import SwiftData
+import SwiftUI
 import Testing
 import os
 
@@ -26,6 +27,21 @@ extension Log {
 }
 
 extension DoodlePhotoTests {
+  @MainActor @Test func aMoodPhotoInTheWeekAndMonthWidgetsHasAOnePointCorner() throws {
+    func corner(showsMood: Bool) throws -> CGImage {
+      let view = Color.black.frame(width: 38, height: 38)
+        .clipShape(PhotoBorder.widgetPhoto(showsMood: showsMood))
+        .background(.white)
+      let renderer = ImageRenderer(content: view)
+      renderer.scale = 20
+      return try #require(renderer.cgImage)
+    }
+    let mood = try corner(showsMood: true)
+    #expect(try mood.pixel(atX: 1, y: 1)[0] > 240)
+    #expect(try mood.pixel(atX: 7, y: 7)[0] < 15)
+    #expect(try corner(showsMood: false).pixel(atX: 1, y: 1)[0] < 15)
+  }
+
   /// The widgets' files of one test.
   private final class WidgetFiles {
     let group = URL.temporaryDirectory.appending(path: UUID().uuidString)

@@ -1,5 +1,21 @@
 import SwiftUI
 
+struct PhotoBorder {
+  let radius: CGFloat
+  let width: CGFloat
+
+  var inset: CGFloat { width + 1 }
+  var photoRadius: CGFloat { radius - inset }
+
+  static func calendar(side: CGFloat) -> Self { Self(radius: side / 5, width: 2) }
+  static let widget = Self(radius: 4, width: 2)
+  static let card = Self(radius: 20, width: 3)
+
+  static func widgetPhoto(showsMood: Bool) -> RoundedRectangle {
+    RoundedRectangle(cornerRadius: showsMood ? widget.photoRadius : 0)
+  }
+}
+
 enum PhotoDrawingStyle {
   static let outlineOpacity = 0.9
 

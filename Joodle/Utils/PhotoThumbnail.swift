@@ -13,19 +13,40 @@ struct PhotoThumbnail: Equatable {
     let picture: PhotoPicture
 
     func picture(for current: PhotoThumbnail) -> PhotoPicture? {
-      current == request ? picture : nil
+      // Keep the photo on screen while a change of mood view loads the other corners.
+      if current.size.isCalendar && request.size.isCalendar && current.source == request.source { return picture }
+      return current == request ? picture : nil
     }
   }
 
   enum Size: Equatable {
     case calendar
+    case borderedCalendar(side: CGFloat)
     case card(Int)
+
+    var isCalendar: Bool {
+      switch self {
+      case .calendar, .borderedCalendar: true
+      case .card: false
+      }
+    }
+
+    func radius(pixels: Int) -> CGFloat {
+      switch self {
+      case .calendar: return CGFloat(pixels) / 5
+      case .borderedCalendar(let side):
+        let border = PhotoBorder.calendar(side: side)
+        guard border.photoRadius > 0 else { return 0 }
+        return CGFloat(pixels) * border.photoRadius / (side - 2 * border.inset)
+      case .card: return 0
+      }
+    }
 
     /// The width of a line in canvas units.
     var lineWidth: CGFloat {
       switch self {
       // A mood border and its gap take 3 points on each side.
-      case .calendar: PhotoDrawingStyle.lineWidth(side: CalendarGridHelper.photoSide - 6)
+      case .calendar, .borderedCalendar: PhotoDrawingStyle.lineWidth(side: CalendarGridHelper.photoSide - 6)
       case .card: DOODLE_LINE_WIDTH
       }
     }
@@ -60,6 +81,7 @@ struct PhotoThumbnail: Equatable {
   var name: String {
     switch size {
     case .calendar: source
+    case .borderedCalendar(let side): "\(source)-border-\(side)"
     case .card(let pixels): "\(source)-card-\(pixels)"
     }
   }
@@ -90,7 +112,7 @@ actor PhotoThumbnailCache {
 
     func picture(for request: PhotoThumbnail) -> PhotoPicture? {
       guard request.source == source else { return nil }
-      return request.size == .calendar ? calendar : card
+      return request.size.isCalendar ? calendar : card
     }
   }
 
@@ -106,7 +128,7 @@ actor PhotoThumbnailCache {
     hash.update(data: try encoder.encode(copies.sorted()))
     hash.update(data: Data(key))
     let version = hash.finalize().map { String(format: "%02x", $0) }.joined()
-    return "\(picture.photoID)-\(version)-\(pixels)-wide-outline.png"
+    return "\(picture.photoID)-\(version)-\(pixels)-square-outline.png"
   }
 
   func prepareSaved(_ picture: PhotoDrawing, in container: ModelContainer, pixels: Int) throws -> Preview? {
@@ -184,11 +206,15 @@ actor PhotoThumbnailCache {
   private func makeCalendarPicture(
     _ drawing: PhotoDrawing, name: String, pixels: Int, in container: ModelContainer
   ) -> PhotoPicture? {
+    // One square file serves every grid width. Only the in-memory copies have rounded corners.
     let data = NSMutableData()
-    guard let picture = render(drawing, size: .calendar, pixels: pixels, in: container),
+    guard let resolved = try? DoodlePhoto.resolve(drawing.drawing, in: ModelContext(container)),
+          let square = drawing.render(jpeg: resolved.imageData, pixels: pixels, cornerRadius: 0,
+                                      outlining: PhotoThumbnail.Size.calendar.lineWidth),
+          let picture = calendarPicture(square, drawing: drawing, size: .calendar),
           let destination = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil)
     else { return nil }
-    CGImageDestinationAddImage(destination, picture.photo, nil)
+    CGImageDestinationAddImage(destination, square, nil)
     guard CGImageDestinationFinalize(destination) else { return nil }
     do {
       try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -206,20 +232,18 @@ actor PhotoThumbnailCache {
     guard let drawing = PhotoDrawing(request.drawing) else { return nil }
     let picture: PhotoPicture
     switch request.size {
-    case .calendar:
-      let file = directory.appending(path: request.name)
+    case .calendar, .borderedCalendar:
+      let file = directory.appending(path: request.source)
       guard let png = try? Data(contentsOf: file),
             let source = CGImageSourceCreateWithData(png as CFData, nil),
             let cached = CGImageSourceCreateImageAtIndex(source, 0,
               [kCGImageSourceShouldCacheImmediately: true] as CFDictionary),
             CGImageSourceGetStatusAtIndex(source, 0) == .statusComplete,
-            let lines = drawing.lines(
-              pixels: cached.width, cornerRadius: Self.cornerRadius(.calendar, pixels: cached.width),
-              lineWidth: request.size.lineWidth) else {
+            let rendered = calendarPicture(cached, drawing: drawing, size: request.size) else {
         try? FileManager.default.removeItem(at: file)
         return nil
       }
-      picture = PhotoPicture(photo: cached, lines: lines)
+      picture = rendered
     case .card(let pixels):
       guard let rendered = render(drawing, size: request.size, pixels: pixels, in: container) else { return nil }
       picture = rendered
@@ -238,11 +262,22 @@ actor PhotoThumbnailCache {
   ) -> PhotoPicture? {
     guard let resolved = try? DoodlePhoto.resolve(drawing.drawing, in: ModelContext(container)) else { return nil }
     return drawing.picture(
-      jpeg: resolved.imageData, pixels: pixels, cornerRadius: Self.cornerRadius(size, pixels: pixels),
+      jpeg: resolved.imageData, pixels: pixels, cornerRadius: size.radius(pixels: pixels),
       lineWidth: size.lineWidth)
   }
 
-  private static func cornerRadius(_ size: PhotoThumbnail.Size, pixels: Int) -> CGFloat {
-    size == .calendar ? CGFloat(pixels) / 5 : 0
+  private func calendarPicture(_ square: CGImage, drawing: PhotoDrawing, size: PhotoThumbnail.Size) -> PhotoPicture? {
+    let pixels = square.width
+    let radius = size.radius(pixels: pixels)
+    let bounds = CGRect(x: 0, y: 0, width: pixels, height: pixels)
+    guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+          let context = CGContext(data: nil, width: pixels, height: pixels, bitsPerComponent: 8,
+            bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+          let lines = drawing.lines(pixels: pixels, cornerRadius: radius, lineWidth: size.lineWidth) else { return nil }
+    context.addPath(CGPath(roundedRect: bounds, cornerWidth: radius, cornerHeight: radius, transform: nil))
+    context.clip()
+    context.draw(square, in: bounds)
+    guard let photo = context.makeImage() else { return nil }
+    return PhotoPicture(photo: photo, lines: lines)
   }
 }
