@@ -19,9 +19,8 @@ final class DayEntry {
 
   var body: String = ""
 
-  /// Legacy timestamp - kept for backward compatibility and sorting
-  /// For new entries, this is set to noon UTC of the dateString date
-  /// DO NOT use this for date identification - use dateString or calendarDate instead
+  /// New rows use noon UTC plus 1…1,799 random whole seconds to break merge ties across devices.
+  /// Keep this value for the life of the row. Use dateString or calendarDate to identify the day.
   var createdAt: Date = Date()
 
   var drawingData: Data?
@@ -47,6 +46,11 @@ final class DayEntry {
 
   // MARK: - Initialization
 
+  private static func newTimestamp(for day: CalendarDate) -> Date {
+    let noon = stringToDate(day.dateString) ?? day.displayDate
+    return noon.addingTimeInterval(TimeInterval(Int.random(in: 1...1799)))
+  }
+
   /// Creates a new DayEntry for a specific calendar date (preferred initializer)
   /// - Parameters:
   ///   - body: The text content of the entry
@@ -55,8 +59,7 @@ final class DayEntry {
   init(body: String, calendarDate: CalendarDate, drawingData: Data? = nil) {
     self.body = body
     self.dateString = calendarDate.dateString
-    // Store as noon UTC to avoid any edge-case timezone issues with the legacy Date field
-    self.createdAt = Self.stringToDate(calendarDate.dateString) ?? calendarDate.displayDate
+    self.createdAt = Self.newTimestamp(for: calendarDate)
     self.drawingData = drawingData
     self.drawingThumbnail20 = nil
     self.drawingThumbnail200 = nil
@@ -70,9 +73,9 @@ final class DayEntry {
   /// - Note: Prefer using `init(body:calendarDate:drawingData:)` for new code
   init(body: String, createdAt date: Date, drawingData: Data? = nil) {
     self.body = body
-    self.dateString = CalendarDate.from(date).dateString
-    // Store as noon UTC to avoid any edge-case timezone issues with the legacy Date field
-    self.createdAt = Self.stringToDate(self.dateString) ?? date
+    let day = CalendarDate.from(date)
+    self.dateString = day.dateString
+    self.createdAt = Self.newTimestamp(for: day)
     self.drawingData = drawingData
     self.drawingThumbnail20 = nil
     self.drawingThumbnail200 = nil
@@ -358,8 +361,9 @@ final class DayEntry {
       didAdd = true
     }
 
-    // Thumbnails can differ on each device, including inside the extras blob.
-    target.setDoodles(targetDoodles.map { Doodle(id: $0.id, drawingData: $0.drawingData) })
+    // The Year widget needs the primary thumbnail. Keep local caches out of the synced extras.
+    let extras = targetDoodles.dropFirst().map { Doodle(id: $0.id, drawingData: $0.drawingData) }
+    target.setDoodles(Array(targetDoodles.prefix(1)) + extras)
     return didAdd
   }
 
@@ -425,14 +429,26 @@ final class DayEntry {
     return true
   }
 
+  var contentScore: Int {
+    let drawing = drawingData?.isEmpty == false ? 200 : 0
+    let text = body.isEmpty ? 0 : 50 + min(body.count, 50)
+    return drawing + text
+  }
+
   static func prefers(_ lhs: DayEntry, _ rhs: DayEntry) -> Bool {
-    let left = lhs.doodles
-    let right = rhs.doodles
-    if left.count != right.count { return left.count > right.count }
-    if lhs.body.isEmpty != rhs.body.isEmpty { return !lhs.body.isEmpty }
-    for (a, b) in zip(left, right) {
-      if a.drawingData != b.drawingData { return a.drawingData.lexicographicallyPrecedes(b.drawingData) }
-      if a.id != b.id { return a.id.uuidString < b.id.uuidString }
+    let left = lhs.contentScore
+    let right = rhs.contentScore
+    if left != right { return left > right }
+    if lhs.createdAt != rhs.createdAt { return lhs.createdAt < rhs.createdAt }
+    let a = lhs.doodles
+    let b = rhs.doodles
+    let drawings = a.map(\.drawingData)
+    let otherDrawings = b.map(\.drawingData)
+    if drawings != otherDrawings {
+      return drawings.lexicographicallyPrecedes(otherDrawings) { $0.lexicographicallyPrecedes($1) }
+    }
+    for (first, second) in zip(a, b) where first.id != second.id {
+      return first.id.uuidString < second.id.uuidString
     }
     return lhs.body.utf8.lexicographicallyPrecedes(rhs.body.utf8)
   }

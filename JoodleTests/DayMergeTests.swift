@@ -7,7 +7,7 @@ import Testing
 struct DayMergeTests {
   private let fixture = DoodlePhotoTests()
 
-  @Test func aFullDayStaysVisibleWhenANoteArrivesDuringDrawing() throws {
+  @Test func overflowShowsTheRowWithANoteAndKeepsBothRows() throws {
     let context = ModelContext(try fixture.store())
     let day = fixture.day
     let full = DayEntry(body: "", calendarDate: day, drawingData: Data([2]))
@@ -21,8 +21,8 @@ struct DayMergeTests {
     _ = try slot.save(Data([4]), in: context)
     let rows = [incoming, full]
     #expect(!DayEntry.mergeSelectedDuplicates(rows, in: context))
-    #expect(DayEntry.preferredEntry(for: day.displayDate, in: rows) === full)
-    #expect(DayEntry.entriesByDate(rows)[day.dateString] === full)
+    #expect(DayEntry.preferredEntry(for: day.displayDate, in: rows) === incoming)
+    #expect(DayEntry.entriesByDate(rows)[day.dateString] === incoming)
     #expect(full.doodleCount == 3)
     #expect(try DayEntry.records(on: day, in: context).count == 2)
   }
@@ -31,6 +31,7 @@ struct DayMergeTests {
     let context = ModelContext(try fixture.store())
     let a = DayEntry(body: "A", calendarDate: fixture.day, drawingData: Data([1]))
     let b = DayEntry(body: "A", calendarDate: fixture.day, drawingData: Data([1]))
+    b.createdAt = a.createdAt
     context.insert(a)
     context.insert(b)
     let extra = Doodle(drawingData: Data([2]))
@@ -82,6 +83,7 @@ struct DayMergeTests {
       let ordered = device == 0 ? local : Array(local.reversed())
       let ids = ordered.map(\.persistentModelID)
       for (index, row) in ordered.enumerated() {
+        row.createdAt = try #require(DayEntry.stringToDate(day.dateString))
         row.drawingData = drawings[index]
         row.body = notes[index]
         if count == 3 {
@@ -116,18 +118,20 @@ struct DayMergeTests {
       let saved = try DayEntry.records(on: day, in: context)
       try #require(saved.count == 1)
       let row = try #require(saved.first)
+      #expect(row.createdAt == DayEntry.stringToDate(day.dateString))
       #expect(row.drawingBytes == drawings)
       #expect(row.body == "Sun\n\n---\n\nSky")
       #expect(Set(row.doodles.map(\.id)).count == count)
       let encoder = JSONEncoder()
       encoder.outputFormatting = .sortedKeys
       #expect(try encoder.encode(Array(row.doodles.dropFirst())) == row.extraDoodlesData)
+      if count == 3 { #expect(row.drawingThumbnail20 == Data([UInt8(device)])) }
       for bytes in row.drawingBytes.dropFirst() where count == 3 {
         #expect(try DoodlePhoto.resolve(bytes, in: context)?.imageData == jpeg)
       }
       merged.append(row)
     }
-    #expect(merged[0].doodles == merged[1].doodles)
+    #expect(merged[0].doodles.map(\.id) == merged[1].doodles.map(\.id))
     #expect(merged[0].extraDoodlesData == merged[1].extraDoodlesData)
   }
 
