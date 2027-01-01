@@ -1,4 +1,4 @@
 "Today" = "Aujourd'hui";
 "Next Anniversary" = "Prochain anniversaire";
-"NSCameraUsageDescription" = "Joodle utilise l'appareil photo pour capturer rapidement des photos de référence à décalquer. Par défaut, les photos capturées sont aussi enregistrées dans votre photothèque ; vous pouvez désactiver cela dans les Réglages.";
-"NSPhotoLibraryAddUsageDescription" = "Joodle enregistre dans votre photothèque les photos de référence que vous capturez pour le décalquage. Vous pouvez désactiver cela dans les Réglages.";
+"NSCameraUsageDescription" = "Joodle utilise l'appareil photo pour prendre des photos que vous pouvez décalquer ou sur lesquelles vous pouvez dessiner. Par défaut, ces photos sont aussi enregistrées dans votre photothèque ; vous pouvez désactiver cette option dans Réglages.";
+"NSPhotoLibraryAddUsageDescription" = "Joodle enregistre dans votre photothèque les photos que vous prenez pour vos gribouillis. Vous pouvez désactiver cette option dans Réglages.";
