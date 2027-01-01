@@ -74,7 +74,7 @@ extension DayEntry.DrawingSlot {
       strokes[0].photo = link
     }
     let bytes = strokes.isEmpty ? nil : try JSONEncoder().encode(strokes)
-    return try target.save(bytes, in: writer, commit: commit)
+    return try target.save(bytes, in: writer, traces: traces, commit: commit)
   }
 }
 
@@ -144,8 +144,20 @@ extension DoodlePhoto {
   @MainActor
   static func deleteUnlinkedInBackground(
     _ drawing: Data, keeping replacement: Data?, in container: ModelContainer,
+    traces: TracedPhotoDeletion? = nil,
     backgroundTime: BackgroundTime = { backgroundTime(named: "DeleteReplacedPhoto", expired: $0) }
   ) {
+    if let replacement, let next = try? Reference.read(replacement) {
+      guard let old = try? Reference.read(drawing), old.photoID != next.photoID else { return }
+      let deletion = traces ?? UserPreferences.shared.tracedPhotos()
+      if deletion.isMirrored(container) {
+        // An offline edit can still win with the old ID, even after a successful import.
+        if let account = deletion.account(), old.role.flatMap(PhotoLink.Role.init(rawValue:)) != nil {
+          deletion.preferences[pendingPhotos: account].replaced[old.photoID] = .now
+        }
+        return
+      }
+    }
     let expired = OSAllocatedUnfairLock(initialState: false)
     guard let end = backgroundTime({ expired.withLock { $0 = true } }) else { return }
     deletionQueue.async {

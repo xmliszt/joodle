@@ -17,6 +17,7 @@ enum Pref {
   static let isCloudSyncEnabled = Key(key: "is_cloud_sync_enabled", default: true)
   static let isCloudSyncPaused = Key(key: "is_cloud_sync_paused", default: false)
   static let tracedPhotoDeletionDates = Key(key: "traced_photo_deletion_dates", default: [String: Date]())
+  static let pendingPhotoDeletions = Key(key: "pending_photo_deletions", default: [String: Data]())
   static let accentColor = Key(key: "accent_color", default: ThemeColor.defaultColor)
   static let isDailyReminderEnabled = Key(key: "is_daily_reminder_enabled", default: false)
   // Default to 9:00 AM - stored as seconds from midnight
@@ -91,6 +92,7 @@ enum Pref {
     isCloudSyncEnabled.key,
     isCloudSyncPaused.key,
     tracedPhotoDeletionDates.key,
+    pendingPhotoDeletions.key,
     accentColor.key,
     isDailyReminderEnabled.key,
     dailyReminderTimeSeconds.key,
@@ -530,6 +532,19 @@ final class UserPreferences {
     set { set(Pref.tracedPhotoDeletionDates, newValue) }
   }
 
+  @MainActor
+  subscript(pendingPhotos account: String) -> PendingPhotos {
+    get {
+      let data = get(Pref.pendingPhotoDeletions)[account]
+      return data.flatMap { try? JSONDecoder().decode(PendingPhotos.self, from: $0) } ?? PendingPhotos()
+    }
+    set {
+      var accounts = get(Pref.pendingPhotoDeletions)
+      accounts[account] = try? JSONEncoder().encode(newValue)
+      set(Pref.pendingPhotoDeletions, accounts)
+    }
+  }
+
   func canDeleteTraces(through date: Date, account: String) -> Bool {
     _isCloudSyncEnabledWatcher && tracedPhotoDeletionDates[account] == date
   }
@@ -552,6 +567,7 @@ final class UserPreferences {
   func turnOffCloudSync() {
     isCloudSyncEnabled = false
     defaults.removeObject(forKey: Pref.tracedPhotoDeletionDates.key)
+    defaults.removeObject(forKey: Pref.pendingPhotoDeletions.key)
     set(Pref.isCloudSyncPaused, false)
   }
 

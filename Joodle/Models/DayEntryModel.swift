@@ -653,6 +653,7 @@ extension DayEntry {
     @MainActor
     func save(
       _ bytes: Data?, in context: ModelContext, requireEmptySlot: Bool = false,
+      traces: TracedPhotoDeletion? = nil,
       commit: (ModelContext) throws -> Void = { try $0.save() }
     ) throws -> DrawingSlot? {
       guard bytes != data else { return nil }
@@ -686,7 +687,7 @@ extension DayEntry {
       }
       try commit(context)
       if let replaced {
-        DoodlePhoto.deleteUnlinkedInBackground(replaced, keeping: replacement, in: context.container)
+        DoodlePhoto.deleteUnlinkedInBackground(replaced, keeping: replacement, in: context.container, traces: traces)
       }
       return clearedSlot ?? DrawingSlot(date: date, entry: target, index: savedIndex)
     }
