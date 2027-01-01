@@ -567,19 +567,20 @@ final class BackupManagerPhotoTests {
   }
 
   @Test func aBackupWithoutLocalPixelsLeavesTheEvictedFileAlone() throws {
+    let empty = try journal()
     addPhoto(kept)
     _ = try backUp([kept])
     let file = files.url(for: kept.photoID)
     try Data().write(to: file)
     for state in [URLUbiquitousItemDownloadingStatus.notDownloaded, .downloaded] {
-      #expect(try files.write([kept.photoID], from: nil, status: { _ in state }) == 0)
+      #expect(try files.write([kept.photoID], from: empty, status: { _ in state }) == 0)
       #expect(try Data(contentsOf: file).isEmpty)
     }
     #expect(try files.write([kept.photoID], from: context.container, status: { _ in .current }) == 0)
     #expect(try Data(contentsOf: file) == jpeg)
     let placeholder = file.deletingLastPathComponent().appendingPathComponent(".\(file.lastPathComponent).icloud")
     try FileManager.default.moveItem(at: file, to: placeholder)
-    #expect(try files.write([kept.photoID], from: nil) == 0)
+    #expect(try files.write([kept.photoID], from: empty) == 0)
     #expect(!FileManager.default.fileExists(atPath: file.path))
   }
 

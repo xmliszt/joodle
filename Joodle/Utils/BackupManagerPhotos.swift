@@ -93,24 +93,27 @@ struct BackupPhotoFiles {
     let file = url(for: id)
     if fm.fileExists(atPath: folder.path) { try BackupManager.requireDirectory(folder) }
     try BackupManager.checkDestination(file)
-    let renewal = now.addingTimeInterval(-Self.gracePeriod / 2)
-    if fm.fileExists(atPath: file.path) {
+    let exists = fm.fileExists(atPath: file.path)
+    let evicted = exists ? try status(file).map { $0 != .current } ?? false : placeholder(for: file) != nil
+    if exists, !evicted {
       let info = try file.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
-      if let state = try status(file), state != .current {
-        if container == nil { return }
-      } else if let size = info.fileSize, size > 0 {
-        if let date = info.contentModificationDate, date <= renewal {
+      if let size = info.fileSize, size > 0 {
+        if let date = info.contentModificationDate, date <= now.addingTimeInterval(-Self.gracePeriod / 2) {
           try Task.checkCancellation()
           try fm.setAttributes([.modificationDate: now], ofItemAtPath: file.path)
         }
         return
       }
     }
-    if container == nil, placeholder(for: file) != nil { return }
-    guard let container else { throw CocoaError(.fileReadNoSuchFile) }
     try Task.checkCancellation()
-    let rows = try DoodlePhoto.rows(for: id, in: ModelContext(container))
-    guard let bytes = DoodlePhoto.image(in: rows, role: .kept)?.data else { throw CocoaError(.fileReadCorruptFile) }
+    let bytes = try container.flatMap { store in
+      let rows = try DoodlePhoto.rows(for: id, in: ModelContext(store))
+      return DoodlePhoto.image(in: rows, role: .kept)?.data
+    }
+    guard let bytes else {
+      if evicted { return }
+      throw CocoaError(.fileReadNoSuchFile)
+    }
     try Task.checkCancellation()
     try fm.createDirectory(at: folder, withIntermediateDirectories: true)
     try Task.checkCancellation()
