@@ -143,6 +143,124 @@ extension DoodlePhotoTests {
 
   // MARK: - Preview
 
+  @Test func aKeptPhotoWaitsForTheCurrentPreview() throws {
+    let data = try drawing(kept)
+    let current = ShareCardPreview.Request(drawings: [data], style: .minimal, importedAt: .now)
+    let other = try drawing(PhotoLink(role: .kept))
+    let pending: [ShareCardPreview.Request?] = [
+      nil,
+      .init(drawings: [other], style: .minimal, importedAt: current.importedAt),
+      .init(drawings: [data], style: .animatedMinimalVideo, importedAt: current.importedAt),
+      .init(drawings: [data], style: .minimal, importedAt: nil),
+    ]
+    for request in pending {
+      ShareCardPreview(request: request).share(displayed: current, current: current) { _ in
+        Issue.record("Shared before the preview loaded")
+      }
+    }
+  }
+
+  @Test func aPhotoReplacedByLinesCannotShareUntilTheSheetRedraws() throws {
+    let displayed = ShareCardPreview.Request(drawings: [try drawing(kept)], style: .minimal, importedAt: nil)
+    let current = ShareCardPreview.Request(drawings: [try JSONEncoder().encode([line])], style: .minimal, importedAt: nil)
+    ShareCardPreview(request: displayed).share(displayed: displayed, current: current) { _ in
+      Issue.record("Shared a drawing the sheet has not shown")
+    }
+  }
+
+  @Test func aCardWithoutKeptPhotosCanShareImmediately() throws {
+    let plain = try JSONEncoder().encode([line])
+    let traced = try drawing(PhotoLink(role: .traced))
+    for request in [
+      ShareCardPreview.Request(drawings: [], style: .yearGridJoodles, importedAt: nil),
+      .init(drawings: [plain, traced], style: .monthGrid, importedAt: nil),
+    ] {
+      var shared: ShareCardPictures?
+      let latest = ShareCardPreview.Request(drawings: request.drawings, style: request.style, importedAt: .now)
+      ShareCardPreview().share(displayed: request, current: latest) { shared = $0 }
+      #expect(shared?.isEmpty == true)
+    }
+  }
+
+  @Test func anExcerptVideoSharesTheReplayPhoto() async throws {
+    let store = try store()
+    let data = try savedDrawing(.kept, color: blue, in: store)
+    let request = ShareCardPreview.Request(drawings: [data], style: .animatedMinimalVideo, importedAt: nil)
+    let pictures = await ShareCardPicture.load(request.drawings, for: request.style, in: store)
+    let previews = ShareCardPreviews(replay: ShareCardPreview(request: request, pictures: pictures))
+    let selection = previews.selection(for: .animatedExcerptVideo, scope: .day)
+    let current = ShareCardPreview.Request(drawings: [data], style: selection.style, importedAt: nil)
+    var shared: ShareCardPictures?
+    selection.preview.share(displayed: current, current: current) { shared = $0 }
+    guard case .replay(let photo) = shared?[data] else { throw CocoaError(.featureUnsupported) }
+    #expect(try near(blue, photo.pixel(atX: 10, y: 10)))
+  }
+
+  @Test func anUnreadablePhotoLeavesTheCardReadyWithLinesOnly() async throws {
+    let store = try store()
+    let context = ModelContext(store)
+    context.insert(DoodlePhoto(photoID: kept.photoID, imageData: Data([1]), createdAt: .now, role: "kept"))
+    try context.save()
+    let request = ShareCardPreview.Request(drawings: [try drawing(kept)], style: .minimal, importedAt: nil)
+    let pictures = await ShareCardPicture.load(request.drawings, for: request.style, in: store)
+    var shared: ShareCardPictures?
+    ShareCardPreview(request: request, pictures: pictures).share(displayed: request, current: request) { shared = $0 }
+    #expect(shared?.isEmpty == true)
+  }
+
+  @MainActor @Test func aPhotoThatArrivesAfterThePreviewIsAbsentFromTheSharedFile() async throws {
+    let store = try store()
+    let entry = DayEntry(body: "", calendarDate: day, drawingData: try drawing(kept))
+    let visible = try savedDrawing(.kept, color: red, in: store)
+    store.mainContext.insert(entry)
+    store.mainContext.insert(DayEntry(body: "", calendarDate: "2026-12-23", drawingData: visible))
+    try store.mainContext.save()
+    let button = ShareButton()
+    let sheet = ShareCardSelectorView(entry: entry, date: day.displayDate)
+      .modelContainer(store)
+      .buttonStyle(button)
+    let host = try HostedView(sheet, size: CGSize(width: 402, height: 780))
+    defer { host.close() }
+
+    func picker(in view: UIView) -> UISegmentedControl? {
+      view as? UISegmentedControl ?? view.subviews.compactMap { picker(in: $0) }.first
+    }
+    for _ in 0..<50 where picker(in: host.window) == nil { try await Task.sleep(for: .milliseconds(50)) }
+    let scope = try #require(picker(in: host.window))
+    scope.selectedSegmentIndex = try #require(ShareCardScope.allCases.firstIndex(of: .month))
+    scope.sendActions(for: .valueChanged)
+    for _ in 0..<50 {
+      try await Task.sleep(for: .milliseconds(50))
+      if try host.image().pixelCount(of: red) > 100 { break }
+    }
+    let preview = try host.image()
+    try #require(try preview.pixelCount(of: red) > 100)
+    #expect(try preview.pixelCount(of: blue) == 0)
+    let context = ModelContext(store)
+    context.insert(DoodlePhoto(photoID: kept.photoID, imageData: try jpeg(blue), createdAt: .now, role: "kept"))
+    try context.save()
+
+    let existing = try shareFiles()
+    let tap = try #require(button.action.tap)
+    tap()
+    for _ in 0..<50 {
+      try await Task.sleep(for: .milliseconds(50))
+      if let file = try shareFiles().subtracting(existing).first,
+         let image = UIImage(contentsOfFile: file.path)?.cgImage {
+        defer { try? FileManager.default.removeItem(at: file) }
+        #expect(try image.pixelCount(of: red) > 1_000)
+        #expect(try image.pixelCount(of: blue) == 0)
+        return
+      }
+    }
+    Issue.record("No card was exported")
+  }
+
+  private func shareFiles() throws -> Set<URL> {
+    let files = try FileManager.default.contentsOfDirectory(at: .temporaryDirectory, includingPropertiesForKeys: nil)
+    return Set(files.filter { $0.lastPathComponent.hasPrefix("Joodle-") && $0.pathExtension == "png" })
+  }
+
   // The square of the photo on the card, without a mood border.
   @MainActor @Test(arguments: [
     (.minimal, CGRect(x: 160, y: 160, width: 760, height: 760)),
@@ -495,16 +613,39 @@ extension DoodlePhotoTests {
 @Observable private final class Shown {
   var drawings: [Data]
   var style = ShareCardStyle.weekGrid
-  var pictures = ShareCardPictures()
+  var preview = ShareCardPreview()
+  var pictures: ShareCardPictures { preview.pictures }
 
   init(drawings: [Data]) { self.drawings = drawings }
 }
 
 private struct OpenCard: View {
   @Bindable var shown: Shown
+  @Environment(\.cloudSyncManager) private var sync
 
   var body: some View {
     Color.white
-      .modifier(ShareCardPictureLoader(drawings: shown.drawings, style: shown.style, pictures: $shown.pictures))
+      .modifier(ShareCardPictureLoader(
+        request: .init(drawings: shown.drawings, style: shown.style, importedAt: sync.lastObservedImport),
+        preview: $shown.preview))
+  }
+}
+
+/// The share button fills the remaining width beside the circular buttons.
+private struct ShareButton: PrimitiveButtonStyle {
+  final class Action { var tap: (() -> Void)? }
+  let action = Action()
+
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label.background {
+      GeometryReader { geometry in
+        let _ = capture(configuration, size: geometry.size)
+        Color.clear
+      }
+    }
+  }
+
+  private func capture(_ configuration: Configuration, size: CGSize) {
+    if size.height == 56 && size.width > 56 { action.tap = configuration.trigger }
   }
 }
