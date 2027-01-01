@@ -13,18 +13,45 @@ enum FilmPrint {
 
   static func image(locale: Locale) -> UIImage {
     if let cached, cached.key == locale.identifier { return cached.image }
-    let image = draw(titles: Mood.frames.map { mood in
+    let titles = Mood.frames.map { mood in
       var title = Mood.title(of: mood)
       title.locale = locale
       return String(localized: title).uppercased(with: locale)
-    })
+    }
+    let image = draw(count: titles.count + 2 * leaderFrames) { context, index in
+      let frame = index - leaderFrames
+      edgePrint(in: context, frame: frame, title: titles.indices.contains(frame) ? titles[frame] : nil)
+    }
     cached = (locale.identifier, image)
     return image
   }
 
+  static func photos(dates: [Date], full: Bool, columns: Int, locale: Locale) -> UIImage {
+    let formatter = DateFormatter()
+    formatter.locale = locale
+    formatter.setLocalizedDateFormatFromTemplate("MMMd")
+    let bottom = FilmGauge.height - FilmGauge.margin / 2
+    let center = CGPoint(x: FilmGauge.framePitch / 2, y: bottom)
+    return draw(count: min(dates.count, slots)) { context, index in
+      let date = dates[index]
+      let title = formatter.string(from: date).uppercased(with: locale)
+      if full {
+        code(in: context, x: 10, number: index + 1)
+        arrow(in: context, at: CGPoint(x: 105, y: 6))
+        text("JOODLE", size: 8.9, at: CGPoint(x: 139, y: 6))
+        text("0\(index + 1)", size: 10.6, at: CGPoint(x: 20, y: bottom))
+        text(title, size: 10.6, at: center, maxWidth: 82)
+        text(String(Calendar.current.component(.year, from: date)), size: 8.6, at: CGPoint(x: 146, y: bottom))
+      } else {
+        if index == 0 { text("JOODLE", size: 13.2, at: CGPoint(x: 44, y: 6.1)) }
+        if columns < 8 { text(title, size: 13.2, at: center, maxWidth: 150) }
+      }
+    }
+  }
+
   /// Two frames of edge print to a row, each frame's top edge above its bottom
   /// one, over a tile of wear. `film::edgePrint` and `film::wear` read this layout.
-  private static func draw(titles: [String]) -> UIImage {
+  private static func draw(count: Int, printFrame: (CGContext, Int) -> Void) -> UIImage {
     let row = CGSize(width: FilmGauge.framePitch * pixelsPerUnit, height: 108)
     let size = CGSize(width: 2 * row.width, height: CGFloat(slots / 2) * row.height)
     let format = UIGraphicsImageRendererFormat()
@@ -41,15 +68,14 @@ enum FilmPrint {
       wear(in: context, size: CGSize(width: size.width / wearScale, height: FilmGauge.height))
       context.restoreGState()
       context.setShadow(offset: .zero, blur: 1.6, color: UIColor.red.withAlphaComponent(0.4).cgColor)
-      for index in 0..<titles.count + 2 * leaderFrames {
-        let frame = index - leaderFrames
+      for index in 0..<count {
         let corner = CGPoint(x: CGFloat(index % 2) * row.width, y: CGFloat(index / 2) * row.height)
         for (y, filmTop) in [(corner.y, 0), (corner.y + row.height / 2, FilmGauge.height - 13)] {
           context.saveGState()
           context.clip(to: CGRect(x: corner.x, y: y, width: row.width, height: row.height / 2))
           context.translateBy(x: corner.x, y: y + 6 - filmTop * pixelsPerUnit)
           context.scaleBy(x: pixelsPerUnit, y: pixelsPerUnit)
-          edgePrint(in: context, frame: frame, title: titles.indices.contains(frame) ? titles[frame] : nil)
+          printFrame(context, index)
           context.restoreGState()
         }
       }
@@ -78,12 +104,15 @@ enum FilmPrint {
   /// Print centered text. Returns its right edge.
   @discardableResult
   private static func text(_ string: String, size: CGFloat, weight: UIFont.Weight = .bold, at center: CGPoint,
-                           face: Mood? = nil) -> CGFloat {
+                           face: Mood? = nil, maxWidth: CGFloat = .infinity) -> CGFloat {
     let font = UIFont.systemFont(ofSize: size, weight: weight, width: .init(0.12))
     let label = NSAttributedString(string: string, attributes: [
       .font: font, .foregroundColor: UIColor.red, .kern: size * 0.06
     ])
     let bounds = label.size()
+    if bounds.width > maxWidth {
+      return text(string, size: size * (maxWidth - 1) / bounds.width, at: center)
+    }
     let side: CGFloat = face == nil ? 0 : 10.4
     let gap: CGFloat = face == nil ? 0 : 3
     let left = center.x - (bounds.width + side + gap) / 2
