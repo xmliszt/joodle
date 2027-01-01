@@ -204,4 +204,91 @@ struct DayMergeTests {
     #expect(result.deleted == 4)
     #expect(try DayEntry.records(on: fixture.day, in: context).map(\.body) == ["Sky"])
   }
+
+  @Test(arguments: [true, false])
+  func aDrawingWithAPhotoUsesTheSameSlotEvenWhenTheDayIsFull(linkedFirst: Bool) throws {
+    let plain = Data(#"[{"points":[[0,0],[31,16]],"isDot":false}]"#.utf8)
+    let linked = try fixture.drawing(fixture.kept)
+    let target = DayEntry(body: "First", calendarDate: fixture.day, drawingData: Data([1]))
+    let source = DayEntry(body: "", calendarDate: fixture.day, drawingData: linkedFirst ? plain : linked)
+    target.appendDoodle(drawingData: linkedFirst ? linked : plain, thumbnail20: nil, thumbnail200: nil)
+    let id = target.doodles[1].id
+    #expect(DayEntry.canMerge([source, target], reserving: 1))
+    target.appendDoodle(drawingData: Data([2]), thumbnail20: nil, thumbnail200: nil)
+    #expect(!DayEntry.canMerge([target], reserving: 1))
+    #expect(DayEntry.canMerge([target, source]))
+    #expect(DayEntry.mergeDoodles(from: source, into: target) == !linkedFirst)
+    #expect(target.drawingBytes == [Data([1]), linked, Data([2])])
+    #expect(target.doodles[1].id == id)
+    source.drawingData = try fixture.drawing(PhotoLink(role: .traced))
+    #expect(!DayEntry.canMerge([target, source]))
+    #expect(!DayEntry.mergeDoodles(from: source, into: target))
+  }
+
+  @Test func onlyLinkedCopiesCompareLinesInsteadOfBytes() throws {
+    let linked = try fixture.drawing(fixture.kept)
+    let plain = Data(#"[{"points":[[0,0],[31,16]],"isDot":false}]"#.utf8)
+    let escaped = Data(#"[{"isDot":false,"\u0070oints":[[0,0],[31,16]]}]"#.utf8)
+    let changed = try fixture.drawing(fixture.kept, lines: [fixture.line, fixture.line])
+    let reordered = try JSONSerialization.data(withJSONObject: JSONSerialization.jsonObject(with: linked),
+                                                options: [.sortedKeys, .prettyPrinted])
+    for (first, second) in [(plain, escaped), (linked, changed), (plain, changed), (Data([0]), linked)] {
+      let target = DayEntry(body: "", calendarDate: fixture.day, drawingData: first)
+      let source = DayEntry(body: "", calendarDate: fixture.day, drawingData: second)
+      #expect(DayEntry.mergeDoodles(from: source, into: target))
+      #expect(target.drawingBytes == [first, second])
+    }
+    let target = DayEntry(body: "", calendarDate: fixture.day, drawingData: linked)
+    let source = DayEntry(body: "", calendarDate: fixture.day, drawingData: reordered)
+    #expect(!DayEntry.mergeDoodles(from: source, into: target))
+    #expect(target.drawingBytes == [linked])
+  }
+
+  @Test func aReorderedLinkLeavesThePlainSlotForADifferentPhoto() throws {
+    let first = try fixture.drawing(fixture.kept)
+    var other = fixture.kept
+    other.photoID = UUID()
+    let second = try fixture.drawing(other)
+    let reordered = try JSONSerialization.data(withJSONObject: JSONSerialization.jsonObject(with: first),
+                                                options: [.sortedKeys, .prettyPrinted])
+    let target = DayEntry(body: "First", calendarDate: fixture.day, drawingData: try JSONEncoder().encode([fixture.line]))
+    target.appendDoodle(drawingData: first, thumbnail20: nil, thumbnail200: nil)
+    target.appendDoodle(drawingData: Data([1]), thumbnail20: nil, thumbnail200: nil)
+    let source = DayEntry(body: "", calendarDate: fixture.day, drawingData: reordered)
+    source.appendDoodle(drawingData: second, thumbnail20: nil, thumbnail200: nil)
+    #expect(DayEntry.canMerge([target, source]))
+    #expect(DayEntry.mergeDoodles(from: source, into: target))
+    #expect(target.drawingBytes == [second, first, Data([1])])
+    let plain = try JSONEncoder().encode([fixture.line])
+    target.setDoodles([Doodle(drawingData: plain), Doodle(drawingData: plain)])
+    #expect(DayEntry.mergeDoodles(from: source, into: target))
+    #expect(target.drawingBytes == [reordered, second])
+  }
+
+  @Test func aLateDrawingCannotDeleteAnEarlierWinnerAfterAPhotoIsRestored() throws {
+    func plain(_ x: Int) -> DayEntry {
+      let bytes = Data(#"[{"isDot":false,"points":[[0,0],[\#(x),16]]}]"#.utf8)
+      return DayEntry(body: "", calendarDate: fixture.day, drawingData: bytes)
+    }
+    let a = plain(31)
+    let b = plain(32)
+    let other = plain(33)
+    let link = PhotoLink(version: 2, role: .traced)
+    let photo = String(decoding: try JSONEncoder().encode(link), as: UTF8.self)
+    let linked = Data(#"[{"photo":\#(photo),"isDot":false,"points":[[0,0],[31,16]]}]"#.utf8)
+    let c = DayEntry(body: "", calendarDate: fixture.day, drawingData: linked)
+    b.createdAt = a.createdAt
+    other.createdAt = a.createdAt
+    c.createdAt = a.createdAt.addingTimeInterval(1)
+    #expect(DayEntry.canMerge([a, b, c]) && DayEntry.prefers(a, b))
+    #expect(DayEntry.canMerge([a, c]))
+    #expect(DayEntry.mergeDoodles(from: c, into: a))
+    #expect(DayEntry.prefers(b, a) && !DayEntry.canMerge([a, b]))
+    #expect(!DayEntry.canMerge([a, b, other]))
+    b.drawingData = Data([255])
+    #expect(DayEntry.prefers(a, b) && !DayEntry.canMerge([a, b]))
+    b.drawingData = nil
+    b.body = "Note"
+    #expect(DayEntry.canMerge([a, b]))
+  }
 }

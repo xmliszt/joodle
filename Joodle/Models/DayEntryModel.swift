@@ -336,35 +336,54 @@ final class DayEntry {
     setDoodles(current)
   }
 
-  /// Merges `source`'s doodles into `target`, skipping duplicates (by drawing
-  /// bytes) and respecting the per-day cap. Used when collapsing duplicate rows
-  /// for the same date (CloudKit sync conflicts) so extra doodles aren't lost.
-  /// - Returns: true if any doodle was added to `target`.
-  @discardableResult
-  static func mergeDoodles(from source: DayEntry, into target: DayEntry) -> Bool {
-    let sourceDoodles = source.doodles
+  private static func matchingDrawing(_ current: Data, _ incoming: Data) -> Data? {
+    // Backups can remove a photo and reorder JSON keys. Compare the other fields by value.
+    guard PhotoLink.mayBePresent(in: current) || PhotoLink.mayBePresent(in: incoming),
+          var left = try? JSONSerialization.jsonObject(with: current) as? [[String: Any]],
+          var right = try? JSONSerialization.jsonObject(with: incoming) as? [[String: Any]] else { return nil }
+    let first = left.first?["photo"] as? NSDictionary
+    let second = right.first?["photo"] as? NSDictionary
+    guard first != nil || second != nil else { return nil }
+    if let first, let second, first != second { return nil }
+    if first != nil { left[0].removeValue(forKey: "photo") }
+    if second != nil { right[0].removeValue(forKey: "photo") }
+    guard NSArray(array: left).isEqual(to: right) else { return nil }
+    return first == nil ? incoming : current
+  }
 
-    var targetDoodles = target.doodles
-    var existingKeys = Set(targetDoodles.map(\.drawingData))
-    var didAdd = false
-
-    for var doodle in sourceDoodles {
-      guard targetDoodles.count < maxDoodlesPerDay else { break }
-      guard !existingKeys.contains(doodle.drawingData) else { continue }
-      var suffix = targetDoodles.count
-      while targetDoodles.contains(where: { $0.id == doodle.id }) {
-        doodle.id = primaryDoodleID(for: "\(target.dateString)-\(suffix)")
+  private static func merge(_ source: [Doodle], into result: inout [Doodle], dateString: String) {
+    nextDrawing: for var doodle in source {
+      if result.contains(where: { $0.drawingData == doodle.drawingData }) { continue }
+      var plainSlot: Int?
+      for index in result.indices {
+        let existing = result[index].drawingData
+        guard let match = matchingDrawing(existing, doodle.drawingData) else { continue }
+        if match == existing { continue nextDrawing }
+        plainSlot = plainSlot ?? index
+      }
+      if let plainSlot {
+        result[plainSlot].drawingData = doodle.drawingData
+        continue
+      }
+      var suffix = result.count
+      while result.contains(where: { $0.id == doodle.id }) {
+        doodle.id = primaryDoodleID(for: "\(dateString)-\(suffix)")
         suffix += 1
       }
-      targetDoodles.append(doodle)
-      existingKeys.insert(doodle.drawingData)
-      didAdd = true
+      result.append(doodle)
     }
+  }
 
+  /// Merge up to three drawings and report whether a drawing or photo was added.
+  @discardableResult
+  static func mergeDoodles(from source: DayEntry, into target: DayEntry) -> Bool {
+    let original = target.doodles
+    var targetDoodles = original
+    merge(source.doodles, into: &targetDoodles, dateString: target.dateString)
     // The Year widget needs the primary thumbnail. Keep local caches out of the synced extras.
     let extras = targetDoodles.dropFirst().map { Doodle(id: $0.id, drawingData: $0.drawingData) }
     target.setDoodles(Array(targetDoodles.prefix(1)) + extras)
-    return didAdd
+    return !original.elementsEqual(targetDoodles.prefix(maxDoodlesPerDay))
   }
 
   /// A stable, deterministic id for the primary doodle of a given date, so that
@@ -474,20 +493,24 @@ final class DayEntry {
   }
 
   static func canMerge(_ entries: [DayEntry], reserving slots: Int = 0) -> Bool {
-    var drawings = Set<Data>()
-    for entry in entries {
-      guard entry.canEditDoodles else { return false }
-      drawings.formUnion(entry.doodles.map(\.drawingData))
-    }
+    guard entries.allSatisfy(\.canEditDoodles) else { return false }
     let ranked = entries.sorted(by: prefers)
     if let first = ranked.first, let second = ranked.dropFirst().first {
       if !prefers(first, second) { return false }
-      // A late drawing can reverse the order when only the extra doodles break a tie.
-      if first.body.isEmpty, first.createdAt == second.createdAt, first.drawingData == second.drawingData { return false }
+      // A prior merge can add extras or restore a photo. Either can reverse the byte order.
+      if first.body.isEmpty, first.createdAt == second.createdAt, first.contentScore == second.contentScore {
+        if first.drawingData == second.drawingData { return false }
+        for row in ranked where row.createdAt == first.createdAt {
+          if row.drawingData.map(PhotoLink.mayBePresent) == true { return false }
+        }
+      }
     }
-    let existing = ranked.first?.doodles ?? []
-    drawings.subtract(existing.map(\.drawingData))
-    return existing.count + drawings.count + slots <= maxDoodlesPerDay
+    var drawings = ranked.first?.doodles ?? []
+    guard drawings.count + slots <= maxDoodlesPerDay else { return false }
+    return ranked.dropFirst().allSatisfy { row in
+      merge(row.doodles, into: &drawings, dateString: row.dateString)
+      return drawings.count + slots <= maxDoodlesPerDay
+    }
   }
 
   @discardableResult
