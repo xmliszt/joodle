@@ -15,6 +15,37 @@ extension PhotoSafetyTests {
     return try ModelContainer(for: DayEntry.self, DayMood.self, DoodlePhoto.self, configurations: configuration)
   }
 
+  @Test func anotherWindowCannotDeleteTheJPEGAboutToBeRestored() throws {
+    let directory = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let config = ModelConfiguration(url: directory.appendingPathComponent("demo.store"), cloudKitDatabase: .none)
+    let store = try ModelContainer(for: DayEntry.self, DayMood.self, DoodlePhoto.self, configurations: config)
+    let slot = try fixture.first(store)
+    let bytes = try #require(slot.data)
+    let manager = BackupManager.shared
+    let plan = try manager.prepareRestore(from: backup(of: store, in: directory), into: store)
+    var held = false
+    defer { if held { DoodlePhoto.deletionQueue.resume() } }
+    _ = try manager.restoreBackup(plan, into: store, preferences: preferences, freeSpace: { _ in
+      if !held {
+        DoodlePhoto.deletionQueue.suspend()
+        held = true
+        try slot.deleteDoodle(in: store, traces: mirrored())
+      }
+      return Int.max
+    }, commit: { writer in
+      try #require(held)
+      DoodlePhoto.deletionQueue.resume()
+      held = false
+      DoodlePhoto.finishDeletions()
+      try writer.save()
+    })
+    let reader = ModelContext(store)
+    #expect(try DayEntry.records(on: fixture.day, in: reader).first?.drawingData == bytes)
+    #expect(try DoodlePhoto.resolve(bytes, in: reader) != nil)
+  }
+
   @Test func restoreNotesAMissingPhotoOnlyAfterReplacingItsDay() async throws {
     let store = try restoreStore()
     let directory = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -96,6 +127,7 @@ extension PhotoSafetyTests {
       await #expect(throws: CocoaError.self) { try await deletion.cleanupAfterImport(in: store, now: later)?.value }
     }
     _ = try await restore.value
+    #expect(try fixture.photos(store).map(\.photoID) == [slot.photo?.photoID.uuidString])
     try await deletion.cleanupAfterImport(in: store, now: later)?.value
     #expect(try DoodlePhoto.resolve(bytes, in: ModelContext(store)) != nil)
   }

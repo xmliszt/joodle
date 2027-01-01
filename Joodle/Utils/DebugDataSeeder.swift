@@ -78,8 +78,10 @@ final class DebugDataSeeder {
                 let entry = await makeEntry(for: date, drawingSize: drawingSize)
                 let context = ModelContext(container)
                 let existing = try DayEntry.records(on: .from(date), in: context)
+                let removed = DoodlePhoto.deleteEntries(existing, in: context)
                 context.insert(entry)
-                try DoodlePhoto.deleteEntries(existing, in: context)
+                try context.save()
+                DoodlePhoto.deleteUnlinkedInBackground(removed, in: container)
                 seededCount += 1
             }
             print("🌱 DebugDataSeeder: Successfully seeded \(seededCount) entries for \(year)")
@@ -106,7 +108,9 @@ final class DebugDataSeeder {
             }
             let deletedCount = entries.count
             if deletedCount > 0 {
-                try DoodlePhoto.deleteEntries(entries, in: context)
+                let removed = DoodlePhoto.deleteEntries(entries, in: context)
+                try context.save()
+                DoodlePhoto.deleteUnlinkedInBackground(removed, in: container)
                 print("🌱 DebugDataSeeder: Cleared \(deletedCount) seeded entries for \(year)")
             } else {
                 print("🌱 DebugDataSeeder: No seeded entries found for \(year)")
@@ -127,7 +131,9 @@ final class DebugDataSeeder {
             }
             let deletedCount = entries.count
             if deletedCount > 0 {
-                try DoodlePhoto.deleteEntries(entries, in: context)
+                let removed = DoodlePhoto.deleteEntries(entries, in: context)
+                try context.save()
+                DoodlePhoto.deleteUnlinkedInBackground(removed, in: container)
                 print("🌱 DebugDataSeeder: Cleared \(deletedCount) entries from 2024 and before")
             } else {
                 print("🌱 DebugDataSeeder: No entries found to clear")

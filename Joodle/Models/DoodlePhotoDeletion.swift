@@ -91,10 +91,10 @@ struct TracedPhotoDeletion {
 
   func deleteLateArrivals(in container: ModelContainer) throws {
     guard preferences.isCloudSyncEnabled, isMirrored(container), let cutoff else { return }
-    try deleteLateArrivals(in: container, through: cutoff, time: PhotoCleanupTime())
+    try deleteLateArrivals(in: container, through: cutoff)
   }
 
-  private func deleteLateArrivals(in container: ModelContainer, through cutoff: Date, time: PhotoCleanupTime) throws {
+  private func deleteLateArrivals(in container: ModelContainer, through cutoff: Date, time: PhotoCleanupTime = .init()) throws {
     let writer = try time.perform { ModelContext(container) }
     writer.autosaveEnabled = false
     let expired = FetchDescriptor<DoodlePhoto>(predicate: #Predicate {

@@ -145,22 +145,23 @@ extension DoodlePhoto {
     _ drawings: [Data], keeping replacement: Data? = nil, in container: ModelContainer, preferences: UserPreferences = .shared,
     backgroundTime: BackgroundTime = { backgroundTime(named: "DeleteReplacedPhoto", expired: $0) }
   ) {
+    let imports = preferences.photoImports
+    let revision = imports.current
     let removed = drawings.compactMap { try? Reference.read($0) }
-    guard !removed.isEmpty else { return }
     let next: Reference?
     do { next = try replacement.flatMap { try Reference.read($0) } } catch { return }
     let links = removed.filter { $0.photoID != next?.photoID && $0.role.flatMap(PhotoLink.Role.init(rawValue:)) != nil }
     guard !links.isEmpty else { return }
     let ids = Set(links.map(\.photoID))
     preferences.rememberRemoval(ids)
-    let imports = preferences.photoImports
-    guard next == nil, let revision = imports.current else { return }
+    guard next == nil, let revision else { return }
     let time = PhotoCleanupTime()
     let started = Thread.isMainThread ? MainActor.assumeIsolated { time.begin(backgroundTime) }
       : DispatchQueue.main.sync { time.begin(backgroundTime) }
     guard started else { return }
     deletionQueue.async {
       defer { time.finish() }
+      guard !photoWriters.withLock({ $0.contains(ObjectIdentifier(container)) }) else { return }
       do {
         let writer = try time.perform { ModelContext(container) }
         writer.autosaveEnabled = false
@@ -178,13 +179,9 @@ extension DoodlePhoto {
     }
   }
 
-  static func deleteEntries(
-    _ entries: [DayEntry], in context: ModelContext, preferences: UserPreferences = .shared,
-    commit: (ModelContext) throws -> Void = { try $0.save() }
-  ) throws {
+  static func deleteEntries(_ entries: [DayEntry], in context: ModelContext) -> [Data] {
     let removed = entries.flatMap(\.drawingBytes)
     entries.forEach(context.delete)
-    try commit(context)
-    deleteUnlinkedInBackground(removed, in: context.container, preferences: preferences)
+    return removed
   }
 }

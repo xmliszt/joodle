@@ -62,6 +62,27 @@ extension PhotoSafetyTests {
     }
   }
 
+  @Test func aPhotoImportedWhileRecordingARemovalWaitsForItsDay() throws {
+    let store = try fixture.store()
+    let slot = try fixture.first(store)
+    let id = try #require(slot.photo?.photoID)
+    try store.mainContext.delete(model: DoodlePhoto.self)
+    try store.mainContext.save()
+    let defaults = try #require(ScanDefaults(suiteName: suite))
+    let user = UserPreferences(defaults: defaults)
+    let deletion = user.tracedPhotos(isMirrored: { _ in true }, identity: { nil })
+    defaults.beforeRead = { [self] in
+      let event = UUID()
+      user.photoImports.begin(event)
+      do { try insert(id, in: store) } catch { Issue.record(error) }
+      #expect(user.photoImports.finish(event, succeeded: true))
+    }
+    try slot.deleteDoodle(in: store, traces: deletion)
+    #expect(defaults.beforeRead == nil)
+    #expect(try fixture.photos(store).count == 1)
+    #expect(user.pendingPhotos[id] != nil)
+  }
+
   @Test(arguments: [true, false])
   func aSaveInTheScannedJournalProtectsAPhotoLinkedAfterTheFetch(sameStore: Bool) async throws {
     let store = try fixture.store()

@@ -350,6 +350,7 @@ final class BackupManagerPhotoTests {
     let original = try #require(try context.fetch(FetchDescriptor<DoodlePhoto>()).first)
     let plan = try manager.prepareRestore(from: url, into: context.container)
     _ = try manager.restoreBackup(plan, into: context.container)
+    DoodlePhoto.finishDeletions()
     let rows = try ModelContext(context.container).fetch(FetchDescriptor<DoodlePhoto>())
     #expect(rows.map(\.persistentModelID) == [original.persistentModelID])
   }
@@ -543,6 +544,7 @@ final class BackupManagerPhotoTests {
     let plan = try manager.prepareRestore(from: result.url, into: context.container)
     #expect(plan.missingPhotoCount == 0)
     _ = try manager.restoreBackup(plan, into: context.container)
+    DoodlePhoto.finishDeletions()
     let reader = ModelContext(context.container)
     let bytes = try #require(try reader.fetch(FetchDescriptor<DayEntry>()).first?.drawingData)
     if role == "traced" {
@@ -763,6 +765,7 @@ final class BackupManagerPhotoTests {
       let plan = try manager.prepareRestore(from: url, into: context.container)
       _ = try manager.restoreBackup(plan, into: context.container)
     }
+    DoodlePhoto.finishDeletions()
     let reader = ModelContext(context.container)
     let rows = try DoodlePhoto.rows(for: kept.photoID, in: reader)
     #expect(Set(rows.map(\.persistentModelID)) == Set(ids))

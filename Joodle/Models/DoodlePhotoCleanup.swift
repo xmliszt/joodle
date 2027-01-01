@@ -24,9 +24,7 @@ final class PhotoCleanupTime: Sendable {
     return started
   }
 
-  func finish() {
-    update { $0.expired = true }
-  }
+  func finish() { update { $0.expired = true } }
 
   func perform<T>(_ work: () throws -> T) throws -> T {
     try state.withLock { state in
@@ -50,7 +48,7 @@ final class PhotoCleanupTime: Sendable {
 
 /// A restore can reuse an existing JPEG up to its final save.
 extension DoodlePhoto {
-  private static let photoWriters = OSAllocatedUnfairLock(initialState: Set<ObjectIdentifier>())
+  static let photoWriters = OSAllocatedUnfairLock(initialState: Set<ObjectIdentifier>())
 
   static func reservePhotos(in container: ModelContainer) throws {
     guard photoWriters.withLock({ $0.insert(ObjectIdentifier(container)).inserted }) else {
@@ -76,12 +74,7 @@ final class PhotoImports: Sendable {
 
   func invalidate() { state.withLock { $0.revision = UUID() } }
 
-  func begin(_ id: UUID) {
-    state.withLock {
-      $0.revision = UUID()
-      $0.active.insert(id)
-    }
-  }
+  func begin(_ id: UUID) { _ = state.withLock { $0.active.insert(id) } }
 
   func finish(_ id: UUID, succeeded: Bool) -> Bool {
     state.withLock { state in
