@@ -2167,8 +2167,7 @@ struct BackupRestoreSettingsView: View {
   }
 
   private func saveToICloudDrive() {
-    // Avoid running while CloudKit is actively syncing
-    if CloudSyncManager.shared.isSyncing {
+    if CloudSyncManager.shared.isImporting {
       activity.backupMessage = String(localized: "iCloud sync is active. Please try again later.")
       return
     }

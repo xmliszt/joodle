@@ -59,6 +59,17 @@ final class CloudSyncActivityTests {
     #expect(activity.hasFailed)
   }
 
+  @Test func aManualBackupWaitsOnlyForRunningImports() {
+    activity.waitingForSync = true
+    #expect(!activity.isImporting)
+    let id = UUID()
+    activity.inFlightCloudKitEvents = [UUID(): .setup, UUID(): .export, id: .import]
+    #expect(activity.isImporting)
+    activity.finish(id, type: .import, at: now, succeeded: false)
+    #expect(!activity.isImporting)
+    #expect(!activity.canBackUp(now: now))
+  }
+
   @Test func repeatedFailuresWaitOneDayFromTheFirstFailureEvenAcrossLaunches() {
     activity.finish(UUID(), type: .import, at: now, succeeded: false)
     activity.finish(UUID(), type: .export, at: now, succeeded: true)

@@ -67,6 +67,7 @@ struct CloudSyncActivity {
   }
 
   var isSyncing: Bool { waitingForSync || !inFlightCloudKitEvents.isEmpty }
+  var isImporting: Bool { inFlightCloudKitEvents.values.contains(.import) }
   var hasFailed: Bool { firstFailedImport != nil || exportFailed }
 
   static func wasSuccessful(_ succeeded: Bool, error: Error?) -> Bool {
@@ -85,7 +86,7 @@ struct CloudSyncActivity {
   }
 
   func canBackUp(now: Date = .now) -> Bool {
-    guard !inFlightCloudKitEvents.values.contains(.import) else { return false }
+    guard !isImporting else { return false }
     guard let firstFailedImport else { return true }
     return now.timeIntervalSince(firstFailedImport) >= BackupScheduler.intervalSeconds
   }
@@ -110,6 +111,7 @@ final class CloudSyncManager {
   var lastObservedExport: Date?
   private var activity = CloudSyncActivity()
   var isSyncing: Bool { activity.isSyncing }
+  var isImporting: Bool { activity.isImporting }
   var canBackUp: Bool { activity.canBackUp() }
   var syncProgress: String = ""
   var isInitialSync = false  // True when syncing for the first time after reinstall
