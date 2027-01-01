@@ -220,7 +220,6 @@ struct CircularTodayDoodleView: View {
     if todayData.hasDrawing, let drawingData = todayData.drawingData {
       ZStack {
         TodayDoodleJoodleView(drawingData: drawingData, family: .accessoryCircular)
-          .padding(8)
       }
       .containerBackground(for: .widget) {
         Color.clear

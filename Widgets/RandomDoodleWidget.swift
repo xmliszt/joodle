@@ -370,7 +370,6 @@ struct LockScreenCircularView: View {
             forMonth: WidgetDataManager.shared.month(fromDateString: Joodle.dateString)
           )
         )
-          .padding(8)
       }
       .widgetURL(URL(string: "joodle://date/\(Joodle.dateString)"))
       .containerBackground(for: .widget) {

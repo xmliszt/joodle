@@ -11,28 +11,50 @@ struct SinglePictureView<Lines: View>: View {
   @Environment(\.widgetFamily) private var family
   @Environment(\.displayScale) private var displayScale
 
+  @Environment(\.isLuminanceReduced) private var isLuminanceReduced
+  @Environment(\.redactionReasons) private var redactionReasons
+
   var body: some View {
-    // The photo would be hard to make out in the round Lock Screen widgets.
-    if family == .accessoryCircular {
-      lines
-    } else {
-      GeometryReader { geometry in
-        let side = min(geometry.size.width, geometry.size.height)
-        Group {
-          if let image = WidgetDataManager.shared.loadPicture(
-            .single, for: drawingData, pixels: Int(side * displayScale)
-          ) {
+    GeometryReader { geometry in
+      let side = min(geometry.size.width, geometry.size.height)
+      let pixels = Int(side * displayScale)
+      Group {
+        if let image = WidgetDataManager.shared.loadPicture(.single, for: drawingData, pixels: pixels) {
+          if family == .accessoryCircular {
+            lockScreenPicture(image, side: side, pixels: pixels)
+              .clipShape(Circle())
+          } else {
             Image(decorative: image, scale: 1).photoStyle()
               .frame(width: side, height: side)
               .overlay { ToneLinesOnPhoto(drawing: drawingData, color: color, side: side) }
               .clipShape(RoundedRectangle(cornerRadius: min(side * 0.15, 20), style: .continuous))
-          } else {
-            lines
           }
+        } else {
+          lines.padding(family == .accessoryCircular ? 8 : 0)
         }
-        .frame(width: geometry.size.width, height: geometry.size.height)
+      }
+      .frame(width: geometry.size.width, height: geometry.size.height)
+    }
+  }
+
+  private func lockScreenPicture(_ image: CGImage, side: CGFloat, pixels: Int) -> some View {
+    ZStack {
+      if !isLuminanceReduced && !redactionReasons.contains(.privacy) {
+        Image(decorative: image, scale: 1)
+          .resizable()
+          .opacity(0.55)
+          .privacySensitive()
+      }
+      if let mask = PhotoDrawing(drawingData)?.lines(
+        pixels: pixels, cornerRadius: 0, lineWidth: PhotoDrawingStyle.lineWidth(side: side)
+      ) {
+        Image(decorative: mask, scale: 1)
+          .renderingMode(.template)
+          .resizable()
+          .foregroundStyle(.white)
       }
     }
+    .frame(width: side, height: side)
   }
 }
 
