@@ -793,6 +793,7 @@ final class BackupManagerPhotoTests {
         try manager.writeBackup([], moods: [], to: directory)
       }
       #expect(throws: CancellationError.self) { try manager.restoreBackup(plan, into: store) }
+      #expect(throws: CancellationError.self) { try manager.deleteBackup(at: url) }
     }.value
     #expect(try manager.listBackups(in: directory).count == 1)
     #expect(try ModelContext(store).fetchCount(FetchDescriptor<DayEntry>()) == 0)
@@ -990,6 +991,8 @@ final class BackupManagerPhotoTests {
       #expect(evicted.missingPhotoCount == 0)
     }
     #expect(requests == [file, file])
+    try jpeg.write(to: file)
+    #expect(try manager.prepareRestore(from: url, into: journal(), photoStatus: { _ in .current }).cloudPhotoCount == 0)
   }
 
   @Test(arguments: [(2049, 12), (12, 2049), (2048, 2048)])
@@ -1104,6 +1107,12 @@ final class BackupManagerPhotoTests {
     #expect(checks == 3)
   }
 
+  @Test func ordinaryFailureDoesNotBecomeACancellation() async {
+    await #expect(throws: CocoaError.self) {
+      try await BackupManager.withBackgroundTime("Test", backgroundTime: { _ in {} }) { throw CocoaError(.fileReadUnknown) }
+    }
+  }
+
   @Test func deniedBackgroundTimeNeverStartsWork() async {
     await #expect(throws: CancellationError.self) {
       try await BackupManager.withBackgroundTime("Test", backgroundTime: { _ in nil }) {
@@ -1214,8 +1223,10 @@ final class BackupManagerPhotoTests {
 
   @Test func aLinkedBackupDirectoryIsNeverScanned() throws {
     let link = directory.appendingPathComponent("JoodleBackups")
-    _ = try backUp([])
+    let url = try backUp([])
     try FileManager.default.createSymbolicLink(at: link, withDestinationURL: directory)
+    #expect(throws: CocoaError.self) { try manager.deleteBackup(at: link.appendingPathComponent(url.lastPathComponent)) }
+    #expect(FileManager.default.fileExists(atPath: url.path))
     #expect(throws: CocoaError.self) { try manager.listBackups(in: link) }
     #expect(throws: CocoaError.self) { try manager.cleanPhotos(in: link, now: .now) }
     #expect(throws: CocoaError.self) { try manager.writeBackup([], moods: [], to: link) }
