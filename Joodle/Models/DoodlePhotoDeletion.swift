@@ -39,11 +39,53 @@ struct TracedPhotoDeletion {
     }
   }
 
+  /// Track imports until restart even when the sync preference hides progress.
+  @MainActor
+  func trackImport(
+    in container: ModelContainer, isImport: Bool, id: UUID, endDate: Date? = nil, succeeded: Bool = false
+  ) {
+    guard isImport else { return }
+    if endDate == nil { preferences.photoImports.begin(id) }
+    else { cleanupAfterImport(in: container, id: id, succeeded: succeeded) }
+  }
+
   @MainActor @discardableResult
-  func cleanupAfterImport(in container: ModelContainer) -> Task<Void, Error>? {
-    guard preferences.isCloudSyncEnabled, isMirrored(container), let cutoff else { return nil }
+  func cleanupAfterImport(
+    in container: ModelContainer, id: UUID = UUID(), succeeded: Bool = true, now: Date = .now,
+    backgroundTime: DoodlePhoto.BackgroundTime = { DoodlePhoto.backgroundTime(named: "PhotoCleanup", expired: $0) }
+  ) -> Task<Void, Error>? {
+    guard preferences.photoImports.finish(id, succeeded: succeeded),
+          preferences.isCloudSyncEnabled, isMirrored(container) else { return nil }
+    return cleanup(in: container, now: now, cutoff: cutoff, backgroundTime: backgroundTime)
+  }
+
+  @MainActor
+  func cleanupAtLaunch(
+    in container: ModelContainer, now: Date = .now,
+    backgroundTime: DoodlePhoto.BackgroundTime = { DoodlePhoto.backgroundTime(named: "PhotoCleanup", expired: $0) }
+  ) -> Task<Void, Error>? {
+    guard !isMirrored(container) else { return nil }
+    return cleanup(in: container, now: now, cutoff: nil, backgroundTime: backgroundTime)
+  }
+
+  @MainActor
+  private func cleanup(
+    in container: ModelContainer, now: Date, cutoff: Date?, backgroundTime: DoodlePhoto.BackgroundTime
+  ) -> Task<Void, Error>? {
+    guard let revision = preferences.photoImports.current else { return nil }
+    let pending = preferences.pendingPhotos
+    let due = pending.filter { $0.value.isDue(at: now) }
+    guard cutoff != nil || !due.isEmpty else { return nil }
+    let time = PhotoCleanupTime()
+    guard time.begin(backgroundTime) else { return nil }
     return Task.detached(priority: .utility) {
-      try deleteLateArrivals(in: container, through: cutoff)
+      defer { time.finish() }
+      do {
+        if let cutoff { try deleteLateArrivals(in: container, through: cutoff, time: time) }
+        if !due.isEmpty {
+          try await checkPending(pending, due: due, now: now, revision: revision, in: container, time: time)
+        }
+      } catch is CancellationError {}
     }
   }
 
@@ -52,15 +94,17 @@ struct TracedPhotoDeletion {
     try deleteLateArrivals(in: container, through: cutoff)
   }
 
-  private func deleteLateArrivals(in container: ModelContainer, through cutoff: Date) throws {
-    let writer = ModelContext(container)
+  private func deleteLateArrivals(in container: ModelContainer, through cutoff: Date, time: PhotoCleanupTime = .init()) throws {
+    let writer = try time.perform { ModelContext(container) }
     writer.autosaveEnabled = false
     let expired = FetchDescriptor<DoodlePhoto>(predicate: #Predicate {
       $0.role == "traced" && $0.createdAt != nil && ($0.createdAt ?? cutoff) <= cutoff
     })
-    try writer.fetch(expired).forEach(writer.delete)
+    for row in try time.perform({ try writer.fetch(expired) }) {
+      try time.perform { writer.delete(row) }
+    }
     guard writer.hasChanges, let account = account(),
           preferences.canDeleteTraces(through: cutoff, account: account) else { return }
-    try writer.save()
+    try time.perform { try writer.save() }
   }
 }

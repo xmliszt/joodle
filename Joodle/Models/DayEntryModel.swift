@@ -546,15 +546,16 @@ final class DayEntry {
 
   @MainActor
   func deleteAllForSameDate(
-    in container: ModelContainer, commit: (ModelContext) throws -> Void = { try $0.save() }
+    in container: ModelContainer, traces: TracedPhotoDeletion? = nil, commit: (ModelContext) throws -> Void = { try $0.save() }
   ) throws {
     let writer = container.mainContext
     if writer.hasChanges { try writer.save() }
     defer { if writer.hasChanges { writer.rollback() } }
     let key = dateString
     let matches = FetchDescriptor<DayEntry>(predicate: #Predicate { $0.dateString == key })
-    try DoodlePhoto.deleteEntries(writer.fetch(matches), in: writer)
+    let removed = try DoodlePhoto.deleteEntries(writer.fetch(matches), in: writer)
     try commit(writer)
+    DoodlePhoto.deleteUnlinkedInBackground(removed, in: container, preferences: traces?.preferences ?? .shared)
   }
 }
 
@@ -653,6 +654,7 @@ extension DayEntry {
     @MainActor
     func save(
       _ bytes: Data?, in context: ModelContext, requireEmptySlot: Bool = false,
+      traces: TracedPhotoDeletion? = nil,
       commit: (ModelContext) throws -> Void = { try $0.save() }
     ) throws -> DrawingSlot? {
       guard bytes != data else { return nil }
@@ -686,7 +688,8 @@ extension DayEntry {
       }
       try commit(context)
       if let replaced {
-        DoodlePhoto.deleteUnlinkedInBackground(replaced, keeping: replacement, in: context.container)
+        DoodlePhoto.deleteUnlinkedInBackground(
+          [replaced], keeping: replacement, in: context.container, preferences: traces?.preferences ?? .shared)
       }
       return clearedSlot ?? DrawingSlot(date: date, entry: target, index: savedIndex)
     }

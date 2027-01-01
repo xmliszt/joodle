@@ -71,7 +71,6 @@ final class BackupManager {
   private let publishing = NSLock()
   private let activityLock = NSLock()
   private var writing = Set<URL>()
-  private var restoring = Set<ObjectIdentifier>()
 
   enum BackupError: Error {
     case ubiquityUnavailable
@@ -287,13 +286,16 @@ final class BackupManager {
 
   /// Apply the confirmed backup, checking again in case a photo disappeared during confirmation.
   func restoreBackup(
-    _ plan: RestorePlan, into container: ModelContainer,
+    _ plan: RestorePlan, into container: ModelContainer, preferences: UserPreferences = .shared,
     freeSpace: (URL) throws -> Int? = DoodlePhoto.freeSpace,
     commit: (ModelContext) throws -> Void = { try $0.save() }
   ) throws -> RestoreResult {
-    let journal = ObjectIdentifier(container)
-    guard activityLock.withLock({ restoring.insert(journal).inserted }) else { throw CocoaError(.fileLocking) }
-    defer { _ = activityLock.withLock { restoring.remove(journal) } }
+    try DoodlePhoto.reservePhotos(in: container)
+    var removed = [Data]()
+    defer {
+      DoodlePhoto.releasePhotos(in: container)
+      DoodlePhoto.deleteUnlinkedInBackground(removed, in: container, preferences: preferences)
+    }
     try Task.checkCancellation()
     DoodlePhoto.finishDeletions()
     try Task.checkCancellation()
@@ -312,6 +314,7 @@ final class BackupManager {
 
     let context = ModelContext(container)
     context.autosaveEnabled = false
+    var drawings = [Data]()
     if !entries.isEmpty {
       let replaced = try context.fetch(FetchDescriptor<DayEntry>())
       for entry in entries {
@@ -319,7 +322,7 @@ final class BackupManager {
         context.insert(entry)
       }
       try Task.checkCancellation()
-      try DoodlePhoto.deleteEntries(replaced, in: context)
+      drawings = DoodlePhoto.deleteEntries(replaced, in: context)
     }
 
     try Task.checkCancellation()
@@ -364,6 +367,7 @@ final class BackupManager {
     }
     try Task.checkCancellation()
     try commit(context)
+    removed = drawings
     return RestoreResult(
       entryCount: entries.count, hasOnlyMoods: entries.isEmpty && dtos.contains { $0.mood != nil })
   }

@@ -278,7 +278,7 @@ struct JoodleApp: App {
   /// Order matters: normalize date keys first, then content cleanups, then thumbnail work.
   private static func performStartupDataMaintenance(container: ModelContainer) async {
     runDateStringNormalization(container: container)
-    try? ModelContainerManager.shared.tracedPhotos.deleteLateArrivals(in: container)
+    try? await ModelContainerManager.shared.tracedPhotos.cleanupAtLaunch(in: container)?.value
     runDuplicateEntryCleanup(container: container)
     runEmptyEntryCleanup(container: container)
     runLegacyThumbnailCleanup(container: container)

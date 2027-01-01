@@ -17,6 +17,7 @@ enum Pref {
   static let isCloudSyncEnabled = Key(key: "is_cloud_sync_enabled", default: true)
   static let isCloudSyncPaused = Key(key: "is_cloud_sync_paused", default: false)
   static let tracedPhotoDeletionDates = Key(key: "traced_photo_deletion_dates", default: [String: Date]())
+  static let pendingPhotoDeletions = Key(key: "pending_photo_deletions", default: Data())
   static let accentColor = Key(key: "accent_color", default: ThemeColor.defaultColor)
   static let isDailyReminderEnabled = Key(key: "is_daily_reminder_enabled", default: false)
   // Default to 9:00 AM - stored as seconds from midnight
@@ -91,6 +92,7 @@ enum Pref {
     isCloudSyncEnabled.key,
     isCloudSyncPaused.key,
     tracedPhotoDeletionDates.key,
+    pendingPhotoDeletions.key,
     accentColor.key,
     isDailyReminderEnabled.key,
     dailyReminderTimeSeconds.key,
@@ -147,8 +149,14 @@ final class UserPreferences {
       _enableHapticWatcher = enableHaptic
     }
   }
+
+  let photoImports = PhotoImports()
+
   var isCloudSyncEnabled: Bool = Pref.isCloudSyncEnabled.defaultValue {
-    didSet { _isCloudSyncEnabledWatcher = isCloudSyncEnabled }
+    didSet {
+      _isCloudSyncEnabledWatcher = isCloudSyncEnabled
+      if !isCloudSyncEnabled { photoImports.invalidate() }
+    }
   }
   var accentColor: ThemeColor = Pref.accentColor.defaultValue {
     didSet {
@@ -530,6 +538,26 @@ final class UserPreferences {
     set { set(Pref.tracedPhotoDeletionDates, newValue) }
   }
 
+  private static let pendingPhotoLock = NSLock()
+
+  var pendingPhotos: [UUID: PendingPhoto] {
+    (try? JSONDecoder().decode([UUID: PendingPhoto].self, from: get(Pref.pendingPhotoDeletions))) ?? [:]
+  }
+
+  func updatePendingPhotos(_ update: (inout [UUID: PendingPhoto]) -> Void) {
+    Self.pendingPhotoLock.withLock {
+      var pending = pendingPhotos
+      update(&pending)
+      set(Pref.pendingPhotoDeletions, try? JSONEncoder().encode(pending))
+    }
+  }
+
+  func rememberRemoval(_ ids: Set<UUID>) {
+    updatePendingPhotos { pending in
+      for id in ids { pending[id] = PendingPhoto(noted: .now) }
+    }
+  }
+
   func canDeleteTraces(through date: Date, account: String) -> Bool {
     _isCloudSyncEnabledWatcher && tracedPhotoDeletionDates[account] == date
   }
@@ -572,6 +600,7 @@ final class UserPreferences {
 
   // MARK: - Reset Method (automatically uses all registered keys!)
   func resetToDefaults() {
+    photoImports.invalidate()
     Pref.allKeys.forEach { key in
       defaults.removeObject(forKey: key)
     }

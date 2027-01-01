@@ -1,7 +1,6 @@
 import Foundation
 import SwiftData
 import UIKit
-import os
 
 extension DayEntry.DrawingSlot {
   enum PhotoError: Error { case invalidLink, missingImage, staleDrawing }
@@ -20,9 +19,9 @@ extension DayEntry.DrawingSlot {
   }
 
   @MainActor
-  func deleteDoodle(in container: ModelContainer) throws {
+  func deleteDoodle(in container: ModelContainer, traces: TracedPhotoDeletion? = nil) throws {
     do {
-      if try save(paths: [], photo: nil, in: container) != nil { return }
+      if try save(paths: [], photo: nil, in: container, traces: traces) != nil { return }
     } catch PhotoError.staleDrawing {
       // A sync import may already have removed this doodle.
     }
@@ -74,7 +73,7 @@ extension DayEntry.DrawingSlot {
       strokes[0].photo = link
     }
     let bytes = strokes.isEmpty ? nil : try JSONEncoder().encode(strokes)
-    return try target.save(bytes, in: writer, commit: commit)
+    return try target.save(bytes, in: writer, traces: traces, commit: commit)
   }
 }
 
@@ -96,34 +95,35 @@ extension DoodlePhoto {
     }
   }
 
-  /// Only consider links this write removed. Other photos can be waiting for their days to sync.
-  static func deleteUnlinked(_ drawings: [Data], keeping replacement: Data? = nil, in context: ModelContext) throws {
-    let removed = drawings.compactMap { try? Reference.read($0) }
-    guard !removed.isEmpty else { return }
-    let kept = replacement.flatMap { try? Reference.read($0) }?.photoID
-    let links = removed.filter { $0.photoID != kept && $0.role.flatMap(PhotoLink.Role.init(rawValue:)) != nil }
-    guard !links.isEmpty else { return }
-    let ids = Set(links.map(\.photoID))
-    var remaining = Set<UUID>()
-    for entry in try context.fetch(FetchDescriptor<DayEntry>()) where !entry.isDeleted {
-      guard let extras = entry.editableExtras else { return }
-      let drawings = [entry.drawingData].compactMap { $0 } + extras.map(\.drawingData)
-      for drawing in drawings {
-        if let link = try? Reference.read(drawing, searchingFor: ids) {
-          remaining.insert(link.photoID)
-        }
+  static func deleteUnlinked(
+    _ rows: [UUID: [DoodlePhoto]], in reader: ModelContext,
+    time: PhotoCleanupTime, read: (Data) throws -> Reference? = Reference.read
+  ) throws -> Bool {
+    guard !rows.isEmpty else { return true }
+    var candidates = rows
+    let days = try time.perform { try reader.fetch(FetchDescriptor<DayEntry>()) }
+    for day in days {
+      let drawings = try time.perform { day.canEditDoodles ? day.drawingBytes : nil }
+      guard let drawings else { return false }
+      for drawing in drawings where !drawing.isEmpty {
+        do {
+          if let link = try read(drawing) {
+            candidates[link.photoID] = nil
+          }
+        } catch { return false }
       }
     }
-    for link in links where !remaining.contains(link.photoID) {
-      for row in try rows(for: link.photoID, in: context) where row.role.flatMap(PhotoLink.Role.init(rawValue:)) != nil {
-        context.delete(row)
+    for rows in candidates.values {
+      try time.perform {
+        for row in rows where row.role.flatMap(PhotoLink.Role.init(rawValue:)) != nil { reader.delete(row) }
       }
     }
+    return true
   }
 
   static let deletionQueue = DispatchQueue(label: "dev.liyuxuan.joodle.photo-deletion", qos: .utility)
 
-  /// Wait for the photos that saves replaced, so that a restore does not count on one that is about to go.
+  /// Wait for explicit deletions before a restore decides which JPEGs it can reuse.
   static func finishDeletions() { deletionQueue.sync {} }
 
   /// Takes what to do when the time runs out. Returns how to give the time back, or nil if iOS refuses.
@@ -140,31 +140,48 @@ extension DoodlePhoto {
     return { app.endBackgroundTask(task) }
   }
 
-  /// Delete the photo a saved drawing no longer links, unless a day links it by then.
-  @MainActor
+  /// Only consider links this write removed. Other photos can be waiting for their days to sync.
   static func deleteUnlinkedInBackground(
-    _ drawing: Data, keeping replacement: Data?, in container: ModelContainer,
+    _ drawings: [Data], keeping replacement: Data? = nil, in container: ModelContainer, preferences: UserPreferences = .shared,
     backgroundTime: BackgroundTime = { backgroundTime(named: "DeleteReplacedPhoto", expired: $0) }
   ) {
-    let expired = OSAllocatedUnfairLock(initialState: false)
-    guard let end = backgroundTime({ expired.withLock { $0 = true } }) else { return }
+    let imports = preferences.photoImports
+    let revision = imports.current
+    let removed = drawings.compactMap { try? Reference.read($0) }
+    let next: Reference?
+    do { next = try replacement.flatMap { try Reference.read($0) } } catch { return }
+    let links = removed.filter { $0.photoID != next?.photoID && $0.role.flatMap(PhotoLink.Role.init(rawValue:)) != nil }
+    guard !links.isEmpty else { return }
+    let ids = Set(links.map(\.photoID))
+    preferences.rememberRemoval(ids)
+    guard next == nil, let revision else { return }
+    let time = PhotoCleanupTime()
+    let started = Thread.isMainThread ? MainActor.assumeIsolated { time.begin(backgroundTime) }
+      : DispatchQueue.main.sync { time.begin(backgroundTime) }
+    guard started else { return }
     deletionQueue.async {
-      defer { end() }
-      let writer = ModelContext(container)
-      writer.autosaveEnabled = false
+      defer { time.finish() }
+      guard !photoWriters.withLock({ $0.contains(ObjectIdentifier(container)) }) else { return }
       do {
-        try deleteUnlinked([drawing], keeping: replacement, in: writer)
-        // iOS ends an app that it suspends while the shared store is locked.
-        if writer.hasChanges, !expired.withLock({ $0 }) { try writer.save() }
+        let writer = try time.perform { ModelContext(container) }
+        writer.autosaveEnabled = false
+        var candidates = [UUID: [DoodlePhoto]]()
+        for id in ids {
+          let matches = try time.perform { try rows(for: id, in: writer) }
+          if !matches.isEmpty { candidates[id] = matches }
+        }
+        _ = try deleteUnlinked(candidates, in: writer, time: time)
+        _ = try time.perform { try imports.commit(writer, revision: revision) }
+      } catch is CancellationError {
       } catch {
         NSLog("Photo deletion failed: %@", error.localizedDescription)
       }
     }
   }
 
-  static func deleteEntries(_ entries: [DayEntry], in context: ModelContext) throws {
-    let removed = entries.flatMap(\.doodles).map(\.drawingData)
+  static func deleteEntries(_ entries: [DayEntry], in context: ModelContext) -> [Data] {
+    let removed = entries.flatMap(\.drawingBytes)
     entries.forEach(context.delete)
-    try deleteUnlinked(removed, in: context)
+    return removed
   }
 }

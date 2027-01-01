@@ -240,6 +240,7 @@ class OnboardingViewModel: ObservableObject {
         _ data: Data?, context: ModelContext, date: CalendarDate,
         premium: Bool, limit: Int, revisit: Bool = false,
         onboardingDefaults: UserDefaults? = nil, review: ReviewRequestManager? = nil,
+        traces: TracedPhotoDeletion? = nil,
         commit: (ModelContext) throws -> Void = { try $0.save() }
     ) throws -> DrawingSave {
         if context.hasChanges { try context.save() }
@@ -268,7 +269,6 @@ class OnboardingViewModel: ObservableObject {
         if entry.modelContext == nil { context.insert(entry) }
         let previous = entry.drawingData
         entry.drawingData = data
-        if let previous { try DoodlePhoto.deleteUnlinked([previous], in: context) }
         entry.drawingThumbnail20 = nil
         entry.drawingThumbnail200 = nil
         if days.isEmpty && !revisit {
@@ -276,6 +276,10 @@ class OnboardingViewModel: ObservableObject {
         }
         do {
             try commit(context)
+            if let previous {
+                DoodlePhoto.deleteUnlinkedInBackground(
+                    [previous], keeping: data, in: context.container, preferences: traces?.preferences ?? .shared)
+            }
         } catch {
             onboardingDefaults?.removeObject(forKey: pendingFirstDrawingKey)
             throw error

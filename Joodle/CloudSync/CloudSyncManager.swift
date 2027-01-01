@@ -241,9 +241,7 @@ final class CloudSyncManager {
       object: nil,
       queue: .main
     ) { [weak self] notification in
-      Task { @MainActor in
-        self?.handleCloudKitEvent(notification)
-      }
+      MainActor.assumeIsolated { self?.handleCloudKitEvent(notification) }
     }
   }
 
@@ -257,14 +255,18 @@ final class CloudSyncManager {
   }
 
   private func handleCloudKitEvent(_ notification: Notification) {
-    // Only process if sync is enabled
-    guard userPreferences.isCloudSyncEnabled else { return }
-
     // Extract the event from notification
     guard let userInfo = notification.userInfo,
           let event = userInfo[NSPersistentCloudKitContainer.eventNotificationUserInfoKey] as? NSPersistentCloudKitContainer.Event else {
       return
     }
+
+    let store = ModelContainerManager.shared
+    store.tracedPhotos.trackImport(
+      in: store.container, isImport: event.type == .import, id: event.identifier,
+      endDate: event.endDate, succeeded: event.succeeded
+    )
+    guard userPreferences.isCloudSyncEnabled else { return }
 
     // Track in-progress events
     if event.endDate == nil {
@@ -299,8 +301,6 @@ final class CloudSyncManager {
     switch event.type {
     case .import:
       // Data came down from CloudKit
-      let store = ModelContainerManager.shared
-      store.tracedPhotos.cleanupAfterImport(in: store.container)
       lastObservedImport = event.endDate
       WidgetHelper.shared.markWidgetDataOutdated()
       WidgetHelper.shared.scheduleWidgetDataUpdate(in: store.container.mainContext, reload: .ifChanged)

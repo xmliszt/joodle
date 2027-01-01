@@ -114,7 +114,7 @@ import os
     let drawing = try unlinkedDrawing(store)
     let calls = OSAllocatedUnfairLock(initialState: [String]())
     try holdingDeletion {
-      DoodlePhoto.deleteUnlinkedInBackground(drawing, keeping: nil, in: store) { _ in
+      DoodlePhoto.deleteUnlinkedInBackground([drawing], keeping: nil, in: store) { _ in
         calls.withLock { $0.append("begin") }
         return { calls.withLock { $0.append("end") } }
       }
@@ -128,14 +128,14 @@ import os
   @Test func aDeletionWithoutBackgroundTimeLeavesThePhoto() throws {
     let store = try store()
     let drawing = try unlinkedDrawing(store)
-    DoodlePhoto.deleteUnlinkedInBackground(drawing, keeping: nil, in: store) { _ in nil }
+    DoodlePhoto.deleteUnlinkedInBackground([drawing], keeping: nil, in: store) { _ in nil }
     #expect(try photos(store).count == 1)
   }
 
   @Test func aDeletionWhoseBackgroundTimeEndsLeavesThePhoto() throws {
     let store = try store()
     let drawing = try unlinkedDrawing(store)
-    DoodlePhoto.deleteUnlinkedInBackground(drawing, keeping: nil, in: store) { expired in
+    DoodlePhoto.deleteUnlinkedInBackground([drawing], keeping: nil, in: store) { expired in
       expired()
       return {}
     }
@@ -151,13 +151,15 @@ import os
     return drawing
   }
 
-  @Test func deletingADayDeletesItsPhotosAtOnce() throws {
+  @Test func deletingADaySavesBeforeRemovingItsPhotos() throws {
     let store = try store()
     _ = try first(store)
     try holdingDeletion {
       try #require(try DayEntry.records(on: day, in: store.mainContext).first).deleteAllForSameDate(in: store)
-      #expect(try storedPhotoCount(store) == 0)
+      #expect(try ModelContext(store).fetchCount(FetchDescriptor<DayEntry>()) == 0)
+      #expect(try storedPhotoCount(store) == 1)
     }
+    #expect(try photos(store).isEmpty)
   }
 
   @Test func editingPlacementPreservesThePhotoAndOnlyTheFirstStrokeCarriesIt() throws {
@@ -181,13 +183,15 @@ import os
     let store = try store()
     var slot = try first(store, photo: PhotoLink(role: .traced))
     let original = try #require(try photos(store).first?.imageData)
+    var roles = ["traced"]
     for role in [PhotoLink.Role.kept, .traced] {
       let previous = try #require(slot.photo)
       var next = previous
       next.role = role
       slot = try #require(try slot.save(paths: [line], photo: next, in: store))
       #expect(slot.photo?.photoID != previous.photoID)
-      #expect(try photos(store).map(\.role) == [role.rawValue])
+      roles.append(role.rawValue)
+      #expect(try photos(store).compactMap(\.role).sorted() == roles.sorted())
       let bytes = try #require(slot.data)
       let context = ModelContext(store)
       #expect(try DoodlePhoto.resolve(bytes, in: context, editing: true)?.imageData == original)
@@ -210,9 +214,9 @@ import os
     #expect(try photos(store).map(\.photoID) == [slot.photo?.photoID.uuidString])
     let saved = try #require(try slot.save(paths: [line], photo: slot.photo, newImage: jpeg, in: store))
     #expect(saved.photo?.photoID != slot.photo?.photoID)
-    #expect(try photos(store).map(\.imageData) == [jpeg.data])
+    #expect(try photos(store).first { $0.photoID == saved.photo?.photoID.uuidString }?.imageData == jpeg.data)
     _ = try saved.save(paths: [line], photo: nil, in: store)
-    #expect(try photos(store).isEmpty)
+    #expect(try photos(store).map(\.photoID) == [slot.photo?.photoID.uuidString])
     #expect(try DayEntry.records(on: day, in: ModelContext(store)).first?.doodleCount == 1)
   }
 
@@ -388,7 +392,10 @@ import os
     #expect(existing.drawingData == slot.data)
     #expect(try photos(store).count == 1)
     #expect(try DayEntry.records(on: day, in: ModelContext(store)).first?.drawingData == slot.data)
-    _ = try OnboardingViewModel.persistDrawing(data, context: context, date: day, premium: true, limit: 7, revisit: true)
+    try holdingDeletion {
+      _ = try OnboardingViewModel.persistDrawing(data, context: context, date: day, premium: true, limit: 7, revisit: true)
+      #expect(try storedPhotoCount(store) == 1)
+    }
     #expect(existing.drawingData == data)
     try context.save()
     let saved = try #require(try DayEntry.records(on: day, in: ModelContext(store)).first)
@@ -457,19 +464,15 @@ import os
     #expect(try photos(store).count == (role == "kept" ? 0 : 1))
   }
 
-  @Test func anUnrelatedDrawingDoesNotNeedDecodingWhenCheckingTheLastLink() throws {
-    let ids: Set<UUID> = [kept.photoID, UUID()]
-    #expect(try DoodlePhoto.Reference.read(Data("not ink".utf8), searchingFor: ids) == nil)
-    let other = Data(#"{"photoID":"\#(UUID().uuidString)"}"#.utf8)
-    #expect(try DoodlePhoto.Reference.read(other, searchingFor: ids) == nil)
+  @Test func bothWideAndNestedDrawingsCanProtectTheLastLink() throws {
     let nested = #"[{"more":{"photoID":"\#(UUID().uuidString)"},"photo":{"photoID":"\#(kept.photoID)","role":{"kind":"kept"}}}]"#
-    #expect(try DoodlePhoto.Reference.read(Data(nested.utf8), searchingFor: ids)?.photoID == kept.photoID)
+    #expect(try DoodlePhoto.Reference.read(Data(nested.utf8))?.photoID == kept.photoID)
     var stroke = line
     stroke.photo = kept
     let bytes = try JSONEncoder().encode([stroke])
-    #expect(try DoodlePhoto.Reference.read(bytes, searchingFor: ids)?.photoID == kept.photoID)
+    #expect(try DoodlePhoto.Reference.read(bytes)?.photoID == kept.photoID)
     let wide = try #require(String(decoding: bytes, as: UTF8.self).data(using: .utf16))
-    #expect(try DoodlePhoto.Reference.read(wide, searchingFor: ids)?.photoID == kept.photoID)
+    #expect(try DoodlePhoto.Reference.read(wide)?.photoID == kept.photoID)
   }
 
   @Test func aConflictingEditStillCarriesTheUnrecognizedLink() throws {
