@@ -292,16 +292,17 @@ struct DynamicIslandExpandedView<Content: View>: View {
     )
   }
 
-  /// Hairline rim light tracing the container edge — a non-uniform,
-  /// gradient-driven stroke (brightest along the top edge and corners, fading
-  /// down the sides, with a faint re-catch at the bottom lip) that reads as
-  /// the glass edge catching ambient light. This is what keeps the dark
-  /// container legible against a dark background; the bottom region already
-  /// gets a real refractive edge from the glass backdrop, so the stroke stays
-  /// subtle there.
-  private var containerEdgeHighlight: some View {
-    containerShape
-      .strokeBorder(
+  private struct IslandRim: View, Animatable {
+    var shape: UnevenRoundedRectangle
+    let expanded: RectangleCornerRadii
+
+    var animatableData: RectangleCornerRadii.AnimatableData {
+      get { shape.animatableData }
+      set { shape.animatableData = newValue }
+    }
+
+    var body: some View {
+      let gradient =
         LinearGradient(
           stops: [
             .init(color: .white.opacity(0.0), location: 0),
@@ -312,9 +313,18 @@ struct DynamicIslandExpandedView<Content: View>: View {
           ],
           startPoint: .top,
           endPoint: .bottom
-        ),
-        lineWidth: 1
-      )
+        )
+      // Masking avoids shading the whole canvas at each size. The stroke keeps the exact corner pixels at rest.
+      if shape.cornerRadii == expanded {
+        shape.strokeBorder(gradient, lineWidth: 1).transition(.identity)
+      } else {
+        gradient.mask(shape.strokeBorder(lineWidth: 1)).transition(.identity)
+      }
+    }
+  }
+
+  private var containerEdgeHighlight: some View {
+    IslandRim(shape: containerShape, expanded: containerCornerRadii)
       // Hidden while collapsed so no rim ever outlines the pill tucked behind
       // the DI cutout; fades in with the expand spring.
       .opacity(isExpanded ? 1 : 0)
