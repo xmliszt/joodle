@@ -20,9 +20,9 @@ extension DayEntry.DrawingSlot {
   }
 
   @MainActor
-  func deleteDoodle(in container: ModelContainer) throws {
+  func deleteDoodle(in container: ModelContainer, traces: TracedPhotoDeletion? = nil) throws {
     do {
-      if try save(paths: [], photo: nil, in: container) != nil { return }
+      if try save(paths: [], photo: nil, in: container, traces: traces) != nil { return }
     } catch PhotoError.staleDrawing {
       // A sync import may already have removed this doodle.
     }
@@ -97,16 +97,19 @@ extension DoodlePhoto {
   }
 
   /// Only consider links this write removed. Other photos can be waiting for their days to sync.
-  static func deleteUnlinked(_ drawings: [Data], keeping replacement: Data? = nil, in context: ModelContext) throws {
+  @discardableResult
+  static func deleteUnlinked(_ drawings: [Data], keeping replacement: Data? = nil, in context: ModelContext) throws -> Set<UUID> {
     let removed = drawings.compactMap { try? Reference.read($0) }
-    guard !removed.isEmpty else { return }
+    guard !removed.isEmpty else { return [] }
     let kept = replacement.flatMap { try? Reference.read($0) }?.photoID
     let links = removed.filter { $0.photoID != kept && $0.role.flatMap(PhotoLink.Role.init(rawValue:)) != nil }
-    guard !links.isEmpty else { return }
     let ids = Set(links.map(\.photoID))
+    let candidates = try Dictionary(uniqueKeysWithValues: ids.map { ($0, try rows(for: $0, in: context)) })
+    let missing = Set(candidates.filter { $0.value.isEmpty }.keys)
+    guard missing.count != ids.count else { return missing }
     var remaining = Set<UUID>()
     for entry in try context.fetch(FetchDescriptor<DayEntry>()) where !entry.isDeleted {
-      guard let extras = entry.editableExtras else { return }
+      guard let extras = entry.editableExtras else { return missing }
       let drawings = [entry.drawingData].compactMap { $0 } + extras.map(\.drawingData)
       for drawing in drawings {
         if let link = try? Reference.read(drawing, searchingFor: ids) {
@@ -114,11 +117,12 @@ extension DoodlePhoto {
         }
       }
     }
-    for link in links where !remaining.contains(link.photoID) {
-      for row in try rows(for: link.photoID, in: context) where row.role.flatMap(PhotoLink.Role.init(rawValue:)) != nil {
+    for (id, rows) in candidates where !remaining.contains(id) {
+      for row in rows where row.role.flatMap(PhotoLink.Role.init(rawValue:)) != nil {
         context.delete(row)
       }
     }
+    return missing
   }
 
   static let deletionQueue = DispatchQueue(label: "dev.liyuxuan.joodle.photo-deletion", qos: .utility)
@@ -147,14 +151,21 @@ extension DoodlePhoto {
     traces: TracedPhotoDeletion? = nil,
     backgroundTime: BackgroundTime = { backgroundTime(named: "DeleteReplacedPhoto", expired: $0) }
   ) {
-    if let replacement, let next = try? Reference.read(replacement) {
-      guard let old = try? Reference.read(drawing), old.photoID != next.photoID else { return }
-      let deletion = traces ?? UserPreferences.shared.tracedPhotos()
-      if deletion.isMirrored(container) {
+    guard let old = try? Reference.read(drawing), old.role.flatMap(PhotoLink.Role.init(rawValue:)) != nil else { return }
+    let deletion = traces ?? UserPreferences.shared.tracedPhotos()
+    if deletion.isMirrored(container) {
+      guard let account = deletion.account() else { return }
+      let next: Reference?
+      do { next = try replacement.flatMap { try Reference.read($0) } } catch { return }
+      if let next {
         // An offline edit can still win with the old ID, even after a successful import.
-        if let account = deletion.account(), old.role.flatMap(PhotoLink.Role.init(rawValue:)) != nil {
+        if old.photoID != next.photoID {
           deletion.preferences[pendingPhotos: account].replaced[old.photoID] = .now
         }
+        return
+      }
+      if (try? rows(for: old.photoID, in: container.mainContext).isEmpty) == true {
+        deletion.preferences[pendingPhotos: account].removed[old.photoID] = .now
         return
       }
     }
@@ -174,9 +185,10 @@ extension DoodlePhoto {
     }
   }
 
-  static func deleteEntries(_ entries: [DayEntry], in context: ModelContext) throws {
+  @discardableResult
+  static func deleteEntries(_ entries: [DayEntry], in context: ModelContext) throws -> Set<UUID> {
     let removed = entries.flatMap(\.doodles).map(\.drawingData)
     entries.forEach(context.delete)
-    try deleteUnlinked(removed, in: context)
+    return try deleteUnlinked(removed, in: context)
   }
 }

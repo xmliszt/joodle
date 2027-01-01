@@ -268,7 +268,7 @@ class OnboardingViewModel: ObservableObject {
         if entry.modelContext == nil { context.insert(entry) }
         let previous = entry.drawingData
         entry.drawingData = data
-        if let previous { try DoodlePhoto.deleteUnlinked([previous], in: context) }
+        let missing = try DoodlePhoto.deleteUnlinked([previous].compactMap { $0 }, in: context)
         entry.drawingThumbnail20 = nil
         entry.drawingThumbnail200 = nil
         if days.isEmpty && !revisit {
@@ -276,6 +276,9 @@ class OnboardingViewModel: ObservableObject {
         }
         do {
             try commit(context)
+            if !missing.isEmpty {
+                ModelContainerManager.shared.tracedPhotos.rememberMissing(missing, in: context.container)
+            }
         } catch {
             onboardingDefaults?.removeObject(forKey: pendingFirstDrawingKey)
             throw error

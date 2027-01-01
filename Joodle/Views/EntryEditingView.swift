@@ -1046,7 +1046,7 @@ private var needsRealTimeUpdates: Bool {
 private func deleteDoodle(_ slot: DayEntry.DrawingSlot) {
   guard !isMockMode else { return }
   do {
-    try slot.deleteDoodle(in: modelContext.container)
+    try slot.deleteDoodle(in: modelContext.container, traces: ModelContainerManager.shared.tracedPhotos)
   } catch {
     deletionFailed = true
     return
@@ -1072,7 +1072,7 @@ private func deleteEntry() {
   guard let entry else { return }
 
   do {
-    try entry.deleteAllForSameDate(in: modelContext.container)
+    try entry.deleteAllForSameDate(in: modelContext.container, traces: ModelContainerManager.shared.tracedPhotos)
   } catch {
     deletionFailed = true
     return

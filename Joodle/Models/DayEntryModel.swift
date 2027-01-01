@@ -546,15 +546,16 @@ final class DayEntry {
 
   @MainActor
   func deleteAllForSameDate(
-    in container: ModelContainer, commit: (ModelContext) throws -> Void = { try $0.save() }
+    in container: ModelContainer, traces: TracedPhotoDeletion? = nil, commit: (ModelContext) throws -> Void = { try $0.save() }
   ) throws {
     let writer = container.mainContext
     if writer.hasChanges { try writer.save() }
     defer { if writer.hasChanges { writer.rollback() } }
     let key = dateString
     let matches = FetchDescriptor<DayEntry>(predicate: #Predicate { $0.dateString == key })
-    try DoodlePhoto.deleteEntries(writer.fetch(matches), in: writer)
+    let missing = try DoodlePhoto.deleteEntries(writer.fetch(matches), in: writer)
     try commit(writer)
+    (traces ?? UserPreferences.shared.tracedPhotos()).rememberMissing(missing, in: container)
   }
 }
 
