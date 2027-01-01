@@ -247,11 +247,12 @@ final class BackupManager {
     let rows = try JSONDecoder().decode([DayEntryDTO].self, from: data)
     let photos = BackupPhotoFiles(directory: url.deletingLastPathComponent())
     let drawings = try BackupDrawings(rows)
+    try photos.requestDownloads(for: drawings.photoIDs, in: container, status: photoStatus, download: download)
     var inCloud = 0
     let unavailable = try drawings.photoIDs.filter { id in
       try Task.checkCancellation()
       return try autoreleasepool {
-        switch try photos.source(for: id, in: ModelContext(container), status: photoStatus, download: download) {
+        switch try photos.source(for: id, in: ModelContext(container), status: photoStatus) {
         case .local, .file: return false
         case .inCloud: inCloud += 1
         case nil: break
@@ -276,6 +277,7 @@ final class BackupManager {
     try Task.checkCancellation()
     DoodlePhoto.finishDeletions()
     try Task.checkCancellation()
+    try plan.photos.requestDownloads(for: plan.drawings.photoIDs, in: container)
     var stagedBytes = plan.rowBytes
     try DoodlePhoto.requireSpace(for: stagedBytes, in: container, freeSpace: freeSpace)
     let dtos = plan.drawings.rows

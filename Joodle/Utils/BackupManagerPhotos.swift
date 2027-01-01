@@ -259,10 +259,28 @@ struct BackupPhotoFiles {
     case file(Data, replacing: [PersistentIdentifier])
   }
 
-  func source(
-    for id: UUID, in context: ModelContext,
+  func requestDownloads(
+    for ids: Set<UUID>, in container: ModelContainer,
     status: (URL) throws -> URLUbiquitousItemDownloadingStatus? = downloadStatus,
     download: (URL) throws -> Void = FileManager.default.startDownloadingUbiquitousItem(at:)
+  ) throws {
+    for id in ids {
+      try Task.checkCancellation()
+      let file = url(for: id)
+      let evicted = (try? status(file)).map { $0 != .current } ?? hasPlaceholder(for: file)
+      guard evicted else { continue }
+      try autoreleasepool {
+        let rows = try DoodlePhoto.rows(for: id, in: ModelContext(container))
+        guard DoodlePhoto.image(in: rows, role: .kept) == nil else { return }
+        try Task.checkCancellation()
+        try? download(file)
+      }
+    }
+  }
+
+  func source(
+    for id: UUID, in context: ModelContext,
+    status: (URL) throws -> URLUbiquitousItemDownloadingStatus? = downloadStatus
   ) throws -> Source? {
     try Task.checkCancellation()
     let rows = try DoodlePhoto.rows(for: id, in: context)
@@ -270,12 +288,10 @@ struct BackupPhotoFiles {
     let damaged = rows.filter { $0.role == "kept" }.map(\.persistentModelID)
     let file = url(for: id)
     if !FileManager.default.fileExists(atPath: file.path), hasPlaceholder(for: file) {
-      try Task.checkCancellation()
-      try? download(file)
       return .inCloud
     }
     do {
-      let bytes = try Self.read(file, validateImage: true, status: status, download: download)
+      let bytes = try Self.read(file, validateImage: true, status: status, download: { _ in })
       return .file(bytes, replacing: damaged)
     } catch let error as CocoaError where error.code == .fileReadCorruptFile {
       return nil

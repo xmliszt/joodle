@@ -914,6 +914,36 @@ final class BackupManagerPhotoTests {
     #expect(result.entryCount == 1)
   }
 
+  @Test func preparationRequestsAllCloudPhotosBeforeReadingTheFirst() throws {
+    let second = PhotoLink(role: .kept)
+    for photo in [kept, second] { addPhoto(photo) }
+    let url = try backUp([kept, second])
+    var requests = [URL]()
+    let plan = try manager.prepareRestore(from: url, into: journal(), photoStatus: { file in
+      guard requests.contains(file) else { return .notDownloaded }
+      #expect(requests.count == 2)
+      return .current
+    }, download: { requests.append($0) })
+    #expect(Set(requests) == [files.url(for: kept.photoID), files.url(for: second.photoID)])
+    #expect(plan.cloudPhotoCount == 0)
+    #expect(plan.missingPhotoCount == 0)
+  }
+
+  @Test func preparationSkipsLocalAndCurrentPhotos() throws {
+    let second = PhotoLink(role: .kept)
+    for photo in [kept, second] { addPhoto(photo) }
+    let url = try backUp([kept, second])
+    let target = try journal()
+    let writer = ModelContext(target)
+    writer.insert(DoodlePhoto(photoID: kept.photoID, imageData: jpeg, createdAt: .now, role: "kept"))
+    try writer.save()
+    let plan = try manager.prepareRestore(from: url, into: target, photoStatus: { file in
+      file == self.files.url(for: self.kept.photoID) ? .notDownloaded : .current
+    }, download: { _ in Issue.record("Requested an available photo") })
+    #expect(plan.cloudPhotoCount == 0)
+    #expect(plan.missingPhotoCount == 0)
+  }
+
   @Test func aFailedCloudDownloadCanBeRetriedOrRestoredAsLines() throws {
     let missing = PhotoLink(role: .kept)
     addPhoto(kept)
