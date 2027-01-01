@@ -49,11 +49,33 @@ extension DoodlePhotoTests {
       context.insert(entry)
     }
     try context.save()
-    let frames = try await PhotoRoll.month(year: 2026, month: 12).frames(in: store)
+    let month = PhotoRoll.month(year: 2026, month: 12)
+    let candidates = try await month.frames(in: store)
+    let frames = try month.selection(candidates, in: context)
     let expected = count == 36 ? Array(repeating: [first, other, other], count: 12).flatMap { $0 }
       : Array(repeating: first, count: (count + 2) / 3)
     #expect(frames.map(\.drawing) == expected)
     #expect(frames.map(\.date) == frames.map(\.date).sorted())
+  }
+
+  @Test(arguments: [36, 37], [true, false])
+  func aBrokenFirstPhotoDoesNotHideLaterPhotosOrCountTowardTheLimit(count: Int, brokenLines: Bool) throws {
+    let store = try store()
+    let context = ModelContext(store)
+    let valid = try savedDrawing(.kept, color: [0, 0, 255], in: store)
+    let jpeg = try brokenLines ? DoodlePhotoJPEG(square: square(10)).data : Data([1])
+    context.insert(DoodlePhoto(photoID: kept.photoID, imageData: jpeg, createdAt: .now, role: "kept"))
+    try context.save()
+    let link = String(decoding: try JSONEncoder().encode(kept), as: UTF8.self)
+    let bad = try brokenLines ? Data(#"[{"photo":\#(link),"points":false}]"#.utf8) : drawing(kept)
+    let month = PhotoRoll.month(year: 2026, month: 12)
+    let frames = (0...count).map { index in
+      let date = CalendarDate(year: 2026, month: 12, day: index / 3 + 1).displayDate
+      return PhotoRoll.Frame(date: date, drawing: index == 0 ? bad : valid)
+    }
+    let chosen = try month.selection(frames, in: context)
+    #expect(chosen.first?.drawing == valid)
+    #expect(chosen.count == (count == 36 ? 36 : 13))
   }
 
   @Test(arguments: [

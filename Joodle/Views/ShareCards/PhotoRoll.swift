@@ -60,13 +60,24 @@ enum PhotoRoll: Equatable {
     })
     photos.propertiesToFetch = [\.photoID]
     let available = Set(try context.fetch(photos).compactMap(\.photoID))
-    let frames = candidates.filter { available.contains($0.id) }.map(\.frame)
-    guard frames.count > 36 else { return frames }
-    return Dictionary(grouping: frames, by: \.date).values.compactMap(\.first).sorted { $0.date < $1.date }
+    return candidates.filter { available.contains($0.id) }.map(\.frame)
   }
 
-  @concurrent func pictures(_ frames: [Frame], in container: ModelContainer) async throws -> [Picture] {
+  func selection(_ candidates: [Frame], in context: ModelContext) throws -> [Frame] {
+    guard candidates.count > 36 else { return candidates }
+    let readable = try candidates.filter { frame in
+      try Task.checkCancellation()
+      return autoreleasepool {
+        PhotoDrawing(frame.drawing)?.strokes != nil && (try? DoodlePhoto.resolve(frame.drawing, in: context)) != nil
+      }
+    }
+    guard readable.count > 36 else { return readable }
+    return Dictionary(grouping: readable, by: \.date).values.compactMap(\.first).sorted { $0.date < $1.date }
+  }
+
+  @concurrent func pictures(_ candidates: [Frame], in container: ModelContainer) async throws -> [Picture] {
     let context = ModelContext(container)
+    let frames = try selection(candidates, in: context)
     let side = Layout(count: frames.count, week: isWeek).side
     let width = PhotoDrawingStyle.lineWidth(side: side * 0.295)
     return try frames.compactMap { frame in
