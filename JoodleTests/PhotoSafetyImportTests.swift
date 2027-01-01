@@ -4,7 +4,8 @@ import Testing
 @testable import Joodle
 
 extension PhotoSafetyTests {
-  @Test func anOverlappingFailureRequiresAFreshImport() async throws {
+  @Test(arguments: [true, false])
+  func anOverlappingFailureRequiresAFreshImport(paused: Bool) async throws {
     let store = try fixture.store()
     let deletion = mirrored()
     let account = try #require(deletion.account())
@@ -16,6 +17,13 @@ extension PhotoSafetyTests {
     deletion.beginImport(first)
     deletion.beginImport(second)
     #expect(deletion.cleanupAfterImport(in: store, id: first, succeeded: false) == nil)
+    if paused {
+      preferences.pauseCloudSync()
+      preferences.resumeCloudSync(sharedValue: true)
+      try await deletion.cleanupAfterImport(in: store)?.value
+      #expect(try fixture.photos(store).isEmpty)
+      return
+    }
     #expect(deletion.cleanupAfterImport(in: store, id: second) == nil)
     #expect(try fixture.photos(store).count == 1)
     store.mainContext.insert(DayEntry(body: "", calendarDate: fixture.day, drawingData: try fixture.drawing(fixture.kept)))
@@ -41,6 +49,19 @@ extension PhotoSafetyTests {
     #expect((preferences[pendingPhotos: account][link.photoID] != nil) == replace)
     try await deletion.cleanupAfterImport(in: store)?.value
     #expect(try fixture.photos(store).count == (replace ? 2 : 1))
+  }
+
+  @Test func aSecondPurgeIncludesReplacementsAfterAClockCorrection() async throws {
+    let store = try fixture.store()
+    let deletion = mirrored()
+    let slot = try fixture.first(store)
+    try deletion.deleteAll(in: store, now: Date.now.addingTimeInterval(3600))
+    let saved = try #require(try slot.save(paths: [fixture.line], photo: fixture.kept,
+      newImage: DoodlePhotoJPEG(square: fixture.square(8)), in: store, traces: deletion))
+    try deletion.deleteAll(in: store)
+    #expect(try fixture.photos(store).count == 2)
+    try await deletion.cleanupAfterImport(in: store)?.value
+    #expect(try fixture.photos(store).map(\.photoID) == [saved.photo?.photoID.uuidString])
   }
 
   @Test func aPartialImportCannotAuthorizeDeletion() async throws {
@@ -118,6 +139,8 @@ extension PhotoSafetyTests {
     try await deletion.cleanupAfterImport(in: store, now: month)?.value
     #expect(preferences[pendingPhotos: account] == [recent: later])
     #expect(try fixture.photos(store).isEmpty)
+    try await deletion.cleanupAfterImport(in: store, now: month.addingTimeInterval(1))?.value
+    #expect(preferences[pendingPhotos: account].isEmpty)
   }
 
   @Test(arguments: [true, false])

@@ -56,7 +56,11 @@ struct TracedPhotoDeletion {
     let writer = ModelContext(container)
     try writer.fetch(traces).forEach(writer.delete)
     try commit(writer)
-    if let account { recordDeletion(now, account: account) }
+    if let account {
+      recordDeletion(now, account: account)
+      // A clock correction can put earlier notes beyond the purge date.
+      preferences[pendingPhotos: account] = preferences[pendingPhotos: account].mapValues { min($0, now) }
+    }
     return nil
   }
 

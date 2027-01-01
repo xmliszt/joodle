@@ -150,7 +150,7 @@ final class UserPreferences {
     }
   }
 
-  struct PhotoImports {
+  final class PhotoImports {
     var account: String?
     var completed: UUID?
     var active = Set<UUID>()
@@ -162,7 +162,11 @@ final class UserPreferences {
   var isCloudSyncEnabled: Bool = Pref.isCloudSyncEnabled.defaultValue {
     didSet {
       _isCloudSyncEnabledWatcher = isCloudSyncEnabled
-      if !isCloudSyncEnabled { photoImports = PhotoImports() }
+      if !isCloudSyncEnabled {
+        photoImports.completed = nil
+        photoImports.active.removeAll()
+        photoImports.failed = false
+      }
     }
   }
   var accentColor: ThemeColor = Pref.accentColor.defaultValue {
@@ -579,6 +583,7 @@ final class UserPreferences {
   /// until they turn it on again here.
   func turnOffCloudSync() {
     isCloudSyncEnabled = false
+    photoImports = PhotoImports()
     defaults.removeObject(forKey: Pref.tracedPhotoDeletionDates.key)
     set(Pref.isCloudSyncPaused, false)
   }

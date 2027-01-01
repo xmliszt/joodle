@@ -58,17 +58,18 @@ extension TracedPhotoDeletion {
     }
     try deleteUnlinked(ids, in: writer, time: time)
     guard self.account() == account else { throw CancellationError() }
-    let currentImport = await MainActor.run {
+    let session = await MainActor.run {
       preferences.photoImports.completed == importID && preferences[pendingPhotos: account] == snapshot
+        ? preferences.photoImports : nil
     }
     try DoodlePhoto.reservePhotos(in: container)
     defer { DoodlePhoto.releasePhotos(in: container) }
-    guard currentImport, !changed.withLock({ $0 }) else { throw CancellationError() }
+    guard let session, !changed.withLock({ $0 }) else { throw CancellationError() }
     try time.perform {
       if let deleteAll { try deleteAll(writer) }
       else if writer.hasChanges { try writer.save() }
       DispatchQueue.main.sync {
-        guard preferences.photoImports.account == account, self.account() == account else { return }
+        guard preferences.photoImports === session, self.account() == account else { return }
         if deleteAll != nil { recordDeletion(now, account: account) }
         var current = preferences[pendingPhotos: account]
         for id in ids where current[id] == snapshot[id] { current[id] = nil }

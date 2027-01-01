@@ -5,7 +5,7 @@ import os
 @testable import Joodle
 
 extension PhotoSafetyTests {
-  enum AtCommit: CaseIterable { case expire, edit, disable, reset, account, newImport }
+  enum AtCommit: CaseIterable { case expire, edit, disable, reset, pause, account, newImport }
 
   @Test(arguments: AtCommit.allCases)
   func theCommittedPurgeFinishesWithoutOverwritingANewerDecision(action: AtCommit) async throws {
@@ -39,8 +39,15 @@ extension PhotoSafetyTests {
         case .edit:
           preferences[pendingPhotos: account][next] = later
           preferences[pendingPhotos: account][id] = later
-        case .disable: preferences.turnOffCloudSync()
-        case .reset: preferences.resetToDefaults()
+        case .pause: preferences.pauseCloudSync()
+        case .disable, .reset:
+          if action == .disable {
+            preferences.turnOffCloudSync()
+            preferences.isCloudSyncEnabled = true
+          } else {
+            preferences.resetToDefaults()
+          }
+          deletion.cleanupAfterImport(in: store, id: nextImport)
         case .account: user = "B"
         case .newImport: deletion.beginImport(nextImport)
         }
@@ -48,7 +55,7 @@ extension PhotoSafetyTests {
     })?.value
     #expect(ended.withLock { $0 })
     #expect(try fixture.photos(store).isEmpty)
-    let authorized = [AtCommit.expire, .edit, .newImport].contains(action)
+    let authorized = [AtCommit.expire, .edit, .newImport, .pause].contains(action)
     #expect((preferences.tracedPhotoDeletionDates[account] != nil) == authorized)
     if action == .newImport {
       try insert(id, in: store)
