@@ -44,7 +44,7 @@ extension DoodlePhotoTests {
 
   /// Return the color in the middle of the card.
   @MainActor private func card(_ host: HostedView) throws -> [Int] {
-    try host.image().pixel(atX: 200, y: 190).prefix(3).map(Int.init)
+    try host.image().pixel(atX: Int(host.window.bounds.midX), y: 190).prefix(3).map(Int.init)
   }
 
   private func near(_ a: [Int], _ b: [Int]) -> Bool { zip(a, b).allSatisfy { abs($0 - $1) < 12 } }

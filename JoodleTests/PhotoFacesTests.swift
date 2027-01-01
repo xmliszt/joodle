@@ -106,7 +106,7 @@ struct PhotoFacesTests {
   @MainActor
   @Test func theCanvasDrawsTheOutlineOfOverlappingLinesLikeTheSavedPicture() async throws {
     let photo = UIGraphicsImageRenderer(size: CGSize(width: 100, height: 100)).image { renderer in
-      UIColor(white: 0.9, alpha: 1).setFill()
+      UIColor(white: 0.5, alpha: 1).setFill()
       renderer.fill(CGRect(x: 0, y: 0, width: 100, height: 100))
     }
     let dots = [130, 168].map {
@@ -114,10 +114,6 @@ struct PhotoFacesTests {
     }
     let line = Path { $0.addLines([CGPoint(x: 100, y: 170), CGPoint(x: 240, y: 170)]) }
     let back = Path { $0.addLines([CGPoint(x: 240, y: 190), CGPoint(x: 170, y: 160), CGPoint(x: 100, y: 180)]) }
-    let request = PhotoFaces.Input(
-      image: photo, position: .init(zoom: 1, rotation: .zero, offset: .zero), lines: [line, back] + dots,
-      dots: [false, false, true, true], paper: .white, accent: .red, photoAccent: .blue, scale: 3)
-    let saved = try #require(request.render()).kept
     let strip = PhotoStrip()
     strip.install(stop: .kept, layout: .init(), reduced: false, animated: false)
     let host = try HostedView(
@@ -129,8 +125,13 @@ struct PhotoFacesTests {
       size: CGSize(width: CANVAS_SIZE, height: CANVAS_SIZE))
     defer { host.close() }
     try await Task.sleep(for: .milliseconds(300))
-    let canvas = try host.image(scale: 3)
-    let area = CGRect(x: 270, y: 450, width: 480, height: 150)
+    let scale = host.window.traitCollection.displayScale
+    let request = PhotoFaces.Input(
+      image: photo, position: .init(zoom: 1, rotation: .zero, offset: .zero), lines: [line, back] + dots,
+      dots: [false, false, true, true], paper: .white, accent: .red, photoAccent: .blue, scale: scale)
+    let saved = try #require(request.render()).kept
+    let canvas = try host.image(scale: scale)
+    let area = CGRect(x: 90, y: 150, width: 160, height: 50).applying(CGAffineTransform(scaleX: scale, y: scale))
     let (shown, expected) = (try canvas.brightness(in: area), try saved.brightness(in: area))
     #expect(zip(shown, expected).filter { abs(Int($0) - Int($1)) > 40 }.isEmpty)
     #expect(Set(expected).count > 2)

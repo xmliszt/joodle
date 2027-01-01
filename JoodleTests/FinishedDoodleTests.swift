@@ -99,24 +99,28 @@ extension DoodlePhotoTests {
     let host = try HostedView(view, size: CGSize(width: 336, height: 160))
     defer { host.close() }
     try await Task.sleep(for: .seconds(1))
-    let image = try host.image(scale: 3)
+    let scale = host.window.traitCollection.displayScale
+    let image = try host.image(scale: scale)
+    func pixel(_ x: CGFloat, _ y: CGFloat) throws -> [UInt8] {
+      try image.pixel(atX: Int(x * scale), y: Int(y * scale))
+    }
     func sample(_ x: Int, _ y: Int) throws -> [UInt8] {
-      try image.pixel(atX: x * 3 + 1, y: y * 3 + 1)
+      try pixel(CGFloat(x) + 0.5, CGFloat(y) + 0.5)
     }
     let plain = try sample(22, 1)
     let plainCorner = try sample(3, 3)
     let unrated = try sample(66, 1)
     let dayCorner = try sample(136, 4)
-    let calendarCorner = try sample(91, 3)
+    let calendarCorner = try sample(92, 2)
     #expect(plain[0] < 15)
     #expect(plainCorner[0] < 15)
-    #expect(try image.pixel(atX: 5, y: 8)[0] > 200)
+    #expect(try pixel(1.75, 2.75)[0] > 200)
     #expect(try sample(143, 11)[0] < 15)
     #expect(unrated == [132, 136, 143, 255])
     #expect(dayCorner == [255, 255, 255, 255])
     #expect(calendarCorner == [30, 154, 120, 255])
     for start in [88, 292] {
-      let corner = try image.pixel(atX: start * 3 + 13, y: 17)
+      let corner = try pixel(CGFloat(start) + 4.5, 5.75)
       #expect(corner[0] < 120)
     }
     let movingGap = try sample(314, 2)
@@ -166,12 +170,13 @@ extension DoodlePhotoTests {
     let host = try HostedView(view, size: CGSize(width: 300, height: 60))
     defer { host.close() }
     try await Task.sleep(for: .seconds(1))
-    let image = try host.image(scale: 3)
+    let image = try host.image(scale: host.window.traitCollection.displayScale)
+    let side = image.height
     let expected: [Color] = [
       .appDrawingColor(forMonth: 7), Mood.good.color, Mood.good.color, Mood.color(of: nil), Mood.color(of: nil),
     ]
     for (index, color) in expected.map(\.lightBytes).enumerated() {
-      let shown = try #require(image.cropping(to: CGRect(x: index * 180, y: 0, width: 180, height: 180)))
+      let shown = try #require(image.cropping(to: CGRect(x: index * side, y: 0, width: side, height: side)))
       #expect(try shown.pixelCount(of: color.map(Int.init)) > 20, "day \(index) has no \(color)")
     }
   }

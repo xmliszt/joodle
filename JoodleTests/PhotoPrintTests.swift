@@ -196,7 +196,8 @@ struct PhotoPrintTests {
   private func expectPrint(
     in host: HostedView, of scene: PrintScene, sourceLocation: SourceLocation = #_sourceLocation
   ) throws -> [[UInt8]] {
-    let image = try host.image(scale: 3)
+    let scale = host.window.traitCollection.displayScale
+    let image = try host.image(scale: scale)
     let layout = scene.strip.layout, side = PhotoStripLayout.width
     let top = scene.strip.settled == .kept ? 0 : layout.pitch
     let center = CGPoint(x: side / 2, y: top + side / 2 - layout.cropped)
@@ -205,12 +206,12 @@ struct PhotoPrintTests {
     func color(at point: CGPoint) throws -> [UInt8] {
       let place = point.applying(turn)
       return Array(try image.pixel(
-        atX: Int((center.x + place.x * side / 342) * 3), y: Int((342 + center.y + place.y * side / 342) * 3)).prefix(3))
+        atX: Int((center.x + place.x * side / 342) * scale), y: Int((342 + center.y + place.y * side / 342) * scale)).prefix(3))
     }
     let colors = try Self.points.map { point -> [UInt8] in
       // A short step leaves out the ends of the picture.
       guard window.contains(center.y + point.applying(turn).y * side / 342) else { return [] }
-      let canvas = try image.pixel(atX: Int((point.x + 171) * 3), y: Int((point.y + 171) * 3)).prefix(3)
+      let canvas = try image.pixel(atX: Int((point.x + 171) * scale), y: Int((point.y + 171) * scale)).prefix(3)
       let shown = try color(at: point)
       #expect(zip(canvas, shown).allSatisfy { abs(Int($0) - Int($1)) <= 8 },
               "\(point): \(Array(canvas)) on the canvas, \(shown) on the print", sourceLocation: sourceLocation)
