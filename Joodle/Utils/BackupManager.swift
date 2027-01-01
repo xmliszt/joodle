@@ -104,7 +104,7 @@ final class BackupManager {
     entry.calendarDate ?? CalendarDate.from(entry.createdAt)
   }
 
-  /// Returns the iCloud Drive backups directory, creating it if needed.
+  /// Return the backups directory without creating it for cleanup alone.
   func iCloudBackupsDirectory(create: Bool = true) throws -> URL {
     let fm = FileManager.default
     guard let ubiq = fm.url(forUbiquityContainerIdentifier: Self.ubiquityContainerIdentifier) else {
@@ -116,13 +116,6 @@ final class BackupManager {
     try Task.checkCancellation()
     if create { try fm.createDirectory(at: dir, withIntermediateDirectories: true) }
     return dir
-  }
-
-  /// Writes a backup to iCloud Drive and prunes older backups of its kind beyond
-  /// `maxRetainedBackups`. Returns `nil` if a backup is already running.
-  @discardableResult
-  func writeBackupToICloudDrive(_ entries: [DayEntry], moods: [DayMood]) throws -> WriteResult? {
-    try writeBackup(entries, moods: moods, to: iCloudBackupsDirectory())
   }
 
   /// Writes a backup of the newest entries as soon as no other backup to `directory` is running.

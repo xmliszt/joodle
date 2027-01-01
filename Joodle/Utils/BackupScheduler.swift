@@ -13,12 +13,8 @@ final class BackupScheduler {
   static let lastAutoBackupAtKey = "lastAutoBackupAt"
   static let intervalSeconds: TimeInterval = 60 * 60 * 24
 
-  private var isAutoBackupEnabled: Bool {
-    let defaults = UserDefaults.standard
-    if defaults.object(forKey: Self.autoBackupEnabledKey) == nil {
-      return true
-    }
-    return defaults.bool(forKey: Self.autoBackupEnabledKey)
+  private func isAutoBackupEnabled(in defaults: UserDefaults) -> Bool {
+    defaults.object(forKey: Self.autoBackupEnabledKey) as? Bool ?? true
   }
 
   func cancelScheduledBackup() {
@@ -39,7 +35,7 @@ final class BackupScheduler {
   /// Schedule the next backup. Calling this when a request is already
   /// pending replaces it, which is fine.
   func schedulePeriodicBackup() {
-    guard isAutoBackupEnabled else {
+    guard isAutoBackupEnabled(in: .standard) else {
       cancelScheduledBackup()
       return
     }
@@ -71,7 +67,7 @@ final class BackupScheduler {
     directory: (Bool) throws -> URL = BackupManager.shared.iCloudBackupsDirectory,
     backup: (URL) async throws -> Bool = BackupScheduler.writeBackup
   ) async throws {
-    let enabled = defaults.object(forKey: Self.autoBackupEnabledKey) as? Bool ?? true
+    let enabled = isAutoBackupEnabled(in: defaults)
     let key = enabled ? Self.lastAutoBackupAtKey : Self.lastCleanupKey
     let last = defaults.double(forKey: key)
     if last > 0, now.timeIntervalSince1970 - last < Self.intervalSeconds { return }

@@ -74,7 +74,7 @@ final class BackupManagerPhotoTests {
     for url in [folder, link] {
       #expect(throws: (any Error).self) { try manager.deleteBackup(at: url) }
     }
-    let names = ["keep.json", "02.json", "3.JSON", "4.txt", "5 2.json", "-6.json", "7"]
+    let names = ["keep.json", "02.json", "3.JSON", "4.txt", "5 2.json", "-6.json", "7", "\(UInt.max).json"]
     for name in names { try Data("[]".utf8).write(to: directory.appendingPathComponent(prefix + name)) }
     for second in 10...17 { _ = try backUp([], now: Date(timeIntervalSince1970: Double(second))) }
     let listed = try manager.listBackups(in: directory).map(\.url.lastPathComponent)
@@ -609,7 +609,7 @@ final class BackupManagerPhotoTests {
     let prefix = BackupManager.backupFilePrefix
     let arriving = try Data(contentsOf: url)
     try FileManager.default.removeItem(at: url)
-    #expect(try files.write([kept.photoID], from: nil, now: now, status: { _ in .notDownloaded }) == 0)
+    #expect(try files.write([kept.photoID], from: context.container, now: now, status: { _ in .notDownloaded }) == 0)
     try files.prune(prefix: prefix, now: now)
     #expect(try Data(contentsOf: file) == jpeg)
     try arriving.write(to: url)
@@ -633,6 +633,7 @@ final class BackupManagerPhotoTests {
       #expect(FileManager.default.fileExists(atPath: file.path))
     }
     try files.prune(prefix: BackupManager.backupFilePrefix, now: now, status: { _ in .current })
+    #expect(FileManager.default.fileExists(atPath: file.path))
     try files.prune(prefix: BackupManager.backupFilePrefix, now: now.addingTimeInterval(31 * 86400))
     #expect(!FileManager.default.fileExists(atPath: file.path))
   }
@@ -1166,8 +1167,9 @@ final class BackupManagerPhotoTests {
     addPhoto(kept)
     try manager.deleteBackup(at: backUp([kept]))
     let prefix = BackupManager.backupFilePrefix
-    let folder = directory.appendingPathComponent(prefix + "9.json", isDirectory: true)
-    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+    for name in [prefix + "9.json", "Notes.icloud"] {
+      try FileManager.default.createDirectory(at: directory.appendingPathComponent(name), withIntermediateDirectories: false)
+    }
     for n in 1...8 { try Data("[]".utf8).write(to: directory.appendingPathComponent("\(prefix)\(n).json")) }
     try files.prune(now: .now.addingTimeInterval(31 * 86400))
     #expect(try manager.listBackups(in: directory).count == 8)
@@ -1182,5 +1184,72 @@ final class BackupManagerPhotoTests {
     try FileManager.default.setAttributes([.modificationDate: later], ofItemAtPath: file.path)
     try files.prune(now: later)
     #expect(try Data(contentsOf: file) == jpeg)
+  }
+
+  @Test(arguments: [false, true])
+  func aStaleEvictedPhotoIsRewrittenEvenAfterAnotherDeviceStartedCountingDays(hidden: Bool) throws {
+    addPhoto(kept)
+    let fm = FileManager.default
+    let original = try backUp([kept])
+    let file = files.url(for: kept.photoID)
+    let old = Date.now.addingTimeInterval(-31 * 86400)
+    try fm.setAttributes([.modificationDate: old], ofItemAtPath: file.path)
+    try manager.deleteBackup(at: original, now: old)
+    if hidden {
+      let placeholder = file.deletingLastPathComponent().appendingPathComponent(".\(file.lastPathComponent).icloud")
+      try fm.moveItem(at: file, to: placeholder)
+    }
+    #expect(try files.write([kept.photoID], from: context.container, status: { _ in .notDownloaded }) == 0)
+    try files.prune(now: .now)
+    #expect(try Data(contentsOf: file) == jpeg)
+  }
+
+  @Test(arguments: [false, true])
+  func aFolderOrLinkCannotStandInForAnEvictedPhoto(link: Bool) throws {
+    let url = try backUp([kept])
+    let file = files.url(for: kept.photoID)
+    let placeholder = file.deletingLastPathComponent().appendingPathComponent(".\(file.lastPathComponent).icloud")
+    let fm = FileManager.default
+    try fm.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+    if link { try fm.createSymbolicLink(at: placeholder, withDestinationURL: url) }
+    else { try fm.createDirectory(at: placeholder, withIntermediateDirectories: false) }
+    #expect(try files.write([kept.photoID], from: nil) == 1)
+    let plan = try manager.prepareRestore(from: url, into: journal(), download: { _ in Issue.record("Requested a link") })
+    #expect(plan.missingPhotoCount == 1)
+  }
+
+  @Test(arguments: [false, true])
+  func aBackupThatChangesDuringCleanupProtectsThePhotoEvenWithTheSameDate(replaced: Bool) throws {
+    addPhoto(kept)
+    try manager.deleteBackup(at: backUp([kept]))
+    let url = try backUp([])
+    let date = try #require(try url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate)
+    var reads = 0
+    #expect(throws: CocoaError.self) {
+      try files.prune(now: .now.addingTimeInterval(31 * 86400)) { _ in
+        reads += 1
+        if replaced, reads == 1 {
+          try Data("[]".utf8).write(to: url, options: .atomic)
+          try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: url.path)
+        }
+        return !replaced && reads == 2 ? .downloaded : .current
+      }
+    }
+    #expect(reads == 2)
+    #expect(try Data(contentsOf: files.url(for: kept.photoID)) == jpeg)
+  }
+
+  @Test func aMissingFolderRestartsTheGracePeriodWhenThePhotoReturns() throws {
+    addPhoto(kept)
+    try manager.deleteBackup(at: backUp([kept]))
+    let photo = files.url(for: kept.photoID)
+    let folder = photo.deletingLastPathComponent()
+    let away = directory.appendingPathComponent("away")
+    try FileManager.default.moveItem(at: folder, to: away)
+    let later = Date.now.addingTimeInterval(31 * 86400)
+    try files.prune(now: later)
+    try FileManager.default.moveItem(at: away, to: folder)
+    try files.prune(now: later)
+    #expect(try Data(contentsOf: photo) == jpeg)
   }
 }
