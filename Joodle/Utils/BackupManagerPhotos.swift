@@ -223,7 +223,7 @@ struct BackupPhotoFiles {
     try Task.checkCancellation()
     var error: NSError?
     var result: Result<Void, Error> = .failure(CocoaError(.fileWriteUnknown))
-    NSFileCoordinator().coordinate(writingItemAt: directory, options: .forMerging, error: &error) { local in
+    try BackupManager.fileCoordinator().coordinate(writingItemAt: directory, options: .forMerging, error: &error) { local in
       result = Result {
         try Task.checkCancellation()
         try action(BackupPhotoFiles(directory: local))
@@ -281,6 +281,7 @@ struct BackupPhotoFiles {
     } catch let error as CocoaError where error.code == .fileReadCorruptFile {
       return nil
     } catch {
+      try Task.checkCancellation()
       return (try? status(file)) != nil ? .inCloud : nil
     }
   }
@@ -321,8 +322,9 @@ struct BackupPhotoFiles {
     // Requesting a download returns immediately. A coordinated read waits for the bytes.
     var error: NSError?
     var result: Result<Data, Error> = .failure(CocoaError(.fileReadUnknown))
-    NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &error) { local in
+    try BackupManager.fileCoordinator().coordinate(readingItemAt: url, options: [], error: &error) { local in
       result = Result {
+        try Task.checkCancellation()
         guard try status(local) == .current else { throw CocoaError(.fileReadNoSuchFile) }
         return try load(local)
       }

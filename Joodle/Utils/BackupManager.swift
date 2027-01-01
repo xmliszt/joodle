@@ -1,5 +1,6 @@
 import Foundation
 import SwiftData
+import os
 
 /// Serializes DayEntry and DayMood objects to JSON and writes them to the iCloud Drive
 /// ubiquity container. Shared by the manual "Save to iCloud Drive" action and
@@ -27,9 +28,24 @@ final class BackupManager {
     return try await work.value
   }
 
+  @TaskLocal private static var pending: OSAllocatedUnfairLock<NSFileCoordinator?>?
+
   @concurrent
-  private static func perform<T: Sendable>(_ operation: @Sendable () async throws -> T) async throws -> T {
-    try await operation()
+  static func perform<T: Sendable>(_ operation: @Sendable () async throws -> T) async throws -> T {
+    let current = OSAllocatedUnfairLock<NSFileCoordinator?>(initialState: nil)
+    return try await withTaskCancellationHandler {
+      try await $pending.withValue(current, operation: operation)
+    } onCancel: {
+      current.withLock { $0 }?.cancel()
+    }
+  }
+
+  // Task cancellation alone cannot wake a coordinated read waiting for iCloud.
+  static func fileCoordinator() throws -> NSFileCoordinator {
+    let coordinator = NSFileCoordinator()
+    pending?.withLock { $0 = coordinator }
+    try Task.checkCancellation()
+    return coordinator
   }
 
   private let publishing = NSLock()

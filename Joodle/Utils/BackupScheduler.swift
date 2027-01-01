@@ -94,7 +94,7 @@ final class BackupScheduler {
     schedulePeriodicBackup()
     let work = Task.detached(priority: .utility) {
       do {
-        try await self.runDailyCheck()
+        try await BackupManager.perform { try await self.runDailyCheck() }
         task.setTaskCompleted(success: true)
       } catch {
         task.setTaskCompleted(success: false)

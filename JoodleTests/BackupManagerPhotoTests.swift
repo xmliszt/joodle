@@ -1252,4 +1252,50 @@ final class BackupManagerPhotoTests {
     try files.prune(now: later)
     #expect(try Data(contentsOf: photo) == jpeg)
   }
+
+  @Test func cancellationReleasesAReadWaitingForFileCoordination() async throws {
+    let file = directory.appendingPathComponent("pending.jpg")
+    try jpeg.write(to: file)
+    let locked = DispatchSemaphore(value: 0)
+    let finish = DispatchSemaphore(value: 0)
+    DispatchQueue.global().async {
+      NSFileCoordinator().coordinate(writingItemAt: file, options: [], error: nil) { _ in
+        locked.signal()
+        _ = finish.wait(timeout: .now() + 4)
+      }
+    }
+    defer { finish.signal() }
+    try #require(locked.wait(timeout: .now() + 3) == .success)
+    let requested = DispatchSemaphore(value: 0)
+    let read = Task.detached {
+      try await BackupManager.perform {
+        try BackupPhotoFiles.read(file, status: { _ in .notDownloaded }, download: { _ in requested.signal() })
+      }
+    }
+    try #require(requested.wait(timeout: .now() + 3) == .success)
+    try await Task.sleep(for: .milliseconds(100))
+    read.cancel()
+    do {
+      _ = try await read.value
+      Issue.record("The canceled read completed")
+    } catch let error as CocoaError {
+      #expect(error.code == .userCancelled)
+    }
+  }
+
+  @Test func expirationAfterPublishingLeavesTheDailyCheckDue() async throws {
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let directory = self.directory
+    await Task {
+      await #expect(throws: CancellationError.self) {
+        try await BackupScheduler.shared.runDailyCheck(defaults: defaults, directory: { _ in directory }, backup: { _ in
+          withUnsafeCurrentTask { $0?.cancel() }
+          return true
+        })
+      }
+    }.value
+    #expect(defaults.object(forKey: BackupScheduler.lastAutoBackupAtKey) == nil)
+  }
 }
