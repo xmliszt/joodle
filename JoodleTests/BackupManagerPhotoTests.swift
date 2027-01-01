@@ -3,6 +3,7 @@ import ImageIO
 import UniformTypeIdentifiers
 import Foundation
 import SwiftData
+import os
 import Testing
 @testable import Joodle
 
@@ -233,14 +234,12 @@ final class BackupManagerPhotoTests {
     try files.prune(prefix: BackupManager.backupFilePrefix, now: now)
     #expect(fm.fileExists(atPath: old.path))
     #expect(fm.fileExists(atPath: late.path))
-    try manager.deleteBackup(at: linked)
+    try manager.deleteBackup(at: linked, now: now)
     let end = now.addingTimeInterval(30 * 86400)
     try files.prune(prefix: BackupManager.backupFilePrefix, now: end)
     #expect(fm.fileExists(atPath: old.path))
     #expect(fm.fileExists(atPath: late.path))
     try files.prune(prefix: BackupManager.backupFilePrefix, now: end.addingTimeInterval(1))
-    #expect(fm.fileExists(atPath: old.path))
-    try files.prune(prefix: BackupManager.backupFilePrefix, now: end.addingTimeInterval(31 * 86400))
     #expect(!fm.fileExists(atPath: old.path))
     #expect(!fm.fileExists(atPath: late.path))
     #expect(fm.fileExists(atPath: original.path))
@@ -606,13 +605,13 @@ final class BackupManagerPhotoTests {
     let now = Date.now.addingTimeInterval(31 * 86400)
     let prefix = BackupManager.backupFilePrefix
     let arriving = try Data(contentsOf: url)
-    try manager.deleteBackup(at: url)
+    try FileManager.default.removeItem(at: url)
     #expect(try files.write([kept.photoID], from: nil, now: now, status: { _ in .notDownloaded }) == 0)
     try files.prune(prefix: prefix, now: now)
     #expect(try Data(contentsOf: file) == jpeg)
     try arriving.write(to: url)
     try files.prune(prefix: prefix, now: now.addingTimeInterval(86400))
-    try manager.deleteBackup(at: url)
+    try FileManager.default.removeItem(at: url)
     try files.prune(prefix: prefix, now: now.addingTimeInterval(32 * 86400))
     #expect(try Data(contentsOf: file) == jpeg)
   }
@@ -993,5 +992,84 @@ final class BackupManagerPhotoTests {
     let rows = try JSONDecoder().decode([DayEntryDTO].self, from: Data(contentsOf: backup.url))
     #expect(Set(rows.map(\.body)) == ["before", "during"])
     #expect(backup.entryCount == 2)
+  }
+
+  @Test func aCanceledCleanupKeepsEveryCopyAndStopsReading() async throws {
+    let prefix = BackupManager.backupFilePrefix
+    for n in 1...8 { try Data("[]".utf8).write(to: directory.appendingPathComponent("\(prefix)\(n).json")) }
+    let files = self.files
+    await Task {
+      withUnsafeCurrentTask { $0?.cancel() }
+      #expect(throws: CancellationError.self) { try files.prune(prefix: prefix, now: .now) }
+    }.value
+    #expect(try manager.listBackups(in: directory).count == 8)
+    addPhoto(kept)
+    try manager.deleteBackup(at: backUp([kept]))
+    await Task {
+      var reads = 0
+      #expect(throws: CancellationError.self) {
+        try files.prune(now: .now.addingTimeInterval(31 * 86400)) { _ in
+          reads += 1
+          withUnsafeCurrentTask { $0?.cancel() }
+          return .current
+        }
+      }
+      #expect(reads == 1)
+    }.value
+    #expect(try Data(contentsOf: files.url(for: kept.photoID)) == jpeg)
+  }
+
+  @Test func aPhotoRenewedDuringTheScanIsKept() throws {
+    addPhoto(kept)
+    try manager.deleteBackup(at: backUp([kept]))
+    _ = try backUp([])
+    let file = files.url(for: kept.photoID)
+    let now = Date.now.addingTimeInterval(31 * 86400)
+    try files.prune(now: now) { _ in
+      try FileManager.default.setAttributes([.modificationDate: now], ofItemAtPath: file.path)
+      return .current
+    }
+    #expect(try Data(contentsOf: file) == jpeg)
+  }
+
+  @Test func deniedBackgroundTimeNeverStartsWork() async {
+    await #expect(throws: CancellationError.self) {
+      try await BackupManager.withBackgroundTime("Test", backgroundTime: { _ in nil }) {
+        Issue.record("Started without background time")
+      }
+    }
+  }
+
+  @Test func expirationWhileStagingAPhotoLeavesTheJournalAndEndsTimeOnce() async throws {
+    addPhoto(kept)
+    let url = try backUp([kept])
+    let config = ModelConfiguration(url: directory.appendingPathComponent("Journal.store"), cloudKitDatabase: .none)
+    let target = try ModelContainer(for: DayEntry.self, DayMood.self, DoodlePhoto.self, configurations: config)
+    let writer = ModelContext(target)
+    writer.insert(DayEntry(body: "old", calendarDate: day))
+    try writer.save()
+    let plan = try manager.prepareRestore(from: url, into: target)
+    let expire = OSAllocatedUnfairLock<(@MainActor @Sendable () -> Void)?>(initialState: nil)
+    let ends = OSAllocatedUnfairLock(initialState: 0)
+    await #expect(throws: CancellationError.self) {
+      try await BackupManager.withBackgroundTime("Test", backgroundTime: { expired in
+        expire.withLock { $0 = expired }
+        return { ends.withLock { $0 += 1 } }
+      }) {
+        var calls = 0
+        return try BackupManager.shared.restoreBackup(plan, into: target, freeSpace: { _ in
+          calls += 1
+          if calls == 2 {
+            #expect(ends.withLock { $0 } == 0)
+            DispatchQueue.main.sync { MainActor.assumeIsolated { expire.withLock { $0 }?() } }
+          }
+          return Int.max
+        })
+      }
+    }
+    #expect(ends.withLock { $0 } == 1)
+    let reader = ModelContext(target)
+    #expect(try reader.fetch(FetchDescriptor<DayEntry>()).map(\.body) == ["old"])
+    #expect(try reader.fetchCount(FetchDescriptor<DoodlePhoto>()) == 0)
   }
 }

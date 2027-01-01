@@ -9,6 +9,29 @@ final class BackupManager {
 
   private init() {}
 
+  @MainActor
+  static func withBackgroundTime<T: Sendable>(
+    _ name: String, backgroundTime: DoodlePhoto.BackgroundTime? = nil,
+    operation: @escaping @Sendable () async throws -> T
+  ) async throws -> T {
+    let begin = backgroundTime ?? { DoodlePhoto.backgroundTime(named: name, expired: $0) }
+    let work = Task {
+      try Task.checkCancellation()
+      return try await perform(operation)
+    }
+    guard let end = begin({ work.cancel() }) else {
+      work.cancel()
+      throw CancellationError()
+    }
+    defer { end() }
+    return try await work.value
+  }
+
+  @concurrent
+  private static func perform<T: Sendable>(_ operation: @Sendable () async throws -> T) async throws -> T {
+    try await operation()
+  }
+
   private let publishing = NSLock()
   private let activityLock = NSLock()
   private var writing = Set<URL>()
@@ -82,7 +105,7 @@ final class BackupManager {
   }
 
   /// Returns the iCloud Drive backups directory, creating it if needed.
-  func iCloudBackupsDirectory() throws -> URL {
+  func iCloudBackupsDirectory(create: Bool = true) throws -> URL {
     let fm = FileManager.default
     guard let ubiq = fm.url(forUbiquityContainerIdentifier: Self.ubiquityContainerIdentifier) else {
       throw BackupError.ubiquityUnavailable
@@ -90,7 +113,8 @@ final class BackupManager {
     let dir = ubiq
       .appendingPathComponent("Documents", isDirectory: true)
       .appendingPathComponent(Self.backupsFolderName, isDirectory: true)
-    try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+    try Task.checkCancellation()
+    if create { try fm.createDirectory(at: dir, withIntermediateDirectories: true) }
     return dir
   }
 
@@ -118,7 +142,9 @@ final class BackupManager {
     to directory: URL, now: Date = Date()
   ) throws -> WriteResult? {
     try withBackup(in: directory) {
+      try Task.checkCancellation()
       let entries = try entries()
+      try Task.checkCancellation()
       let moods = try moods()
       let drawings = try backupDrawings(entries, moods: moods)
       let photos = BackupPhotoFiles(directory: directory)
@@ -173,13 +199,23 @@ final class BackupManager {
       .sorted { $0.createdAt > $1.createdAt }
   }
 
-  func deleteBackup(at url: URL) throws {
-    try publishing.withLock { try Self.removeFile(at: url) }
+  func deleteBackup(at url: URL, now: Date = .now) throws {
+    try publishing.withLock {
+      try Self.removeFile(at: url)
+      try? BackupPhotoFiles(directory: url.deletingLastPathComponent()).prune(now: now)
+    }
+  }
+
+  func cleanPhotos(in directory: URL, now: Date) throws {
+    try publishing.withLock { try BackupPhotoFiles(directory: directory).prune(now: now) }
   }
 
   static func removeFile(at url: URL) throws {
     // Never recurse into a directory, even if Files replaces the item after the check.
-    guard try isRegularFile(url), unlink(url.path) == 0 else { throw CocoaError(.fileWriteUnknown) }
+    let parent = try FileManager.default.attributesOfItem(atPath: url.deletingLastPathComponent().path)
+    guard parent[.type] as? FileAttributeType == .typeDirectory, try isRegularFile(url) else { throw CocoaError(.fileWriteUnknown) }
+    try Task.checkCancellation()
+    guard unlink(url.path) == 0 else { throw CocoaError(.fileWriteUnknown) }
   }
 
   struct RestorePlan {
@@ -195,7 +231,9 @@ final class BackupManager {
     photoStatus: (URL) throws -> URLUbiquitousItemDownloadingStatus? = BackupPhotoFiles.downloadStatus,
     download: (URL) throws -> Void = FileManager.default.startDownloadingUbiquitousItem(at:)
   ) throws -> RestorePlan {
+    try Task.checkCancellation()
     DoodlePhoto.finishDeletions()
+    try Task.checkCancellation()
     let data = try BackupPhotoFiles.read(url)
     let rows = try JSONDecoder().decode([DayEntryDTO].self, from: data)
     let photos = BackupPhotoFiles(directory: url.deletingLastPathComponent())
@@ -226,11 +264,14 @@ final class BackupManager {
     let journal = ObjectIdentifier(container)
     guard activityLock.withLock({ restoring.insert(journal).inserted }) else { throw CocoaError(.fileLocking) }
     defer { _ = activityLock.withLock { restoring.remove(journal) } }
+    try Task.checkCancellation()
     DoodlePhoto.finishDeletions()
+    try Task.checkCancellation()
     var stagedBytes = plan.rowBytes
     try DoodlePhoto.requireSpace(for: stagedBytes, in: container, freeSpace: freeSpace)
     let dtos = plan.drawings.rows
-    let entries = dtos.map { dto in
+    let entries = try dtos.map { dto in
+      try Task.checkCancellation()
       let entry = DayEntry(body: dto.body, calendarDate: calendarDate(of: dto), drawingData: dto.drawingData)
       entry.drawingThumbnail20 = dto.drawingThumbnail20
       entry.drawingThumbnail200 = dto.drawingThumbnail200
@@ -242,12 +283,18 @@ final class BackupManager {
     context.autosaveEnabled = false
     if !entries.isEmpty {
       let replaced = try context.fetch(FetchDescriptor<DayEntry>())
-      entries.forEach(context.insert)
+      for entry in entries {
+        try Task.checkCancellation()
+        context.insert(entry)
+      }
+      try Task.checkCancellation()
       try DoodlePhoto.deleteEntries(replaced, in: context)
     }
 
+    try Task.checkCancellation()
     var moodsByDate = DayMood.newestByDate(try context.fetch(FetchDescriptor<DayMood>()))
     for dto in dtos {
+      try Task.checkCancellation()
       let calendarDate = calendarDate(of: dto)
       guard let moodRawValue = dto.mood, let updatedAt = dto.moodUpdatedAt else { continue }
       let backedUp = DayMood(calendarDate: calendarDate, moodRawValue: moodRawValue, updatedAt: updatedAt)
@@ -270,6 +317,7 @@ final class BackupManager {
         case .file(let bytes, let damaged):
           stagedBytes += bytes.count
           try DoodlePhoto.requireSpace(for: stagedBytes, in: container, freeSpace: freeSpace)
+          try Task.checkCancellation()
           for identifier in damaged {
             if let row = context.model(for: identifier) as? DoodlePhoto { context.delete(row) }
           }
@@ -279,6 +327,7 @@ final class BackupManager {
       }
     }
     if !localPhotos.isEmpty {
+      try Task.checkCancellation()
       let remaining = try ModelContext(container).fetchIdentifiers(FetchDescriptor<DoodlePhoto>())
       guard localPhotos.isSubset(of: remaining) else { throw CocoaError(.fileReadNoSuchFile) }
     }

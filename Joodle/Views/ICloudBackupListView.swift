@@ -147,17 +147,15 @@ struct ICloudBackupListView: View {
 
   private func delete(_ file: BackupManager.BackupFile) {
     pendingDelete = nil
-    Task.detached(priority: .userInitiated) {
+    Task {
       do {
-        try BackupManager.shared.deleteBackup(at: file.url)
-        await MainActor.run {
-          backups.removeAll { $0.id == file.id }
+        try await BackupManager.withBackgroundTime("DeleteBackup") {
+          try BackupManager.shared.deleteBackup(at: file.url)
         }
+        backups.removeAll { $0.id == file.id }
       } catch {
-        await MainActor.run {
-          resultMessage = String(localized: "Couldn't delete backup: \(error.localizedDescription)")
-          showResultAlert = true
-        }
+        resultMessage = String(localized: "Couldn't delete backup: \(error.localizedDescription)")
+        showResultAlert = true
       }
     }
   }
@@ -169,9 +167,9 @@ struct ICloudBackupListView: View {
     Task {
       defer { isLoading = false }
       do {
-        let plan = try await Task.detached(priority: .userInitiated) {
+        let plan = try await BackupManager.withBackgroundTime("PrepareRestore") {
           try BackupManager.shared.prepareRestore(from: file.url, into: container)
-        }.value
+        }
         pendingRestore = (file, plan)
       } catch {
         restoreFailed(error)
@@ -186,9 +184,9 @@ struct ICloudBackupListView: View {
     Task {
       defer { activity.isRestoring = false }
       do {
-        let result = try await Task.detached(priority: .userInitiated) {
+        let result = try await BackupManager.withBackgroundTime("RestoreBackup") {
           try BackupManager.shared.restoreBackup(plan, into: container)
-        }.value
+        }
         AnalyticsManager.shared.trackDataImported(entryCount: result.entryCount)
         WidgetHelper.shared.updateWidgetData(in: container.mainContext)
         resultMessage = result.hasOnlyMoods
