@@ -36,8 +36,7 @@ final class WidgetHelper: Sendable {
   private let startOfWeekKey = "widgetStartOfWeek"
   private let appLanguageKey = "widgetAppLanguage"
 
-  /// If `true`, the widget data may be older than the journal.
-  @MainActor private var isWidgetDataOutdated = false
+  @MainActor private var pendingReload: Reload?
 
   private let writeQueue = DispatchQueue(label: "dev.liyuxuan.joodle.widget-data", qos: .utility)
   /// Counts the updates, so a running one knows when to stop for a newer one.
@@ -83,13 +82,16 @@ final class WidgetHelper: Sendable {
   /// Make `directory` hold exactly the entries' doodles.
   /// - Returns: Whether a file changed.
   @discardableResult
-  static func syncDrawingFiles(_ entries: [EntrySnapshot], in directory: URL) throws -> Bool {
+  static func syncDrawingFiles(
+    _ entries: [EntrySnapshot], in directory: URL, while hasTime: () -> Bool = { true }
+  ) throws -> Bool {
     var changed = false
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     var obsolete = Set(try FileManager.default.contentsOfDirectory(atPath: directory.path)
       .filter { $0.hasSuffix(".dat") })
 
     func write(_ data: Data, named name: String) throws {
+      guard hasTime() else { throw CancellationError() }
       obsolete.remove(name)
       let url = directory.appendingPathComponent(name)
       guard (try? Data(contentsOf: url)) != data else { return }
@@ -106,6 +108,7 @@ final class WidgetHelper: Sendable {
       }
     }
     for name in obsolete {
+      guard hasTime() else { throw CancellationError() }
       try FileManager.default.removeItem(at: directory.appendingPathComponent(name))
       changed = true
     }
@@ -328,13 +331,17 @@ final class WidgetHelper: Sendable {
   /// `modelContext` are handled on the main thread; the rest runs in `writeQueue`.
   @MainActor func updateWidgetData(in modelContext: ModelContext, reload: Reload = .always) {
     debounceTask?.cancel()
-    isWidgetDataOutdated = false
     // iOS ends an app that it suspends while the shared store is in use.
     let expired = OSAllocatedUnfairLock(initialState: false)
     guard let end = backgroundTime({ [self] in
       expired.withLock { $0 = true }
-      markWidgetDataOutdated()
+      // An expired write may have published the last change without reloading the timelines.
+      pendingReload = .always
     }) else { return markWidgetDataOutdated() }
+
+    guard !expired.withLock({ $0 }) else { return end() }
+    let reload = pendingReload == .always ? .always : reload
+    pendingReload = nil
 
     // The journal is read in another context, which only sees what is saved.
     if modelContext.hasChanges {
@@ -349,44 +356,57 @@ final class WidgetHelper: Sendable {
     let update = latestUpdate.withLock { $0 += 1; return $0 }
     writeQueue.async { [self, container = modelContext.container] in
       defer { end() }
-      guard let storage = storage() else { return }
+      guard let storage = storage() else {
+        Task { @MainActor in pendingReload = .always }
+        return
+      }
       writeWidgetData(
         from: container, to: storage, reload: reload, hasTime: { !expired.withLock { $0 } },
         isLatest: { latestUpdate.withLock { $0 } == update })
     }
   }
 
-  private func writeWidgetData(
+  func writeWidgetData(
     from container: ModelContainer, to storage: Storage, reload: Reload, hasTime: () -> Bool, isLatest: () -> Bool
   ) {
-    guard hasTime() else { return }
     do {
-      let journal = try autoreleasepool { try Self.readJournal(in: container) }
-      let pictures = try WidgetPictureWriter(
-        container: container, directory: WidgetPicture.directory(in: storage.group))
+      let journal = try autoreleasepool {
+        try Self.readJournal(in: container, picturesIn: WidgetPicture.directory(in: storage.group), while: hasTime)
+      }
       let changed = Self.saveWidgetData(
         entries: journal.entries, moodsByDate: journal.moodsByDate, to: storage.defaults,
         drawingsIn: storage.group.appendingPathComponent("drawings", isDirectory: true),
-        pictures: pictures, while: hasTime)
+        pictures: journal.pictures, while: hasTime)
+      guard hasTime() else { return }
       if reload == .always || changed { reloadAllWidgets() }
       // Many pictures are missing after a restore. A newer update must not wait for them.
-      let rest = pictures.write(journal.entries, today: CalendarDate.today().dateString) { hasTime() && isLatest() }
-      if rest.changed { reloadAllWidgets() }
+      let rest = journal.pictures.write(journal.entries, today: CalendarDate.today().dateString) {
+        hasTime() && isLatest()
+      }
+      if rest.changed && hasTime() { reloadAllWidgets() }
+    } catch is CancellationError {
+      return
     } catch {
       NSLog("Failed to read the journal for the widgets: %@", error.localizedDescription)
-      Task { @MainActor in markWidgetDataOutdated() }
+      Task { @MainActor in pendingReload = .always }
     }
   }
 
   /// Read every saved day and mood.
   static func readJournal(
-    in container: ModelContainer
-  ) throws -> (entries: [EntrySnapshot], moodsByDate: [String: Mood]) {
+    in container: ModelContainer, picturesIn directory: URL, while hasTime: () -> Bool
+  ) throws -> (entries: [EntrySnapshot], moodsByDate: [String: Mood], pictures: WidgetPictureWriter) {
+    guard hasTime() else { throw CancellationError() }
     let context = ModelContext(container)
     let entries = DayEntry.entriesByDate(try context.fetch(FetchDescriptor<DayEntry>()))
-    return (
-      entries.values.map(EntrySnapshot.init), DayMood.moodsByDate(try context.fetch(FetchDescriptor<DayMood>()))
-    )
+    let snapshots = try entries.values.map { entry in
+      guard hasTime() else { throw CancellationError() }
+      return EntrySnapshot(entry)
+    }
+    guard hasTime() else { throw CancellationError() }
+    let moods = DayMood.moodsByDate(try context.fetch(FetchDescriptor<DayMood>()))
+    guard hasTime() else { throw CancellationError() }
+    return (snapshots, moods, try WidgetPictureWriter(container: container, directory: directory))
   }
 
   /// Save what the widgets show. The moods are saved even when a drawing file
@@ -397,6 +417,7 @@ final class WidgetHelper: Sendable {
     entries: [EntrySnapshot], moodsByDate: [String: Mood], to defaults: UserDefaults, drawingsIn directory: URL,
     pictures: WidgetPictureWriter, today: String = CalendarDate.today().dateString, while hasTime: () -> Bool
   ) -> Bool {
+    guard hasTime() else { return false }
     var changed = WidgetMoodStore.load(from: defaults) != moodsByDate
     WidgetMoodStore.save(moodsByDate, to: defaults)
     do {
@@ -404,13 +425,17 @@ final class WidgetHelper: Sendable {
       encoder.outputFormatting = .sortedKeys
       let data = try encoder.encode(entries.sorted { $0.dateString < $1.dateString })
       let written = pictures.write(entries, today: today, limit: picturesBeforeDrawings, while: hasTime)
+      guard hasTime() else { return false }
       if written.changed { changed = true }
-      if try syncDrawingFiles(entries, in: directory) { changed = true }
+      if try syncDrawingFiles(entries, in: directory, while: hasTime) { changed = true }
+      guard hasTime() else { return false }
       if defaults.data(forKey: entriesKey) != data {
         defaults.set(data, forKey: entriesKey)
         changed = true
       }
-      if try pictures.removeAll(except: written.names) { changed = true }
+      if try pictures.removeAll(except: written.names, while: hasTime) { changed = true }
+    } catch is CancellationError {
+      return false
     } catch {
       NSLog("Widget entry refresh failed: %@", error.localizedDescription)
     }
@@ -420,13 +445,12 @@ final class WidgetHelper: Sendable {
 
   /// Note that iCloud may have changed the store, or that a write was left out.
   @MainActor func markWidgetDataOutdated() {
-    isWidgetDataOutdated = true
+    pendingReload = pendingReload ?? .ifChanged
   }
 
-  /// Write the widget data again if it may be outdated, and reload the widgets
-  /// only if it changed.
+  /// Retry an interrupted update or check for changes from iCloud.
   @MainActor func updateOutdatedWidgetData(in container: ModelContainer) {
-    guard isWidgetDataOutdated else { return }
+    guard pendingReload != nil else { return }
     updateWidgetData(in: container.mainContext, reload: .ifChanged)
   }
 

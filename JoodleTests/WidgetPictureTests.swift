@@ -46,12 +46,20 @@ extension DoodlePhotoTests {
       try? FileManager.default.removeItem(at: group)
     }
 
+    func dropTable(_ table: String) throws {
+      let url = try #require(store.configurations.first?.url)
+      var database: OpaquePointer?
+      try #require(sqlite3_open(url.path, &database) == SQLITE_OK)
+      defer { sqlite3_close(database) }
+      try #require(sqlite3_exec(database, "DROP TABLE \(table)", nil, nil, nil) == SQLITE_OK)
+    }
+
     @discardableResult
-    func save(_ entries: [DayEntry], today: CalendarDate, hasTime: Bool = true) throws -> Bool {
+    func save(_ entries: [DayEntry], today: CalendarDate, hasTime: () -> Bool = { true }) throws -> Bool {
       try WidgetHelper.saveWidgetData(
         entries: entries.map(WidgetHelper.EntrySnapshot.init), moodsByDate: [:], to: defaults, drawingsIn: drawings,
         pictures: WidgetPictureWriter(container: store, directory: pictures), today: today.dateString,
-        while: { hasTime })
+        while: hasTime)
     }
 
     /// Wait up to 10 seconds for the pictures of all `drawings`.
@@ -65,11 +73,13 @@ extension DoodlePhotoTests {
 
     /// Return a helper that writes into these files and logs each step.
     func helper(
-      log: Log, backgroundTime: DoodlePhoto.BackgroundTime? = nil, onReload: @escaping @Sendable () -> Void = {}
+      log: Log, storageAvailable: @escaping @Sendable () -> Bool = { true },
+      backgroundTime: DoodlePhoto.BackgroundTime? = nil, onReload: @escaping @Sendable () -> Void = {}
     ) -> WidgetHelper {
       WidgetHelper(
         storage: { [defaults, group] in
           log.withLock { $0.append("read") }
+          guard storageAvailable() else { return nil }
           return .init(defaults: defaults, group: group)
         },
         backgroundTime: backgroundTime ?? { _ in
@@ -217,13 +227,77 @@ extension DoodlePhotoTests {
     #expect(String(decoding: list, as: UTF8.self).contains("Sunny"))
   }
 
-  @Test func aNoteReachesTheWidgetsWithoutItsPictureWhenTheTimeRunsOut() throws {
+  @Test func anExpiredUpdateLeavesThePreviousWidgetDataAlone() throws {
     let files = try WidgetFiles(store: try store())
     let drawing = try savedDrawing(.kept, color: blue, in: files.store)
-    try files.save([DayEntry(body: "Sunny", calendarDate: day, drawingData: drawing)], today: day, hasTime: false)
-    let list = try #require(files.defaults.data(forKey: "widgetEntries"))
-    #expect(String(decoding: list, as: UTF8.self).contains("Sunny"))
-    #expect(!files.has(.cell, for: drawing))
+    try files.save([DayEntry(body: "Sunny", calendarDate: day, drawingData: drawing)], today: day)
+    let previous = try #require(files.defaults.data(forKey: "widgetEntries"))
+    WidgetMoodStore.save([day.dateString: .good], to: files.defaults)
+    try files.save([], today: day, hasTime: { false })
+    #expect(WidgetMoodStore.load(from: files.defaults)[day.dateString] == .good)
+    #expect(files.defaults.data(forKey: "widgetEntries") == previous)
+    #expect(files.has(.cell, for: drawing))
+    #expect(try !FileManager.default.contentsOfDirectory(atPath: files.drawings.path).isEmpty)
+  }
+
+  @Test func expirationDuringPicturesSkipsTheDrawingsAndEntryList() throws {
+    let files = try WidgetFiles(store: try store())
+    let drawing = try savedDrawing(.kept, color: blue, in: files.store)
+    try files.save([DayEntry(body: "", calendarDate: day, drawingData: drawing)], today: day) {
+      !files.has(.cell, for: drawing)
+    }
+    #expect(files.has(.cell, for: drawing))
+    #expect(!FileManager.default.fileExists(atPath: files.drawings.path))
+    #expect(files.defaults.data(forKey: "widgetEntries") == nil)
+  }
+
+  @Test func expirationDuringDrawingWritesOrRemovalStopsBeforeTheNextFile() throws {
+    let files = try WidgetFiles(store: try store())
+    let entry = DayEntry(body: "", calendarDate: day, drawingData: Data([1]))
+    func count() -> Int { (try? FileManager.default.contentsOfDirectory(atPath: files.drawings.path).count) ?? 0 }
+    try files.save([entry], today: day) { count() == 0 }
+    #expect(count() == 1)
+    try files.save([entry], today: day) { count() < 2 }
+    #expect(count() == 2)
+    #expect(files.defaults.data(forKey: "widgetEntries") == nil)
+    try files.save([], today: day) { count() == 2 }
+    #expect(count() == 1)
+  }
+
+  @Test func expirationDuringPictureRemovalLeavesTheRest() throws {
+    let files = try WidgetFiles(store: try store())
+    let writer = try WidgetPictureWriter(container: files.store, directory: files.pictures)
+    #expect(throws: CancellationError.self) { try writer.removeAll(except: [], while: { false }) }
+    try FileManager.default.createDirectory(at: files.pictures, withIntermediateDirectories: true)
+    for name in ["a", "b"] { try Data().write(to: files.pictures.appending(path: name)) }
+    func count() -> Int { (try? FileManager.default.contentsOfDirectory(atPath: files.pictures.path).count) ?? 0 }
+    #expect(throws: CancellationError.self) { try writer.removeAll(except: []) { count() == 2 } }
+    #expect(count() == 1)
+  }
+
+  @Test func expirationBeforeTheFirstPictureIsPublishedLeavesNoFile() throws {
+    let files = try WidgetFiles(store: try store())
+    let drawing = try savedDrawing(.kept, color: blue, in: files.store)
+    let entry = WidgetHelper.EntrySnapshot(DayEntry(body: "", calendarDate: day, drawingData: drawing))
+    let writer = try WidgetPictureWriter(container: files.store, directory: files.pictures)
+    var checks = 0
+    let result = writer.write([entry], today: day.dateString) {
+      checks += 1
+      return checks < 4
+    }
+    #expect(!result.changed)
+    #expect(try FileManager.default.contentsOfDirectory(atPath: files.pictures.path).isEmpty)
+  }
+
+  @Test func anEmptyWidgetPictureIsDrawnAgain() throws {
+    let files = try WidgetFiles(store: try store())
+    let drawing = try savedDrawing(.kept, color: blue, in: files.store)
+    let entry = DayEntry(body: "", calendarDate: day, drawingData: drawing)
+    try files.save([entry], today: day)
+    try Data().write(to: files.pictures.appending(path: WidgetPicture.cell.name(for: drawing)))
+    #expect(try files.save([entry], today: day))
+    #expect(files.has(.cell, for: drawing))
+    #expect(try !files.save([entry], today: day))
   }
 
   @Test func picturesAreDrawnFromTheLatestDayUntilTheLimitOrAStop() throws {
@@ -260,6 +334,36 @@ extension DoodlePhotoTests {
     }
     try context.save()
     try await check(files, drawings)
+  }
+
+  @MainActor @Test(arguments: ["ZDAYENTRY", "ZDAYMOOD", "ZDOODLEPHOTO"])
+  func theJournalStopsBeforeReadingAnUnavailableTable(table: String) async throws {
+    try await withManyPictures { files, drawings in
+      try files.dropTable(table)
+      let beforeMood = 1 + drawings.count
+      let allowed = table == "ZDAYENTRY" ? 0 : beforeMood + (table == "ZDAYMOOD" ? 0 : 1)
+      var checks = 0
+      #expect(throws: CancellationError.self) {
+        try WidgetHelper.readJournal(in: files.store, picturesIn: files.pictures) {
+          checks += 1
+          return checks <= allowed
+        }
+      }
+    }
+  }
+
+  @MainActor @Test(arguments: [0, 1])
+  func anExpiredBatchDoesNotReloadTheWidgets(completedBatches: Int) async throws {
+    try await withManyPictures { files, drawings in
+      let log = Log(initialState: [])
+      files.helper(log: log).writeWidgetData(
+        from: files.store, to: .init(defaults: files.defaults, group: files.group), reload: .always,
+        hasTime: {
+          if completedBatches == 0 { return files.defaults.data(forKey: "widgetEntries") == nil }
+          return (try? FileManager.default.contentsOfDirectory(atPath: files.pictures.path).count) != 2 * drawings.count
+        }, isLatest: { true })
+      #expect(log.withLock { $0.count } == completedBatches)
+    }
   }
 
   @MainActor @Test func theNewestNoteAndEveryPictureReachTheWidgets() async throws {
@@ -320,10 +424,47 @@ extension DoodlePhotoTests {
       try await log.wait(for: "end")
       let names = try? FileManager.default.contentsOfDirectory(atPath: files.pictures.path)
       #expect(names?.count == (afterTheFirstPictures ? WidgetHelper.picturesBeforeDrawings : nil))
+      #expect(log.withLock { $0.contains("read") } == afterTheFirstPictures)
 
       helper.updateOutdatedWidgetData(in: files.store)
       try await log.wait(for: "end", count: 2)
       #expect(drawings.allSatisfy { files.has(.cell, for: $0) && files.has(.single, for: $0) })
+    }
+  }
+
+  @MainActor @Test(arguments: [false, true])
+  func aMissedReloadWaitsForTheNextSuccessfulUpdate(failReads: Bool) async throws {
+    try await withManyPictures { files, _ in
+      let seed = Log(initialState: [])
+      files.helper(log: seed).updateWidgetData(in: files.store.mainContext)
+      try await seed.wait(for: "end")
+      let log = Log(initialState: [])
+      let helper = files.helper(log: log, storageAvailable: {
+        !failReads || log.withLock { $0.count { $0 == "read" } > 1 }
+      }, backgroundTime: { expired in
+        if log.withLock({ $0.isEmpty }) { expired() }
+        return { DispatchQueue.main.async { log.withLock { $0.append("end") } } }
+      })
+      helper.updateWidgetData(in: files.store.mainContext)
+      try await log.wait(for: "end")
+      helper.markWidgetDataOutdated()
+      if failReads {
+        helper.updateOutdatedWidgetData(in: files.store)
+        try await log.wait(for: "end", count: 2)
+        try await withManyPictures { broken, _ in
+          try broken.dropTable("ZDAYENTRY")
+          helper.updateOutdatedWidgetData(in: broken.store)
+          try await log.wait(for: "end", count: 3)
+        }
+      }
+      let completed = failReads ? 4 : 2
+      helper.updateOutdatedWidgetData(in: files.store)
+      try await log.wait(for: "end", count: completed)
+      #expect(log.withLock { $0.suffix(3) } == ["read", "reload", "end"])
+      helper.markWidgetDataOutdated()
+      helper.updateOutdatedWidgetData(in: files.store)
+      try await log.wait(for: "end", count: completed + 1)
+      #expect(log.withLock { $0.count { $0 == "reload" } } == 1)
     }
   }
 
@@ -345,11 +486,7 @@ extension DoodlePhotoTests {
 
   @MainActor @Test func anUpdateIsTriedAgainWhenTheJournalCannotBeRead() async throws {
     try await withManyPictures { files, _ in
-      let url = try #require(files.store.configurations.first?.url)
-      var database: OpaquePointer?
-      try #require(sqlite3_open(url.path, &database) == SQLITE_OK)
-      defer { sqlite3_close(database) }
-      try #require(sqlite3_exec(database, "DROP TABLE ZDAYENTRY", nil, nil, nil) == SQLITE_OK)
+      try files.dropTable("ZDAYENTRY")
       let log = Log(initialState: [])
       let helper = files.helper(log: log)
       helper.updateWidgetData(in: files.store.mainContext)
