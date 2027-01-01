@@ -1105,12 +1105,13 @@ struct DrawingCanvasView: View {
           } else {
             // Calculate index for error message
             let targetDateString = entry.dateString
-            let descriptor = FetchDescriptor<DayEntry>(
+            var descriptor = FetchDescriptor<DayEntry>(
               predicate: #Predicate<DayEntry> {
                 $0.drawingData != nil && $0.dateString < targetDateString
               }
             )
-            let index = (try? modelContext.fetchCount(descriptor)) ?? 0
+            descriptor.propertiesToFetch = [\.dateString]
+            let index = (try? Set(modelContext.fetch(descriptor).map(\.dateString)).count) ?? 0
             accessState = .editingLocked(
               reason:
                 String(localized: "Free account can only edit the first \(SubscriptionManager.freeJoodlesAllowed) Joodles. This Joodle is #\(index + 1).")

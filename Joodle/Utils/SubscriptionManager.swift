@@ -686,7 +686,7 @@ class SubscriptionManager: ObservableObject {
     }
 
     func totalJoodleCount(from entries: [DayEntry]) -> Int {
-        entries.filter(Self.isDrawnDay).count
+        Set(entries.lazy.filter(Self.isDrawnDay).map(\.dateString)).count
     }
 
     static func isDrawnDay(_ entry: DayEntry) -> Bool {
@@ -699,8 +699,9 @@ class SubscriptionManager: ObservableObject {
 
     func fetchTotalJoodleCount(in modelContext: ModelContext) -> Int {
         do {
-            let count = try modelContext.fetchCount(Self.drawnDays)
-            return count
+            var drawnDays = Self.drawnDays
+            drawnDays.propertiesToFetch = [\.dateString]
+            return Set(try modelContext.fetch(drawnDays).map(\.dateString)).count
         } catch {
             print("Error fetching Joodle count: \(error)")
             return 0
@@ -720,8 +721,8 @@ class SubscriptionManager: ObservableObject {
     }
 
     static func canEditDay(_ entry: DayEntry, in days: [DayEntry], limit: Int) -> Bool {
-        guard let index = days.firstIndex(where: { $0.id == entry.id }) else { return true }
-        return index < limit
+        guard let index = days.firstIndex(where: { $0.dateString == entry.dateString }) else { return true }
+        return Set(days[..<index].map(\.dateString)).count < limit
     }
 
     func canEditJoodle(entry: DayEntry, in modelContext: ModelContext) -> Bool {

@@ -19,9 +19,8 @@ final class DayEntry {
 
   var body: String = ""
 
-  /// Legacy timestamp - kept for backward compatibility and sorting
-  /// For new entries, this is set to noon UTC of the dateString date
-  /// DO NOT use this for date identification - use dateString or calendarDate instead
+  /// New rows use noon UTC plus 1…1,799 random whole seconds to break merge ties across devices.
+  /// Keep this value for the life of the row. Use dateString or calendarDate to identify the day.
   var createdAt: Date = Date()
 
   var drawingData: Data?
@@ -47,6 +46,11 @@ final class DayEntry {
 
   // MARK: - Initialization
 
+  private static func newTimestamp(for day: CalendarDate) -> Date {
+    let noon = stringToDate(day.dateString) ?? day.displayDate
+    return noon.addingTimeInterval(TimeInterval(Int.random(in: 1...1799)))
+  }
+
   /// Creates a new DayEntry for a specific calendar date (preferred initializer)
   /// - Parameters:
   ///   - body: The text content of the entry
@@ -55,8 +59,7 @@ final class DayEntry {
   init(body: String, calendarDate: CalendarDate, drawingData: Data? = nil) {
     self.body = body
     self.dateString = calendarDate.dateString
-    // Store as noon UTC to avoid any edge-case timezone issues with the legacy Date field
-    self.createdAt = Self.stringToDate(calendarDate.dateString) ?? calendarDate.displayDate
+    self.createdAt = Self.newTimestamp(for: calendarDate)
     self.drawingData = drawingData
     self.drawingThumbnail20 = nil
     self.drawingThumbnail200 = nil
@@ -70,9 +73,9 @@ final class DayEntry {
   /// - Note: Prefer using `init(body:calendarDate:drawingData:)` for new code
   init(body: String, createdAt date: Date, drawingData: Data? = nil) {
     self.body = body
-    self.dateString = CalendarDate.from(date).dateString
-    // Store as noon UTC to avoid any edge-case timezone issues with the legacy Date field
-    self.createdAt = Self.stringToDate(self.dateString) ?? date
+    let day = CalendarDate.from(date)
+    self.dateString = day.dateString
+    self.createdAt = Self.newTimestamp(for: day)
     self.drawingData = drawingData
     self.drawingThumbnail20 = nil
     self.drawingThumbnail200 = nil
@@ -292,7 +295,9 @@ final class DayEntry {
       drawingThumbnail200 = nil
     }
     let extras = Array(capped.dropFirst())
-    extraDoodlesData = extras.isEmpty ? nil : try? JSONEncoder().encode(extras)
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = .sortedKeys
+    extraDoodlesData = extras.isEmpty ? nil : try? encoder.encode(extras)
   }
 
   /// Appends a new doodle if under the per-day cap. No-op when already at the cap.
@@ -331,30 +336,65 @@ final class DayEntry {
     setDoodles(current)
   }
 
-  /// Merges `source`'s doodles into `target`, skipping duplicates (by drawing
-  /// bytes) and respecting the per-day cap. Used when collapsing duplicate rows
-  /// for the same date (CloudKit sync conflicts) so extra doodles aren't lost.
-  /// - Returns: true if any doodle was added to `target`.
+  private static func matchingDrawing(_ current: Data, _ incoming: Data) -> Data? {
+    // Backups can remove a photo and reorder JSON keys. Compare the other fields by value.
+    guard PhotoLink.mayBePresent(in: current) || PhotoLink.mayBePresent(in: incoming),
+          var left = try? JSONSerialization.jsonObject(with: current) as? [[String: Any]],
+          var right = try? JSONSerialization.jsonObject(with: incoming) as? [[String: Any]] else { return nil }
+    let first = left.first?["photo"] as? NSDictionary
+    let second = right.first?["photo"] as? NSDictionary
+    guard first != nil || second != nil else { return nil }
+    if let first, let second, first != second { return nil }
+    if first != nil { left[0].removeValue(forKey: "photo") }
+    if second != nil { right[0].removeValue(forKey: "photo") }
+    if !NSArray(array: left).isEqual(to: right) {
+      // A backup can write the same Double as a decimal that NSNumber compares differently.
+      let decoder = JSONDecoder()
+      guard let a = try? decoder.decode([DoodlePathData].self, from: current),
+            let b = try? decoder.decode([DoodlePathData].self, from: incoming),
+            a.map(\.points) == b.map(\.points) else { return nil }
+      for index in left.indices {
+        left[index].removeValue(forKey: "points")
+        right[index].removeValue(forKey: "points")
+      }
+      guard NSArray(array: left).isEqual(to: right) else { return nil }
+    }
+    return first == nil ? incoming : current
+  }
+
+  private static func merge(_ source: [Doodle], into result: inout [Doodle], dateString: String) {
+    nextDrawing: for var doodle in source {
+      if result.contains(where: { $0.drawingData == doodle.drawingData }) { continue }
+      var plainSlot: Int?
+      for index in result.indices {
+        let existing = result[index].drawingData
+        guard let match = matchingDrawing(existing, doodle.drawingData) else { continue }
+        if match == existing { continue nextDrawing }
+        plainSlot = plainSlot ?? index
+      }
+      if let plainSlot {
+        result[plainSlot].drawingData = doodle.drawingData
+        continue
+      }
+      var suffix = result.count
+      while result.contains(where: { $0.id == doodle.id }) {
+        doodle.id = primaryDoodleID(for: "\(dateString)-\(suffix)")
+        suffix += 1
+      }
+      result.append(doodle)
+    }
+  }
+
+  /// Merge up to three drawings and report whether a drawing or photo was added.
   @discardableResult
   static func mergeDoodles(from source: DayEntry, into target: DayEntry) -> Bool {
-    let sourceDoodles = source.doodles
-    guard !sourceDoodles.isEmpty else { return false }
-
-    var targetDoodles = target.doodles
-    var existingKeys = Set(targetDoodles.map(\.drawingData))
-    var didAdd = false
-
-    for var doodle in sourceDoodles {
-      guard targetDoodles.count < maxDoodlesPerDay else { break }
-      guard !existingKeys.contains(doodle.drawingData) else { continue }
-      if targetDoodles.contains(where: { $0.id == doodle.id }) { doodle.id = UUID() }
-      targetDoodles.append(doodle)
-      existingKeys.insert(doodle.drawingData)
-      didAdd = true
-    }
-
-    if didAdd { target.setDoodles(targetDoodles) }
-    return didAdd
+    let original = target.doodles
+    var targetDoodles = original
+    merge(source.doodles, into: &targetDoodles, dateString: target.dateString)
+    // The Year widget needs the primary thumbnail. Keep local caches out of the synced extras.
+    let extras = targetDoodles.dropFirst().map { Doodle(id: $0.id, drawingData: $0.drawingData) }
+    target.setDoodles(Array(targetDoodles.prefix(1)) + extras)
+    return !original.elementsEqual(targetDoodles.prefix(maxDoodlesPerDay))
   }
 
   /// A stable, deterministic id for the primary doodle of a given date, so that
@@ -385,7 +425,6 @@ final class DayEntry {
   ///   - modelContext: The SwiftData model context
   /// - Returns: The merged primary entry
   static func mergeAndCleanup(entries: [DayEntry], in modelContext: ModelContext) -> DayEntry {
-    // Sort by content priority: drawing > text > empty
     let sortedEntries = entries.sorted(by: prefers)
 
     guard let primaryEntry = sortedEntries.first else {
@@ -397,35 +436,51 @@ final class DayEntry {
 
     // Merge content from duplicates into primary entry
     for duplicate in duplicates {
-      // Merge text if primary is empty but duplicate has text
-      if primaryEntry.body.isEmpty && !duplicate.body.isEmpty {
-        primaryEntry.body = duplicate.body
-      } else if !primaryEntry.body.isEmpty && !duplicate.body.isEmpty && primaryEntry.body != duplicate.body {
-        // Both have different text - combine them
-        primaryEntry.body = primaryEntry.body + "\n\n---\n\n" + duplicate.body
-      }
-
-      // Merge the duplicate's doodles into the primary (skips dupes, honors the
-      // per-day cap) so a sync-conflict duplicate never drops extra doodles.
-      DayEntry.mergeDoodles(from: duplicate, into: primaryEntry)
-
-      // Delete the duplicate
+      primaryEntry.mergeContent(from: duplicate)
       modelContext.delete(duplicate)
     }
 
     return primaryEntry
   }
 
-  static func prefers(_ lhs: DayEntry, _ rhs: DayEntry) -> Bool {
-    let left = lhs.contentScore
-    let right = rhs.contentScore
-    return left == right ? lhs.persistentModelID < rhs.persistentModelID : left > right
+  @discardableResult
+  func mergeContent(from source: DayEntry) -> Bool {
+    let addedDrawing = Self.mergeDoodles(from: source, into: self)
+    let separator = "\n\n---\n\n"
+    guard !source.body.isEmpty else { return addedDrawing }
+    if body.isEmpty {
+      body = source.body
+      return true
+    }
+    let existing = Set(body.components(separatedBy: separator))
+    let notes = source.body.components(separatedBy: separator).filter { !existing.contains($0) }
+    guard !notes.isEmpty else { return addedDrawing }
+    body += separator + notes.joined(separator: separator)
+    return true
   }
 
-  private var contentScore: Int {
-    let drawingScore = drawingData?.isEmpty == false ? 200 : 0
-    let textScore = body.isEmpty ? 0 : 50 + min(body.count, 50)
-    return drawingScore + textScore + (drawingThumbnail20 == nil ? 0 : 1) + (drawingThumbnail200 == nil ? 0 : 1)
+  var contentScore: Int {
+    let drawing = drawingData?.isEmpty == false ? 200 : 0
+    let text = body.isEmpty ? 0 : 50 + min(body.count, 50)
+    return drawing + text
+  }
+
+  static func prefers(_ lhs: DayEntry, _ rhs: DayEntry) -> Bool {
+    let score = lhs.contentScore
+    let otherScore = rhs.contentScore
+    if score != otherScore { return score > otherScore }
+    if lhs.createdAt != rhs.createdAt { return lhs.createdAt < rhs.createdAt }
+    let left = lhs.doodles
+    let right = rhs.doodles
+    let drawings = left.map(\.drawingData)
+    let otherDrawings = right.map(\.drawingData)
+    if drawings != otherDrawings {
+      return drawings.lexicographicallyPrecedes(otherDrawings) { $0.lexicographicallyPrecedes($1) }
+    }
+    for (a, b) in zip(left, right) {
+      if a.id != b.id { return a.id.uuidString < b.id.uuidString }
+    }
+    return lhs.body.utf8.lexicographicallyPrecedes(rhs.body.utf8)
   }
 
   static func entriesByDate(_ entries: [DayEntry]) -> [String: DayEntry] {
@@ -449,14 +504,24 @@ final class DayEntry {
   }
 
   static func canMerge(_ entries: [DayEntry], reserving slots: Int = 0) -> Bool {
-    var drawings = Set<Data>()
-    for entry in entries {
-      guard entry.canEditDoodles else { return false }
-      drawings.formUnion(entry.doodles.map(\.drawingData))
+    guard entries.allSatisfy(\.canEditDoodles) else { return false }
+    let ranked = entries.sorted(by: prefers)
+    if let first = ranked.first, let second = ranked.dropFirst().first {
+      if !prefers(first, second) { return false }
+      // A prior merge can add extras or restore a photo. Either can reverse the byte order.
+      if first.createdAt == second.createdAt, first.contentScore == second.contentScore {
+        if first.drawingData == second.drawingData { return false }
+        for row in ranked where row.createdAt == first.createdAt {
+          if row.drawingData.map(PhotoLink.mayBePresent) == true { return false }
+        }
+      }
     }
-    let existing = entries.min(by: prefers)?.doodles ?? []
-    drawings.subtract(existing.map(\.drawingData))
-    return existing.count + drawings.count + slots <= maxDoodlesPerDay
+    var drawings = ranked.first?.doodles ?? []
+    guard drawings.count + slots <= maxDoodlesPerDay else { return false }
+    return ranked.dropFirst().allSatisfy { row in
+      merge(row.doodles, into: &drawings, dateString: row.dateString)
+      return drawings.count + slots <= maxDoodlesPerDay
+    }
   }
 
   @discardableResult
@@ -577,9 +642,10 @@ extension DayEntry {
       return entry.doodles[index]
     }
 
-    func moveSource(in context: ModelContext) throws -> DayEntry? {
-      guard data != nil, let source = try DayEntry.records(on: date, in: context).min(by: DayEntry.prefers),
-        matches(source)
+    func moveSource(in context: ModelContext, requireUnique: Bool = false) throws -> DayEntry? {
+      let rows = try DayEntry.records(on: date, in: context)
+      guard data != nil, let source = rows.first(where: matches),
+        rows.allSatisfy({ $0 === source || (requireUnique ? DayEntry.prefers(source, $0) : !DayEntry.prefers($0, source)) })
       else { return nil }
       return source
     }
