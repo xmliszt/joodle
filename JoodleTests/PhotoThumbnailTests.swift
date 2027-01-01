@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import ImageIO
 import SwiftData
@@ -25,6 +26,12 @@ import Testing
     let late = PhotoThumbnail.Result(request: original, picture: PhotoPicture(photo: try square(12), lines: try square(12)))
     #expect(late.picture(for: original)?.photo === late.picture.photo)
     #expect(late.picture(for: edit) == nil)
+    let sources: PhotoThumbnail.Sources = [SHA256.hash(data: bytes): original.source]
+    let mood = try #require(PhotoThumbnail(bytes, sources: sources, size: .borderedCalendar(side: 44)))
+    let card = try #require(PhotoThumbnail(bytes, sources: sources, size: .card(120)))
+    #expect(late.picture(for: mood)?.photo === late.picture.photo)
+    #expect(late.picture(for: card) == nil)
+    #expect(PhotoThumbnail.Result(request: card, picture: late.picture).picture(for: mood) == nil)
     #expect(Set([original.name, bigger.name, edit.name]).count == 3)
     #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path) == [edit.name])
     let context = ModelContext(store)
@@ -233,14 +240,34 @@ import Testing
     #expect(try await cache.prepareSaved(picture, in: store, pixels: 120) == nil)
   }
 
-  @Test func aCalendarFileWithAThinnerOutlineIsReplaced() async throws {
+  @Test func calendarCornersFollowTheBorderWithoutChangingThePlainPicture() async throws {
+    let store = try store()
+    let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let bytes = try #require(try first(store, photo: PhotoLink(role: .kept)).data)
+    let cache = PhotoThumbnailCache(directory: folder)
+    let sources = try await cache.prepare(in: store, pixels: 420)
+    func corner(_ size: PhotoThumbnail.Size) async throws -> Int {
+      let request = try #require(PhotoThumbnail(bytes, sources: sources, size: size))
+      let photo = try #require(await cache.picture(for: request, in: store)?.photo)
+      let data = try #require(photo.dataProvider?.data) as Data
+      return try #require((0..<100).first { data[$0 * photo.bytesPerRow + $0 * 4 + 3] > 127 })
+    }
+    // A circle meets the diagonal at radius × (1 − 1/√2) from each edge.
+    #expect(try await corner(.calendar) == 25)
+    #expect(try await corner(.borderedCalendar(side: 48)) == 19)
+    #expect(try await corner(.borderedCalendar(side: 36)) == 17)
+    #expect(try await corner(.calendar) == 25)
+  }
+
+  @Test func aCalendarFileWithRoundedCornersIsReplaced() async throws {
     let store = try store()
     let bytes = try #require(try first(store).data)
     let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: folder) }
     let sources = try await PhotoThumbnailCache(directory: folder).prepare(in: store, pixels: 120)
     let name = try #require(PhotoThumbnail(bytes, sources: sources, size: .calendar)).name
-    let old = name.replacingOccurrences(of: "-wide-outline.png", with: "-outline.png")
+    let old = name.replacingOccurrences(of: "-square-outline.png", with: "-wide-outline.png")
     try #require(old != name)
     try FileManager.default.moveItem(at: folder.appending(path: name), to: folder.appending(path: old))
     _ = try await PhotoThumbnailCache(directory: folder).prepare(in: store, pixels: 120)
