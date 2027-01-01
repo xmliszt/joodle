@@ -1,0 +1,48 @@
+import Foundation
+import SwiftData
+import Testing
+import os
+@testable import Joodle
+
+extension PhotoSafetyTests {
+  enum Grant { case refused, expiredBeforeStart, expiredBeforeSave, completed }
+
+  @Test(arguments: [Grant.refused, .expiredBeforeStart, .expiredBeforeSave, .completed])
+  func importWritesAndReturnsTimeExactlyOnceWhileAllowed(grant: Grant) async throws {
+    let store = try fixture.store()
+    var expire: (@MainActor @Sendable () -> Void)?
+    let ends = OSAllocatedUnfairLock(initialState: 0)
+    let deletion = preferences.tracedPhotos(isMirrored: { _ in true }, identity: {
+      if !Thread.isMainThread && grant == .expiredBeforeSave {
+        DispatchQueue.main.sync { expire?() }
+      }
+      return "A" as NSString
+    })
+    try deletion.deleteAll(in: store, now: .distantFuture)
+    store.mainContext.insert(DoodlePhoto(photoID: UUID(), imageData: nil, createdAt: .now, role: "traced"))
+    try store.mainContext.save()
+    let task = deletion.cleanupAfterImport(in: store) { expired in
+      expire = expired
+      if grant == .refused { return nil }
+      if grant == .expiredBeforeStart { expired() }
+      return { ends.withLock { $0 += 1 } }
+    }
+    #expect((task == nil) == (grant == .refused || grant == .expiredBeforeStart))
+    try await task?.value
+    #expect(try fixture.photos(store).count == (grant == .completed ? 0 : 1))
+    #expect(ends.withLock { $0 } == (grant == .refused ? 0 : 1))
+    expire?()
+    #expect(ends.withLock { $0 } == (grant == .refused ? 0 : 1))
+  }
+
+  @Test func failedImportsAndLocalStoresCannotStartCleanup() throws {
+    let store = try fixture.store()
+    let deletion = mirrored()
+    try deletion.deleteAll(in: store)
+    #expect(deletion.cleanupAfterImport(in: store, succeeded: false) == nil)
+    let local = preferences.tracedPhotos(isMirrored: { _ in false }, identity: { "A" as NSString })
+    #expect(local.cleanupAfterImport(in: store) == nil)
+    preferences.pauseCloudSync()
+    #expect(deletion.cleanupAfterImport(in: store) == nil)
+  }
+}

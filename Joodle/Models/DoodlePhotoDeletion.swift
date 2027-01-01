@@ -40,27 +40,35 @@ struct TracedPhotoDeletion {
   }
 
   @MainActor @discardableResult
-  func cleanupAfterImport(in container: ModelContainer) -> Task<Void, Error>? {
-    guard preferences.isCloudSyncEnabled, isMirrored(container), let cutoff else { return nil }
+  func cleanupAfterImport(
+    in container: ModelContainer, succeeded: Bool = true,
+    backgroundTime: DoodlePhoto.BackgroundTime = { DoodlePhoto.backgroundTime(named: "PhotoCleanup", expired: $0) }
+  ) -> Task<Void, Error>? {
+    guard succeeded, preferences.isCloudSyncEnabled, isMirrored(container), let cutoff else { return nil }
+    let time = PhotoCleanupTime()
+    guard time.begin(backgroundTime) else { return nil }
     return Task.detached(priority: .utility) {
-      try deleteLateArrivals(in: container, through: cutoff)
+      defer { time.finish() }
+      do {
+        try deleteLateArrivals(in: container, through: cutoff, time: time)
+      } catch is CancellationError {}
     }
   }
 
   func deleteLateArrivals(in container: ModelContainer) throws {
     guard preferences.isCloudSyncEnabled, isMirrored(container), let cutoff else { return }
-    try deleteLateArrivals(in: container, through: cutoff)
+    try deleteLateArrivals(in: container, through: cutoff, time: PhotoCleanupTime())
   }
 
-  private func deleteLateArrivals(in container: ModelContainer, through cutoff: Date) throws {
-    let writer = ModelContext(container)
+  private func deleteLateArrivals(in container: ModelContainer, through cutoff: Date, time: PhotoCleanupTime) throws {
+    let writer = try time.perform { ModelContext(container) }
     writer.autosaveEnabled = false
     let expired = FetchDescriptor<DoodlePhoto>(predicate: #Predicate {
       $0.role == "traced" && $0.createdAt != nil && ($0.createdAt ?? cutoff) <= cutoff
     })
-    try writer.fetch(expired).forEach(writer.delete)
+    try time.perform { try writer.fetch(expired) }.forEach(writer.delete)
     guard writer.hasChanges, let account = account(),
           preferences.canDeleteTraces(through: cutoff, account: account) else { return }
-    try writer.save()
+    try time.perform { try writer.save() }
   }
 }
