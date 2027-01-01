@@ -56,8 +56,9 @@ struct PhotoRollPage {
     }
   }
 
-  func loadingPictures(from grid: ShareCardPictures) -> [PhotoRoll.Picture] {
-    PhotoRoll.onFilm(frames).map { frame in
+  func placeholder(selected: Bool, grid: ShareCardPictures) -> [PhotoRoll.Picture]? {
+    guard selected else { return nil }
+    return PhotoRoll.onFilm(frames).map { frame in
       let image: PhotoPicture?
       if case .finished(let picture) = grid[frame.drawing] { image = picture } else { image = nil }
       return PhotoRoll.Picture(date: frame.date, image: image)
@@ -66,6 +67,19 @@ struct PhotoRollPage {
 
   func displayedImage(for current: Request?) -> UIImage? {
     request == current ? image : nil
+  }
+
+  func share(current: Request?, using export: (UIImage) -> Void) {
+    guard let image = displayedImage(for: current) else { return }
+    export(image)
+  }
+
+  @MainActor static func update(
+    _ request: Request, after previous: PhotoRollPage?, in container: ModelContainer, apply: (PhotoRollPage?) -> Void
+  ) async {
+    let page = try? await load(request, after: previous, in: container)
+    guard !Task.isCancelled else { return }
+    apply(page)
   }
 
   @MainActor static func load(

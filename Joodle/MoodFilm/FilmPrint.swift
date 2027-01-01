@@ -103,7 +103,7 @@ enum FilmPrint {
 
   /// Print centered text. Returns its right edge.
   @discardableResult
-  private static func text(_ string: String, size: CGFloat, weight: UIFont.Weight = .bold, at center: CGPoint,
+  static func text(_ string: String, size: CGFloat, weight: UIFont.Weight = .bold, at center: CGPoint,
                            face: Mood? = nil, maxWidth: CGFloat = .infinity) -> CGFloat {
     let font = UIFont.systemFont(ofSize: size, weight: weight, width: .init(0.12))
     let label = NSAttributedString(string: string, attributes: [

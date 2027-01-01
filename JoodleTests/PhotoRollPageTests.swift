@@ -49,6 +49,18 @@ extension DoodlePhotoTests {
     #expect(refreshed == nil)
   }
 
+  @MainActor @Test func aCancelledRequestCannotClearTheNewerPage() async throws {
+    let store = try store()
+    let request = PhotoRollPage.Request(period: .month(year: 2026, month: 12), importedAt: nil,
+                                        prepare: true, locale: .current, theme: .orange, scheme: .light, watermark: false)
+    await Task { @MainActor in
+      withUnsafeCurrentTask { $0?.cancel() }
+      await PhotoRollPage.update(request, after: nil, in: store) { _ in
+        Issue.record("Cancelled request replaced the visible page")
+      }
+    }.value
+  }
+
   @MainActor @Test func unreadableDataCannotLeaveABlankPage() async throws {
     let store = try store()
     let context = ModelContext(store)
@@ -88,10 +100,11 @@ extension DoodlePhotoTests {
     #expect(arrived?.image == nil)
     let waiting = try #require(arrived)
     let drawing = try #require(waiting.frames.first?.drawing)
-    let placeholder = try #require(waiting.loadingPictures(from: [:]).first)
+    #expect(waiting.placeholder(selected: false, grid: [:]) == nil)
+    let placeholder = try #require(waiting.placeholder(selected: true, grid: [:])?.first)
     #expect(placeholder.image == nil)
     let grid = await ShareCardPicture.load([drawing], for: scope.pictureStyle, in: store)
-    #expect(waiting.loadingPictures(from: grid).first?.image != nil)
+    #expect(waiting.placeholder(selected: true, grid: grid)?.first?.image != nil)
     let current = request(period, sync: sync)
     let loaded = try await PhotoRollPage.load(current, after: arrived, in: store)
     let page = try #require(loaded)
@@ -100,6 +113,10 @@ extension DoodlePhotoTests {
     #expect(style.photoEntries(day: nil, week: [entry], month: [entry]).isEmpty)
     #expect(page.image?.size.height == style.cardSize.height + 120)
     #expect(page.displayedImage(for: request(period)) == nil)
+    var shared: [UIImage] = []
+    page.share(current: request(period)) { shared.append($0) }
+    page.share(current: current) { shared.append($0) }
+    #expect(shared.count == 1 && shared.first === page.image)
     #expect(!style.forcesWiggle && !style.isAnimatedStyle)
     #expect(style.isMonthStyle == (scope == .month))
     #expect(style.isWeekStyle == (scope == .week))
@@ -114,5 +131,36 @@ extension DoodlePhotoTests {
     try context.save()
     let removed = try await PhotoRollPage.load(request(period), after: page, in: store)
     #expect(removed == nil)
+  }
+}
+
+private struct DestinationStyle: PrimitiveButtonStyle {
+  @Environment(\.isEnabled) private var enabled
+  let report: (Bool) -> Void
+
+  init(report: @escaping (Bool) -> Void) { self.report = report }
+
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label.onAppear { report(enabled) }
+  }
+}
+
+extension DoodlePhotoTests {
+  @MainActor @Test(arguments: [true, false])
+  func bothDestinationsWaitForTheDisplayedRoll(waiting: Bool) async throws {
+    let sheet = ShareCardSelectorView(year: 2026)
+    var share: Bool?
+    var instagram: Bool?
+    let buttons = HStack {
+      sheet.shareButton(waitingForRoll: waiting).buttonStyle(DestinationStyle { share = $0 })
+      sheet.instagramShareButton(waitingForRoll: waiting).buttonStyle(DestinationStyle { instagram = $0 })
+    }
+    let host = try HostedView(buttons, size: CGSize(width: 402, height: 200))
+    defer { host.close() }
+    for _ in 0..<50 where share == nil || instagram == nil {
+      try await Task.sleep(for: .milliseconds(20))
+    }
+    #expect(share == !waiting)
+    #expect(instagram == !waiting)
   }
 }

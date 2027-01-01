@@ -447,11 +447,11 @@ struct ShareCardSelectorView: View {
           themeToggleButton
             .glassEffect(.regular.interactive())
             .disabled(isSharing || isExportingAnimated)
-          shareButton
+          shareButton(waitingForRoll: waitingForRoll)
             .glassEffect(.regular.interactive())
             .disabled(isSharing || shareItem != nil || isExportingAnimated)
           if showsInstagramButton {
-            instagramShareButton
+            instagramShareButton(waitingForRoll: waitingForRoll)
               .glassEffect(.regular.interactive())
               .disabled(isSharing || isSharingToInstagram || isExportingAnimated)
           }
@@ -461,10 +461,10 @@ struct ShareCardSelectorView: View {
       HStack(spacing: 12) {
         themeToggleButton
           .disabled(isSharing || isExportingAnimated)
-        shareButton
+        shareButton(waitingForRoll: waitingForRoll)
           .disabled(isSharing || shareItem != nil || isExportingAnimated)
         if showsInstagramButton {
-          instagramShareButton
+          instagramShareButton(waitingForRoll: waitingForRoll)
             .disabled(isSharing || isSharingToInstagram || isExportingAnimated)
         }
       }
@@ -475,7 +475,7 @@ struct ShareCardSelectorView: View {
     selectedStyle.isPhotoRoll && photoRoll?.displayedImage(for: rollRequest) == nil
   }
 
-  private var shareButton: some View {
+  func shareButton(waitingForRoll: Bool) -> some View {
     Button(action: shareAction(shareCard)) {
       HStack(spacing: 12) {
         if isSharing || isExportingAnimated {
@@ -521,7 +521,7 @@ struct ShareCardSelectorView: View {
   // MARK: - Instagram Share Button
 
   @ViewBuilder
-  private var instagramShareButton: some View {
+  func instagramShareButton(waitingForRoll: Bool) -> some View {
     Button(action: shareAction(shareToInstagram)) {
       ZStack {
         if isSharingToInstagram {
@@ -609,10 +609,10 @@ struct ShareCardSelectorView: View {
 
   private func loadPhotoRoll(_ request: PhotoRollPage.Request?) async {
     guard let request else { photoRoll = nil; return }
-    let page = try? await PhotoRollPage.load(request, after: photoRoll, in: modelContext.container)
-    guard !Task.isCancelled else { return }
-    selectedStyle = PhotoRollPage.selection(selectedStyle, scope: scope, page: page)
-    photoRoll = page
+    await PhotoRollPage.update(request, after: photoRoll, in: modelContext.container) { page in
+      selectedStyle = PhotoRollPage.selection(selectedStyle, scope: scope, page: page)
+      photoRoll = page
+    }
   }
 
   private func pictureRequest(for style: ShareCardStyle) -> ShareCardPreview.Request {
@@ -625,8 +625,7 @@ struct ShareCardSelectorView: View {
   private func shareAction(_ export: @escaping (ShareCardPictures, UIImage?) -> Void) -> () -> Void {
     if selectedStyle.isPhotoRoll {
       return { [photoRoll] in
-        guard let image = photoRoll?.displayedImage(for: rollRequest) else { return }
-        export([:], image)
+        photoRoll?.share(current: rollRequest) { export([:], $0) }
       }
     }
     let preview = previews.selection(for: selectedStyle, scope: scope).preview
@@ -859,10 +858,11 @@ struct ShareCardSelectorView: View {
             .frame(width: style.previewSize.width, height: style.previewSize.width * image.size.height / image.size.width)
             .accessibilityLabel(Text(style.displayName))
             .accessibilityValue(Text(verbatim: photoRoll.accessibilityValue))
-        } else if let photoRoll, selectedStyle == style {
+        } else if let photoRoll, let pictures = photoRoll.placeholder(
+          selected: selectedStyle == style, grid: previews.finished.pictures) {
           let request = photoRoll.request
           cardPreviewContainer(style: style) {
-            PhotoRollCard(period: request.period, pictures: photoRoll.loadingPictures(from: previews.finished.pictures),
+            PhotoRollCard(period: request.period, pictures: pictures,
                           theme: request.theme, locale: request.locale, scheme: request.scheme, watermark: request.watermark)
               .environment(\.colorScheme, request.scheme)
           }

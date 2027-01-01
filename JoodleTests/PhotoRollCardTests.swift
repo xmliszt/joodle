@@ -62,6 +62,26 @@ extension DoodlePhotoTests {
     #expect(try seven != red(7, lang: Locale(identifier: "ja")))
   }
 
+  @MainActor @Test func aLongDateFitsBetweenTheFrameNumberAndTheYear() throws {
+    let date = CalendarDate(year: 2026, month: 9, day: 28).displayDate
+    let formatter = DateFormatter()
+    formatter.locale = Locale(identifier: "en_US")
+    formatter.dateFormat = "MMMM d"
+    let title = formatter.string(from: date).uppercased()
+    let image = UIGraphicsImageRenderer(size: CGSize(width: 200, height: 40)).image { _ in
+      FilmPrint.text(title, size: 10.6, at: CGPoint(x: 100, y: 20), maxWidth: 82)
+    }
+    let pixels = try #require(image.cgImage)
+    let bytes = try pixels.bytes()
+    let columns = stride(from: 0, to: bytes.count, by: 4).compactMap { index in
+      bytes[index] > 100 ? index / 4 % pixels.width : nil
+    }
+    let left = try #require(columns.min())
+    let right = try #require(columns.max())
+    #expect(CGFloat(left) >= 59 * image.scale)
+    #expect(CGFloat(right) <= 141 * image.scale)
+  }
+
   @Test func anUnreadablePhotoCannotLeaveAnEmptyFrame() async throws {
     let store = try store()
     let drawing = try savedDrawing(.kept, color: [0, 0, 255], in: store)
