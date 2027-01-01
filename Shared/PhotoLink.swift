@@ -11,7 +11,8 @@ struct PhotoLink: Codable, Equatable {
   var dx = 0.0
   var dy = 0.0
 
-  var isValid: Bool { version == 1 }
+  // The dial accumulates full turns. Reject angles too large to distinguish a one-degree move.
+  var isValid: Bool { version == 1 && radians.ulp < .pi / 180 }
 
   static func mayBePresent(in drawing: Data) -> Bool {
     // Escaped keys and UTF-16 or UTF-32 JSON need the decoder.

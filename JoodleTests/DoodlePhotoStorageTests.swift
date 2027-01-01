@@ -18,6 +18,25 @@ import os
     return try ModelContext(store).fetch(FetchDescriptor<DoodlePhoto>())
   }
 
+  @Test func editingLinesPreservesAPhotoWithAnUnreadableAngle() throws {
+    let store = try store()
+    let writer = ModelContext(store)
+    var link = kept
+    link.radians = 1e20
+    let entry = DayEntry(body: "", calendarDate: day, drawingData: try drawing(link))
+    let jpeg = try DoodlePhotoJPEG(square: square(12)).data
+    writer.insert(entry)
+    writer.insert(DoodlePhoto(photoID: link.photoID, imageData: jpeg, createdAt: .now, role: "kept"))
+    try writer.save()
+
+    let slot = Slot(date: day, entry: entry, index: 0)
+    #expect(slot.photo == nil)
+    let edit = try #require(try slot.save(JSONEncoder().encode([line, line]), in: writer))
+    let bytes = try #require(edit.data)
+    #expect(try JSONDecoder().decode([PathData].self, from: bytes).first?.photo == link)
+    #expect(try photos(store).map(\.imageData) == [jpeg])
+  }
+
   @Test func aNewPhotoWithoutLinesWritesNothing() throws {
     let store = try store()
     let slot = Slot(date: day, entry: nil, index: 0)
