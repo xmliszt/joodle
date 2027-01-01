@@ -50,11 +50,11 @@ final class BackupManagerPhotoTests {
     #expect(try manager.prepareRestore(from: copy, into: journal()).missingPhotoCount == 0)
   }
 
-  @Test(arguments: ["Joodle_Data_Backup_keep", ".Joodle_Moods_Backup_keep.icloud"])
-  func anUnreadableRenamedCopyStopsPhotoRemoval(name: String) throws {
+  @Test(arguments: [("Joodle_Data_Backup_keep", Data([0])), (".Joodle_Moods_Backup_keep.icloud", Data("[]".utf8))])
+  func anUnreadableRenamedCopyStopsPhotoRemoval(name: String, contents: Data) throws {
     addPhoto(kept)
     try manager.deleteBackup(at: backUp([kept]))
-    try Data([0]).write(to: directory.appendingPathComponent(name))
+    try contents.write(to: directory.appendingPathComponent(name))
     #expect(throws: (any Error).self) {
       try files.prune(prefix: BackupManager.backupFilePrefix, now: .now.addingTimeInterval(31 * 86400))
     }
@@ -91,7 +91,7 @@ final class BackupManagerPhotoTests {
     try FileManager.default.moveItem(at: photo.deletingLastPathComponent(), to: other)
     try FileManager.default.createSymbolicLink(at: photo.deletingLastPathComponent(), withDestinationURL: other)
     #expect(throws: CocoaError.self) {
-      try files.prune(prefix: BackupManager.backupFilePrefix, now: .now.addingTimeInterval(31 * 86400))
+      try files.prune(now: .now)
     }
     #expect(try files.write([kept.photoID], from: context.container) == 1)
     #expect(try Data(contentsOf: photo) == jpeg)
@@ -1229,7 +1229,8 @@ final class BackupManagerPhotoTests {
     addPhoto(kept)
     try manager.deleteBackup(at: backUp([kept]))
     let url = try backUp([])
-    let date = try #require(try url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate)
+    let date = Date(timeIntervalSince1970: 1_700_000_000)
+    try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: url.path)
     var reads = 0
     #expect(throws: CocoaError.self) {
       try files.prune(now: .now.addingTimeInterval(31 * 86400)) { _ in
@@ -1264,14 +1265,15 @@ final class BackupManagerPhotoTests {
       let cancelled = OSAllocatedUnfairLock(initialState: false)
       override func cancel() { cancelled.withLock { $0 = true } }
     }
-    let coordinator = Coordinator()
-    await Task {
-      try? await BackupManager.perform {
+    let cancelled = try await Task {
+      try await BackupManager.perform {
+        let coordinator = Coordinator()
         _ = try BackupManager.fileCoordinator(coordinator)
         withUnsafeCurrentTask { $0?.cancel() }
+        return coordinator.cancelled.withLock { $0 }
       }
     }.value
-    #expect(coordinator.cancelled.withLock { $0 })
+    #expect(cancelled)
   }
 
   @Test func expirationAfterPublishingLeavesTheDailyCheckDue() async throws {
@@ -1280,7 +1282,7 @@ final class BackupManagerPhotoTests {
     defer { defaults.removePersistentDomain(forName: suite) }
     let directory = self.directory
     await Task {
-      await #expect(throws: CancellationError.self) {
+      _ = await #expect(throws: CancellationError.self) {
         try await BackupScheduler.shared.runDailyCheck(defaults: defaults, directory: { _ in directory }, backup: { _ in
           withUnsafeCurrentTask { $0?.cancel() }
           return true
