@@ -379,12 +379,13 @@ struct EntryEditingView: View {
     let canAdd = entry?.canAddDoodle ?? true
     let placeholderIndex = doodles.count
     let pageCount = doodles.count + (canAdd ? 1 : 0)
-    // A pager that fades out keeps its page.
+    // A pager that fades out keeps its page, and a swipe that ends in it turns no page of the new day.
     let page = carouselIndex
+    let pager = photoDayChanges
 
     VStack(spacing: 12) {
       ZStack {
-        TabView(selection: Binding(get: { page }, set: { carouselIndex = $0 })) {
+        TabView(selection: Binding(get: { page }, set: { if pager == photoDayChanges { carouselIndex = $0 } })) {
           ForEach(Array(doodles.enumerated()), id: \.element.id) { index, doodle in
             let slot = entry?.calendarDate.map { DayEntry.DrawingSlot(date: $0, entry: entry, index: index) }
             DoodleCardView(

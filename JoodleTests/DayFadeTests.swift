@@ -87,6 +87,17 @@ extension DoodlePhotoTests {
     view as? UICollectionView ?? view.subviews.lazy.compactMap { pager(in: $0) }.first
   }
 
+  /// End a swipe to the second page.
+  @MainActor private func swipeToNextPage(_ pager: UICollectionView) {
+    let next = CGPoint(x: pager.bounds.width, y: 0)
+    var target = next
+    pager.delegate?.scrollViewWillBeginDragging?(pager)
+    pager.contentOffset = next
+    pager.delegate?.scrollViewWillEndDragging?(pager, withVelocity: .zero, targetContentOffset: &target)
+    pager.delegate?.scrollViewDidEndDragging?(pager, willDecelerate: false)
+    pager.delegate?.scrollViewDidEndDecelerating?(pager)
+  }
+
   @MainActor @Test func aPhotoDayStaysOnItsDoodleWhileTheNextDayFadesIn() async throws {
     let store = try store()
     let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
@@ -180,14 +191,27 @@ extension DoodlePhotoTests {
     defer { host.close() }
     _ = try host.image()
     let pager = try #require(pager(in: host.window))
-    let next = CGPoint(x: pager.bounds.width, y: 0)
-    var target = next
-    pager.delegate?.scrollViewWillBeginDragging?(pager)
-    pager.contentOffset = next
-    pager.delegate?.scrollViewWillEndDragging?(pager, withVelocity: .zero, targetContentOffset: &target)
-    pager.delegate?.scrollViewDidEndDragging?(pager, willDecelerate: false)
-    pager.delegate?.scrollViewDidEndDecelerating?(pager)
+    swipeToNextPage(pager)
     for _ in 0..<50 where day.displayedDoodle != 1 { try await Task.sleep(for: .milliseconds(30)) }
     #expect(day.displayedDoodle == 1)
+  }
+
+  @MainActor @Test func aSwipeThatEndsAfterTheDayChangedDoesNotTurnThePage() async throws {
+    let store = try store()
+    let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let entries = try [("2026-07-06", Self.red), ("2026-07-07", Self.blue)].map {
+      entry($0, try savedDrawing(.kept, color: $1, in: store))
+    }
+    let (day, host) = try show(entries, in: store, folder: folder)
+    defer { host.close() }
+    try await waitForCard(Self.red, in: host)
+    let old = try #require(pager(in: host.window))
+    day.entry = entries[1]
+    _ = try host.image()
+    #expect(old.window != nil)
+    swipeToNextPage(old)
+    try await waitForCard(Self.blue, in: host)
+    #expect(day.displayedDoodle == 0)
   }
 }
