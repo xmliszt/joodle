@@ -43,6 +43,13 @@ extension EnvironmentValues {
   @Entry var shareDoodleHint: String?
 }
 
+extension View {
+  func shareDoodles(_ choices: ShareDoodleChoices, for style: ShareCardStyle, prepared: [Data]) -> some View {
+    environment(\.shareDoodleChoices, style.hasDoodleChoices ? choices : nil)
+      .environment(\.preparedShareDrawings, Set(prepared))
+  }
+}
+
 struct ShareDoodleHint {
   static let limit = 3
 

@@ -147,22 +147,32 @@ extension DoodlePhotoTests {
     let cell = ShareDoodleCell(entry: entry, side: 40) { page in
       Color.blue.onAppear { if let data = page?.drawingData { seen.insert(data) } }
     }
-    .environment(\.shareDoodleChoices, choices)
-    .environment(\.preparedShareDrawings, [Data([2])])
+    .shareDoodles(choices, for: .weekGrid, prepared: [Data([2])])
     .defaultAppStorage(defaults)
     let host = try HostedView(cell, size: CGSize(width: 40, height: 40))
     defer { host.close() }
     try await Task.sleep(for: .milliseconds(200))
     #expect(seen == [Data([1]), Data([2])])
     let pan = try #require(host.window.doodlePans.first)
+    let delegate = try #require(pan.pan.delegate)
+    #expect(delegate.gestureRecognizerShouldBegin?(pan.pan) == false)
     pan.handle(.began, -12, 0)
     try await Task.sleep(for: .milliseconds(200))
     #expect(seen.contains(Data([3])))
+    pan.handle(.began, -12, 0)
+    #expect(choices.moving.count == 1)
     pan.handle(.ended, -22, 0)
     #expect(!choices.moving.isEmpty)
     try await Task.sleep(for: .milliseconds(700))
     #expect(choices.moving.isEmpty)
     #expect(choices.index(in: entry) == 1)
+    pan.handle(.began, -12, 0)
+    #expect(choices.moving.count == 1)
+    entry.removeDoodle(at: 2)
+    entry.removeDoodle(at: 1)
+    try await Task.sleep(for: .milliseconds(200))
+    #expect(host.window.doodlePans.isEmpty)
+    #expect(choices.moving.isEmpty)
   }
 
   @MainActor @Test func onlyDaysWithChoicesCaptureAPanAndOnlyOneHints() async throws {
@@ -182,9 +192,9 @@ extension DoodlePhotoTests {
       ShareDoodleCell(entry: two, side: 40) { _ in Color.green }
       ShareDoodleCell(entry: three, side: 40) { _ in Color.blue }
       ShareDoodleCell(entry: two, side: 40) { _ in Color.gray }
-        .environment(\.shareDoodleChoices, nil)
+        .shareDoodles(choices, for: .monthMoodFaces, prepared: [])
     }
-    .environment(\.shareDoodleChoices, choices)
+    .shareDoodles(choices, for: .monthGrid, prepared: [])
     .environment(\.shareDoodleHint, two.dateString)
     .defaultAppStorage(defaults)
     let host = try HostedView(cells, size: CGSize(width: 310, height: 80))

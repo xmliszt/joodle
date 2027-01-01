@@ -208,7 +208,8 @@ extension DoodlePhotoTests {
     #expect(shared?.isEmpty == true)
   }
 
-  @MainActor @Test func theFileIncludesTheSwipedPhotoAndExcludesAPhotoThatArrivedAfterThePreview() async throws {
+  @MainActor @Test(.serialized, arguments: [false, true])
+  func theFileIncludesTheSwipedPhotoAndExcludesAPhotoThatArrivedAfterThePreview(reduced: Bool) async throws {
     let store = try store()
     let entry = DayEntry(body: "", calendarDate: day, drawingData: try drawing(kept))
     let visible = try savedDrawing(.kept, color: red, in: store)
@@ -225,6 +226,7 @@ extension DoodlePhotoTests {
     let sheet = ShareCardSelectorView(entry: entry, date: day.displayDate)
       .modelContainer(store)
       .buttonStyle(button)
+      .environment(\._accessibilityReduceMotion, reduced)
       .defaultAppStorage(defaults)
     let host = try HostedView(sheet, size: CGSize(width: 402, height: 780))
     defer { host.close() }
@@ -255,10 +257,16 @@ extension DoodlePhotoTests {
     duringDrag()
     try await Task.sleep(for: .milliseconds(350))
     #expect(try shareFiles() == existing)
+    pan.handle(.began, -50, 0)
+    pan.handle(.ended, -120, 0)
     pan.handle(.ended, -120, 0)
     try await Task.sleep(for: .milliseconds(700))
     try await show(.week, in: host, expecting: green)
     try await show(.month, in: host, expecting: green)
+    let last = try #require(host.window.doodlePans.first)
+    last.handle(.began, -50, 0)
+    last.handle(.ended, -120, 0)
+    try await Task.sleep(for: .milliseconds(700))
     let preview = try host.image()
     try #require(try preview.pixelCount(of: green) > 100)
     #expect(try preview.pixelCount(of: blue) == 0)

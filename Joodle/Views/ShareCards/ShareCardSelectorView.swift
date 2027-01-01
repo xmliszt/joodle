@@ -890,8 +890,7 @@ struct ShareCardSelectorView: View {
         staticCardPreview(style: style)
       }
     }
-    .environment(\.shareDoodleChoices, style.hasDoodleChoices ? choices : nil)
-    .environment(\.preparedShareDrawings, Set(previews.finished.request?.drawings ?? []))
+    .shareDoodles(choices, for: style, prepared: previews.finished.request?.drawings ?? [])
     .environment(\.shareDoodleHint, ShareDoodleHint.date(
       for: style, selected: selectedStyle, week: weekEntries, month: monthEntries))
     .environment(\.shareCardPictures, previews.selection(for: style, scope: scope).preview.pictures)

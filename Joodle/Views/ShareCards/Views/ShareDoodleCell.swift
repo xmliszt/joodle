@@ -122,6 +122,7 @@ private struct ShareDoodleReel<Content: View>: View {
 
   private func begin() {
     touchedDate = entry.dateString
+    choices.moving.remove(motion)
     motion = UUID()
     choices.moving.insert(motion)
     hintCount = ShareDoodleHint.limit
