@@ -31,18 +31,12 @@ struct PhotoThumbnail: Equatable {
       }
     }
 
-    var calendarBorder: PhotoBorder? {
-      switch self {
-      case .borderedCalendar(let side): .calendar(side: side)
-      case .calendar, .card: nil
-      }
-    }
-
     func radius(pixels: Int) -> CGFloat {
       switch self {
       case .calendar: return CGFloat(pixels) / 5
       case .borderedCalendar(let side):
         let border = PhotoBorder.calendar(side: side)
+        guard border.photoRadius > 0 else { return 0 }
         return CGFloat(pixels) * border.photoRadius / (side - 2 * border.inset)
       case .card: return 0
       }
@@ -284,6 +278,6 @@ actor PhotoThumbnailCache {
     context.clip()
     context.draw(square, in: bounds)
     guard let photo = context.makeImage() else { return nil }
-    return PhotoPicture(photo: photo, lines: lines, calendarBorder: size.calendarBorder)
+    return PhotoPicture(photo: photo, lines: lines)
   }
 }

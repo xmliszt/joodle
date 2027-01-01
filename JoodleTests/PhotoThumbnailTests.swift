@@ -232,8 +232,6 @@ import Testing
     #expect(preview.picture(for: request)?.photo === preview.card.photo)
     let mood = try #require(PhotoThumbnail(data, sources: sources, size: .borderedCalendar(side: 44)))
     #expect(preview.picture(for: mood)?.photo === preview.calendar.photo)
-    #expect(preview.picture(for: mood)?.calendarBorder == nil)
-    #expect(await cache.picture(for: mood, in: store)?.calendarBorder?.radius == 8.8)
     let edited = try #require(try slot.save(paths: [line, line], photo: slot.photo, in: store))
     let changed = try #require(edited.data)
     let next = try await cache.prepare(in: store, pixels: 120)
@@ -242,6 +240,12 @@ import Testing
     try edited.deleteDoodle(in: store)
     #expect(try photos(store).isEmpty)
     #expect(try await cache.prepareSaved(picture, in: store, pixels: 120) == nil)
+  }
+
+  @Test(arguments: [0.0, 3, 6, 10, 15])
+  func aTinyCalendarPhotoHasSquareCorners(side: CGFloat) {
+    let size = PhotoThumbnail.Size.borderedCalendar(side: side)
+    #expect(size.radius(pixels: 216) == 0)
   }
 
   @Test func calendarCornersFollowTheBorderWithoutChangingThePlainPicture() async throws {
