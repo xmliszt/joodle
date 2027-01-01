@@ -27,7 +27,7 @@ enum TutorialDefinitions {
       ScreenshotItem(urlString: "https://joodle.liyuxuan.dev/tutorials/Widget7.png", dots: [TapDot(x: 263, y: 496)]),
       ScreenshotItem(urlString: "https://joodle.liyuxuan.dev/tutorials/Widget8.png")
     ],
-    description: "Long press on your home screen, tap the + button, search for \"Joodle\", and add a widget. Some widgets are configurable. Tap the widget while in edit mode to configure.",
+    description: "Long press on your home screen, tap the button in the top left corner, then \"Add Widget\". Search for \"Joodle\" and add a widget. Some widgets are configurable. Tap the widget while in edit mode to configure.",
     isPremiumFeature: true
   )
 

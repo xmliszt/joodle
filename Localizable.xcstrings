@@ -17156,42 +17156,42 @@
         }
       }
     },
-    "Long press on your home screen, tap the + button, search for \"Joodle\", and add a widget. Some widgets are configurable. Tap the widget while in edit mode to configure." : {
+    "Long press on your home screen, tap the button in the top left corner, then \"Add Widget\". Search for \"Joodle\" and add a widget. Some widgets are configurable. Tap the widget while in edit mode to configure." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Appuyez longuement sur votre écran d'accueil, appuyez sur le bouton +, recherchez « Joodle », et ajoutez un widget. Certains widgets sont configurables. Appuyez sur le widget en mode édition pour le configurer."
+            "value" : "Appuyez longuement sur votre écran d'accueil, appuyez sur le bouton en haut à gauche, puis sur « Ajouter un widget ». Recherchez « Joodle » et ajoutez un widget. Certains widgets sont configurables. Appuyez sur le widget en mode édition pour le configurer."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ホーム画面を長押しし、「+」をタップして「Joodle」を検索し、ウィジェットを追加してください。一部のウィジェットは設定できます。編集モードでウィジェットをタップして設定してください。"
+            "value" : "ホーム画面を長押しし、左上のボタンをタップしてから「ウィジェットを追加」をタップしてください。「Joodle」を検索し、ウィジェットを追加してください。一部のウィジェットは設定できます。編集モードでウィジェットをタップして設定してください。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "홈 화면을 길게 누르고 + 버튼을 탭한 뒤 \"Joodle\"을 검색해 위젯을 추가하세요. 일부 위젯은 구성할 수 있으며, 편집 모드에서 위젯을 탭해 설정할 수 있습니다."
+            "value" : "홈 화면을 길게 누르고 왼쪽 상단의 버튼을 탭한 다음 \"위젯 추가\"를 탭하세요. \"Joodle\"을 검색해 위젯을 추가하세요. 일부 위젯은 구성할 수 있으며, 편집 모드에서 위젯을 탭해 설정할 수 있습니다."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ana ekranına basılı tut, + düğmesine dokun, \"Joodle\" araması yap ve bir Widget ekle. Bazı Widget'lar yapılandırılabilir. Yapılandırmak için düzenleme modundayken Widget'a dokun."
+            "value" : "Ana ekranına basılı tut, sol üst köşedeki düğmeye, ardından \"Araç Takımı Ekle\"ye dokun. \"Joodle\" araması yap ve bir Widget ekle. Bazı Widget'lar yapılandırılabilir. Yapılandırmak için düzenleme modundayken Widget'a dokun."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "长按主屏幕，点击 + 按钮，搜索\"Joodle\"，然后添加小组件。部分小组件支持配置，在编辑模式下点击小组件即可进行设置。"
+            "value" : "长按主屏幕，点击左上角的按钮，然后点击\"添加小组件\"。搜索\"Joodle\"，然后添加小组件。部分小组件支持配置，在编辑模式下点击小组件即可进行设置。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "長按主畫面，點一下「+」按鈕，搜尋「Joodle」，然後加入小工具。部分小工具可進行設定，在編輯模式下點一下小工具即可設定。"
+            "value" : "長按主畫面，點一下左上角的按鈕，接著點一下「加入小工具」。搜尋「Joodle」，然後加入小工具。部分小工具可進行設定，在編輯模式下點一下小工具即可設定。"
           }
         }
       }
@@ -17219,13 +17219,13 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Kilit ekranına basılı tut, \"Özelleştir\"e dokun, sonra \"WIDGET EKLE\"ye dokun, \"Joodle\"ı bul ve Widget'a dokun ya da kilit ekranına sürükle."
+            "value" : "Kilit ekranına basılı tut, \"Özelleştir\"e dokun, sonra \"ARAÇ TAKIMI EKLE\"ye dokun, \"Joodle\"ı bul ve Widget'a dokun ya da kilit ekranına sürükle."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "长按锁屏界面，点击\"自定\"，然后选择\"添加小组件\"，找到\"Joodle\"，点击或拖拽小组件到锁屏上。"
+            "value" : "长按锁屏界面，点击\"自定义\"，然后选择\"添加小组件\"，找到\"Joodle\"，点击或拖拽小组件到锁屏上。"
           }
         },
         "zh-Hant" : {
