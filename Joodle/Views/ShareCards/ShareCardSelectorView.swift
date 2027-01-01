@@ -334,7 +334,9 @@ struct ShareCardSelectorView: View {
       }
       .tracksEarliestYear($earliestYear)
       .onMoodsChange { loadMoods() }
-      .modifier(ShareCardPictureLoader(request: pictureRequest(for: scope.pictureStyle), preview: $previews.finished))
+      .modifier(ShareCardPictureLoader(
+        request: pictureRequest(for: scope.pictureStyle), preview: $previews.finished,
+        selection: { selectedDrawings(for: scope.pictureStyle) }))
       .modifier(ShareCardPictureLoader(request: pictureRequest(for: .animatedMinimalVideo), preview: $previews.replay))
       .onChange(of: colorScheme) { _, newScheme in
         // Only sync with system when user preference is set to follow system
@@ -624,6 +626,10 @@ struct ShareCardSelectorView: View {
       grid: style.hasDoodleChoices ? entries.map(\.doodles) : [])
   }
 
+  private func selectedDrawings(for style: ShareCardStyle) -> [Data] {
+    choices.entries(for: style, week: weekEntries, month: monthEntries, day: day?.entry).compactMap(\.drawingData)
+  }
+
   /// Capture the pictures displayed with this button, even if a load finishes before the next redraw.
   private func shareAction(_ export: @escaping (ShareCardPictures, UIImage?) -> Void) -> () -> Void {
     if selectedStyle.isPhotoRoll {
@@ -635,10 +641,9 @@ struct ShareCardSelectorView: View {
     let displayed = pictureRequest(for: selectedStyle)
     return {
       guard choices.moving.isEmpty else { return }
-      let entries = choices.entries(for: selectedStyle, week: weekEntries, month: monthEntries, day: day?.entry)
       preview.share(
         displayed: displayed, current: pictureRequest(for: selectedStyle),
-        selected: entries.compactMap(\.drawingData)) { export($0, nil) }
+        selected: selectedDrawings(for: selectedStyle)) { export($0, nil) }
     }
   }
 

@@ -61,11 +61,15 @@ struct ShareCardPreview {
     var grid: [[Doodle]] = []
 
     @MainActor
-    func load(in container: ModelContainer, show: (ShareCardPreview) -> Void) async {
+    func load(
+      in container: ModelContainer, prioritizing selected: [Data]? = nil, show: (ShareCardPreview) -> Void
+    ) async {
       var ready = Request(drawings: [], style: style, importedAt: importedAt)
       var pictures = ShareCardPictures()
-      let alternatives = grid.flatMap { $0.dropFirst().map(\.drawingData) }
-      for batch in alternatives.isEmpty ? [drawings] : [drawings, alternatives] {
+      let first = selected ?? drawings
+      let visible = Set(first)
+      let alternatives = grid.flatMap { $0.map(\.drawingData) }.filter { !visible.contains($0) }
+      for batch in alternatives.isEmpty ? [first] : [first, alternatives] {
         let loaded = await ShareCardPicture.load(batch, for: style, in: container)
         guard !Task.isCancelled else { return }
         ready.drawings += batch
@@ -90,7 +94,8 @@ struct ShareCardPreview {
     guard displayed.drawings == current.drawings, displayed.grid == current.grid else { return }
     let choice = Request(drawings: selected ?? current.drawings, style: current.style, importedAt: current.importedAt)
     if request?.covers(choice) == true {
-      export(pictures)
+      let selectedDrawings = Set(choice.drawings)
+      export(pictures.filter { selectedDrawings.contains($0.key) })
     } else if !choice.drawings.contains(where: { PhotoDrawing($0) != nil }) {
       export([:])
     }
@@ -101,12 +106,13 @@ struct ShareCardPreview {
 struct ShareCardPictureLoader: ViewModifier {
   let request: ShareCardPreview.Request
   @Binding var preview: ShareCardPreview
+  var selection: (() -> [Data])? = nil
 
   @Environment(\.modelContext) private var context
 
   func body(content: Content) -> some View {
     content.task(id: request) {
-      await request.load(in: context.container) { preview = $0 }
+      await request.load(in: context.container, prioritizing: selection?()) { preview = $0 }
     }
   }
 }

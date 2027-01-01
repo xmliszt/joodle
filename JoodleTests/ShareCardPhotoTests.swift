@@ -351,6 +351,40 @@ extension DoodlePhotoTests {
     #expect(shown.pictures.count == 1)
   }
 
+  @MainActor @Test func afterAnImportTheFirstBatchCanShareTheChosenPhoto() async throws {
+    let store = try store()
+    let first = try savedDrawing(.kept, color: red, in: store)
+    let second = try savedDrawing(.kept, color: blue, in: store)
+    let entry = DayEntry(body: "", calendarDate: day, drawingData: first)
+    entry.appendDoodle(drawingData: second, thumbnail20: nil, thumbnail200: nil)
+    let choices = ShareDoodleChoices()
+    let shown = Shown(drawings: [first])
+    let card = OpenCard(shown: shown, grid: [entry.doodles], selection: {
+      choices.entries(for: .weekGrid, week: [entry], month: []).compactMap(\.drawingData)
+    })
+    let host = try HostedView(card.modelContainer(store), size: CGSize(width: 10, height: 10))
+    defer { host.close() }
+    for _ in 0..<40 where shown.batches.count < 2 { try await Task.sleep(for: .milliseconds(50)) }
+    choices.choose(1, in: entry)
+    try await Task.sleep(for: .milliseconds(200))
+    #expect(shown.batches.count == 2)
+
+    let previous = CloudSyncManager.shared.lastObservedImport
+    defer { CloudSyncManager.shared.lastObservedImport = previous }
+    let importedAt = Date.now
+    CloudSyncManager.shared.lastObservedImport = importedAt
+    for _ in 0..<40 where shown.batches.count < 4 { try await Task.sleep(for: .milliseconds(50)) }
+    try #require(shown.batches.count == 4)
+    let preview = shown.batches[2]
+    #expect(Set(preview.pictures.keys) == [second])
+    #expect(Set(shown.pictures.keys) == [first, second])
+    let request = ShareCardPreview.Request(
+      drawings: [first], style: .weekGrid, importedAt: importedAt, grid: [entry.doodles])
+    var file: ShareCardPictures?
+    preview.share(displayed: request, current: request, selected: [second]) { file = $0 }
+    #expect(file?[second] != nil)
+  }
+
   @MainActor @Test func anotherWeekLoadsItsPhotosAndIgnoresTheOneBefore() async throws {
     let store = try store()
     let slow = try gradientDrawing(side: 2048, in: store)
@@ -647,7 +681,8 @@ extension DoodlePhotoTests {
 @Observable private final class Shown {
   var drawings: [Data]
   var style = ShareCardStyle.weekGrid
-  var preview = ShareCardPreview()
+  var batches: [ShareCardPreview] = []
+  var preview = ShareCardPreview() { didSet { batches.append(preview) } }
   var pictures: ShareCardPictures { preview.pictures }
 
   init(drawings: [Data]) { self.drawings = drawings }
@@ -655,13 +690,15 @@ extension DoodlePhotoTests {
 
 private struct OpenCard: View {
   @Bindable var shown: Shown
+  var grid: [[Doodle]] = []
+  var selection: (() -> [Data])?
   @Environment(\.cloudSyncManager) private var sync
 
   var body: some View {
     Color.white
       .modifier(ShareCardPictureLoader(
-        request: .init(drawings: shown.drawings, style: shown.style, importedAt: sync.lastObservedImport),
-        preview: $shown.preview))
+        request: .init(drawings: shown.drawings, style: shown.style, importedAt: sync.lastObservedImport, grid: grid),
+        preview: $shown.preview, selection: selection))
   }
 }
 
