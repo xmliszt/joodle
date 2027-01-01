@@ -181,13 +181,15 @@ import os
     let store = try store()
     var slot = try first(store, photo: PhotoLink(role: .traced))
     let original = try #require(try photos(store).first?.imageData)
+    var roles = ["traced"]
     for role in [PhotoLink.Role.kept, .traced] {
       let previous = try #require(slot.photo)
       var next = previous
       next.role = role
       slot = try #require(try slot.save(paths: [line], photo: next, in: store))
       #expect(slot.photo?.photoID != previous.photoID)
-      #expect(try photos(store).map(\.role) == [role.rawValue])
+      roles.append(role.rawValue)
+      #expect(try photos(store).compactMap(\.role).sorted() == roles.sorted())
       let bytes = try #require(slot.data)
       let context = ModelContext(store)
       #expect(try DoodlePhoto.resolve(bytes, in: context, editing: true)?.imageData == original)
@@ -210,9 +212,9 @@ import os
     #expect(try photos(store).map(\.photoID) == [slot.photo?.photoID.uuidString])
     let saved = try #require(try slot.save(paths: [line], photo: slot.photo, newImage: jpeg, in: store))
     #expect(saved.photo?.photoID != slot.photo?.photoID)
-    #expect(try photos(store).map(\.imageData) == [jpeg.data])
+    #expect(try photos(store).first { $0.photoID == saved.photo?.photoID.uuidString }?.imageData == jpeg.data)
     _ = try saved.save(paths: [line], photo: nil, in: store)
-    #expect(try photos(store).isEmpty)
+    #expect(try photos(store).map(\.photoID) == [slot.photo?.photoID.uuidString])
     #expect(try DayEntry.records(on: day, in: ModelContext(store)).first?.doodleCount == 1)
   }
 

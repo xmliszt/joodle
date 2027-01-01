@@ -45,7 +45,7 @@ import Testing
   }
 
   @Test(arguments: [true, false])
-  func theStoreDeterminesRetentionEvenIfTheAccountChanges(sync: Bool) throws {
+  func replacementKeepsTheOriginalEvenIfSyncIsOffOrTheAccountChanges(sync: Bool) throws {
     let store = try fixture.store()
     var user = "A"
     let deletion = preferences.tracedPhotos(isMirrored: { _ in sync }, identity: { user as NSString })
@@ -54,7 +54,7 @@ import Testing
     user = "B"
     _ = try slot.save(paths: [fixture.line], photo: fixture.kept,
                       newImage: DoodlePhotoJPEG(square: fixture.square(8)), in: store, traces: deletion)
-    #expect(try fixture.photos(store).count == (sync ? 2 : 1))
+    #expect(try fixture.photos(store).count == 2)
     #expect(preferences[pendingPhotos: account].isEmpty)
   }
 
@@ -74,7 +74,7 @@ import Testing
     let slot = try fixture.first(store)
     let account = try #require(mirrored().account())
     let bytes = Data(#"[{"photo":{"photoID":"\#(UUID())","role":"future"}}]"#.utf8)
-    DoodlePhoto.deletionAfterSave(bytes, keeping: slot.data, in: store.mainContext, traces: mirrored())()
+    DoodlePhoto.deleteUnlinkedInBackground(bytes, keeping: slot.data, in: store, traces: mirrored())
     #expect(preferences[pendingPhotos: account].isEmpty)
   }
 
