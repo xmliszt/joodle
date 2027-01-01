@@ -112,6 +112,7 @@ private struct ShareDoodleReel<Content: View>: View {
           withAnimation(.spring(duration: 0.42, bounce: 0.25)) { hint = 0 }
         }
       }
+      .contentShape(.accessibility, Rectangle())
       .accessibilityElement(children: .ignore)
       .accessibilityValue(Text("\((index + 1).formatted()) of \(count)"))
       .accessibilityAdjustableAction { direction in
