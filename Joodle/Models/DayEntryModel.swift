@@ -385,7 +385,6 @@ final class DayEntry {
   ///   - modelContext: The SwiftData model context
   /// - Returns: The merged primary entry
   static func mergeAndCleanup(entries: [DayEntry], in modelContext: ModelContext) -> DayEntry {
-    // Sort by content priority: drawing > text > empty
     let sortedEntries = entries.sorted(by: prefers)
 
     guard let primaryEntry = sortedEntries.first else {
@@ -417,15 +416,15 @@ final class DayEntry {
   }
 
   static func prefers(_ lhs: DayEntry, _ rhs: DayEntry) -> Bool {
-    let left = lhs.contentScore
-    let right = rhs.contentScore
-    return left == right ? lhs.persistentModelID < rhs.persistentModelID : left > right
-  }
-
-  private var contentScore: Int {
-    let drawingScore = drawingData?.isEmpty == false ? 200 : 0
-    let textScore = body.isEmpty ? 0 : 50 + min(body.count, 50)
-    return drawingScore + textScore + (drawingThumbnail20 == nil ? 0 : 1) + (drawingThumbnail200 == nil ? 0 : 1)
+    let left = lhs.doodles
+    let right = rhs.doodles
+    if left.count != right.count { return left.count > right.count }
+    if lhs.body.isEmpty != rhs.body.isEmpty { return !lhs.body.isEmpty }
+    for (a, b) in zip(left, right) {
+      if a.drawingData != b.drawingData { return a.drawingData.lexicographicallyPrecedes(b.drawingData) }
+      if a.id != b.id { return a.id.uuidString < b.id.uuidString }
+    }
+    return lhs.body.utf8.lexicographicallyPrecedes(rhs.body.utf8)
   }
 
   static func entriesByDate(_ entries: [DayEntry]) -> [String: DayEntry] {
@@ -454,7 +453,10 @@ final class DayEntry {
       guard entry.canEditDoodles else { return false }
       drawings.formUnion(entry.doodles.map(\.drawingData))
     }
-    let existing = entries.min(by: prefers)?.doodles ?? []
+    let ranked = entries.sorted(by: prefers)
+    // Indistinguishable leaders have no shared identity. Neither is safe to delete.
+    if ranked.count > 1 && !prefers(ranked[0], ranked[1]) { return false }
+    let existing = ranked.first?.doodles ?? []
     drawings.subtract(existing.map(\.drawingData))
     return existing.count + drawings.count + slots <= maxDoodlesPerDay
   }
