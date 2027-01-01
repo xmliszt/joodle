@@ -14,6 +14,20 @@ import Photos
 enum ShareCardMode {
   case entry(entry: DayEntry?, date: Date)
   case yearGrid(year: Int)
+
+  @MainActor fileprivate var shareCopy: ShareCardMode {
+    switch self {
+    case .entry(let entry, let date): .entry(entry: entry?.shareCopy, date: date)
+    case .yearGrid: self
+    }
+  }
+}
+
+private extension DayEntry {
+  /// Freeze the drawing and note before an import can edit the day during export.
+  @MainActor var shareCopy: DayEntry {
+    DayEntry(body: body, calendarDate: calendarDate ?? CalendarDate.from(createdAt), drawingData: drawingData)
+  }
 }
 
 /// What a share card covers: one day, or a week, month or year of the grid.
@@ -55,6 +69,7 @@ struct ShareCardSelectorView: View {
   @Environment(\.dismiss) private var dismiss
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.modelContext) private var modelContext
+  @Environment(\.cloudSyncManager) private var sync
 
   @State private var scope: ShareCardScope = .year
   @State private var selectedStyle: ShareCardStyle = .minimal
@@ -82,8 +97,7 @@ struct ShareCardSelectorView: View {
   @State private var monthEntries: [DayEntry] = []
 
   // Pictures for the previews of the selected scope, and the day's photo for its video previews
-  @State private var finishedPictures: ShareCardPictures = [:]
-  @State private var replayPictures: ShareCardPictures = [:]
+  @State private var previews = ShareCardPreviews()
 
   // Every day's mood, for the mood cards
   @State private var moodsByDate: [String: Mood] = [:]
@@ -315,10 +329,8 @@ struct ShareCardSelectorView: View {
       }
       .tracksEarliestYear($earliestYear)
       .onMoodsChange { loadMoods() }
-      .modifier(ShareCardPictureLoader(
-        drawings: photoDrawings(for: scope.pictureStyle), style: scope.pictureStyle, pictures: $finishedPictures))
-      .modifier(ShareCardPictureLoader(
-        drawings: photoDrawings(for: .animatedMinimalVideo), style: .animatedMinimalVideo, pictures: $replayPictures))
+      .modifier(ShareCardPictureLoader(request: pictureRequest(for: scope.pictureStyle), preview: $previews.finished))
+      .modifier(ShareCardPictureLoader(request: pictureRequest(for: .animatedMinimalVideo), preview: $previews.replay))
       .onChange(of: colorScheme) { _, newScheme in
         // Only sync with system when user preference is set to follow system
         guard UserPreferences.shared.preferredColorScheme == nil else { return }
@@ -456,9 +468,7 @@ struct ShareCardSelectorView: View {
   }
 
   private var shareButton: some View {
-    Button {
-      shareCard()
-    } label: {
+    Button(action: shareAction(shareCard)) {
       HStack(spacing: 12) {
         if isSharing || isExportingAnimated {
           Text(exportProgress, format: .percent.precision(.fractionLength(0)))
@@ -503,9 +513,7 @@ struct ShareCardSelectorView: View {
 
   @ViewBuilder
   private var instagramShareButton: some View {
-    Button {
-      shareToInstagram()
-    } label: {
+    Button(action: shareAction(shareToInstagram)) {
       ZStack {
         if isSharingToInstagram {
           ProgressView()
@@ -582,15 +590,17 @@ struct ShareCardSelectorView: View {
     moodsByDate = ShareCardRenderer.shared.loadMoods(from: modelContext)
   }
 
-  private func photoDrawings(for style: ShareCardStyle) -> [Data] {
-    style.photoEntries(day: day?.entry, week: weekEntries, month: monthEntries).compactMap(\.drawingData)
+  private func pictureRequest(for style: ShareCardStyle) -> ShareCardPreview.Request {
+    let entries = style.photoEntries(day: day?.entry, week: weekEntries, month: monthEntries)
+    let pictureStyle = previews.selection(for: style, scope: scope).style
+    return .init(drawings: entries.compactMap(\.drawingData), style: pictureStyle, importedAt: sync.lastObservedImport)
   }
 
-  /// Start rendering the pictures for the file of a card.
-  private func loadPictures(for style: ShareCardStyle) -> Task<ShareCardPictures, Never> {
-    let drawings = photoDrawings(for: style)
-    let container = modelContext.container
-    return Task { await ShareCardPicture.load(drawings, for: style, in: container) }
+  /// Capture the pictures displayed with this button, even if a load finishes before the next redraw.
+  private func shareAction(_ export: @escaping (ShareCardPictures) -> Void) -> () -> Void {
+    let preview = previews.selection(for: selectedStyle, scope: scope).preview
+    let displayed = pictureRequest(for: selectedStyle)
+    return { preview.share(displayed: displayed, current: pictureRequest(for: selectedStyle), using: export) }
   }
 
   private func loadYearData(for year: Int) {
@@ -819,7 +829,7 @@ struct ShareCardSelectorView: View {
         staticCardPreview(style: style)
       }
     }
-    .environment(\.shareCardPictures, style.isVideoStyle ? replayPictures : finishedPictures)
+    .environment(\.shareCardPictures, previews.selection(for: style, scope: scope).preview.pictures)
     .scaleEffect(scale)
     .frame(width: width, height: style.previewSize.height * scale)
   }
@@ -1086,7 +1096,7 @@ struct ShareCardSelectorView: View {
     shareItem = ShareItem(items: [fileURL])
   }
 
-  private func shareCard() {
+  private func shareCard(pictures: ShareCardPictures) {
     // Wiggly cards are Joodle Pro–only — route free users to the paywall.
     guard !selectedStyleRequiresPro else {
       showPaywall = true
@@ -1098,7 +1108,7 @@ struct ShareCardSelectorView: View {
 
     // Handle animated exports
     if selectedStyle.isAnimatedStyle {
-      shareAnimatedCard(watermarkSetting: watermarkSetting)
+      shareAnimatedCard(watermarkSetting: watermarkSetting, pictures: pictures)
       return
     }
 
@@ -1112,14 +1122,12 @@ struct ShareCardSelectorView: View {
     // Capture week/month/year state for background rendering
     let capturedYear = selectedYear
     let capturedWeekStart = selectedWeekStart
-    let capturedWeekEntries = weekEntries
     let capturedMonth = selectedMonth
-    let capturedMonthEntries = monthEntries
+    let gridEntries = style.photoEntries(day: nil, week: weekEntries, month: monthEntries).map { $0.shareCopy }
     let capturedStartOfWeek = UserPreferences.shared.startOfWeek
     let capturedMoods = selectedStyle.moods(from: moodsByDate)
-    let loading = loadPictures(for: selectedStyle)
 
-    Task.detached { [mode, yearEntries, displayPercentage] in
+    Task.detached { [mode = mode.shareCopy, yearEntries, displayPercentage] in
       // Render on background thread
       let image = await Self.renderCardToImageBackground(
         mode: mode,
@@ -1130,12 +1138,11 @@ struct ShareCardSelectorView: View {
         displayPercentage: displayPercentage,
         selectedYear: capturedYear,
         weekStartDate: capturedWeekStart,
-        weekEntries: capturedWeekEntries,
+        gridEntries: gridEntries,
         selectedMonth: capturedMonth,
-        monthEntries: capturedMonthEntries,
         startOfWeek: capturedStartOfWeek,
         moods: capturedMoods,
-        pictures: await loading.value
+        pictures: pictures
       )
 
       await MainActor.run {
@@ -1158,9 +1165,8 @@ struct ShareCardSelectorView: View {
     displayPercentage: Double?,
     selectedYear: Int = Calendar.current.component(.year, from: Date()),
     weekStartDate: Date = Date(),
-    weekEntries: [DayEntry] = [],
+    gridEntries: [DayEntry] = [],
     selectedMonth: Int = 1,
-    monthEntries: [DayEntry] = [],
     startOfWeek: String = "sunday",
     moods: WidgetMoods? = nil,
     pictures: ShareCardPictures
@@ -1183,7 +1189,7 @@ struct ShareCardSelectorView: View {
           year: selectedYear,
           weekStartDate: weekStartDate,
           startOfWeek: startOfWeek,
-          entries: weekEntries,
+          entries: gridEntries,
           moods: moods,
           pictures: pictures,
           colorScheme: colorScheme,
@@ -1195,7 +1201,7 @@ struct ShareCardSelectorView: View {
           year: selectedYear,
           month: selectedMonth,
           startOfWeek: startOfWeek,
-          entries: monthEntries,
+          entries: gridEntries,
           moods: moods,
           pictures: pictures,
           colorScheme: colorScheme,
@@ -1214,7 +1220,7 @@ struct ShareCardSelectorView: View {
     }
   }
 
-  private func shareToInstagram() {
+  private func shareToInstagram(pictures: ShareCardPictures) {
     // Wiggly cards are Joodle Pro–only — route free users to the paywall.
     guard !selectedStyleRequiresPro else {
       showPaywall = true
@@ -1225,7 +1231,7 @@ struct ShareCardSelectorView: View {
     let watermarkSetting = exportWatermark
 
     if selectedStyle.isAnimatedStyle {
-      shareAnimatedToInstagram(watermarkSetting: watermarkSetting)
+      shareAnimatedToInstagram(watermarkSetting: watermarkSetting, pictures: pictures)
       return
     }
 
@@ -1235,14 +1241,12 @@ struct ShareCardSelectorView: View {
     let colorScheme = previewColorScheme
     let capturedYear = selectedYear
     let capturedWeekStart = selectedWeekStart
-    let capturedWeekEntries = weekEntries
     let capturedMonth = selectedMonth
-    let capturedMonthEntries = monthEntries
+    let gridEntries = style.photoEntries(day: nil, week: weekEntries, month: monthEntries).map { $0.shareCopy }
     let capturedStartOfWeek = UserPreferences.shared.startOfWeek
     let capturedMoods = selectedStyle.moods(from: moodsByDate)
-    let loading = loadPictures(for: selectedStyle)
 
-    Task.detached { [mode, yearEntries, displayPercentage] in
+    Task.detached { [mode = mode.shareCopy, yearEntries, displayPercentage] in
       let image = await Self.renderCardToImageBackground(
         mode: mode,
         style: style,
@@ -1252,12 +1256,11 @@ struct ShareCardSelectorView: View {
         displayPercentage: displayPercentage,
         selectedYear: capturedYear,
         weekStartDate: capturedWeekStart,
-        weekEntries: capturedWeekEntries,
+        gridEntries: gridEntries,
         selectedMonth: capturedMonth,
-        monthEntries: capturedMonthEntries,
         startOfWeek: capturedStartOfWeek,
         moods: capturedMoods,
-        pictures: await loading.value
+        pictures: pictures
       )
 
       await MainActor.run {
@@ -1279,7 +1282,7 @@ struct ShareCardSelectorView: View {
     }
   }
 
-  private func shareAnimatedToInstagram(watermarkSetting: Bool) {
+  private func shareAnimatedToInstagram(watermarkSetting: Bool, pictures: ShareCardPictures) {
     guard case .entry(let entry, let date) = mode else { return }
     guard selectedStyle.isVideoStyle else { return }
 
@@ -1288,9 +1291,8 @@ struct ShareCardSelectorView: View {
 
     let style = selectedStyle
     let colorScheme = previewColorScheme
-    let loading = loadPictures(for: style)
 
-    Task.detached {
+    Task.detached { [entry = entry?.shareCopy] in
       let fileURL = await Self.exportVideo(failed: $exportFailed) {
         try await ShareCardRenderer.shared.renderAnimatedVideo(
           style: style,
@@ -1298,7 +1300,7 @@ struct ShareCardSelectorView: View {
           date: date,
           colorScheme: colorScheme,
           showWatermark: watermarkSetting,
-          pictures: await loading.value,
+          pictures: pictures,
           progressCallback: { progress in
             Task { @MainActor in
               self.exportProgress = progress
@@ -1324,7 +1326,7 @@ struct ShareCardSelectorView: View {
     }
   }
 
-  private func shareAnimatedCard(watermarkSetting: Bool) {
+  private func shareAnimatedCard(watermarkSetting: Bool, pictures: ShareCardPictures) {
     guard case .entry(let entry, let date) = mode else { return }
 
     isExportingAnimated = true
@@ -1333,9 +1335,8 @@ struct ShareCardSelectorView: View {
     // Capture values for background rendering
     let style = selectedStyle
     let colorScheme = previewColorScheme
-    let loading = loadPictures(for: style)
 
-    Task.detached {
+    Task.detached { [entry = entry?.shareCopy] in
       let fileURL = await Self.exportVideo(failed: $exportFailed) {
         try await ShareCardRenderer.shared.renderAnimatedVideo(
           style: style,
@@ -1343,7 +1344,7 @@ struct ShareCardSelectorView: View {
           date: date,
           colorScheme: colorScheme,
           showWatermark: watermarkSetting,
-          pictures: await loading.value,
+          pictures: pictures,
           progressCallback: { progress in
             Task { @MainActor in
               self.exportProgress = progress

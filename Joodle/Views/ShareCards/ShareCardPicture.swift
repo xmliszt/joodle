@@ -44,26 +44,47 @@ extension ShareCardPicture {
   }
 }
 
-/// Keeps the pictures of a card's days loaded, also when a photo arrives while the card is open.
-struct ShareCardPictureLoader: ViewModifier {
-  let drawings: [Data]
-  let style: ShareCardStyle
-  @Binding var pictures: ShareCardPictures
+struct ShareCardPreviews {
+  var finished = ShareCardPreview()
+  var replay = ShareCardPreview()
 
-  @Environment(\.modelContext) private var context
-  @Environment(\.cloudSyncManager) private var sync
+  func selection(for style: ShareCardStyle, scope: ShareCardScope) -> (preview: ShareCardPreview, style: ShareCardStyle) {
+    style.isVideoStyle ? (replay, .animatedMinimalVideo) : (finished, scope.pictureStyle)
+  }
+}
 
-  private struct Request: Equatable {
+struct ShareCardPreview {
+  struct Request: Equatable {
     let drawings: [Data]
     let style: ShareCardStyle
     let importedAt: Date?
   }
 
+  var request: Request?
+  var pictures: ShareCardPictures = [:]
+
+  /// Ignore taps while a picture is loading or the displayed drawings have changed.
+  func share(displayed: Request, current: Request, using export: (ShareCardPictures) -> Void) {
+    guard displayed.drawings == current.drawings else { return }
+    if request == current {
+      export(pictures)
+    } else if !current.drawings.contains(where: { PhotoDrawing($0) != nil }) {
+      export([:])
+    }
+  }
+}
+
+/// Keeps the pictures of a card's days loaded, also when a photo arrives while the card is open.
+struct ShareCardPictureLoader: ViewModifier {
+  let request: ShareCardPreview.Request
+  @Binding var preview: ShareCardPreview
+
+  @Environment(\.modelContext) private var context
+
   func body(content: Content) -> some View {
-    let request = Request(drawings: drawings, style: style, importedAt: sync.lastObservedImport)
     content.task(id: request) {
       let loaded = await ShareCardPicture.load(request.drawings, for: request.style, in: context.container)
-      if !Task.isCancelled { pictures = loaded }
+      if !Task.isCancelled { preview = ShareCardPreview(request: request, pictures: loaded) }
     }
   }
 }
