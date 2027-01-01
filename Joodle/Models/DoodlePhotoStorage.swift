@@ -112,9 +112,9 @@ extension DoodlePhoto {
       guard let extras = entry.editableExtras else { return missing }
       let drawings = [entry.drawingData].compactMap { $0 } + extras.map(\.drawingData)
       for drawing in drawings {
-        if let link = try? Reference.read(drawing, searchingFor: ids) {
-          remaining.insert(link.photoID)
-        }
+        do {
+          if let link = try Reference.read(drawing, searchingFor: ids) { remaining.insert(link.photoID) }
+        } catch { return missing }
       }
     }
     for (id, rows) in candidates where !remaining.contains(id) {

@@ -5,6 +5,39 @@ import os
 @testable import Joodle
 
 extension PhotoSafetyTests {
+  @Test func expirationDoesNotBlockTheOperationThatAlreadyHasTheStore() throws {
+    let time = PhotoCleanupTime()
+    var expire: (@MainActor @Sendable () -> Void)?
+    let ends = OSAllocatedUnfairLock(initialState: 0)
+    #expect(time.begin {
+      expire = $0
+      return { ends.withLock { $0 += 1 } }
+    })
+    try time.perform {}
+    #expect(ends.withLock { $0 } == 0)
+    try time.perform {
+      expire?()
+      #expect(ends.withLock { $0 } == 0)
+      #expect(throws: CancellationError.self) { try time.perform {} }
+    }
+    #expect(ends.withLock { $0 } == 1)
+  }
+
+  @Test func aRestoreBlocksTheDeletionUntilTheNextImport() async throws {
+    let store = try fixture.store()
+    let deletion = mirrored()
+    let account = try #require(deletion.account())
+    let id = UUID()
+    preferences[pendingPhotos: account].removed[id] = .now
+    try insert(id, in: store)
+    try DoodlePhoto.reservePhotos(in: store)
+    await #expect(throws: CocoaError.self) { try await deletion.cleanupAfterImport(in: store)?.value }
+    DoodlePhoto.releasePhotos(in: store)
+    #expect(try fixture.photos(store).count == 1)
+    try await deletion.cleanupAfterImport(in: store)?.value
+    #expect(try fixture.photos(store).isEmpty)
+  }
+
   enum Grant { case refused, expiredBeforeStart, expiredBeforeSave, completed }
 
   @Test(arguments: [Grant.refused, .expiredBeforeStart, .expiredBeforeSave, .completed])

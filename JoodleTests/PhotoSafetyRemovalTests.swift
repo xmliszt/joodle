@@ -4,6 +4,17 @@ import Testing
 @testable import Joodle
 
 extension PhotoSafetyTests {
+  @Test func aDamagedDrawingWithTheSameIDStillProtectsThePhoto() throws {
+    let store = try fixture.store()
+    let slot = try fixture.first(store)
+    let id = try #require(slot.photo?.photoID)
+    let bytes = Data(#"[{"photo":{"photoID":"\#(id)","role":"kept"}},7]"#.utf8)
+    store.mainContext.insert(DayEntry(body: "", calendarDate: "2026-12-21", drawingData: bytes))
+    try store.mainContext.save()
+    try slot.deleteDoodle(in: store, traces: mirrored())
+    #expect(try fixture.photos(store).map(\.photoID) == [id.uuidString])
+  }
+
   enum Removal: CaseIterable { case day, doodle, photo }
 
   @Test(arguments: Removal.allCases, [true, false])

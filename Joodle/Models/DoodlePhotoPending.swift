@@ -83,6 +83,8 @@ extension TracedPhotoDeletion {
     let current = await MainActor.run {
       preferences.completedPhotoImport?.id == importID && preferences[pendingPhotos: account] == snapshot
     }
+    try DoodlePhoto.reservePhotos(in: container)
+    defer { DoodlePhoto.releasePhotos(in: container) }
     guard current, !changed.withLock({ $0 }) else { return }
     if writer.hasChanges { try time.perform { try writer.save() } }
     try await MainActor.run {

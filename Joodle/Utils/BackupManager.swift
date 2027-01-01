@@ -71,7 +71,6 @@ final class BackupManager {
   private let publishing = NSLock()
   private let activityLock = NSLock()
   private var writing = Set<URL>()
-  private var restoring = Set<ObjectIdentifier>()
 
   enum BackupError: Error {
     case ubiquityUnavailable
@@ -291,9 +290,8 @@ final class BackupManager {
     freeSpace: (URL) throws -> Int? = DoodlePhoto.freeSpace,
     commit: (ModelContext) throws -> Void = { try $0.save() }
   ) throws -> RestoreResult {
-    let journal = ObjectIdentifier(container)
-    guard activityLock.withLock({ restoring.insert(journal).inserted }) else { throw CocoaError(.fileLocking) }
-    defer { _ = activityLock.withLock { restoring.remove(journal) } }
+    try DoodlePhoto.reservePhotos(in: container)
+    defer { DoodlePhoto.releasePhotos(in: container) }
     try Task.checkCancellation()
     DoodlePhoto.finishDeletions()
     try Task.checkCancellation()

@@ -73,6 +73,7 @@ extension PhotoSafetyTests {
     preferences[pendingPhotos: account].removed[id] = .now
     let observer = NotificationCenter.default.addObserver(forName: ModelContext.didSave, object: nil, queue: nil) { [self] note in
       guard let context = note.object as? ModelContext, context.container === store else { return }
+      #expect(throws: CocoaError.self) { try DoodlePhoto.reservePhotos(in: store) }
       DispatchQueue.main.sync { preferences[pendingPhotos: account].removed[next] = .now }
     }
     defer { NotificationCenter.default.removeObserver(observer) }
