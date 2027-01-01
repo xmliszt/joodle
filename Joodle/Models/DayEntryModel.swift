@@ -238,7 +238,7 @@ final class DayEntry {
   // The day on screen is read many times per frame while its sheet is dragged.
   private static let extrasCache: NSCache<NSData, DecodedExtras> = {
     let cache = NSCache<NSData, DecodedExtras>()
-    cache.countLimit = 20
+    cache.countLimit = 40
     return cache
   }()
 

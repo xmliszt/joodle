@@ -55,20 +55,48 @@ struct ShareCardPreviews {
 
 struct ShareCardPreview {
   struct Request: Equatable {
-    let drawings: [Data]
+    var drawings: [Data]
     let style: ShareCardStyle
     let importedAt: Date?
+    var grid: [[Doodle]] = []
+
+    @MainActor
+    func load(
+      in container: ModelContainer, prioritizing selected: [Data]? = nil, show: (ShareCardPreview) -> Void
+    ) async {
+      var ready = Request(drawings: [], style: style, importedAt: importedAt)
+      var pictures = ShareCardPictures()
+      let first = selected ?? drawings
+      let visible = Set(first)
+      let alternatives = grid.flatMap { $0.map(\.drawingData) }.filter { !visible.contains($0) }
+      for batch in alternatives.isEmpty ? [first] : [first, alternatives] {
+        let loaded = await ShareCardPicture.load(batch, for: style, in: container)
+        guard !Task.isCancelled else { return }
+        ready.drawings += batch
+        pictures.merge(loaded) { first, _ in first }
+        show(ShareCardPreview(request: ready, pictures: pictures))
+      }
+    }
+
+    func covers(_ selection: Request) -> Bool {
+      style == selection.style && importedAt == selection.importedAt &&
+        Set(selection.drawings).isSubset(of: drawings)
+    }
   }
 
   var request: Request?
   var pictures: ShareCardPictures = [:]
 
   /// Ignore taps while a picture is loading or the displayed drawings have changed.
-  func share(displayed: Request, current: Request, using export: (ShareCardPictures) -> Void) {
-    guard displayed.drawings == current.drawings else { return }
-    if request == current {
-      export(pictures)
-    } else if !current.drawings.contains(where: { PhotoDrawing($0) != nil }) {
+  func share(
+    displayed: Request, current: Request, selected: [Data]? = nil, using export: (ShareCardPictures) -> Void
+  ) {
+    guard displayed.drawings == current.drawings, displayed.grid == current.grid else { return }
+    let choice = Request(drawings: selected ?? current.drawings, style: current.style, importedAt: current.importedAt)
+    if request?.covers(choice) == true {
+      let selectedDrawings = Set(choice.drawings)
+      export(pictures.filter { selectedDrawings.contains($0.key) })
+    } else if !choice.drawings.contains(where: { PhotoDrawing($0) != nil }) {
       export([:])
     }
   }
@@ -78,13 +106,13 @@ struct ShareCardPreview {
 struct ShareCardPictureLoader: ViewModifier {
   let request: ShareCardPreview.Request
   @Binding var preview: ShareCardPreview
+  var selection: (() -> [Data])? = nil
 
   @Environment(\.modelContext) private var context
 
   func body(content: Content) -> some View {
     content.task(id: request) {
-      let loaded = await ShareCardPicture.load(request.drawings, for: request.style, in: context.container)
-      if !Task.isCancelled { preview = ShareCardPreview(request: request, pictures: loaded) }
+      await request.load(in: context.container, prioritizing: selection?()) { preview = $0 }
     }
   }
 }

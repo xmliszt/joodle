@@ -208,39 +208,72 @@ extension DoodlePhotoTests {
     #expect(shared?.isEmpty == true)
   }
 
-  @MainActor @Test func aPhotoThatArrivesAfterThePreviewIsAbsentFromTheSharedFile() async throws {
+  @MainActor @Test(.serialized, arguments: [false, true])
+  func theFileIncludesTheSwipedPhotoAndExcludesAPhotoThatArrivedAfterThePreview(reduced: Bool) async throws {
     let store = try store()
     let entry = DayEntry(body: "", calendarDate: day, drawingData: try drawing(kept))
     let visible = try savedDrawing(.kept, color: red, in: store)
     store.mainContext.insert(entry)
-    store.mainContext.insert(DayEntry(body: "", calendarDate: "2026-12-23", drawingData: visible))
+    let other = DayEntry(body: "", calendarDate: "2026-12-23", drawingData: visible)
+    let green = [0, 255, 0]
+    other.appendDoodle(drawingData: try savedDrawing(.kept, color: green, in: store), thumbnail20: nil, thumbnail200: nil)
+    store.mainContext.insert(other)
     try store.mainContext.save()
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
     let button = ShareButton()
     let sheet = ShareCardSelectorView(entry: entry, date: day.displayDate)
       .modelContainer(store)
       .buttonStyle(button)
+      .environment(\._accessibilityReduceMotion, reduced)
+      .defaultAppStorage(defaults)
     let host = try HostedView(sheet, size: CGSize(width: 402, height: 780))
     defer { host.close() }
 
     func picker(in view: UIView) -> UISegmentedControl? {
       view as? UISegmentedControl ?? view.subviews.compactMap { picker(in: $0) }.first
     }
-    for _ in 0..<50 where picker(in: host.window) == nil { try await Task.sleep(for: .milliseconds(50)) }
-    let scope = try #require(picker(in: host.window))
-    scope.selectedSegmentIndex = try #require(ShareCardScope.allCases.firstIndex(of: .month))
-    scope.sendActions(for: .valueChanged)
-    for _ in 0..<50 {
-      try await Task.sleep(for: .milliseconds(50))
-      if try host.image().pixelCount(of: red) > 100 { break }
+    func show(_ period: ShareCardScope, in host: HostedView, expecting color: [Int]) async throws {
+      for _ in 0..<50 where picker(in: host.window) == nil { try await Task.sleep(for: .milliseconds(50)) }
+      let scope = try #require(picker(in: host.window))
+      scope.selectedSegmentIndex = try #require(ShareCardScope.allCases.firstIndex(of: period))
+      scope.sendActions(for: .valueChanged)
+      try await Task.sleep(for: .milliseconds(300))
+      for _ in 0..<50 {
+        if try host.image().pixelCount(of: color) > 100 { return }
+        try await Task.sleep(for: .milliseconds(50))
+      }
+      Issue.record("The expected photo did not appear")
     }
+    try await show(.month, in: host, expecting: red)
+    let pan = try #require(host.window.doodlePans.first)
+    #expect(pan.gestureRecognizer(pan.pan, shouldBeRequiredToFailBy: UIPanGestureRecognizer()))
+    #expect(!pan.gestureRecognizer(pan.pan, shouldBeRequiredToFailBy: UITapGestureRecognizer()))
+    try #require(try host.image().pixelCount(of: red) > 100)
+    pan.handle(.began, -50, 0)
+    let existing = try shareFiles()
+    let duringDrag = try #require(button.action.tap)
+    duringDrag()
+    try await Task.sleep(for: .milliseconds(350))
+    #expect(try shareFiles() == existing)
+    pan.handle(.began, -50, 0)
+    pan.handle(.ended, -120, 0)
+    pan.handle(.ended, -120, 0)
+    try await Task.sleep(for: .milliseconds(700))
+    try await show(.week, in: host, expecting: green)
+    try await show(.month, in: host, expecting: green)
+    let last = try #require(host.window.doodlePans.first)
+    last.handle(.began, -50, 0)
+    last.handle(.ended, -120, 0)
+    try await Task.sleep(for: .milliseconds(700))
     let preview = try host.image()
-    try #require(try preview.pixelCount(of: red) > 100)
+    try #require(try preview.pixelCount(of: green) > 100)
     #expect(try preview.pixelCount(of: blue) == 0)
     let context = ModelContext(store)
     context.insert(DoodlePhoto(photoID: kept.photoID, imageData: try jpeg(blue), createdAt: .now, role: "kept"))
     try context.save()
 
-    let existing = try shareFiles()
     let tap = try #require(button.action.tap)
     tap()
     for _ in 0..<50 {
@@ -248,8 +281,17 @@ extension DoodlePhotoTests {
       if let file = try shareFiles().subtracting(existing).first,
          let image = UIImage(contentsOfFile: file.path)?.cgImage {
         defer { try? FileManager.default.removeItem(at: file) }
-        #expect(try image.pixelCount(of: red) > 1_000)
+        #expect(try image.pixelCount(of: green) > 1_000)
+        #expect(try image.pixelCount(of: red) == 0)
         #expect(try image.pixelCount(of: blue) == 0)
+        host.close()
+        let reopened = ShareCardSelectorView(entry: entry, date: day.displayDate)
+          .modelContainer(store)
+          .defaultAppStorage(defaults)
+        let next = try HostedView(reopened, size: CGSize(width: 402, height: 780))
+        defer { next.close() }
+        try await show(.month, in: next, expecting: red)
+        #expect(try next.image().pixelCount(of: green) == 0)
         return
       }
     }
@@ -315,6 +357,40 @@ extension DoodlePhotoTests {
     CloudSyncManager.shared.lastObservedImport = .now
     for _ in 0..<40 where shown.pictures.isEmpty { try await Task.sleep(for: .milliseconds(50)) }
     #expect(shown.pictures.count == 1)
+  }
+
+  @MainActor @Test func afterAnImportTheFirstBatchCanShareTheChosenPhoto() async throws {
+    let store = try store()
+    let first = try savedDrawing(.kept, color: red, in: store)
+    let second = try savedDrawing(.kept, color: blue, in: store)
+    let entry = DayEntry(body: "", calendarDate: day, drawingData: first)
+    entry.appendDoodle(drawingData: second, thumbnail20: nil, thumbnail200: nil)
+    let choices = ShareDoodleChoices()
+    let shown = Shown(drawings: [first])
+    let card = OpenCard(shown: shown, grid: [entry.doodles], selection: {
+      choices.entries(for: .weekGrid, week: [entry], month: []).compactMap(\.drawingData)
+    })
+    let host = try HostedView(card.modelContainer(store), size: CGSize(width: 10, height: 10))
+    defer { host.close() }
+    for _ in 0..<40 where shown.batches.count < 2 { try await Task.sleep(for: .milliseconds(50)) }
+    choices.choose(1, in: entry)
+    try await Task.sleep(for: .milliseconds(200))
+    #expect(shown.batches.count == 2)
+
+    let previous = CloudSyncManager.shared.lastObservedImport
+    defer { CloudSyncManager.shared.lastObservedImport = previous }
+    let importedAt = Date.now
+    CloudSyncManager.shared.lastObservedImport = importedAt
+    for _ in 0..<40 where shown.batches.count < 4 { try await Task.sleep(for: .milliseconds(50)) }
+    try #require(shown.batches.count == 4)
+    let preview = shown.batches[2]
+    #expect(Set(preview.pictures.keys) == [second])
+    #expect(Set(shown.pictures.keys) == [first, second])
+    let request = ShareCardPreview.Request(
+      drawings: [first], style: .weekGrid, importedAt: importedAt, grid: [entry.doodles])
+    var file: ShareCardPictures?
+    preview.share(displayed: request, current: request, selected: [second]) { file = $0 }
+    #expect(file?[second] != nil)
   }
 
   @MainActor @Test func anotherWeekLoadsItsPhotosAndIgnoresTheOneBefore() async throws {
@@ -613,7 +689,8 @@ extension DoodlePhotoTests {
 @Observable private final class Shown {
   var drawings: [Data]
   var style = ShareCardStyle.weekGrid
-  var preview = ShareCardPreview()
+  var batches: [ShareCardPreview] = []
+  var preview = ShareCardPreview() { didSet { batches.append(preview) } }
   var pictures: ShareCardPictures { preview.pictures }
 
   init(drawings: [Data]) { self.drawings = drawings }
@@ -621,13 +698,15 @@ extension DoodlePhotoTests {
 
 private struct OpenCard: View {
   @Bindable var shown: Shown
+  var grid: [[Doodle]] = []
+  var selection: (() -> [Data])?
   @Environment(\.cloudSyncManager) private var sync
 
   var body: some View {
     Color.white
       .modifier(ShareCardPictureLoader(
-        request: .init(drawings: shown.drawings, style: shown.style, importedAt: sync.lastObservedImport),
-        preview: $shown.preview))
+        request: .init(drawings: shown.drawings, style: shown.style, importedAt: sync.lastObservedImport, grid: grid),
+        preview: $shown.preview, selection: selection))
   }
 }
 

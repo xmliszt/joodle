@@ -131,19 +131,21 @@ struct WeekGridView: View {
                       ? Color.white.opacity(0.08)
                       : Color.appSurface)
 
-                  if let moods {
-                    ShareCardMoodCell(
-                      moods: moods, date: date, entry: dayEntry,
-                      highResDrawing: dayEntry.flatMap { highResDrawings[$0.dateString] }, size: Self.baseCellSize, scale: scale
-                    )
-                  } else if let dayEntry = dayEntry {
-                    DrawingPreviewView(
-                      entry: dayEntry,
-                      highResDrawing: highResDrawings[dayEntry.dateString],
-                      size: Self.baseCellSize,
-                      scale: scale,
-                      strokeMultiplier: strokeMultiplier
-                    )
+                  ShareDoodleCell(entry: dayEntry, side: cellSize) { dayEntry in
+                    if let moods {
+                      ShareCardMoodCell(
+                        moods: moods, date: date, entry: dayEntry,
+                        highResDrawing: dayEntry.flatMap { highResDrawings[$0.dateString] }, size: Self.baseCellSize, scale: scale
+                      )
+                    } else if let dayEntry = dayEntry {
+                      DrawingPreviewView(
+                        entry: dayEntry,
+                        highResDrawing: highResDrawings[dayEntry.dateString],
+                        size: Self.baseCellSize,
+                        scale: scale,
+                        strokeMultiplier: strokeMultiplier
+                      )
+                    }
                   }
                 }
                 .frame(width: cellSize, height: cellSize)
