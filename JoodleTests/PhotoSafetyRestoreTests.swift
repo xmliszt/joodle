@@ -55,7 +55,7 @@ extension PhotoSafetyTests {
     func restore() throws {
       _ = try manager.restoreBackup(plan, into: store, preferences: preferences, freeSpace: { _ in
         checks += 1
-        if checks == 2 { deletion.shouldReportSyncEvent(in: store, isImport: true, id: UUID()) }
+        if checks == 2 { deletion.trackImport(in: store, isImport: true, id: UUID()) }
         return Int.max
       })
     }
@@ -198,7 +198,7 @@ extension PhotoSafetyTests {
     if earlyImport { try await deletion.cleanupAfterImport(in: store)?.value }
     let later = Date.now.addingTimeInterval(41 * 86_400)
     let first = UUID(), second = UUID()
-    deletion.shouldReportSyncEvent(in: store, isImport: true, id: first)
+    deletion.trackImport(in: store, isImport: true, id: first)
     if delivery != .replacement {
       store.mainContext.insert(DoodlePhoto(photoID: id, imageData: jpeg, createdAt: later, role: "kept"))
       try store.mainContext.save()
@@ -215,7 +215,7 @@ extension PhotoSafetyTests {
     if delivery == .restoredTogether { try importDay() }
     try await deletion.cleanupAfterImport(in: store, id: first, now: later)?.value
     #expect(preferences.pendingPhotos[id]?.firstLook == later)
-    deletion.shouldReportSyncEvent(in: store, isImport: true, id: second)
+    deletion.trackImport(in: store, isImport: true, id: second)
     if delivery != .restoredTogether { try importDay() }
     try await deletion.cleanupAfterImport(in: store, id: second, now: later.addingTimeInterval(60))?.value
     #expect(try DoodlePhoto.resolve(bytes, in: ModelContext(store))?.imageData == jpeg)

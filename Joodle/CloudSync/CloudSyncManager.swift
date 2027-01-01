@@ -262,10 +262,11 @@ final class CloudSyncManager {
     }
 
     let store = ModelContainerManager.shared
-    guard store.tracedPhotos.shouldReportSyncEvent(
+    store.tracedPhotos.trackImport(
       in: store.container, isImport: event.type == .import, id: event.identifier,
       endDate: event.endDate, succeeded: event.succeeded
-    ) else { return }
+    )
+    guard userPreferences.isCloudSyncEnabled else { return }
 
     // Track in-progress events
     if event.endDate == nil {

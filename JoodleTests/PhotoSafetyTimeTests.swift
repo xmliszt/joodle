@@ -71,7 +71,7 @@ extension PhotoSafetyTests {
     let slot = try fixture.first(store)
     let bytes = try #require(slot.data)
     let deletion = mirrored()
-    deletion.shouldReportSyncEvent(in: store, isImport: true, id: UUID())
+    deletion.trackImport(in: store, isImport: true, id: UUID())
     DoodlePhoto.deleteUnlinkedInBackground(bytes, keeping: nil, in: store, traces: deletion) { _ in
       Issue.record("An unfinished import requested deletion time")
       return nil
@@ -90,7 +90,7 @@ extension PhotoSafetyTests {
       return nil
     } == nil)
     #expect(requested)
-    mirrored().shouldReportSyncEvent(in: store, isImport: true, id: UUID())
+    mirrored().trackImport(in: store, isImport: true, id: UUID())
     #expect(local.cleanupAtLaunch(in: store) == nil)
     #expect(preferences.pendingPhotos.count == 1)
   }

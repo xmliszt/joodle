@@ -13,9 +13,9 @@ extension PhotoSafetyTests {
     let id = fixture.kept.photoID
     try insert(id, in: store)
     preferences.updatePendingPhotos { $0[id] = PendingPhoto(noted: .distantPast, firstLook: .distantPast) }
-    deletion.shouldReportSyncEvent(in: store, isImport: true, id: first)
-    deletion.shouldReportSyncEvent(in: store, isImport: true, id: second)
-    #expect(deletion.shouldReportSyncEvent(in: store, isImport: true, id: first, endDate: .now, succeeded: false))
+    deletion.trackImport(in: store, isImport: true, id: first)
+    deletion.trackImport(in: store, isImport: true, id: second)
+    deletion.trackImport(in: store, isImport: true, id: first, endDate: .now, succeeded: false)
     if paused {
       preferences.pauseCloudSync()
       preferences.resumeCloudSync(sharedValue: true)
@@ -38,12 +38,12 @@ extension PhotoSafetyTests {
     try insert(id, in: store)
     preferences.updatePendingPhotos { $0[id] = PendingPhoto(noted: .distantPast, firstLook: .distantPast) }
     let first = UUID()
-    #expect(deletion.shouldReportSyncEvent(in: store, isImport: false, id: UUID()))
+    deletion.trackImport(in: store, isImport: false, id: UUID())
     #expect(preferences.photoImports.current != nil)
     preferences.pauseCloudSync()
-    #expect(!deletion.shouldReportSyncEvent(in: store, isImport: true, id: first))
+    deletion.trackImport(in: store, isImport: true, id: first)
     #expect(preferences.photoImports.current == nil)
-    #expect(!deletion.shouldReportSyncEvent(in: store, isImport: true, id: first, endDate: .now, succeeded: true))
+    deletion.trackImport(in: store, isImport: true, id: first, endDate: .now, succeeded: true)
     #expect(preferences.photoImports.current != nil)
     #expect(try fixture.photos(store).count == 1)
     preferences.resumeCloudSync(sharedValue: true)
@@ -59,8 +59,8 @@ extension PhotoSafetyTests {
     let second = UUID()
     try insert(id, in: store)
     preferences.updatePendingPhotos { $0[id] = PendingPhoto(noted: .distantPast, firstLook: .distantPast) }
-    deletion.shouldReportSyncEvent(in: store, isImport: true, id: first)
-    deletion.shouldReportSyncEvent(in: store, isImport: true, id: second)
+    deletion.trackImport(in: store, isImport: true, id: first)
+    deletion.trackImport(in: store, isImport: true, id: second)
     #expect(deletion.cleanupAfterImport(in: store, id: first) == nil)
     #expect(try fixture.photos(store).count == 1)
     try await deletion.cleanupAfterImport(in: store, id: second)?.value

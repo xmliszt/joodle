@@ -40,15 +40,13 @@ struct TracedPhotoDeletion {
   }
 
   /// Track imports until restart even when the sync preference hides progress.
-  @MainActor @discardableResult
-  func shouldReportSyncEvent(
+  @MainActor
+  func trackImport(
     in container: ModelContainer, isImport: Bool, id: UUID, endDate: Date? = nil, succeeded: Bool = false
-  ) -> Bool {
-    if isImport {
-      if endDate == nil { preferences.photoImports.begin(id) }
-      else { cleanupAfterImport(in: container, id: id, succeeded: succeeded) }
-    }
-    return preferences.isCloudSyncEnabled
+  ) {
+    guard isImport else { return }
+    if endDate == nil { preferences.photoImports.begin(id) }
+    else { cleanupAfterImport(in: container, id: id, succeeded: succeeded) }
   }
 
   @MainActor @discardableResult
