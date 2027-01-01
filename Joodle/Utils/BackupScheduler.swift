@@ -79,19 +79,19 @@ actor BackupScheduler {
   }
 
   func runDailyCheck(
-    defaults: UserDefaults = .standard, now: Date? = nil,
+    defaults: UserDefaults = .standard, now fixedNow: Date? = nil,
     directory: (Bool) throws -> URL = BackupManager.shared.iCloudBackupsDirectory,
     onBackup: () -> Void = {},
     backup: (URL) throws -> Bool = BackupScheduler.writeBackup
   ) throws {
-    let now = now ?? .now
+    let now = fixedNow ?? .now
     try Task.checkCancellation()
     if isAutoBackupEnabled(in: defaults) {
       guard nextBackupDate(in: defaults, now: now) <= now else { return }
       let folder = try directory(true)
       let hasBackup = defaults.double(forKey: Self.lastAutoBackupAtKey) > 0
       let importLimit = hasBackup ? Self.intervalSeconds : 7 * Self.intervalSeconds
-      guard !CloudSyncActivity.shouldWaitForImport(in: defaults, now: now, limit: importLimit),
+      guard !CloudSyncActivity.shouldWaitForImport(in: defaults, now: fixedNow, limit: importLimit),
             try backup(folder) else { return }
       defaults.set(now.timeIntervalSince1970, forKey: Self.lastAutoBackupAtKey)
       onBackup()

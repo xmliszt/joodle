@@ -113,9 +113,9 @@ struct CloudSyncActivity {
     return (false, false)
   }
 
-  static func shouldWaitForImport(in defaults: UserDefaults, now: Date, limit: TimeInterval) -> Bool {
+  static func shouldWaitForImport(in defaults: UserDefaults, now: Date?, limit: TimeInterval) -> Bool {
     guard let start = defaults.object(forKey: unfinishedImportKey) as? Date else { return false }
-    return (0..<limit).contains(now.timeIntervalSince(start))
+    return (0..<limit).contains((now ?? .now).timeIntervalSince(start))
   }
 
   func shouldWaitForManualBackup(now: Date = .now) -> Bool {

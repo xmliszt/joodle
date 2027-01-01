@@ -96,6 +96,18 @@ final class BackupSchedulerTests {
     #expect(activity.shouldWaitForManualBackup(now: now))
   }
 
+  @Test func anImportStartingWhileTheBackupFolderOpensDelaysTheBackup() async throws {
+    defaults.set(1.0, forKey: BackupScheduler.lastAutoBackupAtKey)
+    try await scheduler.runDailyCheck(defaults: defaults, directory: { _ in
+      _ = self.activity.record(UUID(), type: .import, startDate: .now, endDate: nil, succeeded: false)
+      return .temporaryDirectory
+    }, backup: { _ in
+      Issue.record("Backed up during an import")
+      return true
+    })
+    #expect(activity.hasActiveEvents)
+  }
+
   @Test func twoColdStartChecksWriteOneDueBackup() async throws {
     defaults.set(now.timeIntervalSince1970 - 86400, forKey: BackupScheduler.lastAutoBackupAtKey)
     async let first: Void = check(at: now)
