@@ -836,8 +836,16 @@ final class BackupManagerPhotoTests {
     let id = kept.photoID
     try FileManager.default.removeItem(at: files.url(for: id))
     await Task {
-      withUnsafeCurrentTask { $0?.cancel() }
+      #expect(throws: CancellationError.self) {
+        try files.requestDownloads(for: [id], in: store, status: { _ in
+          withUnsafeCurrentTask { $0?.cancel() }
+          return .notDownloaded
+        }, download: { _ in Issue.record("Requested after cancellation") })
+      }
       #expect(throws: CancellationError.self) { try files.write([id], from: nil) }
+      #expect(throws: CancellationError.self) {
+        try files.requestDownloads(for: [id], in: store, status: { _ in Issue.record("Read after cancellation"); return nil })
+      }
       #expect(throws: CancellationError.self) { try manager.prepareRestore(from: url, into: store) }
       #expect(throws: CancellationError.self) { try manager.restoreBackup(plan, into: store) }
     }.value
@@ -926,23 +934,18 @@ final class BackupManagerPhotoTests {
       return .current
     }, download: { requests.append($0) })
     #expect(Set(requests) == [files.url(for: kept.photoID), files.url(for: second.photoID)])
-    #expect(plan.cloudPhotoCount == 0)
-    #expect(plan.missingPhotoCount == 0)
+    #expect(plan.cloudPhotoCount == 0 && plan.missingPhotoCount == 0)
   }
 
   @Test func preparationSkipsLocalAndCurrentPhotos() throws {
     let second = PhotoLink(role: .kept)
-    for photo in [kept, second] { addPhoto(photo) }
+    addPhoto(kept)
     let url = try backUp([kept, second])
-    let target = try journal()
-    let writer = ModelContext(target)
-    writer.insert(DoodlePhoto(photoID: kept.photoID, imageData: jpeg, createdAt: .now, role: "kept"))
-    try writer.save()
-    let plan = try manager.prepareRestore(from: url, into: target, photoStatus: { file in
+    try jpeg.write(to: files.url(for: second.photoID))
+    let plan = try manager.prepareRestore(from: url, into: context.container, photoStatus: { file in
       file == self.files.url(for: self.kept.photoID) ? .notDownloaded : .current
     }, download: { _ in Issue.record("Requested an available photo") })
-    #expect(plan.cloudPhotoCount == 0)
-    #expect(plan.missingPhotoCount == 0)
+    #expect(plan.cloudPhotoCount == 0 && plan.missingPhotoCount == 0)
   }
 
   @Test func aFailedCloudDownloadCanBeRetriedOrRestoredAsLines() throws {
@@ -992,7 +995,8 @@ final class BackupManagerPhotoTests {
     }
     #expect(requests == [file, file])
     try jpeg.write(to: file)
-    #expect(try manager.prepareRestore(from: url, into: journal(), photoStatus: { _ in .current }).cloudPhotoCount == 0)
+    let ready = try manager.prepareRestore(from: url, into: journal(), photoStatus: { _ in .current })
+    #expect(ready.cloudPhotoCount == 0 && ready.missingPhotoCount == 0)
   }
 
   @Test(arguments: [(2049, 12), (12, 2049), (2048, 2048)])
@@ -1083,12 +1087,11 @@ final class BackupManagerPhotoTests {
 
   @Test @MainActor func interactiveWorkResumesAfterDenialAndExpirationEvenIfAlreadyActive() async throws {
     let expire = OSAllocatedUnfairLock<(@MainActor @Sendable () -> Void)?>(initialState: nil)
-    let attempts = OSAllocatedUnfairLock(initialState: 0)
     let starts = OSAllocatedUnfairLock(initialState: 0)
     var checks = 0
+    let attempts = OSAllocatedUnfairLock(initialState: 0)
     let result = try await BackupManager.runInteractive("Test", backgroundTime: { expired in
-      let attempt = attempts.withLock { $0 += 1; return $0 }
-      if attempt == 1 { return nil }
+      if attempts.withLock({ $0 += 1; return $0 }) == 1 { return nil }
       expire.withLock { $0 = expired }
       return {}
     }, isActive: {
@@ -1102,8 +1105,7 @@ final class BackupManagerPhotoTests {
       }
       return start
     }
-    #expect(result == 2)
-    #expect(attempts.withLock { $0 } == 3)
+    #expect(result == 2 && attempts.withLock { $0 } == 3)
     #expect(checks == 3)
   }
 
