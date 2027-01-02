@@ -45,6 +45,8 @@ final class FeatureTipManager: ObservableObject {
     /// off-screen — the overlay then clamps to `fallbackEdge`.
     @Published private(set) var activeFrame: CGRect?
 
+    var bubbleFrame: CGRect = .null
+
     /// Edge a scoped tip clamps to when `activeFrame` is `nil`.
     @Published private(set) var fallbackEdge: FeatureTipEdge = .bottom
 
@@ -303,6 +305,7 @@ final class FeatureTipManager: ObservableObject {
         guard identityChanged || activeFrame != newFrame || fallbackEdge != newEdge else { return }
 
         if identityChanged {
+            bubbleFrame = .null
             // Animate the tip appearing / swapping targets — crisp and bouncy.
             withAnimation(.spring(response: 0.3, dampingFraction: 0.55)) {
                 activeTip = candidate

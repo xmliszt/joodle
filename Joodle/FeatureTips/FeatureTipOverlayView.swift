@@ -170,6 +170,11 @@ private struct FeatureTipBubble: View {
                     .onChange(of: geo.size) { _, newSize in bubbleSize = newSize }
             }
         )
+        .onGeometryChange(for: CGRect.self) { proxy in
+            placement.fits(bubble: proxy.size) ? proxy.frame(in: .global) : .null
+        } action: { frame in
+            FeatureTipManager.shared.bubbleFrame = frame
+        }
         .position(placement.center(bubble: bubbleSize))
         .opacity(placement.fits(bubble: bubbleSize) ? 1 : 0)
     }

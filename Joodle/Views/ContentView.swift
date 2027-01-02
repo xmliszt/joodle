@@ -621,8 +621,6 @@ struct ContentView: View {
       // devices it tucks behind the cutout when collapsed; on notch / other
       // devices it sits just below the top safe area as a floating panel.
       if dataProvider.selectedDateItem != nil {
-        let canTapBackdropToDismiss = cameraContext.backdropImage == nil
-          && cameraContext.mode != .live
         DynamicIslandExpandedView(
           isExpanded: $showDrawingCanvas,
           content: {
@@ -651,8 +649,7 @@ struct ContentView: View {
           photoContext: cameraContext,
           onDismiss: {
             requestCanvasSaveAndDismiss()
-          },
-          dismissOnTapOutside: canTapBackdropToDismiss
+          }
         )
         // Keyed by date only — NOT the doodle slot. Keeping the view identity
         // stable across slot switches lets the Dynamic Island expand animation

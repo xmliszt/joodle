@@ -441,10 +441,8 @@ struct DynamicIslandExpandedView<Content: View>: View {
       // the backdrop would wash out that lensing. Keeping the content sharp
       // (just darkened for focus) lets the glass edge distortion read clearly.
       if isExpanded {
-        Rectangle().fill(Color.black.opacity(DIConfig.backdropDimOpacity))
-          .onTapGesture {
-            if dismissOnTapOutside { onDismiss?() }
-          }
+        CanvasBackdrop(onTap: dismissOnTapOutside ? onDismiss : nil)
+          .background(Color.black.opacity(DIConfig.backdropDimOpacity))
       }
 
       // Invisible container
