@@ -5,6 +5,25 @@ import UIKit
 
 @MainActor
 struct CanvasBackdropTests {
+  @Test func anEnteringStripProtectsAPickedPhoto() {
+    let camera = CameraReferenceContext()
+    camera.strip.install(stop: .tracing, layout: .init(), reduced: false, animated: true)
+    #expect(camera.photoIsArriving())
+    camera.reset()
+  }
+
+  @Test func aSecondShutterTapIsIgnoredEvenWithoutAStrip() async {
+    let camera = CameraReferenceContext()
+    camera.mode = .live
+    await camera.capture()
+    camera.strip.reset()
+    let now = CACurrentMediaTime()
+    #expect(camera.photoIsArriving(at: now + 0.5))
+    #expect(!camera.photoIsArriving(at: now + 0.6))
+    camera.reset()
+    #expect(!camera.photoIsArriving(at: now))
+  }
+
   @Test(arguments: [1, 2, 3])
   func onlyALoneTouchCanDismiss(_ count: Int) {
     #expect(CanvasBackdrop.acceptsTap(touchCount: count, at: .zero, bubble: .null) == (count == 1))

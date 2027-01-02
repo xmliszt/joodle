@@ -1574,6 +1574,8 @@ struct ContentView: View {
     if cameraContext.isShutterCycling {
       return
     }
+    // A second shutter tap or a touch on the entering strip can land on the backdrop.
+    guard !cameraContext.photoIsArriving() else { return }
     canvasSaveDismissTrigger = true
   }
 
