@@ -614,10 +614,18 @@ extension DayEntry {
     }
   }
 
+  func swapTargets(for index: Int) -> [DrawingSlot] {
+    guard canEditDoodles, let calendarDate, doodles.indices.contains(index) else { return [] }
+    return doodles.indices.filter { abs($0 - index) == 1 }.map {
+      DrawingSlot(date: calendarDate, entry: self, index: $0)
+    }
+  }
+
   struct DrawingSlot {
     let date: CalendarDate
     let entryID: PersistentIdentifier?
     let index: Int
+    private let needsThumbnails: Bool
     let doodleID: UUID?
     let data: Data?
 
@@ -627,6 +635,7 @@ extension DayEntry {
       self.index = index
       let doodles = entry?.doodles ?? []
       let doodle = doodles.indices.contains(index) ? doodles[index] : nil
+      needsThumbnails = doodle?.thumbnail20 == nil || doodle?.thumbnail200 == nil
       doodleID = doodle?.id
       data = doodle?.drawingData
     }
@@ -649,6 +658,39 @@ extension DayEntry {
         rows.allSatisfy({ $0 === source || (requireUnique ? DayEntry.prefers(source, $0) : !DayEntry.prefers($0, source)) })
       else { return nil }
       return source
+    }
+
+    @MainActor
+    func swap(
+      with neighbor: DrawingSlot, in container: ModelContainer,
+      commit: (ModelContext) throws -> Void = { try $0.save() }
+    ) async throws {
+      let writer = container.mainContext
+      let promotes = min(index, neighbor.index) == 0
+      let promoted = index == 0 ? neighbor : self
+      let thumbnails = if promotes, promoted.needsThumbnails, let data = promoted.data {
+        await DrawingThumbnailGenerator.shared.generateThumbnails(from: data)
+      } else {
+        (Data?.none, Data?.none)
+      }
+      if writer.hasChanges { try commit(writer) }
+      guard abs(index - neighbor.index) == 1, let current = try moveSource(in: writer, requireUnique: true),
+            neighbor.doodle(in: current) != nil else { throw PhotoError.staleDrawing }
+      var drawings = current.doodles
+      drawings.swapAt(index, neighbor.index)
+      if promotes {
+        // The date owns the primary ID. Give its old drawing the vacated extra ID.
+        drawings[1].id = drawings[0].id
+        drawings[0].thumbnail20 = drawings[0].thumbnail20 ?? thumbnails.0
+        drawings[0].thumbnail200 = drawings[0].thumbnail200 ?? thumbnails.1
+      }
+      current.setDoodles(drawings)
+      do {
+        try commit(writer)
+      } catch {
+        writer.rollback()
+        throw error
+      }
     }
 
     @MainActor
