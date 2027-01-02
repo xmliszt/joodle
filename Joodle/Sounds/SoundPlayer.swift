@@ -59,18 +59,23 @@ final class SoundPlayer: NSObject {
   private var mix = OSAllocatedUnfairLock(initialState: SoundMixer())
   private var variation = SoundVariation()
   private var screens: Set<UUID> = []
+  private var suspended = false
   private var interrupted = false
   private let log = Logger(subsystem: "dev.liyuxuan.joodle", category: "Sound")
 
-  override init() {
+  init(center: NotificationCenter = .default) {
     super.init()
-    let center = NotificationCenter.default
+    center.addObserver(self, selector: #selector(resume), name: UIApplication.didBecomeActiveNotification, object: nil)
     center.addObserver(self, selector: #selector(suspend), name: UIApplication.willResignActiveNotification, object: nil)
     center.addObserver(self, selector: #selector(interruption), name: AVAudioSession.interruptionNotification, object: nil)
     center.addObserver(self, selector: #selector(reset), name: AVAudioSession.mediaServicesWereResetNotification, object: nil)
     center.addObserver(self, selector: #selector(route), name: AVAudioSession.routeChangeNotification, object: nil)
     center.addObserver(self, selector: #selector(configuration), name: .AVAudioEngineConfigurationChange, object: nil)
   }
+
+  #if DEBUG
+  var isRunning: Bool { queue.sync { engine?.isRunning == true } }
+  #endif
 
   func setScreen(_ id: UUID, active: Bool) {
     queue.async { [self] in
@@ -87,7 +92,17 @@ final class SoundPlayer: NSObject {
   }
 
   @objc private func suspend(_ note: Notification) {
-    queue.async { [self] in stop() }
+    queue.async { [self] in
+      suspended = true
+      stop()
+    }
+  }
+
+  @objc private func resume(_ note: Notification) {
+    queue.async { [self] in
+      suspended = false
+      start()
+    }
   }
 
   @objc private func interruption(_ note: Notification) {
@@ -135,7 +150,7 @@ final class SoundPlayer: NSObject {
   }
 
   private func start() {
-    guard !screens.isEmpty, !interrupted, engine == nil else { return }
+    guard !screens.isEmpty, !suspended, !interrupted, engine == nil else { return }
     do {
       if bank == nil { bank = try SoundBank() }
       let session = AVAudioSession.sharedInstance()

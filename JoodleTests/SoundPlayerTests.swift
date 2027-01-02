@@ -32,3 +32,55 @@ struct SoundPlayerTests {
     }
   }
 }
+
+#if DEBUG && targetEnvironment(simulator)
+import AVFoundation
+import UIKit
+
+extension SoundPlayerTests {
+  @Test func interruptionsAndBackgroundingEachPreventRestartUntilBothEnd() {
+    let center = NotificationCenter()
+    let player = SoundPlayer(center: center)
+    let canvas = UUID()
+    let book = UUID()
+    func interrupt(_ type: AVAudioSession.InterruptionType) {
+      center.post(name: AVAudioSession.interruptionNotification, object: nil,
+                  userInfo: [AVAudioSessionInterruptionTypeKey: type.rawValue])
+    }
+    func changeRoute() {
+      center.post(name: AVAudioSession.routeChangeNotification, object: nil,
+                  userInfo: [AVAudioSessionRouteChangeReasonKey: AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue])
+    }
+
+    changeRoute()
+    #expect(!player.isRunning)
+    player.setScreen(canvas, active: true)
+    player.setScreen(book, active: true)
+    player.setScreen(canvas, active: false)
+    #expect(player.isRunning)
+    #expect(AVAudioSession.sharedInstance().category == .ambient)
+    player.move(.pen, speed: 400)
+    interrupt(.began)
+    #expect(!player.isRunning)
+    changeRoute()
+    #expect(!player.isRunning)
+    interrupt(.ended)
+    #expect(player.isRunning)
+    player.move(.eraser, speed: 300)
+    center.post(name: UIApplication.willResignActiveNotification, object: nil)
+    #expect(!player.isRunning)
+    changeRoute()
+    #expect(!player.isRunning)
+    center.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+    #expect(player.isRunning)
+    interrupt(.began)
+    center.post(name: AVAudioSession.mediaServicesWereResetNotification, object: nil)
+    #expect(player.isRunning)
+    player.move(.strip, speed: 100)
+    player.setScreen(book, active: false)
+    #expect(!player.isRunning)
+    changeRoute()
+    #expect(!player.isRunning)
+  }
+}
+#endif
