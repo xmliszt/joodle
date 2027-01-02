@@ -621,13 +621,6 @@ struct ContentView: View {
       // devices it tucks behind the cutout when collapsed; on notch / other
       // devices it sits just below the top safe area as a floating panel.
       if dataProvider.selectedDateItem != nil {
-        // Whether a backdrop tap may close the canvas. It may only when the
-        // backdrop really is empty: the moment a reference photo or the live
-        // camera is up, the area around the container belongs to their own
-        // controls — the edge zoom ruler, the rotation ring,
-        // the shutter — and reaching for one of those with the canvas closing
-        // under you is the worse failure. With a bare backdrop there's nothing
-        // down there to reach for, so the shortcut costs nothing.
         let canTapBackdropToDismiss = cameraContext.backdropImage == nil
           && cameraContext.mode != .live
         DynamicIslandExpandedView(
@@ -656,22 +649,10 @@ struct ContentView: View {
           // Hide floating canvas view when navigating to settings
           hidden: hideDynamicIslandView,
           photoContext: cameraContext,
-          // Save + dismiss, driven only by the canvas's own checkmark button.
           onDismiss: {
             requestCanvasSaveAndDismiss()
           },
-          // Either way the tap is absorbed by the container, so it can never
-          // fall through to the grid behind.
-          dismissOnTapOutside: canTapBackdropToDismiss,
-          // Only worth watching while the shortcut is off — that's when a tap
-          // there does nothing, and someone repeating it is reaching for the
-          // dismissal it used to give them. Point them at the checkmark instead.
-          onBackdropTap: canTapBackdropToDismiss
-            ? nil
-            : {
-              FeatureTipManager.shared.registerMissedTap(
-                nudging: FeatureTipDefinitions.TipID.canvasFinish)
-            }
+          dismissOnTapOutside: canTapBackdropToDismiss
         )
         // Keyed by date only — NOT the doodle slot. Keeping the view identity
         // stable across slot switches lets the Dynamic Island expand animation

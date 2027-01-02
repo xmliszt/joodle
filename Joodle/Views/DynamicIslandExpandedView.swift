@@ -134,20 +134,8 @@ struct DynamicIslandExpandedView<Content: View>: View {
   /// radius. Lets the tutorial overlay cutout hug the floating container
   /// exactly rather than the parent view's full-screen frame.
   let tutorialAnchorID: String?
-  /// Whether tapping the backdrop outside the visible container fires
-  /// `onDismiss`. The daily canvas enables it only while the backdrop is truly
-  /// empty, since a reference photo or the live camera puts controls out there
-  /// that a stray tap would otherwise close the canvas instead of hitting; the
-  /// interactive tutorial always disables it, because dismissal is driven
-  /// explicitly per step and an out-of-band close would wedge the flow. Either
-  /// way the tap is still absorbed by the backdrop rather than falling through.
+  /// The tutorial controls dismissal separately for each step.
   let dismissOnTapOutside: Bool
-
-  /// Called for every tap on the backdrop outside the visible container,
-  /// independently of `dismissOnTapOutside` — so a host that has *disabled*
-  /// backdrop dismissal can still notice a user tapping there expecting it to
-  /// work. Taps over the container itself are absorbed before they reach here.
-  let onBackdropTap: (() -> Void)?
 
   /// Backdrop glass-start fraction — collapsed value rides the expand spring up
   /// to the theme-specific expanded value. All three live in `DIConfig`.
@@ -165,8 +153,7 @@ struct DynamicIslandExpandedView<Content: View>: View {
     photoContext: CameraReferenceContext? = nil,
     onDismiss: (() -> Void)? = nil,
     tutorialAnchorID: String? = nil,
-    dismissOnTapOutside: Bool = true,
-    onBackdropTap: (() -> Void)? = nil
+    dismissOnTapOutside: Bool = true
   ) {
     self._isExpanded = isExpanded
     self.content = content()
@@ -175,7 +162,6 @@ struct DynamicIslandExpandedView<Content: View>: View {
     self.onDismiss = onDismiss
     self.tutorialAnchorID = tutorialAnchorID
     self.dismissOnTapOutside = dismissOnTapOutside
-    self.onBackdropTap = onBackdropTap
   }
 
   // MARK: - Layout adaptation
@@ -457,7 +443,6 @@ struct DynamicIslandExpandedView<Content: View>: View {
       if isExpanded {
         Rectangle().fill(Color.black.opacity(DIConfig.backdropDimOpacity))
           .onTapGesture {
-            onBackdropTap?()
             if dismissOnTapOutside { onDismiss?() }
           }
       }

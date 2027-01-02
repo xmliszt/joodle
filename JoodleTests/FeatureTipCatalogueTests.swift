@@ -127,11 +127,6 @@ struct FeatureTipCatalogueTests {
     #expect(tip("featureTip.photoRotation.reset")?.targetInset == 0)
   }
 
-  /// The checkmark is the only way out of the expanded canvas, so its tip must
-  /// outrank every other non-gesture tip — except the erase-tool tip, which sits
-  /// just above it (a stroke exists, so erasing is the more immediate action) —
-  /// while staying under the auto-trace and reference-photo sequences the user is
-  /// mid-flow in when those controls are up.
   @Test func canvasFinishTipSitsBetweenTheGestureBandAndTheRest() {
     let finish = tip("featureTip.canvasFinish")
     #expect(finish != nil)
@@ -181,14 +176,6 @@ struct FeatureTipCatalogueTests {
     guard let mood, let carousel else { return }
     #expect(mood.priority > carousel.priority)
     #expect(mood.showsAfterOnboarding == true)
-  }
-
-  /// A nudge re-shows a tip the user already retired, so the flag belongs only on
-  /// a hint they can genuinely get stuck without. Every other tip is a
-  /// suggestion, and bringing one back would read as nagging.
-  @Test func onlyTheCanvasFinishTipIsNudgeable() {
-    let nudgeable = FeatureTipDefinitions.all.filter(\.nudgeable).map(\.id)
-    #expect(nudgeable == [FeatureTipDefinitions.TipID.canvasFinish])
   }
 
   /// The two pull-out wordings are one feature: whichever edge the user drags
