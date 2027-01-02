@@ -451,12 +451,12 @@ struct DrawingCanvasView: View {
       tool: $tool,
       onToggleEraser: toggleEraser,
       onEraseBegan: {
-        let before = (paths, pathMetadata, undoStack, redoStack)
         saveStateToUndoStack()
         redoStack.removeAll()
-        return {
-          (paths, pathMetadata, undoStack, redoStack) = before
-        }
+      },
+      snapshotDrawing: {
+        let before = (paths, pathMetadata, undoStack, redoStack, tool)
+        return { (paths, pathMetadata, undoStack, redoStack, tool) = before }
       }
     )
   }

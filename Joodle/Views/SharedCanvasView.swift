@@ -59,7 +59,8 @@ struct CanvasButtonsConfig {
   let onToggleEraser: (() -> Void)?
   /// Called once at the start of an erase drag, before any stroke is removed, so
   /// the parent can snapshot undo state.
-  let onEraseBegan: (() -> () -> Void)?
+  let onEraseBegan: (() -> Void)?
+  let snapshotDrawing: (() -> () -> Void)?
 
   init(
     onClear: @escaping () -> Void,
@@ -76,7 +77,8 @@ struct CanvasButtonsConfig {
     hideStrokeButtons: Bool = false,
     tool: Binding<CanvasTool>? = nil,
     onToggleEraser: (() -> Void)? = nil,
-    onEraseBegan: (() -> () -> Void)? = nil
+    onEraseBegan: (() -> Void)? = nil,
+    snapshotDrawing: (() -> () -> Void)? = nil
   ) {
     self.onClear = onClear
     self.onUndo = onUndo
@@ -93,6 +95,7 @@ struct CanvasButtonsConfig {
     self.tool = tool
     self.onToggleEraser = onToggleEraser
     self.onEraseBegan = onEraseBegan
+    self.snapshotDrawing = snapshotDrawing
   }
 }
 
@@ -302,7 +305,7 @@ struct SharedCanvasView<TrailingHeader: View>: View {
   /// Current finger location during an erase drag, in canvas coordinates. Drives
   /// the touch-indicator circle; nil when not erasing.
   @State private var eraserTouchPoint: CGPoint?
-  @State private var cancelErase: (() -> Void)?
+  @State private var eraseDidSnapshot = false
   /// Start of the latest one-finger drag, so a two-finger gesture can claim it.
   @State private var lastDragStart: CGPoint?
   /// Start of the one-finger drag a two-finger gesture took over; its remaining
@@ -437,7 +440,6 @@ struct SharedCanvasView<TrailingHeader: View>: View {
       currentPathIsDot = false
       isDrawing = false
       maxDistanceFromStart = 0
-      cancelErase?()
       endToolTouch()
       FeatureTipManager.shared.markSeen(FeatureTipDefinitions.TipID.photoCanvasPan)
     }
@@ -957,7 +959,7 @@ struct SharedCanvasView<TrailingHeader: View>: View {
       .backdropGesture(
         isEnabled: adjustsBackdrop,
         position: PhotoPosition(zoom: backdropZoom, rotation: backdropRotation, offset: backdropOffset),
-        onChange: handleBackdropChange)
+        snapshot: buttonsConfig?.snapshotDrawing, onChange: handleBackdropChange)
       .scaleEffect(displayScale)
       .frame(width: displaySide, height: displaySide)
       .featureTip(
@@ -1043,7 +1045,7 @@ struct SharedCanvasView<TrailingHeader: View>: View {
   private func endToolTouch() {
     buttonsConfig?.tool?.wrappedValue.endTouch(empty: paths.isEmpty)
     eraserTouchPoint = nil
-    cancelErase = nil
+    eraseDidSnapshot = false
   }
 
   /// Remove every committed stroke within the eraser's reach of `point`. The
@@ -1067,8 +1069,9 @@ struct SharedCanvasView<TrailingHeader: View>: View {
         continue
       }
 
-      if cancelErase == nil {
-        cancelErase = buttonsConfig?.onEraseBegan?()
+      if !eraseDidSnapshot {
+        buttonsConfig?.onEraseBegan?()
+        eraseDidSnapshot = true
       }
       paths.remove(at: index)
       if index < pathMetadata.count {
@@ -1534,6 +1537,9 @@ private struct SimulatorCameraPlaceholder: View {
 // MARK: - Two-finger photo adjustment
 
 private final class BackdropRecognizer: UIGestureRecognizer {
+  // SwiftUI can commit the first stroke as soon as the second finger lands.
+  var snapshot: (() -> () -> Void)?
+  private(set) var restore: (() -> Void)?
   private var fingers = [UITouch]()
   private var first: BackdropDrag.FirstFinger?
 
@@ -1564,6 +1570,7 @@ private final class BackdropRecognizer: UIGestureRecognizer {
 
   override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
     guard accepts(event) else { return }
+    if fingers.isEmpty { restore = snapshot?() }
     fingers.append(contentsOf: touches)
     if fingers.count == 1 {
       first = .init(point: fingers[0].location(in: nil), timestamp: event.timestamp)
@@ -1613,6 +1620,7 @@ private final class BackdropRecognizer: UIGestureRecognizer {
   override func reset() {
     super.reset()
     fingers.removeAll()
+    restore = nil
     first = nil
     contact = nil
     drag = nil
@@ -1623,6 +1631,7 @@ private final class BackdropRecognizer: UIGestureRecognizer {
 private struct BackdropGesture: UIGestureRecognizerRepresentable {
   var isEnabled: Bool
   var position: PhotoPosition
+  var snapshot: (() -> () -> Void)?
   var onChange: (PhotoPosition?) -> Void
 
   func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
@@ -1636,6 +1645,7 @@ private struct BackdropGesture: UIGestureRecognizerRepresentable {
   }
 
   func updateUIGestureRecognizer(_ recognizer: BackdropRecognizer, context: Context) {
+    recognizer.snapshot = snapshot
     recognizer.isEnabled = isEnabled
   }
 
@@ -1643,6 +1653,7 @@ private struct BackdropGesture: UIGestureRecognizerRepresentable {
     switch recognizer.state {
     case .began:
       guard let contact = recognizer.contact else { return }
+      recognizer.restore?()
       recognizer.drag = BackdropDrag(
         start: position, midpoint: context.converter.localLocation, contact: contact, current: recognizer.current)
       onChange(position)
@@ -1677,9 +1688,12 @@ private enum BackdropAdjustment {
 private extension View {
   /// Report two-finger gestures while `isEnabled`; earlier systems than iOS 18 have none.
   @ViewBuilder
-  func backdropGesture(isEnabled: Bool, position: PhotoPosition, onChange: @escaping (PhotoPosition?) -> Void) -> some View {
+  func backdropGesture(
+    isEnabled: Bool, position: PhotoPosition, snapshot: (() -> () -> Void)?,
+    onChange: @escaping (PhotoPosition?) -> Void
+  ) -> some View {
     if #available(iOS 18.0, *) {
-      gesture(BackdropGesture(isEnabled: isEnabled, position: position, onChange: onChange))
+      gesture(BackdropGesture(isEnabled: isEnabled, position: position, snapshot: snapshot, onChange: onChange))
     } else {
       self
     }
