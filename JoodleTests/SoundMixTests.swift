@@ -2,12 +2,12 @@ import Testing
 @testable import Joodle
 
 struct SoundMixTests {
-  @Test func delayedHitsAndTicksExpireAfterThreeTenthsOfASecond() {
+  @Test func delayedHitsAndTicksExpireAfterHalfASecond() {
     var picker = SoundVariation()
-    #expect(picker.level(tick: false, requestedAt: 0, now: 0.3) == 1)
-    #expect(picker.level(tick: false, requestedAt: 0, now: 0.301) == nil)
-    #expect(picker.level(tick: true, requestedAt: 0, now: 0.301) == nil)
-    #expect(picker.level(tick: true, requestedAt: 0.01, now: 0.301) == 1)
+    #expect(picker.level(tick: false, requestedAt: 0, now: 0.5) == 1)
+    #expect(picker.level(tick: false, requestedAt: 0, now: 0.501) == nil)
+    #expect(picker.level(tick: true, requestedAt: 0, now: 0.501) == nil)
+    #expect(picker.level(tick: true, requestedAt: 0.01, now: 0.501) == 1)
   }
 
   @Test func movingSoundsRestBlendAndSaturate() {
