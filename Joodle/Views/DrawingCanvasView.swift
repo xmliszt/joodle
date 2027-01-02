@@ -456,7 +456,10 @@ struct DrawingCanvasView: View {
       },
       snapshotDrawing: {
         let before = (paths, pathMetadata, undoStack, redoStack, tool)
-        return { (paths, pathMetadata, undoStack, redoStack, tool) = before }
+        return {
+          guard undoStack.count == before.2.count + 1, redoStack.isEmpty else { return }
+          (paths, pathMetadata, undoStack, redoStack, tool) = before
+        }
       }
     )
   }

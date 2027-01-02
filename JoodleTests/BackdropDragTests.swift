@@ -110,6 +110,8 @@ struct BackdropDragTests {
     for angle in [20.0, 21, 22.3, 21.8, 22.6, 22.1, 21.7, 21.4] {
       camera.setBackdropRotation(.degrees(angle))
     }
+    camera.backdropRotation = .degrees(23)
+    camera.setBackdropRotation(.degrees(23.1))
     #expect(ticks == [false, false])
   }
 

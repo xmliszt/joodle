@@ -1610,7 +1610,7 @@ private final class BackdropRecognizer: UIGestureRecognizer {
     fingers.removeAll(where: touches.contains)
     if fingers.isEmpty {
       state = .failed
-    } else if firstLifted {
+    } else if firstLifted || first == nil {
       first = .init(point: fingers[0].location(in: nil), timestamp: event.timestamp)
     }
   }

@@ -406,9 +406,10 @@ final class CameraReferenceContext: ObservableObject {
     if backdropCreaseCount > 0 {
       let step = 360 / Double(backdropCreaseCount)
       let current = backdropRotation.degrees
-      let mark = lastCrease.flatMap { abs(current - $0) < step ? $0 : nil }
+      let threshold = step / 2 + 0.5
+      let mark = lastCrease.flatMap { abs(current - $0) <= threshold ? $0 : nil }
         ?? (current / step).rounded() * step
-      if abs(rotation.degrees - mark) > step / 2 + 0.5 {
+      if abs(rotation.degrees - mark) > threshold {
         lastCrease = (rotation.degrees / step).rounded() * step
         playBackdropTick(false)
       } else {
