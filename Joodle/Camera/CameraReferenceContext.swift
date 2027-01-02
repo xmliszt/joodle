@@ -169,10 +169,8 @@ final class CameraReferenceContext: ObservableObject {
   /// Token for the in-flight trace, so a level change mid-run supersedes the
   /// previous request instead of racing it to the canvas.
   private var autoTraceTask: Task<Void, Never>?
-  /// True from the moment a reference is requested — shutter tap or album
-  /// import — until the backdrop image is installed and the camera session has
-  /// been torn back down. Views show a spinner during this window, and both
-  /// entry points treat it as a re-entrancy guard.
+  /// If `true`, show the spinner and block a second request while rendering a photo,
+  /// stopping the capture session after a shot, or loading an album image.
   @Published var isCapturing: Bool = false
   private var captureGeneration = 0
   private var closingCamera = false
@@ -512,13 +510,10 @@ final class CameraReferenceContext: ObservableObject {
     // No camera to capture from — synthesize a placeholder reference photo so
     // the drawing step is reachable on the simulator.
     isCapturing = true
-    resetBackdropTransform()
     let rendered = await controller.latestSquareFrame(
       maxPixelDimension: keepPhotos ? 2048 : 1024, interfaceOrientation: orientation)
     guard generation == captureGeneration else { return }
-    self.backdropImage = rendered?.backdrop ?? Self.makeSimulatorPlaceholderImage(zoom: displayZoomFactor)
-    isCapturing = false
-    withAnimation(.easeInOut(duration: 0.2)) { self.mode = .idle }
+    finishCapture(rendered?.backdrop ?? Self.makeSimulatorPlaceholderImage(zoom: displayZoomFactor))
     #else
     // Render the latest live frame ONCE — off the main thread — into a square
     // image used for both the tracing backdrop and (optionally) the album copy,
@@ -534,10 +529,6 @@ final class CameraReferenceContext: ObservableObject {
     let rendered = await controller.latestSquareFrame(
       maxPixelDimension: shouldSave || keepPhotos ? 2048 : 1024, interfaceOrientation: orientation)
     guard generation == captureGeneration else { return }
-    if let rendered {
-      resetBackdropTransform()
-      self.backdropImage = rendered.backdrop
-    }
     // Stop the session and WAIT before flipping the mode: that flip unmounts
     // the live preview, and detaching the preview layer from a still-running
     // session blocks the main thread on the capture render server — landing on
@@ -546,8 +537,7 @@ final class CameraReferenceContext: ObservableObject {
     // spinner stays up across the wait rather than the UI just looking stuck.
     await controller.stopAndWait()
     guard generation == captureGeneration else { return }
-    isCapturing = false
-    withAnimation(.easeInOut(duration: 0.2)) { self.mode = .idle }
+    finishCapture(rendered?.backdrop)
     // Album copy goes last. It's a pure background job that must never gate the
     // backdrop appearing, and it reuses the square already rendered above — but
     // kicking it off any earlier put its grade + encode in contention with the
@@ -567,6 +557,16 @@ final class CameraReferenceContext: ObservableObject {
       }
     }
     #endif
+  }
+
+  private func finishCapture(_ image: UIImage?) {
+    isCapturing = false
+    withAnimation(.easeInOut(duration: 0.2)) { self.mode = .idle }
+    // Publishing the photo starts the strip's entrance, which is hidden while the camera is live.
+    if let image {
+      resetBackdropTransform()
+      backdropImage = image
+    }
   }
 
   /// Installs a photo picked from the user's album as the tracing reference.
