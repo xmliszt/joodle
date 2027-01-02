@@ -59,6 +59,7 @@ enum FeatureTipDefinitions {
 
     /// Identifiers for tips callers resolve directly.
     enum TipID {
+        static let photoCanvasPan = "featureTip.photoCanvasPan"
         /// The root-Settings "Auto Trace" row tip, resolved when the user
         /// navigates into the settings screen rather than by a tap gesture.
         static let autoTraceSettingsRow = "featureTip.autoTrace.settingsRow"
@@ -283,7 +284,7 @@ enum FeatureTipDefinitions {
         ),
         // Step 5: adjusting the photo with two fingers on the canvas.
         FeatureTip(
-            id: "featureTip.photoCanvasPan",
+            id: TipID.photoCanvasPan,
             anchorID: AnchorID.photoCanvasPan,
             featureKey: "photoTwoFingerPan",
             message: "Move, turn and zoom the photo with two fingers",

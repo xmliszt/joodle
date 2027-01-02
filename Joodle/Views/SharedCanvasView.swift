@@ -439,7 +439,7 @@ struct SharedCanvasView<TrailingHeader: View>: View {
       maxDistanceFromStart = 0
       cancelErase?()
       endToolTouch()
-      if canPan { FeatureTipManager.shared.markSeen(anchorID: FeatureTipDefinitions.AnchorID.photoCanvasPan) }
+      FeatureTipManager.shared.markSeen(FeatureTipDefinitions.TipID.photoCanvasPan)
     }
     onBackdropChange?(position)
   }

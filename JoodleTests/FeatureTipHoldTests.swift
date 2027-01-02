@@ -85,6 +85,15 @@ struct FeatureTipHoldTests {
     }
   }
 
+  @Test func usingTwoFingersBeforeThePhotoCanMoveRetiresTheCanvasTip() throws {
+    let manager = try managerWithDueTip()
+    let anchor = FeatureTipDefinitions.AnchorID.photoCanvasPan
+    manager.hold(by: UUID(), allowing: [anchor])
+    manager.markSeen(FeatureTipDefinitions.TipID.photoCanvasPan)
+    manager.registerFrame(anchorID: anchor, frame: Self.frame)
+    #expect(manager.activeTip == nil)
+  }
+
   @Test func theShareSheetHoldsEveryTipButItsOwn() async throws {
     let container = try ModelContainer(
       for: DayEntry.self, DayMood.self,
