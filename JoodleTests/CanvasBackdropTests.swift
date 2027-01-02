@@ -31,6 +31,12 @@ struct CanvasBackdropTests {
     #expect(!view.gestureRecognizer(tap, shouldRecognizeSimultaneouslyWith: UIPanGestureRecognizer()))
   }
 
+  @Test func anEdgeTapAllowsFourPointsOfFingerMovement() {
+    let start = CGPoint(x: 24, y: 610)
+    #expect(!EdgeTapRecognizer.isPull(from: start, to: CGPoint(x: 24, y: 606)))
+    #expect(EdgeTapRecognizer.isPull(from: start, to: CGPoint(x: 21, y: 607)))
+  }
+
   @Test(arguments: [1, 2])
   func onlyALoneTouchCanDismiss(_ count: Int) {
     #expect(CanvasBackdrop.acceptsTap(touchCount: count, at: .zero, bubble: .null) == (count == 1))

@@ -139,9 +139,25 @@ final class ImmediateEdgePanRecognizer: UIGestureRecognizer {
 }
 
 // Even a short pull that springs back belongs to the ruler.
-private final class EdgeTapRecognizer: CanvasBackdrop.BackdropTap {
+final class EdgeTapRecognizer: CanvasBackdrop.BackdropTap {
+  private var start: CGPoint = .zero
+
+  override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+    start = touches.first?.location(in: nil) ?? .zero
+    super.touchesBegan(touches, with: event)
+  }
+
   override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
-    state = .failed
+    let point = touches.first?.location(in: nil) ?? start
+    if Self.isPull(from: start, to: point) {
+      state = .failed
+      return
+    }
+    super.touchesMoved(touches, with: event)
+  }
+
+  static func isPull(from start: CGPoint, to point: CGPoint) -> Bool {
+    hypot(point.x - start.x, point.y - start.y) > 4
   }
 }
 
