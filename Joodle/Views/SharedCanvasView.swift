@@ -303,9 +303,9 @@ struct SharedCanvasView<TrailingHeader: View>: View {
   /// the touch-indicator circle; nil when not erasing.
   @State private var eraserTouchPoint: CGPoint?
   @State private var cancelErase: (() -> Void)?
-  /// Start of the latest one-finger drag, so a two-finger drag can claim it.
+  /// Start of the latest one-finger drag, so a two-finger gesture can claim it.
   @State private var lastDragStart: CGPoint?
-  /// Start of the one-finger drag a two-finger drag took over; its remaining
+  /// Start of the one-finger drag a two-finger gesture took over; its remaining
   /// events neither draw nor erase.
   @State private var claimedDragStart: CGPoint?
   @GestureState private var trackingStroke = false
@@ -962,7 +962,7 @@ struct SharedCanvasView<TrailingHeader: View>: View {
       .frame(width: displaySide, height: displaySide)
       .featureTip(
         FeatureTipDefinitions.AnchorID.photoCanvasPan,
-        isEnabled: showsFeatureTips && adjustsBackdrop && canPan && BackdropPan.isSupported,
+        isEnabled: showsFeatureTips && adjustsBackdrop && canPan && BackdropAdjustment.isSupported,
         resolution: .none)
     }
     .onAppear {
@@ -1535,6 +1535,23 @@ private struct SimulatorCameraPlaceholder: View {
 
 private final class BackdropRecognizer: UIGestureRecognizer {
   private var fingers = [UITouch]()
+  private var first: BackdropDrag.FirstFinger?
+
+  private var tracking: Bool {
+    state == .possible || state == .began || state == .changed
+  }
+
+  private func accepts(_ event: UIEvent) -> Bool {
+    guard tracking else { return false }
+    if event.allTouches?.contains(where: {
+      $0.type == .pencil && $0.phase != .ended && $0.phase != .cancelled
+    }) == true {
+      state = state == .possible ? .failed : .cancelled
+      return false
+    }
+    return true
+  }
+
   private(set) var contact: BackdropDrag.Contact?
   var drag: BackdropDrag?
 
@@ -1546,8 +1563,15 @@ private final class BackdropRecognizer: UIGestureRecognizer {
   }
 
   override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+    guard accepts(event) else { return }
     fingers.append(contentsOf: touches)
-    if fingers.count == 2 {
+    if fingers.count == 1 {
+      first = .init(point: fingers[0].location(in: nil), timestamp: event.timestamp)
+    } else if fingers.count == 2 {
+      if first?.acceptsSecond(at: event.timestamp) == false {
+        state = .failed
+        return
+      }
       contact = current
     } else if fingers.count > 2 {
       state = state == .possible ? .failed : .cancelled
@@ -1555,6 +1579,8 @@ private final class BackdropRecognizer: UIGestureRecognizer {
   }
 
   override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+    guard accepts(event) else { return }
+    if let finger = fingers.first { first?.moved(to: finger.location(in: nil)) }
     guard let contact else { return }
     if state != .possible {
       state = .changed
@@ -1564,16 +1590,30 @@ private final class BackdropRecognizer: UIGestureRecognizer {
   }
 
   override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
-    state = state == .possible ? .failed : .ended
+    guard tracking else { return }
+    if state != .possible {
+      state = .ended
+      return
+    }
+    contact = nil
+    let firstLifted = fingers.first.map(touches.contains) == true
+    fingers.removeAll(where: touches.contains)
+    if fingers.isEmpty {
+      state = .failed
+    } else if firstLifted {
+      first = .init(point: fingers[0].location(in: nil), timestamp: event.timestamp)
+    }
   }
 
   override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
-    state = .cancelled
+    guard tracking else { return }
+    state = state == .possible ? .failed : .cancelled
   }
 
   override func reset() {
     super.reset()
     fingers.removeAll()
+    first = nil
     contact = nil
     drag = nil
   }
@@ -1589,6 +1629,7 @@ private struct BackdropGesture: UIGestureRecognizerRepresentable {
 
   func makeUIGestureRecognizer(context: Context) -> BackdropRecognizer {
     let recognizer = BackdropRecognizer()
+    // A Pencil and one resting finger must never form a pair.
     recognizer.allowedTouchTypes = [UITouch.TouchType.direct.rawValue as NSNumber]
     recognizer.delegate = context.coordinator
     return recognizer
@@ -1607,14 +1648,14 @@ private struct BackdropGesture: UIGestureRecognizerRepresentable {
       onChange(position)
     case .changed:
       onChange(recognizer.drag?.position(midpoint: context.converter.localLocation, current: recognizer.current))
-    case .ended, .cancelled, .failed:
+    case .ended, .cancelled:
       onChange(nil)
     default:
       break
     }
   }
 
-  /// Lets the pan start while the one-finger stroke drag is already tracking.
+  /// Lets the adjustment start while the one-finger stroke drag is already tracking.
   final class Coordinator: NSObject, UIGestureRecognizerDelegate {
     func gestureRecognizer(
       _ gestureRecognizer: UIGestureRecognizer,
@@ -1625,8 +1666,8 @@ private struct BackdropGesture: UIGestureRecognizerRepresentable {
   }
 }
 
-private enum BackdropPan {
-  /// `true` if this system can recognize the two-finger pan.
+private enum BackdropAdjustment {
+  /// `true` if this system can recognize the two-finger photo gesture.
   static var isSupported: Bool {
     if #available(iOS 18.0, *) { return true }
     return false
@@ -1634,7 +1675,7 @@ private enum BackdropPan {
 }
 
 private extension View {
-  /// Report two-finger drags while `isEnabled`; earlier systems than iOS 18 have none.
+  /// Report two-finger gestures while `isEnabled`; earlier systems than iOS 18 have none.
   @ViewBuilder
   func backdropGesture(isEnabled: Bool, position: PhotoPosition, onChange: @escaping (PhotoPosition?) -> Void) -> some View {
     if #available(iOS 18.0, *) {

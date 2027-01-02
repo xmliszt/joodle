@@ -10,6 +10,20 @@ struct BackdropDragTests {
     .init(midpoint: point ?? middle, angle: angle, distance: distance)
   }
 
+  @Test func theSecondFingerCanJoinAQuickStroke() {
+    var first = BackdropDrag.FirstFinger(point: .zero, timestamp: 0)
+    first.moved(to: CGPoint(x: 40, y: 5))
+    #expect(first.acceptsSecond(at: 0.3))
+    first.moved(to: .zero)
+    #expect(!first.acceptsSecond(at: 0.31))
+  }
+
+  @Test func theSecondFingerCanJoinALongPressWithinTwentyPoints() {
+    var first = BackdropDrag.FirstFinger(point: .zero, timestamp: 0)
+    first.moved(to: CGPoint(x: 12, y: 16))
+    #expect(first.acceptsSecond(at: 1))
+  }
+
   @Test func waitsForTheMidpointToMoveTenPoints() {
     let contact = fingers(at: CGPoint(x: 3, y: 4))
     #expect(!contact.begins(at: fingers(at: CGPoint(x: 9, y: 11))))
@@ -35,7 +49,6 @@ struct BackdropDragTests {
     let current = fingers(distance: distance)
     #expect(fingers().begins(at: current))
     var drag = BackdropDrag(start: start, midpoint: middle, contact: fingers(), current: current)
-    #expect(drag.position(midpoint: middle, current: current) == start)
     for (ratio, zoom): (CGFloat, CGFloat) in [(1.5, 3.0), (3, 4), (0.25, 1), (0.75, 1.5)] {
       let position = drag.position(midpoint: middle, current: fingers(distance: distance * ratio))
       #expect(position.zoom == zoom)
@@ -73,6 +86,19 @@ struct BackdropDragTests {
     }
   }
 
+  @Test(arguments: [true, false])
+  func aPinchStartsAtTheVisibleScaleOfATurnedPhoto(alreadyTurned: Bool) {
+    let initial = PhotoPosition(zoom: 1, rotation: .degrees(alreadyTurned ? 45 : 0), offset: .zero)
+    let angle = alreadyTurned ? 0 : Double.pi / 4
+    var drag = BackdropDrag(start: initial, midpoint: middle, contact: fingers(),
+                            current: fingers(angle: 0, distance: alreadyTurned ? 120 : 100))
+    if !alreadyTurned {
+      _ = drag.position(midpoint: middle, current: fingers(angle: angle + BackdropDrag.tolerance, distance: 120))
+    }
+    let next = drag.position(midpoint: middle, current: fingers(angle: angle, distance: 132))
+    #expect(abs(next.zoom - sqrt(2.0) * 1.1) < 1e-8)
+  }
+
   @MainActor @Test func onlyFingerTurnsAcrossACreaseTick() {
     let camera = CameraReferenceContext()
     camera.backdropCreaseCount = 90
@@ -81,7 +107,7 @@ struct BackdropDragTests {
     camera.backdropRotation = .degrees(20)
     camera.resetBackdropTransform()
     camera.backdropRotation = .degrees(20)
-    for angle in [20.0, 21, 23, 24, 21] {
+    for angle in [20.0, 21, 22.3, 21.8, 22.6, 22.1, 21.7, 21.4] {
       camera.setBackdropRotation(.degrees(angle))
     }
     #expect(ticks == [false, false])

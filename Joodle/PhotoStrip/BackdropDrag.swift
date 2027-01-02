@@ -3,6 +3,20 @@ import SwiftUI
 struct BackdropDrag {
   static let tolerance = 8 * Double.pi / 180
 
+  struct FirstFinger {
+    let point: CGPoint
+    let timestamp: TimeInterval
+    private(set) var farthest: CGFloat = 0
+
+    mutating func moved(to next: CGPoint) {
+      farthest = max(farthest, hypot(next.x - point.x, next.y - point.y))
+    }
+
+    func acceptsSecond(at time: TimeInterval) -> Bool {
+      time - timestamp <= 0.3 || farthest <= 20
+    }
+  }
+
   struct Contact {
     let midpoint: CGPoint
     let angle: Double
@@ -25,7 +39,7 @@ struct BackdropDrag {
   private let start: PhotoPosition
   private let midpoint: CGPoint
   private let contact: Contact
-  private var pinchStart: CGFloat?
+  private var pinchStart: (distance: CGFloat, zoom: CGFloat)?
   private var previous: Double
   private var sweep = 0.0
   private var threshold: Double?
@@ -34,20 +48,15 @@ struct BackdropDrag {
     self.start = start
     self.midpoint = midpoint
     self.contact = contact
-    pinchStart = contact.pinched(to: current.distance) ? current.distance : nil
+    if contact.pinched(to: current.distance) {
+      pinchStart = (current.distance, PhotoBackdropGeometry.effectiveZoom(zoom: start.zoom, rotation: start.rotation))
+    }
     let turning = contact.twisted(to: current.angle)
     previous = turning ? current.angle : contact.angle
     threshold = turning ? 0 : nil
   }
 
   mutating func position(midpoint: CGPoint, current: Contact) -> PhotoPosition {
-    if pinchStart == nil, contact.pinched(to: current.distance) {
-      pinchStart = current.distance
-    }
-    let range = CameraReferenceContext.photoZoomRange
-    let zoom = pinchStart.map {
-      min(max(start.zoom * (current.distance / max(1, $0)), range.lowerBound), range.upperBound)
-    } ?? start.zoom
     sweep += (current.angle - previous).remainder(dividingBy: 2 * .pi)
     previous = current.angle
     if threshold == nil, abs(sweep) > Self.tolerance {
@@ -55,6 +64,13 @@ struct BackdropDrag {
     }
     let turn = sweep - (threshold ?? sweep)
     let rotation = Angle.radians(start.rotation.radians + turn)
+    if pinchStart == nil, contact.pinched(to: current.distance) {
+      pinchStart = (current.distance, PhotoBackdropGeometry.effectiveZoom(zoom: start.zoom, rotation: rotation))
+    }
+    let range = CameraReferenceContext.photoZoomRange
+    let zoom = pinchStart.map {
+      min(max($0.zoom * (current.distance / max(1, $0.distance)), range.lowerBound), range.upperBound)
+    } ?? start.zoom
     let scale = PhotoBackdropGeometry.effectiveZoom(zoom: zoom, rotation: rotation)
       / PhotoBackdropGeometry.effectiveZoom(zoom: start.zoom, rotation: start.rotation)
     let center = CANVAS_SIZE / 2

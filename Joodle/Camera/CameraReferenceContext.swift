@@ -398,13 +398,22 @@ final class CameraReferenceContext: ObservableObject {
   }
 
   var backdropCreaseCount = 0
+  private var lastCrease: Double?
   var playBackdropTick: (Bool) -> Void = Haptic.playTick
 
   /// Apply a turn from the ring or the canvas. Loading a photo sets its rotation directly.
   func setBackdropRotation(_ rotation: Angle, offset: CGSize? = nil) {
-    let creasesPerDegree = Double(backdropCreaseCount) / 360
-    if (backdropRotation.degrees * creasesPerDegree).rounded() != (rotation.degrees * creasesPerDegree).rounded() {
-      playBackdropTick(false)
+    if backdropCreaseCount > 0 {
+      let step = 360 / Double(backdropCreaseCount)
+      let current = backdropRotation.degrees
+      let mark = lastCrease.flatMap { abs(current - $0) < step ? $0 : nil }
+        ?? (current / step).rounded() * step
+      if abs(rotation.degrees - mark) > step / 2 + 0.5 {
+        lastCrease = (rotation.degrees / step).rounded() * step
+        playBackdropTick(false)
+      } else {
+        lastCrease = mark
+      }
     }
     backdropRotation = rotation
     setBackdropOffset(offset ?? backdropOffset)
