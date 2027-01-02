@@ -195,6 +195,14 @@ final class SoundPlayer: NSObject {
     }
   }
 
+  static let tail: Duration = .milliseconds(520)
+
+  func waitForScheduling() async {
+    await withCheckedContinuation { continuation in
+      queue.async { continuation.resume() }
+    }
+  }
+
   func play(_ effect: SoundEffect, tick: Bool = false) {
     let time = CACurrentMediaTime()
     queue.async { [self] in

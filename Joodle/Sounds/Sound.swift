@@ -32,7 +32,8 @@ enum Sound {
     player.setScreen(temporary, active: true)
     player.play(effect)
     release = Task {
-      do { try await Task.sleep(for: .milliseconds(460)) } catch { return }
+      await player.waitForScheduling()
+      do { try await Task.sleep(for: SoundPlayer.tail) } catch { return }
       player.setScreen(temporary, active: false)
     }
   }

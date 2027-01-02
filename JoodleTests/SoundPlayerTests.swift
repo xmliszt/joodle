@@ -15,6 +15,16 @@ struct SoundPlayerTests {
     #expect(bytes < 3_000_000)
   }
 
+  @Test func dismissalAllowsTheSlowestPitchAndTwoOutputBuffers() throws {
+    let bank = try SoundBank()
+    for effect in [SoundEffect.open, .close, .penDown, .latch] {
+      for index in 0..<effect.takes {
+        let seconds = Double(bank[effect, index].count) / Double(SoundVoice.sampleRate) / 0.97
+        #expect(Duration.seconds(seconds + 0.04) <= SoundPlayer.tail)
+      }
+    }
+  }
+
   @Test func simultaneousHitsMixWithMovementAndIdleBuffersAreCleared() throws {
     let bank = try SoundBank()
     var mixer = SoundMixer()
