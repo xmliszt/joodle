@@ -621,11 +621,19 @@ extension DayEntry {
     }
   }
 
+  @MainActor
+  func fillMissingPrimaryThumbnails(in context: ModelContext) async throws -> Bool {
+    guard drawingThumbnail20 == nil || drawingThumbnail200 == nil,
+          let calendarDate, let drawingData else { return false }
+    let slot = DrawingSlot(date: calendarDate, entry: self, index: 0)
+    let thumbnails = await DrawingThumbnailGenerator.shared.generateThumbnails(from: drawingData)
+    return try slot.applyThumbnails(thumbnails.0, thumbnails.1, in: context)
+  }
+
   struct DrawingSlot {
     let date: CalendarDate
     let entryID: PersistentIdentifier?
     let index: Int
-    private let needsThumbnails: Bool
     let doodleID: UUID?
     let data: Data?
 
@@ -635,7 +643,6 @@ extension DayEntry {
       self.index = index
       let doodles = entry?.doodles ?? []
       let doodle = doodles.indices.contains(index) ? doodles[index] : nil
-      needsThumbnails = doodle?.thumbnail20 == nil || doodle?.thumbnail200 == nil
       doodleID = doodle?.id
       data = doodle?.drawingData
     }
@@ -664,29 +671,21 @@ extension DayEntry {
     func swap(
       with neighbor: DrawingSlot, in container: ModelContainer,
       commit: (ModelContext) throws -> Void = { try $0.save() }
-    ) async throws {
+    ) throws -> DayEntry? {
       let writer = container.mainContext
-      let promotes = min(index, neighbor.index) == 0
-      let promoted = index == 0 ? neighbor : self
-      let thumbnails = if promotes, promoted.needsThumbnails, let data = promoted.data {
-        await DrawingThumbnailGenerator.shared.generateThumbnails(from: data)
-      } else {
-        (Data?.none, Data?.none)
-      }
-      if writer.hasChanges { try commit(writer) }
       guard abs(index - neighbor.index) == 1, let current = try moveSource(in: writer, requireUnique: true),
-            neighbor.doodle(in: current) != nil else { throw PhotoError.staleDrawing }
+            neighbor.doodle(in: current) != nil else { return nil }
+      if writer.hasChanges { try commit(writer) }
       var drawings = current.doodles
       drawings.swapAt(index, neighbor.index)
-      if promotes {
+      if min(index, neighbor.index) == 0 {
         // The date owns the primary ID. Give its old drawing the vacated extra ID.
         drawings[1].id = drawings[0].id
-        drawings[0].thumbnail20 = drawings[0].thumbnail20 ?? thumbnails.0
-        drawings[0].thumbnail200 = drawings[0].thumbnail200 ?? thumbnails.1
       }
       current.setDoodles(drawings)
       do {
         try commit(writer)
+        return current
       } catch {
         writer.rollback()
         throw error

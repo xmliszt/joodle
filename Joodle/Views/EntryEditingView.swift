@@ -85,7 +85,6 @@ struct EntryEditingView: View {
     self.showsSensorBarControls = showsSensorBarControls
     _textContent = State(initialValue: entry?.body ?? "")
     _entry = State(initialValue: entry)
-    _displayedDay = State(initialValue: date.map(CalendarDate.from))
   }
 
   @State private var showDeleteConfirmation = false
@@ -102,7 +101,6 @@ struct EntryEditingView: View {
   /// Rebuild the pager on photo day changes and swaps to avoid showing an intermediate card.
   @State private var pagerVersion = 0
   @State private var swappedDrawing: Data?
-  @State private var displayedDay: CalendarDate?
   @State private var stickerSource: StickerSource?
   @State private var showButtons = true
   @State private var _showReminderSheetInternal = false
@@ -412,7 +410,7 @@ struct EntryEditingView: View {
               if let slot {
                 ForEach(neighbors, id: \.index) { neighbor in
                   Button {
-                    Task { await swapDoodle(slot, with: neighbor) }
+                    swapDoodle(slot, with: neighbor)
                   } label: {
                     if neighbor.index < index {
                       Label("Swap with Left", systemImage: "arrow.left")
@@ -686,7 +684,6 @@ struct EntryEditingView: View {
         startTimerIfNeeded()
       }
       .onChange(of: date) { _, newValue in
-        displayedDay = newValue.map(CalendarDate.from)
         swappedDrawing = nil
         // Close popup if open
         setEditingNotePresented(false)
@@ -1064,28 +1061,31 @@ private var needsRealTimeUpdates: Bool {
   return CountdownHelper.needsRealTimeUpdates(from: Date(), to: date)
 }
 
-static func pageAfterSwap(_ neighbor: DayEntry.DrawingSlot, on displayedDay: CalendarDate?) -> Int? {
-  neighbor.date == displayedDay ? neighbor.index : nil
-}
-
-private func swapDoodle(_ slot: DayEntry.DrawingSlot, with neighbor: DayEntry.DrawingSlot) async {
+private func swapDoodle(_ slot: DayEntry.DrawingSlot, with neighbor: DayEntry.DrawingSlot) {
   do {
-    try await slot.swap(with: neighbor, in: modelContext.container)
+    guard let swapped = try slot.swap(with: neighbor, in: modelContext.container) else { return }
+    var transaction = Transaction()
+    transaction.disablesAnimations = true
+    withTransaction(transaction) {
+      entry = swapped
+      swappedDrawing = slot.data
+      carouselIndex = neighbor.index
+      pagerVersion += 1
+    }
+    WidgetHelper.shared.scheduleWidgetDataUpdate(in: modelContext)
+    Haptic.play()
+    Task { @MainActor [modelContext] in
+      do {
+        if try await swapped.fillMissingPrimaryThumbnails(in: modelContext) {
+          WidgetHelper.shared.scheduleWidgetDataUpdate(in: modelContext)
+        }
+      } catch {
+        NSLog("Failed to save thumbnails: %@", error.localizedDescription)
+      }
+    }
   } catch {
-    if Self.pageAfterSwap(neighbor, on: displayedDay) != nil { entryChangeFailed = true }
-    return
+    entryChangeFailed = true
   }
-  WidgetHelper.shared.scheduleWidgetDataUpdate(in: modelContext)
-  guard let page = Self.pageAfterSwap(neighbor, on: displayedDay) else { return }
-  var transaction = Transaction()
-  transaction.disablesAnimations = true
-  withTransaction(transaction) {
-    refreshEntryState(for: slot.date.displayDate, preserveUserInput: isEditingNote)
-    swappedDrawing = slot.data
-    carouselIndex = page
-    pagerVersion += 1
-  }
-  Haptic.play()
 }
 
 private func deleteDoodle(_ slot: DayEntry.DrawingSlot) {
