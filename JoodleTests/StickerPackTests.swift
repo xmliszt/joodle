@@ -698,6 +698,25 @@ struct StickerPackTests {
     }
   }
 
+  @Test func loadingThePackStaysQuietUntilATiltGrabOrDeposit() {
+    var pile = StickerSimulation()
+    let first = (id: UUID(), footprint: roundPiece())
+    pile.resize([first])
+    for _ in 0..<180 { _ = pile.advance(gravity: CGPoint(x: 0, y: 1), elapsed: 1 / 60) }
+    #expect(!pile.canSound)
+    _ = pile.advance(gravity: CGPoint(x: 0, y: -1), elapsed: 1 / 60)
+    #expect(pile.canSound)
+    let second = (id: UUID(), footprint: roundPiece())
+    pile.resize([second])
+    #expect(!pile.canSound)
+    pile.grab(at: pile.bodies[0].center, size: CGSize(width: 68, height: 80))
+    #expect(pile.canSound)
+    pile.resize([first])
+    #expect(!pile.canSound)
+    pile.resize([second, first], dropping: second.id)
+    #expect(pile.canSound)
+  }
+
   @Test func inversionMovesToOppositeWallWithoutReturningToAnAnchor() {
     var pile = StickerSimulation()
     pile.resize(Array(repeating: StickerFootprint(), count: 1))

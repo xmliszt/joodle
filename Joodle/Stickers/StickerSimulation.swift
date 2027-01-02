@@ -184,6 +184,7 @@ struct StickerSimulation {
 
   private let bounceThreshold: CGFloat = 0.28
   private(set) var bodies: [Body] = []
+  private(set) var canSound = false
   private var cooldown: TimeInterval = 0
   private var stillTime: TimeInterval = 0
   private var stillStart: [Body] = []
@@ -212,6 +213,7 @@ struct StickerSimulation {
       return (id: piece.id, footprint: footprint)
     }
     if bodies.elementsEqual(sized, by: { $0.id == $1.id && $0.footprint == $1.footprint }) { return }
+    canSound = dropping != nil
     grip = nil
     let settled = !reduceMotion && restingGravity != nil
     wake()
@@ -319,6 +321,7 @@ struct StickerSimulation {
       }
     }
     guard let grip else { return }
+    canSound = true
     bodies[grip.index].velocity = .zero
     bodies[grip.index].angularVelocity = 0
     wake()
@@ -351,6 +354,7 @@ struct StickerSimulation {
 
   mutating func advance(gravity: CGPoint, elapsed: TimeInterval) -> Bool {
     guard elapsed > 0, elapsed.isFinite, !isResting(gravity: gravity) else { return false }
+    if restingGravity != nil { canSound = true }
     restingGravity = nil
     let duration = min(elapsed, 1 / 24)
     let steps = Int(ceil(duration * 120))
