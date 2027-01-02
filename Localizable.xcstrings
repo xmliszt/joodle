@@ -26415,7 +26415,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Échanger avec celui de gauche"
+            "value" : "Échanger à gauche"
           }
         },
         "ja" : {
@@ -26455,7 +26455,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Échanger avec celui de droite"
+            "value" : "Échanger à droite"
           }
         },
         "ja" : {
