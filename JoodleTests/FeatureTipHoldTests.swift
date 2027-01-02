@@ -70,6 +70,12 @@ struct FeatureTipHoldTests {
     let host = try HostedView(
       CanvasHost(state: state).environment(\.featureTipManager, manager), size: CGSize(width: 402, height: 874))
     defer { host.close() }
+    if anchor == FeatureTipDefinitions.AnchorID.photoCanvasPan {
+      state.open = true
+      try await Task.sleep(for: .milliseconds(200))
+      #expect(manager.activeTip?.anchorID != anchor)
+    }
+    state.zoom = 2
     for open in [true, false, true] {
       state.open = open
       for _ in 0..<50 where (manager.activeTip?.anchorID == anchor) != open {
@@ -117,6 +123,7 @@ struct FeatureTipHoldTests {
 @Observable
 private final class PopupState {
   var open = false
+  var zoom: CGFloat = 1
 }
 
 private struct CanvasHost: View {
@@ -127,8 +134,8 @@ private struct CanvasHost: View {
       paths: .constant([]), pathMetadata: .constant([]), currentPath: .constant(Path()),
       currentPathIsDot: .constant(false), isDrawing: .constant(false),
       buttonsConfig: CanvasButtonsConfig(onClear: {}, onToggleEraser: {}),
-      backdropImage: UIImage(systemName: "photo"), showsFeatureTips: state.open,
-      onBackdropPan: { _ in }, onCommitStroke: {}
+      backdropImage: UIImage(systemName: "photo"), backdropZoom: state.zoom, showsFeatureTips: state.open,
+      onBackdropChange: { _ in }, onCommitStroke: {}
     ) { EmptyView() }
   }
 }

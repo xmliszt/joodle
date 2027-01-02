@@ -171,6 +171,13 @@ struct PhotoRotationDial: View {
     }
     .contentShape(band, eoFill: true)
     .gesture(dialDrag)
+    .onChange(of: rotation) { _, angle in
+      let index = Int((angle.degrees * Double(creaseCount) / 360).rounded())
+      if index != lastTickIndex {
+        lastTickIndex = index
+        Haptic.playTick(major: false)
+      }
+    }
     .onChange(of: trackingTurn) { _, tracking in
       if !tracking, lastAngle != nil { endTurn() }
     }
@@ -304,15 +311,6 @@ struct PhotoRotationDial: View {
           lastAngle = angle
         }
         let newDegrees = anchorDegrees + sweptDegrees
-
-        // One click per crease crossing — creases scroll once per full turn, so
-        // a crease passes the reference every 360/creaseCount degrees.
-        let step = 360.0 / Double(creaseCount)
-        let index = Int((newDegrees / step).rounded())
-        if index != lastTickIndex {
-          lastTickIndex = index
-          Haptic.playTick(major: false)
-        }
 
         onRotationChange(.degrees(newDegrees))
       }
