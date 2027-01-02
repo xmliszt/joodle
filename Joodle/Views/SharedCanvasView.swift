@@ -60,6 +60,7 @@ struct CanvasButtonsConfig {
   /// Called once at the start of an erase drag, before any stroke is removed, so
   /// the parent can snapshot undo state.
   let onEraseBegan: (() -> Void)?
+  /// Return a closure that restores the drawing, undo and redo history, and tool at first contact.
   let snapshotDrawing: (() -> () -> Void)?
 
   init(
@@ -305,6 +306,8 @@ struct SharedCanvasView<TrailingHeader: View>: View {
   /// Current finger location during an erase drag, in canvas coordinates. Drives
   /// the touch-indicator circle; nil when not erasing.
   @State private var eraserTouchPoint: CGPoint?
+  /// Whether the current erase drag has already snapshotted undo state, so the
+  /// whole drag is a single undo step.
   @State private var eraseDidSnapshot = false
   /// Start of the latest one-finger drag, so a two-finger gesture can claim it.
   @State private var lastDragStart: CGPoint?
