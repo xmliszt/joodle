@@ -36,7 +36,7 @@ struct BackdropDragTests {
     #expect(fingers().begins(at: current))
     var drag = BackdropDrag(start: start, midpoint: middle, contact: fingers(), current: current)
     #expect(drag.position(midpoint: middle, current: current) == start)
-    for (ratio, zoom) in [(1.5, 3.0), (3, 4), (0.25, 1), (0.75, 1.5)] {
+    for (ratio, zoom): (CGFloat, CGFloat) in [(1.5, 3.0), (3, 4), (0.25, 1), (0.75, 1.5)] {
       let position = drag.position(midpoint: middle, current: fingers(distance: distance * ratio))
       #expect(position.zoom == zoom)
       #expect(position.rotation == start.rotation)
@@ -47,7 +47,7 @@ struct BackdropDragTests {
     let first = CGPoint(x: middle.x - 31, y: middle.y + 9)
     var drag = BackdropDrag(start: start, midpoint: first, contact: fingers(), current: fingers(angle: 0.4))
     let camera = CameraReferenceContext()
-    for (distance, zoom) in [(109.0, 2.0), (91, 2), (114, 2), (171, 3)] {
+    for (distance, zoom): (CGFloat, CGFloat) in [(109.0, 2.0), (91, 2), (114, 2), (171, 3)] {
       let current = fingers(angle: distance / 100, distance: distance)
       let next = drag.position(midpoint: middle, current: current)
       camera.setBackdropPosition(next)
