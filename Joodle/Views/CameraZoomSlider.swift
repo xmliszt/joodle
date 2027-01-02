@@ -138,6 +138,29 @@ final class ImmediateEdgePanRecognizer: UIGestureRecognizer {
   }
 }
 
+// Even a short pull that springs back belongs to the ruler.
+final class EdgeTapRecognizer: CanvasBackdrop.BackdropTap {
+  private var start: CGPoint = .zero
+
+  override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+    start = touches.first?.location(in: nil) ?? .zero
+    super.touchesBegan(touches, with: event)
+  }
+
+  override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+    let point = touches.first?.location(in: nil) ?? start
+    if Self.isPull(from: start, to: point) {
+      state = .failed
+      return
+    }
+    super.touchesMoved(touches, with: event)
+  }
+
+  static func isPull(from start: CGPoint, to point: CGPoint) -> Bool {
+    hypot(point.x - start.x, point.y - start.y) > 4
+  }
+}
+
 /// Bridges `ImmediateEdgePanRecognizer` into SwiftUI so an inward drag starting
 /// at a screen edge is tracked from the first pixel (JOO-147). A pure SwiftUI
 /// `DragGesture` on an edge strip loses the extreme-edge touch-down to the
@@ -148,6 +171,7 @@ final class ImmediateEdgePanRecognizer: UIGestureRecognizer {
 /// toward screen center); `onEnded` fires once on release/cancel with the final
 /// inward translation.
 struct ScreenEdgePanCatcher: UIViewRepresentable {
+  let onTap: () -> Void
   let edge: HorizontalEdge
   let onChanged: (CGFloat) -> Void
   let onEnded: (CGFloat) -> Void
@@ -156,9 +180,9 @@ struct ScreenEdgePanCatcher: UIViewRepresentable {
     Coordinator(edge: edge, onChanged: onChanged, onEnded: onEnded)
   }
 
-  func makeUIView(context: Context) -> UIView {
-    let view = UIView()
-    view.backgroundColor = .clear
+  func makeUIView(context: Context) -> CanvasBackdrop.BackdropView {
+    let view = CanvasBackdrop.BackdropView()
+    view.installTap(EdgeTapRecognizer())
     let recognizer = ImmediateEdgePanRecognizer(
       target: context.coordinator,
       action: #selector(Coordinator.handlePan(_:))
@@ -167,7 +191,8 @@ struct ScreenEdgePanCatcher: UIViewRepresentable {
     return view
   }
 
-  func updateUIView(_ uiView: UIView, context: Context) {
+  func updateUIView(_ uiView: CanvasBackdrop.BackdropView, context: Context) {
+    uiView.onTap = onTap
     // Keep the coordinator's captured closures/edge current across re-renders so
     // the callbacks always mutate the latest SwiftUI state.
     context.coordinator.edge = edge

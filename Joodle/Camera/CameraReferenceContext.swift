@@ -559,11 +559,18 @@ final class CameraReferenceContext: ObservableObject {
     #endif
   }
 
+  private var dismissAfter: CFTimeInterval = 0
+
+  func photoIsArriving(at time: CFTimeInterval = CACurrentMediaTime()) -> Bool {
+    strip.feed != 1 || time < dismissAfter
+  }
+
   private func finishCapture(_ image: UIImage?) {
     isCapturing = false
     withAnimation(.easeInOut(duration: 0.2)) { self.mode = .idle }
     // Publishing the photo starts the strip's entrance, which is hidden while the camera is live.
     if let image {
+      dismissAfter = CACurrentMediaTime() + 0.6
       resetBackdropTransform()
       backdropImage = image
     }
@@ -665,6 +672,7 @@ final class CameraReferenceContext: ObservableObject {
   /// suspended and resumed, buttons can end up rendered at an intermediate
   /// transition state).
   func reset() {
+    dismissAfter = 0
     closingCamera = false
     captureGeneration += 1
     strip.reset()

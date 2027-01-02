@@ -58,7 +58,7 @@ struct FeatureTipPlacement {
             frame.maxY <= overlaySize.height - Self.edgePadding && !frame.intersects(reservedFrame)
     }
 
-    private func bubbleFrame(_ bubble: CGSize, below: Bool) -> CGRect {
+    func bubbleFrame(_ bubble: CGSize, below: Bool) -> CGRect {
         CGRect(x: centerX(bubble: bubble) - bubble.width / 2,
                y: centerY(bubble: bubble, below: below) - bubble.height / 2,
                width: bubble.width, height: bubble.height)

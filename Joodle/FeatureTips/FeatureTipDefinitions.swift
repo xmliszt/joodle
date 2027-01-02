@@ -57,11 +57,8 @@ enum FeatureTipDefinitions {
         static let moodView = "featureTip.moodView"
     }
 
-    /// Tip identifiers callers need to name. Most tips are only ever reached
-    /// through their anchor, so they don't need one — these are the ones a call
-    /// site addresses directly (e.g. to nudge).
+    /// Identifiers for tips callers resolve directly.
     enum TipID {
-        static let canvasFinish = "featureTip.canvasFinish"
         /// The root-Settings "Auto Trace" row tip, resolved when the user
         /// navigates into the settings screen rather than by a tap gesture.
         static let autoTraceSettingsRow = "featureTip.autoTrace.settingsRow"
@@ -247,24 +244,12 @@ enum FeatureTipDefinitions {
             priority: 14,
             showsAfterOnboarding: true
         ),
-        // How to leave the expanded canvas. Tapping the surrounding backdrop used
-        // to collapse it, so a user who reaches for that now gets nothing and
-        // reads it as a bug — the checkmark is the only way out. Priority 10 puts
-        // it directly under the gesture band: while the reference-photo controls
-        // are up the user is mid-adjustment, not hunting for the exit, so that
-        // sequence runs first; everywhere else this outranks every other tip.
-        //
-        // `nudgeable`, so it comes back for a few seconds when someone taps the
-        // backdrop repeatedly — the exact gesture that used to close the canvas.
-        // That's the one hint worth repeating: a user who can't find the way out
-        // is stuck, whereas every other tip is only ever a suggestion.
         FeatureTip(
-            id: TipID.canvasFinish,
+            id: "featureTip.canvasFinish",
             anchorID: AnchorID.canvasFinish,
             featureKey: "canvasFinish",
             message: "Tap here to finish your doodle",
             priority: 10,
-            nudgeable: true,
             showsAfterOnboarding: true
         ),
         // Erase-tool discovery: the clear/erase pill only mounts once the canvas

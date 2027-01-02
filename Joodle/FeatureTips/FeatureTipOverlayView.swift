@@ -3,9 +3,9 @@
 //  Joodle
 //
 //  Floating, hit-test-transparent overlay that renders the active feature tip:
-//  a small bubble with a directional beak pointing at the target control. It
-//  never blocks input (`.allowsHitTesting(false)`) — the user keeps full
-//  control of the underlying UI. Positioning is derived from the anchor frame
+//  a bubble pointing at the target control. Controls underneath stay interactive,
+//  but a tap on the bubble cannot close the canvas.
+//  Positioning is derived from the anchor frame
 //  published by `FeatureTipManager`; when a scoped tip's target is off-screen,
 //  the bubble clamps to the published `fallbackEdge` and points toward it.
 //
@@ -36,9 +36,9 @@ struct FeatureTipOverlayView: View {
                     message: tip.message,
                     placement: FeatureTipPlacement(
                         tip: tip, target: target.frame, overlay: geo.frame(in: .global), context: layoutContext,
-                        reservedFrame: reservedArea.map { geo[$0] })
+                        reservedFrame: reservedArea.map { geo[$0] }),
+                    visibility: target.opacity, origin: geo.frame(in: .global).origin
                 )
-                .opacity(target.opacity)
                 .id(tip.id)
                 .transition(.opacity.combined(with: .scale(scale: 0.8)))
             }
@@ -58,6 +58,10 @@ struct FeatureTipOverlayView: View {
         .ignoresSafeArea()
         // Crisp, bouncy entry/exit.
         .animation(.spring(response: 0.3, dampingFraction: 0.55), value: manager.activeTip?.id)
+    }
+
+    static func visibleFrame(_ frame: CGRect, opacity: Double) -> CGRect {
+        opacity > 0 ? frame : .null
     }
 
     /// Resolve the bubble's target frame and opacity for the current state, or
@@ -129,6 +133,8 @@ struct FeatureTipOverlayView: View {
 private struct FeatureTipBubble: View {
     let message: LocalizedStringResource
     let placement: FeatureTipPlacement
+    var visibility: Double = 1
+    var origin: CGPoint = .zero
 
     @State private var bubbleSize: CGSize = .zero
 
@@ -141,6 +147,9 @@ private struct FeatureTipBubble: View {
         // Negative spacing tucks the beak's base under the pill so the seam
         // between two identically-filled shapes never shows.
         let placeBelow = placement.placesBelow(bubble: bubbleSize)
+        let localFrame = placement.bubbleFrame(bubbleSize, below: placeBelow)
+        let opacity = placement.fits(bubble: bubbleSize) ? visibility : 0
+        let frame = localFrame.offsetBy(dx: origin.x, dy: origin.y)
         VStack(spacing: -beakOverlap) {
             if placeBelow {
                 beak(pointingUp: true)
@@ -170,8 +179,12 @@ private struct FeatureTipBubble: View {
                     .onChange(of: geo.size) { _, newSize in bubbleSize = newSize }
             }
         )
-        .position(placement.center(bubble: bubbleSize))
-        .opacity(placement.fits(bubble: bubbleSize) ? 1 : 0)
+        .position(x: localFrame.midX, y: localFrame.midY)
+        .opacity(opacity)
+        .onChange(of: FeatureTipOverlayView.visibleFrame(frame, opacity: opacity), initial: true) { _, visible in
+            FeatureTipManager.shared.bubbleFrame = visible
+        }
+        .onDisappear { FeatureTipManager.shared.removeBubble(at: frame) }
     }
 
     private func beak(pointingUp: Bool) -> some View {
