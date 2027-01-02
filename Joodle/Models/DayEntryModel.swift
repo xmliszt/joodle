@@ -614,6 +614,22 @@ extension DayEntry {
     }
   }
 
+  func swapTargets(for index: Int) -> [DrawingSlot] {
+    guard canEditDoodles, let calendarDate, doodles.indices.contains(index) else { return [] }
+    return doodles.indices.filter { abs($0 - index) == 1 }.map {
+      DrawingSlot(date: calendarDate, entry: self, index: $0)
+    }
+  }
+
+  @MainActor
+  func fillMissingPrimaryThumbnails(in context: ModelContext) async throws -> Bool {
+    guard drawingThumbnail20 == nil || drawingThumbnail200 == nil,
+          let calendarDate, let drawingData else { return false }
+    let slot = DrawingSlot(date: calendarDate, entry: self, index: 0)
+    let thumbnails = await DrawingThumbnailGenerator.shared.generateThumbnails(from: drawingData)
+    return try slot.applyThumbnails(thumbnails.0, thumbnails.1, in: context)
+  }
+
   struct DrawingSlot {
     let date: CalendarDate
     let entryID: PersistentIdentifier?
@@ -649,6 +665,31 @@ extension DayEntry {
         rows.allSatisfy({ $0 === source || (requireUnique ? DayEntry.prefers(source, $0) : !DayEntry.prefers($0, source)) })
       else { return nil }
       return source
+    }
+
+    @MainActor
+    func swap(
+      with neighbor: DrawingSlot, in container: ModelContainer,
+      commit: (ModelContext) throws -> Void = { try $0.save() }
+    ) throws -> DayEntry? {
+      let writer = container.mainContext
+      guard abs(index - neighbor.index) == 1, let current = try moveSource(in: writer, requireUnique: true),
+            neighbor.doodle(in: current) != nil else { return nil }
+      if writer.hasChanges { try commit(writer) }
+      var drawings = current.doodles
+      drawings.swapAt(index, neighbor.index)
+      if min(index, neighbor.index) == 0 {
+        // The date owns the primary ID. Give its old drawing the vacated extra ID.
+        drawings[1].id = drawings[0].id
+      }
+      current.setDoodles(drawings)
+      do {
+        try commit(writer)
+        return current
+      } catch {
+        writer.rollback()
+        throw error
+      }
     }
 
     @MainActor

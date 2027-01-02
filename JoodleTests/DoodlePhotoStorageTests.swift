@@ -18,6 +18,105 @@ import os
     return try ModelContext(store).fetch(FetchDescriptor<DoodlePhoto>())
   }
 
+  @Test(arguments: [1, 2, 3])
+  func swapTargetsIncludeOnlyAdjacentDoodles(count: Int) {
+    let entry = DayEntry(body: "", calendarDate: day)
+    entry.setDoodles((0..<count).map { Doodle(drawingData: Data([UInt8($0)])) })
+    let expected: [[[Int]]] = [[[]], [[1], [0]], [[1], [0, 2], [1]]]
+    for index in 0..<count {
+      #expect(entry.swapTargets(for: index).map(\.index) == expected[count - 1][index])
+    }
+  }
+
+  @Test func swapTargetsExcludeThePlaceholderAndUneditableDays() throws {
+    let entry = DayEntry(body: "", calendarDate: day, drawingData: Data([1]))
+    #expect(entry.swapTargets(for: 1).isEmpty)
+    entry.extraDoodlesData = try JSONEncoder().encode(Array(repeating: entry.doodles[0], count: 3))
+    #expect(entry.swapTargets(for: 0).isEmpty)
+    entry.dateString = "invalid"
+    entry.extraDoodlesData = nil
+    entry.appendDoodle(drawingData: Data([4]), thumbnail20: nil, thumbnail200: nil)
+    #expect(entry.swapTargets(for: 1).isEmpty)
+  }
+
+  @Test(arguments: [(0, 1), (1, 0), (1, 2), (2, 1)])
+  func swappingKeepsPhotosAndThumbnailsWithTheirDrawings(pair: (Int, Int)) async throws {
+    let store = try store()
+    let source = try first(store)
+    let entry = try #require(try source.moveSource(in: store.mainContext))
+    let trace = PhotoLink(role: .traced, zoom: 1.3, radians: 0.4, dx: 5, dy: 2)
+    let extra = Slot(date: day, entry: entry, index: 1)
+    let savedExtra = try #require(try extra.save(paths: [line], photo: trace,
+      newImage: DoodlePhotoJPEG(square: square(16)), in: store))
+    try savedExtra.applyThumbnails(pair.0 == 0 ? Data([5]) : nil, pair.1 == 0 ? Data([6]) : nil, in: store.mainContext)
+    entry.drawingThumbnail20 = Data([1])
+    entry.drawingThumbnail200 = Data([2])
+    entry.appendDoodle(drawingData: try JSONEncoder().encode([line]), thumbnail20: Data([3]), thumbnail200: Data([4]))
+    try store.mainContext.save()
+    let before = entry.doodles
+    let ids = try photos(store).map(\.photoID)
+    let neighbor = try #require(entry.swapTargets(for: pair.0).first { $0.index == pair.1 })
+    let slot = Slot(date: day, entry: entry, index: pair.0)
+    let swapped = try #require(try slot.swap(with: neighbor, in: store))
+    let reader = ModelContext(store)
+    let saved = try #require(try DayEntry.records(on: day, in: reader).first)
+    var expected = before
+    expected.swapAt(pair.0, pair.1)
+    #expect(saved.drawingBytes == expected.map(\.drawingData))
+    #expect(Set(saved.doodles.map(\.id)) == Set(before.map(\.id)))
+    #expect(saved.doodles.map(\.thumbnail20) == expected.map(\.thumbnail20))
+    #expect(saved.doodles.map(\.thumbnail200) == expected.map(\.thumbnail200))
+    let filled = try await swapped.fillMissingPrimaryThumbnails(in: store.mainContext)
+    #expect(filled == (pair.0 == 0 || pair.1 == 0))
+    #expect(entry.drawingThumbnail20 != nil && entry.drawingThumbnail200 != nil)
+    #expect(WidgetHelper.EntrySnapshot(saved).drawings == expected.map(\.drawingData))
+    #expect(saved.entryForSharingDoodle(at: pair.1).drawingData == before[pair.0].drawingData)
+    #expect(try Set(photos(store).map(\.photoID)) == Set(ids))
+  }
+
+  @Test func aFailedSwapRestoresBothDoodlesAndKeepsPendingNotes() throws {
+    let store = try store()
+    let slot = try first(store)
+    let entry = try #require(try slot.moveSource(in: store.mainContext))
+    entry.appendDoodle(drawingData: try JSONEncoder().encode([line]), thumbnail20: Data([1]), thumbnail200: Data([2]))
+    try store.mainContext.save()
+    let before = entry.doodles
+    entry.body = "Note"
+    let other = Slot(date: day, entry: entry, index: 1)
+    #expect(throws: CocoaError.self) {
+      _ = try slot.swap(with: other, in: store) { context in
+        if entry.doodles != before { throw CocoaError(.fileWriteOutOfSpace) }
+        try context.save()
+      }
+    }
+    #expect(entry.doodles == before)
+    #expect(try DayEntry.records(on: day, in: ModelContext(store)).first?.body == "Note")
+  }
+
+  @Test(arguments: ["source", "neighbor", "duplicate", "nonadjacent"])
+  func swapRejectsAChangedPair(change: String) throws {
+    let store = try store()
+    let slot = try first(store)
+    let entry = try #require(try slot.moveSource(in: store.mainContext))
+    for value in [1, 2] {
+      entry.appendDoodle(drawingData: Data([UInt8(value)]), thumbnail20: Data([1]), thumbnail200: Data([2]))
+    }
+    try store.mainContext.save()
+    let other = Slot(date: day, entry: entry, index: change == "nonadjacent" ? 2 : 1)
+    if change == "duplicate" {
+      let duplicate = DayEntry(body: "", calendarDate: day)
+      duplicate.createdAt = entry.createdAt
+      duplicate.setDoodles(entry.doodles)
+      store.mainContext.insert(duplicate)
+    } else if change != "nonadjacent" {
+      entry.updateDoodle(at: change == "source" ? 0 : 1, drawingData: Data([3]), thumbnail20: nil, thumbnail200: nil)
+    }
+    try store.mainContext.save()
+    let before = entry.doodles
+    #expect(try slot.swap(with: other, in: store) == nil)
+    #expect(entry.doodles == before)
+  }
+
   @Test func editingLinesPreservesAPhotoWithAnUnreadableAngle() throws {
     let store = try store()
     let writer = ModelContext(store)

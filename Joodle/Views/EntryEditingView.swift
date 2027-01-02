@@ -88,7 +88,7 @@ struct EntryEditingView: View {
   }
 
   @State private var showDeleteConfirmation = false
-  @State private var deletionFailed = false
+  @State private var entryChangeFailed = false
   @State private var doodlePendingDeletion: DayEntry.DrawingSlot?
   @State private var currentTime = Date()
   @State private var isTimerActive = false
@@ -98,8 +98,9 @@ struct EntryEditingView: View {
   /// Currently displayed page in the doodle carousel. Equals `doodleCount` when
   /// the trailing "+" placeholder page is showing.
   @State private var carouselIndex: Int = 0
-  /// Counts the changes from or to a day with a photo. Each one gets a pager of its own.
-  @State private var photoDayChanges = 0
+  /// Rebuild the pager on photo day changes and swaps to avoid showing an intermediate card.
+  @State private var pagerVersion = 0
+  @State private var swappedDrawing: Data?
   @State private var stickerSource: StickerSource?
   @State private var showButtons = true
   @State private var _showReminderSheetInternal = false
@@ -381,17 +382,19 @@ struct EntryEditingView: View {
     let pageCount = doodles.count + (canAdd ? 1 : 0)
     // A pager that fades out keeps its page, and a swipe that ends in it turns no page of the new day.
     let page = carouselIndex
-    let pager = photoDayChanges
+    let pager = pagerVersion
 
     VStack(spacing: 12) {
       ZStack {
-        TabView(selection: Binding(get: { page }, set: { if pager == photoDayChanges { carouselIndex = $0 } })) {
+        TabView(selection: Binding(get: { page }, set: { if pager == pagerVersion { carouselIndex = $0 } })) {
           ForEach(Array(doodles.enumerated()), id: \.element.id) { index, doodle in
             let slot = entry?.calendarDate.map { DayEntry.DrawingSlot(date: $0, entry: entry, index: index) }
+            let neighbors = entry?.swapTargets(for: index) ?? []
             DoodleCardView(
               entry: entry,
               doodle: doodle,
               isPlaceholder: false,
+              immediateAppear: swappedDrawing == doodle.drawingData,
               size: drawingDisplaySize,
               tint: moodStyle?.doodleColor,
               onTap: { onOpenDrawingCanvas?(index) }
@@ -403,6 +406,19 @@ struct EntryEditingView: View {
                 onOpenDrawingCanvas?(index)
               } label: {
                 Label("Edit Doodle", systemImage: "pencil")
+              }
+              if let slot {
+                ForEach(neighbors, id: \.index) { neighbor in
+                  Button {
+                    swapDoodle(slot, with: neighbor)
+                  } label: {
+                    if neighbor.index < index {
+                      Label("Swap with Left", systemImage: "arrow.left")
+                    } else {
+                      Label("Swap with Right", systemImage: "arrow.right")
+                    }
+                  }
+                }
               }
               Button {
                 guard isCurrentDoodle(slot) else { return }
@@ -425,6 +441,7 @@ struct EntryEditingView: View {
               entry: entry,
               doodle: nil,
               isPlaceholder: true,
+              immediateAppear: false,
               size: drawingDisplaySize,
               tint: nil,
               onTap: { onOpenDrawingCanvas?(placeholderIndex) }
@@ -437,12 +454,12 @@ struct EntryEditingView: View {
         // A card fades as one picture. Without the group its background fades on its own and covers the photo below.
         .compositingGroup()
         // The old day fades out over the new one. A pager that changes its pages itself shows an empty card first.
-        .id(photoDayChanges)
-        .zIndex(-Double(photoDayChanges))
+        .id(pagerVersion)
+        .zIndex(-Double(pagerVersion))
         .transition(.asymmetric(insertion: .identity, removal: .opacity.combined(with: .withoutTaps)))
       }
       .frame(height: drawingDisplaySize)
-      .animation(.easeOut(duration: 0.2), value: photoDayChanges)
+      .animation(.easeOut(duration: 0.2), value: pagerVersion)
       .animation(.springFkingSatifying, value: drawingDisplaySize)
       // Nudge the user to swipe past their first doodle to add another. Only
       // eligible once the day has at least one doodle and can still hold more;
@@ -667,6 +684,7 @@ struct EntryEditingView: View {
         startTimerIfNeeded()
       }
       .onChange(of: date) { _, newValue in
+        swappedDrawing = nil
         // Close popup if open
         setEditingNotePresented(false)
 
@@ -678,7 +696,7 @@ struct EntryEditingView: View {
           } else {
             let hadPhoto = showsPhoto
             refreshEntryState(for: newDate, preserveUserInput: false)
-            if hadPhoto || showsPhoto { photoDayChanges += 1 }
+            if hadPhoto || showsPhoto { pagerVersion += 1 }
           }
         }
       }
@@ -688,7 +706,7 @@ struct EntryEditingView: View {
         guard let date else { return }
         refreshEntryState(for: date, preserveUserInput: isEditingNote)
       }
-      .onChange(of: showReminderSheet || stickerSource != nil || showDeleteConfirmation || doodlePendingDeletion != nil || deletionFailed) {
+      .onChange(of: showReminderSheet || stickerSource != nil || showDeleteConfirmation || doodlePendingDeletion != nil || entryChangeFailed) {
         _, presented in onEntryModalChange?(presented)
       }
       .onChange(of: carouselIndex, initial: true) { _, index in
@@ -755,7 +773,7 @@ struct EntryEditingView: View {
       } message: { _ in
         Text("Delete this doodle? This cannot be undone.")
       }
-      .alert("Error", isPresented: $deletionFailed) {
+      .alert("Error", isPresented: $entryChangeFailed) {
         Button("OK", role: .cancel) {}
       } message: {
         Text("A system error occurred. Please try again later.")
@@ -1043,12 +1061,39 @@ private var needsRealTimeUpdates: Bool {
   return CountdownHelper.needsRealTimeUpdates(from: Date(), to: date)
 }
 
+private func swapDoodle(_ slot: DayEntry.DrawingSlot, with neighbor: DayEntry.DrawingSlot) {
+  do {
+    guard let swapped = try slot.swap(with: neighbor, in: modelContext.container) else { return }
+    var transaction = Transaction()
+    transaction.disablesAnimations = true
+    withTransaction(transaction) {
+      entry = swapped
+      swappedDrawing = slot.data
+      carouselIndex = neighbor.index
+      pagerVersion += 1
+    }
+    WidgetHelper.shared.scheduleWidgetDataUpdate(in: modelContext)
+    Haptic.play()
+    Task { @MainActor [modelContext] in
+      do {
+        if try await swapped.fillMissingPrimaryThumbnails(in: modelContext) {
+          WidgetHelper.shared.scheduleWidgetDataUpdate(in: modelContext)
+        }
+      } catch {
+        NSLog("Failed to save thumbnails: %@", error.localizedDescription)
+      }
+    }
+  } catch {
+    entryChangeFailed = true
+  }
+}
+
 private func deleteDoodle(_ slot: DayEntry.DrawingSlot) {
   guard !isMockMode else { return }
   do {
     try slot.deleteDoodle(in: modelContext.container)
   } catch {
-    deletionFailed = true
+    entryChangeFailed = true
     return
   }
   refreshEntryState(for: slot.date.displayDate, preserveUserInput: isEditingNote)
@@ -1074,7 +1119,7 @@ private func deleteEntry() {
   do {
     try entry.deleteAllForSameDate(in: modelContext.container)
   } catch {
-    deletionFailed = true
+    entryChangeFailed = true
     return
   }
 
@@ -1116,6 +1161,7 @@ private struct DoodleCardView: View {
   let entry: DayEntry?
   let doodle: Doodle?
   let isPlaceholder: Bool
+  let immediateAppear: Bool
   let size: CGFloat
   let tint: Color?
   let onTap: () -> Void
@@ -1142,7 +1188,8 @@ private struct DoodleCardView: View {
             entry: entry,
             doodle: doodle,
             displaySize: size,
-            animateDrawing: true,
+            animateDrawing: !immediateAppear,
+            immediateAppear: immediateAppear,
             tint: tint
           )
         }
