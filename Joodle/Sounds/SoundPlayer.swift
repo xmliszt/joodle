@@ -74,8 +74,20 @@ final class SoundPlayer: NSObject {
   }
 
   #if DEBUG
+  var hasBank: Bool { queue.sync { bank != nil } }
   var isRunning: Bool { queue.sync { engine?.isRunning == true } }
   #endif
+
+  func preload() {
+    queue.async(qos: .utility, flags: .enforceQoS) { [self] in
+      guard bank == nil else { return }
+      guard let loaded = try? SoundBank() else { return }
+      bank = loaded
+      #if DEBUG
+      log.debug("preloaded \(CACurrentMediaTime())")
+      #endif
+    }
+  }
 
   func setScreen(_ id: UUID, active: Bool) {
     queue.async { [self] in

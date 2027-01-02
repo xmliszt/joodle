@@ -38,6 +38,14 @@ import AVFoundation
 import UIKit
 
 extension SoundPlayerTests {
+  @Test func preloadingReadsTheBankWithoutStartingAnAudioSession() {
+    let player = SoundPlayer(center: NotificationCenter())
+    #expect(!player.hasBank)
+    player.preload()
+    #expect(player.hasBank)
+    #expect(!player.isRunning)
+  }
+
   @Test func interruptionsAndBackgroundingEachPreventRestartUntilBothEnd() {
     let center = NotificationCenter()
     let player = SoundPlayer(center: center)

@@ -8,6 +8,13 @@ enum Sound {
   private static let temporary = UUID()
   private static var release: Task<Void, Never>?
 
+  static func preload() {
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+      guard UserPreferences.shared.enableSounds else { return }
+      player.preload()
+    }
+  }
+
   static func setEnabled(_ enabled: Bool) {
     if enabled {
       brief(.penDown)
