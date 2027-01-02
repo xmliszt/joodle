@@ -28,7 +28,7 @@ struct BackdropDragTests {
   @Test(arguments: [-1.0, 1.0])
   func ignoresWobbleThenFollowsReversalsAndFullTurns(direction: Double) {
     var drag = BackdropDrag(start: start, midpoint: middle, angle: 0.04, contact: .init(midpoint: middle, angle: 0))
-    for (index, degrees) in [5.0, -5, 7.9, 8.1, 5, 0, 90, 179, 200, 300, 400].enumerated() {
+    for (index, degrees) in [5.0, -5, 7.9, 8.1, 5, 0, -12, 90, 179, 200, 300, 400].enumerated() {
       let radians = direction * degrees * .pi / 180
       let position = drag.position(midpoint: CGPoint(x: middle.x + 12, y: middle.y + 7),
                                    angle: atan2(sin(radians), cos(radians)))
