@@ -2,6 +2,16 @@ import Testing
 @testable import Joodle
 
 struct SoundPlayerTests {
+  @Test func mixerRequiresAnOutputRateAndAtLeastOneChannel() throws {
+    try SoundPlayer.validateOutput(sampleRate: 48000, channels: 1)
+    #expect(throws: SoundPlayer.StartupError.unavailableOutput) {
+      try SoundPlayer.validateOutput(sampleRate: 0, channels: 1)
+    }
+    #expect(throws: SoundPlayer.StartupError.unavailableOutput) {
+      try SoundPlayer.validateOutput(sampleRate: 48000, channels: 0)
+    }
+  }
+
   @Test func everyBundledTakeDecodesAtTheMixerRate() throws {
     let bank = try SoundBank()
     var bytes = 0
@@ -125,6 +135,9 @@ extension SoundPlayerTests {
     player.setScreen(canvas, active: false)
     #expect(player.isRunning)
     #expect(AVAudioSession.sharedInstance().category == .ambient)
+    let original = player.currentEngine
+    changeRoute()
+    #expect(player.currentEngine === original)
     player.move(.pen, speed: 400)
     interrupt(.began)
     #expect(!player.isRunning)
@@ -133,6 +146,12 @@ extension SoundPlayerTests {
     interrupt(.ended)
     #expect(player.isRunning)
     player.move(.eraser, speed: 300)
+    interrupt(.began)
+    center.post(name: UIApplication.willResignActiveNotification, object: nil)
+    interrupt(.ended)
+    #expect(!player.isRunning)
+    center.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+    #expect(player.isRunning)
     center.post(name: UIApplication.willResignActiveNotification, object: nil)
     #expect(!player.isRunning)
     changeRoute()

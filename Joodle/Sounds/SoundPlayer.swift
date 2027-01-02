@@ -76,6 +76,7 @@ final class SoundPlayer: NSObject {
   }
 
   #if DEBUG
+  var currentEngine: AVAudioEngine? { queue.sync { engine } }
   var hasBank: Bool { queue.sync { bank != nil } }
   var isRunning: Bool { queue.sync { engine?.isRunning == true } }
   #endif
@@ -139,10 +140,7 @@ final class SoundPlayer: NSObject {
 
   @objc private func route(_ note: Notification) {
     guard note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt != AVAudioSession.RouteChangeReason.categoryChange.rawValue else { return }
-    queue.async { [self] in
-      stop()
-      start()
-    }
+    queue.async { [self] in start() }
   }
 
   @objc private func reset(_ note: Notification) {
@@ -163,6 +161,12 @@ final class SoundPlayer: NSObject {
     mix = OSAllocatedUnfairLock(initialState: SoundMixer())
   }
 
+  enum StartupError: Error { case unavailableOutput }
+
+  static func validateOutput(sampleRate: Double, channels: AVAudioChannelCount) throws {
+    guard sampleRate > 0, channels > 0 else { throw StartupError.unavailableOutput }
+  }
+
   private func start() {
     guard !screens.isEmpty, !suspended, !interrupted, engine == nil else { return }
     do {
@@ -171,6 +175,8 @@ final class SoundPlayer: NSObject {
       try session.setCategory(.ambient)
       try session.setActive(true)
       let engine = AVAudioEngine()
+      let output = engine.outputNode.outputFormat(forBus: 0)
+      try Self.validateOutput(sampleRate: output.sampleRate, channels: output.channelCount)
       let format = AVAudioFormat(standardFormatWithSampleRate: Double(SoundVoice.sampleRate), channels: 1)!
       let source = AVAudioSourceNode(format: format) { [mix] _, _, frames, buffers in
         let data = buffers.pointee.mBuffers.mData!.assumingMemoryBound(to: Float.self)
@@ -207,7 +213,8 @@ final class SoundPlayer: NSObject {
   func play(_ effect: SoundEffect, tick: Bool = false) {
     let time = CACurrentMediaTime()
     queue.async { [self] in
-      guard engine != nil, let bank, let level = tick ? variation.tick(at: time) : 1 else { return }
+      guard engine != nil, let bank,
+            let level = variation.level(tick: tick, requestedAt: time, now: CACurrentMediaTime()) else { return }
       let take = variation.take(effect)
       let pitch = Double.random(in: 0.97...1.03)
       let gain = level * pow(10, Float.random(in: -1.5...1.5) / 20)

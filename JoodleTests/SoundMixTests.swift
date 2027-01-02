@@ -2,6 +2,14 @@ import Testing
 @testable import Joodle
 
 struct SoundMixTests {
+  @Test func delayedHitsAndTicksExpireAfterThreeTenthsOfASecond() {
+    var picker = SoundVariation()
+    #expect(picker.level(tick: false, requestedAt: 0, now: 0.3) == 1)
+    #expect(picker.level(tick: false, requestedAt: 0, now: 0.301) == nil)
+    #expect(picker.level(tick: true, requestedAt: 0, now: 0.301) == nil)
+    #expect(picker.level(tick: true, requestedAt: 0.01, now: 0.301) == 1)
+  }
+
   @Test func movingSoundsRestBlendAndSaturate() {
     for motion in SoundMotion.allCases {
       let rest = motion.gains(speed: 0)
@@ -21,11 +29,11 @@ struct SoundMixTests {
 
   @Test func rapidTicksSoftenAndIgnoredCrossingsDoNotExtendTheLimit() {
     var picker = SoundVariation()
-    #expect(picker.tick(at: 0) == 1)
-    #expect(picker.tick(at: 0.029) == nil)
-    #expect(picker.tick(at: 0.030) == 0.45)
-    #expect(picker.tick(at: 0.130) == 0.8)
-    #expect(picker.tick(at: 1) == 1)
+    #expect(picker.level(tick: true, requestedAt: 0, now: 0) == 1)
+    #expect(picker.level(tick: true, requestedAt: 0.029, now: 0.029) == nil)
+    #expect(picker.level(tick: true, requestedAt: 0.030, now: 0.030) == 0.45)
+    #expect(picker.level(tick: true, requestedAt: 0.130, now: 0.130) == 0.8)
+    #expect(picker.level(tick: true, requestedAt: 1, now: 1) == 1)
   }
 
   @Test func eachEffectAvoidsItsOwnPreviousTake() {

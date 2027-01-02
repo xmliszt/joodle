@@ -44,7 +44,9 @@ struct SoundVariation {
     return next
   }
 
-  mutating func tick(at time: Double) -> Float? {
+  mutating func level(tick: Bool, requestedAt time: Double, now: Double) -> Float? {
+    guard now - time <= 0.3 else { return nil }
+    guard tick else { return 1 }
     let gap = time - lastTick
     guard gap >= 0.030 else { return nil }
     lastTick = time
