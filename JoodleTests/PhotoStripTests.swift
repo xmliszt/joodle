@@ -83,6 +83,45 @@ struct PhotoStripTests {
     }
   }
 
+  @Test func theStripAppearsWhenTheCameraStopsAfterThePhotoArrives() async throws {
+    let camera = CameraReferenceContext()
+    camera.mode = .live
+    camera.backdropImage = UIImage(systemName: "photo")
+    camera.strip.install(stop: .tracing, layout: .init(), reduced: false, animated: false)
+    var visible = false
+    // Hold the radius at its last animation frame. Only the camera changes from here.
+    let slot = PhotoCanvasControls(camera: camera, isExpanded: true, inFront: true, radius: 40).body
+      .overlayPreferenceValue(FeatureTipReservedArea.self) { area in
+        Color.clear.onChange(of: area != nil, initial: true) { _, shown in visible = shown }
+      }
+    let host = try HostedView(slot, size: CGSize(width: 240, height: 280))
+    defer { host.close(); camera.reset() }
+    try await Task.sleep(for: .milliseconds(100))
+    #expect(!visible)
+    withAnimation(.easeInOut(duration: 0.2)) { camera.mode = .idle }
+    for _ in 0..<50 where !visible { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(visible)
+  }
+
+  @Test func leavingTheCameraRestoresTheStripAndRingForThePreviousPhoto() async throws {
+    let camera = CameraReferenceContext()
+    camera.backdropImage = UIImage(systemName: "photo")
+    camera.strip.install(stop: .kept, layout: .init(), reduced: false, animated: false)
+    camera.mode = .live
+    let defaults = try #require(UserDefaults(suiteName: "PhotoStripTests-\(UUID())"))
+    let tips = FeatureTipManager(defaults: defaults)
+    var visible: Bool?
+    let slot = Slot(camera: camera) { visible = $0 != nil }
+    let host = try HostedView(slot.environment(\.featureTipManager, tips), size: CGSize(width: 240, height: 280))
+    defer { host.close(); camera.reset() }
+    for _ in 0..<50 where visible == nil { try await Task.sleep(for: .milliseconds(10)) }
+    try #require(visible == false && tips.activeTip == nil)
+    withAnimation(.easeInOut(duration: 0.2)) { camera.mode = .idle }
+    for _ in 0..<50 where visible != true || tips.activeTip == nil { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(visible == true)
+    #expect(tips.activeTip?.anchorID == FeatureTipDefinitions.AnchorID.photoRotationBelt)
+  }
+
   @Test func theSlotFollowsTheGrowingCornerAndHidesOnAShortEdge() async throws {
     let camera = CameraReferenceContext()
     camera.backdropImage = UIImage(systemName: "photo")

@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct PhotoCanvasControls: View, Animatable {
-  @ObservedObject var camera: CameraReferenceContext
+  let camera: CameraReferenceContext
   let isExpanded: Bool
   let inFront: Bool
   var radius: CGFloat
@@ -10,6 +10,18 @@ struct PhotoCanvasControls: View, Animatable {
     get { radius }
     set { radius = newValue }
   }
+
+  var body: some View {
+    CameraControls(camera: camera, isExpanded: isExpanded, inFront: inFront, radius: radius)
+  }
+}
+
+// A camera change can leave an Animatable view at the same radius without updating its body.
+private struct CameraControls: View {
+  @ObservedObject var camera: CameraReferenceContext
+  let isExpanded: Bool
+  let inFront: Bool
+  let radius: CGFloat
 
   var body: some View {
     if isExpanded, camera.backdropImage != nil, camera.mode != .live, camera.strip.active == inFront {
