@@ -412,6 +412,7 @@ final class CameraReferenceContext: ObservableObject {
         ?? (current / step).rounded() * step
       if abs(rotation.degrees - mark) > threshold {
         lastCrease = (rotation.degrees / step).rounded() * step
+        Sound.tick(.ring)
         playBackdropTick(false)
       } else {
         lastCrease = mark

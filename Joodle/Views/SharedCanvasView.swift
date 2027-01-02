@@ -746,9 +746,11 @@ struct SharedCanvasView<TrailingHeader: View>: View {
               let point = value.location
               switch tool?.wrappedValue.touch {
               case .erase:
+                Sound.move(.eraser, speed: hypot(value.velocity.width, value.velocity.height))
                 eraseStrokes(at: point)
                 return
               case .finished:
+                Sound.stop(.eraser)
                 return
               case .draw, nil:
                 break
@@ -760,7 +762,7 @@ struct SharedCanvasView<TrailingHeader: View>: View {
               if isInBounds {
                 // Point is within bounds
                 if !isDrawing {
-                  // Starting a new stroke
+                  Sound.play(.penDown)
                   isDrawing = true
                   currentPathIsDot = false
                   currentPath.move(to: point)
@@ -768,7 +770,7 @@ struct SharedCanvasView<TrailingHeader: View>: View {
                   gestureStartPoint = point
                   maxDistanceFromStart = 0
                 } else {
-                  // Continue current stroke
+                  Sound.move(.pen, speed: hypot(value.velocity.width, value.velocity.height))
                   currentPath.addLine(to: point)
                   // Update max distance from start point
                   let dx = point.x - gestureStartPoint.x
@@ -779,7 +781,7 @@ struct SharedCanvasView<TrailingHeader: View>: View {
               } else {
                 // Point is out of bounds
                 if isDrawing && !currentPath.isEmpty {
-                  // Commit the current stroke when going out of bounds
+                  Sound.stop(.pen)
                   onCommitStroke()
                 }
               }
@@ -1046,6 +1048,8 @@ struct SharedCanvasView<TrailingHeader: View>: View {
   }
 
   private func endToolTouch() {
+    Sound.stop(.pen)
+    Sound.stop(.eraser)
     buttonsConfig?.tool?.wrappedValue.endTouch(empty: paths.isEmpty)
     eraserTouchPoint = nil
     eraseDidSnapshot = false

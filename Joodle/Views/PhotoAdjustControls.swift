@@ -314,6 +314,7 @@ struct PhotoRotationDial: View {
         let isTap = hypot(value.translation.width, value.translation.height) < 10
         if isTap, let last = lastTapEndedAt, Date().timeIntervalSince(last) < 0.35 {
           lastTapEndedAt = nil
+          Sound.play(.ring)
           Haptic.playTick(major: true)
           withAnimation(.easeOut(duration: 0.3)) {
             onReset()
