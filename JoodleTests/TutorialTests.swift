@@ -1,4 +1,5 @@
 import AVFoundation
+import Combine
 import CoreImage
 import Testing
 import UIKit
@@ -83,6 +84,17 @@ struct TutorialTests {
       if green > max(red, blue) { return "G" }
       return blue > max(red, green) ? "B" : "?"
     }.joined()
+  }
+
+  @Test func capturePublishesThePhotoOnceTheCameraIsIdle() async throws {
+    let camera = CameraReferenceContext()
+    camera.controller.storeFrame(try markedFrame(), device: nil, rotation: 0)
+    camera.mode = .live
+    var modes = [CameraReferenceMode]()
+    let observer = camera.$backdropImage.compactMap { $0 }.sink { _ in modes.append(camera.mode) }
+    defer { observer.cancel() }
+    await camera.capture()
+    #expect(modes == [.idle])
   }
 
   @Test func editorRetainsPortraitConversion() async throws {
