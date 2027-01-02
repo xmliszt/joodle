@@ -134,7 +134,8 @@ struct DynamicIslandExpandedView<Content: View>: View {
   /// radius. Lets the tutorial overlay cutout hug the floating container
   /// exactly rather than the parent view's full-screen frame.
   let tutorialAnchorID: String?
-  /// The tutorial controls dismissal separately for each step.
+  /// If `true`, a tap beside the canvas calls `onDismiss`.
+  /// The tutorial passes `false` and controls dismissal for each step.
   let dismissOnTapOutside: Bool
 
   /// Backdrop glass-start fraction — collapsed value rides the expand spring up

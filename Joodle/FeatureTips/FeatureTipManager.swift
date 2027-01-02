@@ -305,7 +305,6 @@ final class FeatureTipManager: ObservableObject {
         guard identityChanged || activeFrame != newFrame || fallbackEdge != newEdge else { return }
 
         if identityChanged {
-            bubbleFrame = .null
             // Animate the tip appearing / swapping targets — crisp and bouncy.
             withAnimation(.spring(response: 0.3, dampingFraction: 0.55)) {
                 activeTip = candidate

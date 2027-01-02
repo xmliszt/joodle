@@ -3,9 +3,9 @@
 //  Joodle
 //
 //  Floating, hit-test-transparent overlay that renders the active feature tip:
-//  a small bubble with a directional beak pointing at the target control. It
-//  never blocks input (`.allowsHitTesting(false)`) — the user keeps full
-//  control of the underlying UI. Positioning is derived from the anchor frame
+//  a bubble pointing at the target control. Controls underneath stay interactive,
+//  but a tap on the bubble cannot close the canvas.
+//  Positioning is derived from the anchor frame
 //  published by `FeatureTipManager`; when a scoped tip's target is off-screen,
 //  the bubble clamps to the published `fallbackEdge` and points toward it.
 //
@@ -16,6 +16,14 @@ struct FeatureTipReservedArea: PreferenceKey {
     static let defaultValue: Anchor<CGRect>? = nil
     static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
         value = nextValue() ?? value
+    }
+}
+
+private struct BubbleFrame: PreferenceKey {
+    static let defaultValue = CGRect.null
+
+    static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
+        value = nextValue()
     }
 }
 
@@ -39,6 +47,9 @@ struct FeatureTipOverlayView: View {
                         reservedFrame: reservedArea.map { geo[$0] })
                 )
                 .opacity(target.opacity)
+                .transformPreference(BubbleFrame.self) { frame in
+                    frame = Self.visibleFrame(frame, opacity: target.opacity)
+                }
                 .id(tip.id)
                 .transition(.opacity.combined(with: .scale(scale: 0.8)))
             }
@@ -54,10 +65,18 @@ struct FeatureTipOverlayView: View {
                     topInset = Self.keyWindowTopInset
                 }
         }
+        .onPreferenceChange(BubbleFrame.self) { frame in
+            manager.bubbleFrame = frame
+        }
+        .onDisappear { manager.bubbleFrame = .null }
         .allowsHitTesting(false)
         .ignoresSafeArea()
         // Crisp, bouncy entry/exit.
         .animation(.spring(response: 0.3, dampingFraction: 0.55), value: manager.activeTip?.id)
+    }
+
+    static func visibleFrame(_ frame: CGRect, opacity: Double) -> CGRect {
+        opacity > 0 ? frame : .null
     }
 
     /// Resolve the bubble's target frame and opacity for the current state, or
@@ -166,15 +185,11 @@ private struct FeatureTipBubble: View {
         .background(
             GeometryReader { geo in
                 Color.clear
+                    .preference(key: BubbleFrame.self, value: placement.fits(bubble: geo.size) ? geo.frame(in: .global) : .null)
                     .onAppear { bubbleSize = geo.size }
                     .onChange(of: geo.size) { _, newSize in bubbleSize = newSize }
             }
         )
-        .onGeometryChange(for: CGRect.self) { proxy in
-            placement.fits(bubble: proxy.size) ? proxy.frame(in: .global) : .null
-        } action: { frame in
-            FeatureTipManager.shared.bubbleFrame = frame
-        }
         .position(placement.center(bubble: bubbleSize))
         .opacity(placement.fits(bubble: bubbleSize) ? 1 : 0)
     }
