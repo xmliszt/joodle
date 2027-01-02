@@ -370,7 +370,7 @@ final class CameraReferenceContext: ObservableObject {
   /// Display-zoom range the reference-photo zoom slider spans (magnify only — the
   /// photo already fills the square at 1.0, so zooming below would reveal the
   /// white base).
-  static let photoZoomRange: ClosedRange<CGFloat> = 1...4
+  nonisolated static let photoZoomRange: ClosedRange<CGFloat> = 1...4
   /// Key detents the photo-zoom slider marks as major ticks.
   static let photoZoomKeyFactors: [CGFloat] = [1, 2, 3]
 
@@ -390,6 +390,11 @@ final class CameraReferenceContext: ObservableObject {
   func setBackdropZoom(_ zoom: CGFloat) {
     backdropZoom = min(max(zoom, Self.photoZoomRange.lowerBound), Self.photoZoomRange.upperBound)
     setBackdropOffset(backdropOffset)
+  }
+
+  func setBackdropPosition(_ position: PhotoPosition) {
+    backdropZoom = position.zoom
+    setBackdropRotation(position.rotation, offset: position.offset)
   }
 
   var backdropCreaseCount = 0

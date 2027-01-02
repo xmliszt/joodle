@@ -494,9 +494,8 @@ struct DrawingCanvasView: View {
           cameraZoomFactor: cameraDisplayZoom,
           cameraZoomRange: cameraZoomRange,
           onSetCameraZoom: { cameraContext.setZoom($0) },
-          onBackdropChange: isCameraFeatureActive && cameraContext.strip.showAdjustments ? { position in
-            cameraContext.setBackdropRotation(position.rotation, offset: position.offset)
-          } : nil,
+          onBackdropChange: isCameraFeatureActive && cameraContext.strip.showAdjustments
+            ? cameraContext.setBackdropPosition : nil,
           topButtonsVisible: topButtonsVisible,
           showsButtonsRow: !controlsInBar,
           strokeRevealDate: strokeRevealDate,

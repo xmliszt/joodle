@@ -1538,16 +1538,17 @@ private final class BackdropRecognizer: UIGestureRecognizer {
   private(set) var contact: BackdropDrag.Contact?
   var drag: BackdropDrag?
 
-  var angle: Double {
-    let a = fingers[0].location(in: view)
-    let b = fingers[1].location(in: view)
-    return atan2(b.y - a.y, b.x - a.x)
+  var current: BackdropDrag.Contact {
+    let a = fingers[0].location(in: nil)
+    let b = fingers[1].location(in: nil)
+    return .init(midpoint: location(in: nil), angle: atan2(b.y - a.y, b.x - a.x),
+                 distance: hypot(b.x - a.x, b.y - a.y))
   }
 
   override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
     fingers.append(contentsOf: touches)
     if fingers.count == 2 {
-      contact = .init(midpoint: location(in: nil), angle: angle)
+      contact = current
     } else if fingers.count > 2 {
       state = state == .possible ? .failed : .cancelled
     }
@@ -1557,7 +1558,7 @@ private final class BackdropRecognizer: UIGestureRecognizer {
     guard let contact else { return }
     if state != .possible {
       state = .changed
-    } else if contact.begins(at: location(in: nil), angle: angle) {
+    } else if contact.begins(at: current) {
       state = .began
     }
   }
@@ -1602,10 +1603,10 @@ private struct BackdropGesture: UIGestureRecognizerRepresentable {
     case .began:
       guard let contact = recognizer.contact else { return }
       recognizer.drag = BackdropDrag(
-        start: position, midpoint: context.converter.localLocation, angle: recognizer.angle, contact: contact)
+        start: position, midpoint: context.converter.localLocation, contact: contact, current: recognizer.current)
       onChange(position)
     case .changed:
-      onChange(recognizer.drag?.position(midpoint: context.converter.localLocation, angle: recognizer.angle))
+      onChange(recognizer.drag?.position(midpoint: context.converter.localLocation, current: recognizer.current))
     case .ended, .cancelled, .failed:
       onChange(nil)
     default:
