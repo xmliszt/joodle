@@ -37,7 +37,7 @@ enum FeatureTipDefinitions {
         /// The rotation ring around the drawing canvas while a reference photo is
         /// in. Hosts two tips — turn it, then double-tap to reset — off this one anchor.
         static let photoRotationBelt = "featureTip.photoRotation.belt"
-        /// The drawing canvas, for the two-finger drag that moves the reference photo.
+        /// The drawing canvas, for moving, turning and zooming the reference photo.
         static let photoCanvasPan = "featureTip.photoCanvasPan"
         /// The checkmark button in the drawing canvas's top row.
         static let canvasFinish = "featureTip.canvasFinish"
@@ -281,12 +281,12 @@ enum FeatureTipDefinitions {
             priority: 2,
             showsAfterOnboarding: true
         ),
-        // Step 5: moving the photo with two fingers on the canvas.
+        // Step 5: adjusting the photo with two fingers on the canvas.
         FeatureTip(
             id: "featureTip.photoCanvasPan",
             anchorID: AnchorID.photoCanvasPan,
             featureKey: "photoTwoFingerPan",
-            message: "Drag with two fingers to move the photo",
+            message: "Move, turn and zoom the photo with two fingers",
             priority: 13,
             showsAfterOnboarding: true
         ),

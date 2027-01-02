@@ -206,7 +206,7 @@ struct FeatureTipCatalogueTests {
     }
     #expect(belt.count == 2)
     #expect(canvasPan.count == 1)
-    // Rotation is taught before translation.
+    #expect(canvasPan.first?.message.key == "Move, turn and zoom the photo with two fingers")
     #expect(belt.map(\.priority).min() ?? 0 > canvasPan.map(\.priority).max() ?? 0)
   }
 

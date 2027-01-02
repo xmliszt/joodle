@@ -9965,47 +9965,6 @@
         }
       }
     },
-    "Drag with two fingers to move the photo" : {
-      "comment" : "Feature tip on the reference-photo translation pad: dragging it moves the photo behind the canvas.",
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Faites glisser à deux doigts pour déplacer la photo"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "2本指でドラッグして写真を移動"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "두 손가락으로 드래그해서 사진을 옮겨 보세요"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Fotoğrafı taşımak için iki parmakla sürükle"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "双指拖动可移动照片"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "雙指拖曳可移動照片"
-          }
-        }
-      }
-    },
     "Draw" : {
       "localizations" : {
         "fr" : {
@@ -18721,6 +18680,53 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "要將塗鴉移至 %@ 嗎？"
+          }
+        }
+      }
+    },
+    "Move, turn and zoom the photo with two fingers" : {
+      "comment" : "Feature tip for adjusting a photo on the drawing canvas.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move, turn and zoom the photo with two fingers"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deux doigts pour déplacer, tourner et agrandir la photo"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "2本指で写真を移動・回転・拡大縮小"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "두 손가락으로 사진을 옮기고, 돌리고, 확대해 보세요"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fotoğrafı iki parmakla taşı, döndür ve yakınlaştır"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "双指移动、旋转和缩放照片"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "雙指移動、旋轉和縮放照片"
           }
         }
       }
