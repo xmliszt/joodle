@@ -117,7 +117,10 @@ struct StickerSettingsView: View {
                 .simultaneousGesture(DragGesture(minimumDistance: 25).onEnded { value in
                   let delta = value.translation
                   guard !shredder.busy, abs(delta.width) > abs(delta.height) else { return }
-                  page = (delta.width < 0 ? pages.next : pages.previous) ?? pages.first
+                  if let next = delta.width < 0 ? pages.next : pages.previous {
+                    Sound.play(.pageFast)
+                    page = next
+                  }
                 })
               } else {
                 StickerBook(pages: pages, page: $page, turning: $turning) { index in
@@ -198,6 +201,7 @@ struct StickerSettingsView: View {
         sharing.request = nil
       }
     }
+    .interactionSounds(visible: sharing.item == nil)
     .coordinateSpace(name: "stickerBook")
     .background(StickerSurface())
     // The paper is light in dark mode too, and the system colors the clock by the screen's style. In light
@@ -305,6 +309,7 @@ struct StickerSettingsView: View {
     guard !shredder.busy, sharing.item == nil, sharing.request == nil, pending == nil,
       let target = pages.target(forward: forward, turning: turning)
     else { return }
+    Sound.play(.pageFast)
     page = target
   }
 

@@ -591,6 +591,7 @@ struct CameraZoomSlider: View {
     lastTickIndex = index
     let tickLog = logZoom(range.lowerBound) + CGFloat(index) * minorStepLog
     let isMajor = keyFactors.contains { abs(logZoom($0) - tickLog) <= minorStepLog * 0.5 }
+    Sound.tick(.zoom)
     Haptic.playTick(major: isMajor)
   }
 

@@ -273,6 +273,7 @@ final class CameraReferenceContext: ObservableObject {
       return
     }
 
+    Sound.play(.cameraOn)
     #if targetEnvironment(simulator)
     // The simulator has no camera hardware: starting a real session would never
     // produce frames and `waitUntilSessionRunning()` would hang forever. Fake a
@@ -519,6 +520,7 @@ final class CameraReferenceContext: ObservableObject {
     let scene = tutorialScene()
     let keepPhotos = scene == nil && UserPreferences.shared.keepPhotos
     let orientation = scene?.idiom == .pad ? scene?.orientation : nil
+    Sound.play(.shutter)
     captureFlashID = UUID()
     #if targetEnvironment(simulator)
     // No camera to capture from — synthesize a placeholder reference photo so

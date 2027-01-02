@@ -309,6 +309,7 @@ struct StickerPouch: View {
   }
 
   private func feedback(_ impact: Bool) {
+    if impact && moving && interactive { Sound.tick(.bump) }
     if impact && moving && UIDevice.current.userInterfaceIdiom == .phone {
       Haptic.play(with: .soft)
     }

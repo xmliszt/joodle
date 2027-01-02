@@ -149,6 +149,7 @@ struct StickerLever: View {
   private func commit(_ value: Bool?) {
     guard moving, let value, value != animated else { return }
     animated = value
+    Sound.play(.latch)
     Haptic.play()
   }
 }
