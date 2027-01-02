@@ -227,7 +227,7 @@ struct InteractiveTutorialView: View {
                             VStack {
                                 Spacer()
                                 ShutterButton(style: .glass) {
-                                    Task { await tutorialCameraContext.capture() }
+                                    Task { await tutorialCameraContext.capture { Sound.play(.shutter) } }
                                 }
                                 .disabled(tutorialCameraContext.isShutterCycling)
                                 .tutorialHighlightAnchor(.button(id: .shutterButton), cornerRadius: 36)

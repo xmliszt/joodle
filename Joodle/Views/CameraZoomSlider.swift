@@ -582,9 +582,7 @@ struct CameraZoomSlider: View {
     Int(((logValue - logZoom(range.lowerBound)) / minorStepLog).rounded())
   }
 
-  /// Fires one tick (haptic + click) each time the centered tick changes —
-  /// every tick, with a slightly stronger tap and lower tock on the major
-  /// (key-factor) lines.
+  /// Play a lens tick when the centered line changes, with a stronger tap at key factors.
   private func fireHapticOnTickCrossed(_ logValue: CGFloat) {
     let index = tickIndex(for: logValue)
     guard index != lastTickIndex else { return }

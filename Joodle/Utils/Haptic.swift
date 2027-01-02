@@ -22,6 +22,7 @@ struct Haptic {
     impactFeedback.impactOccurred()
   }
 
+  /// Play a stronger tap for a major tick.
   static func playTick(major: Bool) {
     guard UserPreferences.shared.enableHaptic else { return }
 

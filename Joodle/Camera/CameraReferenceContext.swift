@@ -239,7 +239,7 @@ final class CameraReferenceContext: ObservableObject {
     }
   }
 
-  func enterLive() async {
+  func enterLive(onGranted: () -> Void = {}) async {
     closingCamera = false
     #if DEBUG
     // Debug switch to exercise the permission-denied path on demand. Checked
@@ -273,7 +273,7 @@ final class CameraReferenceContext: ObservableObject {
       return
     }
 
-    Sound.play(.cameraOn)
+    onGranted()
     #if targetEnvironment(simulator)
     // The simulator has no camera hardware: starting a real session would never
     // produce frames and `waitUntilSessionRunning()` would hang forever. Fake a
@@ -512,7 +512,7 @@ final class CameraReferenceContext: ObservableObject {
 
   var tutorialScene: () -> (idiom: UIUserInterfaceIdiom, orientation: UIInterfaceOrientation)? = { nil }
 
-  func capture() async {
+  func capture(onShutter: () -> Void = {}) async {
     // `isCapturing` doubles as the re-entrancy guard: the on-screen shutter, the
     // volume buttons and the Camera Control click all land here, so without it a
     // double-fire could run two full-frame Core Image renders at once.
@@ -521,7 +521,7 @@ final class CameraReferenceContext: ObservableObject {
     let scene = tutorialScene()
     let keepPhotos = scene == nil && UserPreferences.shared.keepPhotos
     let orientation = scene?.idiom == .pad ? scene?.orientation : nil
-    Sound.play(.shutter)
+    onShutter()
     captureFlashID = UUID()
     #if targetEnvironment(simulator)
     // No camera to capture from — synthesize a placeholder reference photo so

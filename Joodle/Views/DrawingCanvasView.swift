@@ -605,6 +605,7 @@ struct DrawingCanvasView: View {
       dismissResetGeneration += 1
 
       if newValue {
+        // Canvas becoming visible — load data and check access
         Sound.brief(.open)
         didSaveOnDismiss = false
         isSaving = false
@@ -975,7 +976,7 @@ struct DrawingCanvasView: View {
 
   private func enterCamera() {
     Haptic.play(with: .light)
-    Task { await cameraContext.enterLive() }
+    Task { await cameraContext.enterLive { Sound.play(.cameraOn) } }
   }
 
   private func exitCamera() {

@@ -128,6 +128,7 @@ final class PhotoStrip {
     guard active else { return }
     visible = next != nil
     guard let next else {
+      stopSound()
       interrupted = false
       if held { glide(to: touchedStop) }
       return
@@ -140,6 +141,7 @@ final class PhotoStrip {
       makeRoomForAutoTraceLevels()
       return
     }
+    stopSound()
     let time = CACurrentMediaTime()
     // While the canvas turns or folds the card is hidden. It comes out at the new edge afterwards.
     slip = turns ? 1 : 0
@@ -165,6 +167,7 @@ final class PhotoStrip {
   func slipIn(_ away: Bool) {
     let target: CGFloat = away ? 1 : 0
     guard active, (slipping?.to ?? slip) != target else { return }
+    stopSound()
     if held {
       glide(to: saveStop)
       interrupted = true
@@ -344,6 +347,11 @@ final class PhotoStrip {
     done?()
   }
 
+  static func soundSpeed(distance: CGFloat, elapsed: TimeInterval) -> CGFloat? {
+    guard elapsed >= 0.004 else { return nil }
+    return abs(distance) / elapsed
+  }
+
   private func sample(_ time: Double) {
     if let landing {
       feed = PhotoPull.smooth((time - landing) / entryDuration)
@@ -358,7 +366,9 @@ final class PhotoStrip {
     let previous = travel
     travel = pull.travel(rim: rim, time: time)
     if let soundTime, time > soundTime, visible {
-      Sound.move(.strip, speed: abs(travel - previous) / (time - soundTime))
+      if let speed = Self.soundSpeed(distance: travel - previous, elapsed: time - soundTime) {
+        Sound.move(.strip, speed: speed)
+      }
       self.soundTime = time
     }
     let next = pull.nearest(travel)

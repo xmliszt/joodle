@@ -93,7 +93,10 @@ struct TutorialTests {
     var modes = [CameraReferenceMode]()
     let observer = camera.$backdropImage.compactMap { $0 }.sink { _ in modes.append(camera.mode) }
     defer { observer.cancel() }
-    await camera.capture()
+    var shutters = 0
+    await camera.capture { shutters += 1 }
+    await camera.capture { shutters += 1 }
+    #expect(shutters == 1)
     #expect(modes == [.idle])
   }
 

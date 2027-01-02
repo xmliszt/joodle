@@ -705,7 +705,7 @@ struct ContentView: View {
       VStack {
         Spacer()
         ShutterButton(style: .glass) {
-          Task { await cameraContext.capture() }
+          Task { await cameraContext.capture { Sound.play(.shutter) } }
         }
         .disabled(cameraContext.isShutterCycling || cameraContext.isCapturing)
         .padding(.bottom, layoutSpec.shutterBottomInset)
@@ -724,7 +724,7 @@ struct ContentView: View {
       // Hardware shutter: volume buttons (all devices) and the iPhone 16 Camera
       // Control click trigger a capture while live.
       CameraCaptureEventView(isEnabled: cameraContext.mode == .live) {
-        Task { await cameraContext.capture() }
+        Task { await cameraContext.capture { Sound.play(.shutter) } }
       }
       .allowsHitTesting(false)
       .frame(width: 0, height: 0)
