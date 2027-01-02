@@ -84,6 +84,7 @@ struct PhotoRotationDial: View {
   /// Current photo rotation (unbounded — the dial can be spun any number of turns).
   var rotation: Angle
   var onRotationChange: (Angle) -> Void
+  var onCreaseCountChange: (Int) -> Void = { _ in }
   var onReset: () -> Void = {}
   /// Size of the rect the band wraps.
   var innerSize: CGSize
@@ -118,8 +119,6 @@ struct PhotoRotationDial: View {
   @State private var anchorDegrees: Double = 0
   /// Signed finger sweep (deg) since drag start.
   @State private var sweptDegrees: Double = 0
-  /// Last crease index crossed, so a tick fires once per crossing.
-  @State private var lastTickIndex: Int = .min
   /// End time of the last tap-like touch, for the manual double-tap detection:
   /// a simultaneous `TapGesture` races the zero-distance drag's trailing events
   /// and can lose the reset.
@@ -171,13 +170,7 @@ struct PhotoRotationDial: View {
     }
     .contentShape(band, eoFill: true)
     .gesture(dialDrag)
-    .onChange(of: rotation) { _, angle in
-      let index = Int((angle.degrees * Double(creaseCount) / 360).rounded())
-      if index != lastTickIndex {
-        lastTickIndex = index
-        Haptic.playTick(major: false)
-      }
-    }
+    .onChange(of: creaseCount, initial: true) { _, count in onCreaseCountChange(count) }
     .onChange(of: trackingTurn) { _, tracking in
       if !tracking, lastAngle != nil { endTurn() }
     }
@@ -322,7 +315,6 @@ struct PhotoRotationDial: View {
         if isTap, let last = lastTapEndedAt, Date().timeIntervalSince(last) < 0.35 {
           lastTapEndedAt = nil
           Haptic.playTick(major: true)
-          lastTickIndex = 0
           withAnimation(.easeOut(duration: 0.3)) {
             onReset()
           }

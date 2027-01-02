@@ -41,6 +41,20 @@ struct BackdropDragTests {
     }
   }
 
+  @MainActor @Test func onlyFingerTurnsAcrossACreaseTick() {
+    let camera = CameraReferenceContext()
+    camera.backdropCreaseCount = 90
+    var ticks = [Bool]()
+    camera.playBackdropTick = { ticks.append($0) }
+    camera.backdropRotation = .degrees(20)
+    camera.resetBackdropTransform()
+    camera.backdropRotation = .degrees(20)
+    for angle in [20.0, 21, 23, 24, 21] {
+      camera.setBackdropRotation(.degrees(angle))
+    }
+    #expect(ticks == [false, false])
+  }
+
   @Test(arguments: [1.0, 1.2, 2, 4])
   @MainActor func keepsTheSamePhotoPointUntilTheEdgeAndReturns(zoom: CGFloat) {
     let camera = CameraReferenceContext()
