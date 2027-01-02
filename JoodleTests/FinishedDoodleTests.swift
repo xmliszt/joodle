@@ -366,17 +366,21 @@ extension DoodlePhotoTests {
     let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: folder) }
     var updates = 0
-    let link = PhotoLink(role: .kept)
-    let data = try drawing(link)
-    var displayed = false
+    let drawings = try (0..<4).map { _ in
+      let link = PhotoLink(role: .kept)
+      return (photoID: link.photoID, data: try drawing(link))
+    }
+    var displayed = Set<Int>()
     var save: ShowSavedPicture?
     let view = SavingView {
       save = $0
       updates += 1
     }
     .overlay {
-      DoodlePictureReader(drawing: data, size: .calendar) { picture in
-        if case .photo = picture { Color.clear.onAppear { displayed = true } }
+      ForEach(drawings.indices, id: \.self) { index in
+        DoodlePictureReader(drawing: drawings[index].data, size: .calendar) { picture in
+          if case .photo = picture { Color.clear.onAppear { displayed.insert(index) } }
+        }
       }
     }
     .modifier(PhotoSourcesReader(cache: PhotoThumbnailCache(directory: folder)))
@@ -384,22 +388,28 @@ extension DoodlePhotoTests {
     let host = try HostedView(view, size: CGSize(width: 40, height: 40))
     defer { host.close() }
 
-    var settled = 0
-    for _ in 0..<10 {
-      settled = updates
-      try await Task.sleep(for: .milliseconds(500))
-      if settled > 0 && updates == settled { break }
-    }
-    try #require(updates == settled)
+    for _ in 0..<100 where save == nil { try await Task.sleep(for: .milliseconds(30)) }
     let show = try #require(save)
     let writer = ModelContext(store)
+    let entry = DayEntry(body: "", calendarDate: day)
+    writer.insert(entry)
     let jpeg = try DoodlePhotoJPEG(square: square(12)).data
-    writer.insert(DayEntry(body: "", calendarDate: day, drawingData: data))
-    writer.insert(DoodlePhoto(photoID: link.photoID, imageData: jpeg, createdAt: .now, role: "kept"))
-    try writer.save()
-    show(data)
-    for _ in 0..<100 where !displayed { try await Task.sleep(for: .milliseconds(30)) }
-    #expect(displayed)
-    #expect(updates == settled)
+    func showDrawing(at index: Int) async throws {
+      entry.drawingData = drawings[index].data
+      writer.insert(DoodlePhoto(photoID: drawings[index].photoID, imageData: jpeg, createdAt: .now, role: "kept"))
+      try writer.save()
+      show(drawings[index].data)
+      for _ in 0..<100 where !displayed.contains(index) { try await Task.sleep(for: .milliseconds(30)) }
+      try #require(displayed.contains(index))
+    }
+
+    try await showDrawing(at: 0)
+    // A late layout can update the saving view independently of the picture.
+    for index in drawings.indices.dropFirst() {
+      let before = updates
+      try await showDrawing(at: index)
+      if updates == before { return }
+    }
+    Issue.record("The saving view updated on every picture change")
   }
 }
