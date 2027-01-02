@@ -25,10 +25,7 @@ struct PhotoDrawing: Equatable {
     ] as CFDictionary
     guard let source = CGImageSourceCreateWithData(jpeg as CFData, nil),
           let photo = CGImageSourceCreateThumbnailAtIndex(source, 0, options),
-          let space = CGColorSpace(name: CGColorSpace.sRGB),
-          let context = CGContext(data: nil, width: pixels, height: pixels, bitsPerComponent: 8,
-            bytesPerRow: 0, space: space,
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+          let context = colorContext(pixels: pixels)
     else { return nil }
 
     let side = DOODLE_CANVAS_SIZE
@@ -58,6 +55,20 @@ struct PhotoDrawing: Equatable {
     context.useCanvasCoordinates(pixels: pixels, cornerRadius: cornerRadius)
     context.strokeLines(strokes, width: lineWidth)
     return context.makeImage()
+  }
+
+  /// WidgetKit on iOS 18 fills alpha-only images with a solid color.
+  func widgetLines(pixels: Int, lineWidth: CGFloat) -> CGImage? {
+    guard let strokes, let context = colorContext(pixels: pixels) else { return nil }
+    context.useCanvasCoordinates(pixels: pixels, cornerRadius: 0)
+    context.strokeLines(strokes, width: lineWidth)
+    return context.makeImage()
+  }
+
+  private func colorContext(pixels: Int) -> CGContext? {
+    guard let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+    return CGContext(data: nil, width: pixels, height: pixels, bitsPerComponent: 8,
+      bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
   }
 
   /// All lines as one path, so that the translucent outline stays even where they cross.
