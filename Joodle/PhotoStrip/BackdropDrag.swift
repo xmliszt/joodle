@@ -1,24 +1,41 @@
 import SwiftUI
 
 struct BackdropDrag {
+  static let tolerance = 8 * Double.pi / 180
+
+  struct Contact {
+    let midpoint: CGPoint
+    let angle: Double
+
+    func twisted(to angle: Double) -> Bool {
+      abs((angle - self.angle).remainder(dividingBy: 2 * .pi)) > tolerance
+    }
+
+    func begins(at point: CGPoint, angle: Double) -> Bool {
+      hypot(point.x - midpoint.x, point.y - midpoint.y) >= 10
+        || twisted(to: angle)
+    }
+  }
+
   private let start: PhotoPosition
   private let midpoint: CGPoint
   private var previous: Double
   private var sweep = 0.0
   private var threshold: Double?
 
-  init(start: PhotoPosition, midpoint: CGPoint, angle: Double) {
+  init(start: PhotoPosition, midpoint: CGPoint, angle: Double, contact: Contact) {
     self.start = start
     self.midpoint = midpoint
-    previous = angle
+    let turning = contact.twisted(to: angle)
+    previous = turning ? angle : contact.angle
+    threshold = turning ? 0 : nil
   }
 
   mutating func position(midpoint: CGPoint, angle: Double) -> PhotoPosition {
     sweep += (angle - previous).remainder(dividingBy: 2 * .pi)
     previous = angle
-    let tolerance = 8 * Double.pi / 180
-    if threshold == nil, abs(sweep) > tolerance {
-      threshold = copysign(tolerance, sweep)
+    if threshold == nil, abs(sweep) > Self.tolerance {
+      threshold = copysign(Self.tolerance, sweep)
     }
     let turn = sweep - (threshold ?? sweep)
     let rotation = Angle.radians(start.rotation.radians + turn)

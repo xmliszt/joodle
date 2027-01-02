@@ -1535,6 +1535,7 @@ private struct SimulatorCameraPlaceholder: View {
 
 private final class BackdropRecognizer: UIGestureRecognizer {
   private var fingers = [UITouch]()
+  private(set) var contact: BackdropDrag.Contact?
   var drag: BackdropDrag?
 
   var angle: Double {
@@ -1545,16 +1546,24 @@ private final class BackdropRecognizer: UIGestureRecognizer {
 
   override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
     fingers.append(contentsOf: touches)
-    if fingers.count == 2 { state = .began }
-    if fingers.count > 2 { state = .cancelled }
+    if fingers.count == 2 {
+      contact = .init(midpoint: location(in: nil), angle: angle)
+    } else if fingers.count > 2 {
+      state = state == .possible ? .failed : .cancelled
+    }
   }
 
   override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
-    if fingers.count == 2 { state = .changed }
+    guard let contact else { return }
+    if state != .possible {
+      state = .changed
+    } else if contact.begins(at: location(in: nil), angle: angle) {
+      state = .began
+    }
   }
 
   override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
-    state = fingers.count == 2 ? .ended : .failed
+    state = state == .possible ? .failed : .ended
   }
 
   override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
@@ -1564,6 +1573,7 @@ private final class BackdropRecognizer: UIGestureRecognizer {
   override func reset() {
     super.reset()
     fingers.removeAll()
+    contact = nil
     drag = nil
   }
 }
@@ -1590,7 +1600,9 @@ private struct BackdropGesture: UIGestureRecognizerRepresentable {
   func handleUIGestureRecognizerAction(_ recognizer: BackdropRecognizer, context: Context) {
     switch recognizer.state {
     case .began:
-      recognizer.drag = BackdropDrag(start: position, midpoint: context.converter.localLocation, angle: recognizer.angle)
+      guard let contact = recognizer.contact else { return }
+      recognizer.drag = BackdropDrag(
+        start: position, midpoint: context.converter.localLocation, angle: recognizer.angle, contact: contact)
       onChange(position)
     case .changed:
       onChange(recognizer.drag?.position(midpoint: context.converter.localLocation, angle: recognizer.angle))
