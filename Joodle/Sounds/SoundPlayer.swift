@@ -114,6 +114,7 @@ final class SoundPlayer: NSObject {
   @objc private func resume(_ note: Notification) {
     queue.async { [self] in
       suspended = false
+      interrupted = false
       start()
     }
   }

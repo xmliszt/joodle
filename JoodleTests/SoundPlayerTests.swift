@@ -88,7 +88,23 @@ extension SoundPlayerTests {
     #expect(attempts == 3)
   }
 
-  @Test func interruptionsAndBackgroundingEachPreventRestartUntilBothEnd() {
+  @Test func becomingActiveRecoversWhenTheInterruptionEndWasMissed() {
+    let center = NotificationCenter()
+    let player = SoundPlayer(center: center)
+    let canvas = UUID()
+    player.setScreen(canvas, active: true)
+    #expect(player.isRunning)
+    center.post(name: AVAudioSession.interruptionNotification, object: nil,
+                userInfo: [AVAudioSessionInterruptionTypeKey: AVAudioSession.InterruptionType.began.rawValue])
+    #expect(!player.isRunning)
+    center.post(name: UIApplication.willResignActiveNotification, object: nil)
+    center.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+    #expect(player.isRunning)
+    player.setScreen(canvas, active: false)
+    #expect(!player.isRunning)
+  }
+
+  @Test func interruptionsAndBackgroundingPreventRouteChangesFromRestartingAudio() {
     let center = NotificationCenter()
     let player = SoundPlayer(center: center)
     let canvas = UUID()
