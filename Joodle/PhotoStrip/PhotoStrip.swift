@@ -51,6 +51,7 @@ final class PhotoStrip {
   private var link: CADisplayLink?
   private var completion: (() -> Void)?
   private var saveTarget: PhotoStop?
+  var foldedForSave: Bool { saving && saveTarget == .tracing }
 
   private(set) var band: CGFloat = 24
   private(set) var showAdjustments = true

@@ -5,6 +5,31 @@ enum Sound {
   private static let player = SoundPlayer()
   private static var screens: Set<UUID> = []
 
+  private static let temporary = UUID()
+  private static var release: Task<Void, Never>?
+
+  static func setEnabled(_ enabled: Bool) {
+    if enabled {
+      brief(.penDown)
+    } else {
+      release?.cancel()
+      for id in screens { player.setScreen(id, active: false) }
+      screens.removeAll()
+      player.setScreen(temporary, active: false)
+    }
+  }
+
+  static func brief(_ effect: SoundEffect) {
+    guard UserPreferences.shared.enableSounds, UIApplication.shared.applicationState == .active else { return }
+    release?.cancel()
+    player.setScreen(temporary, active: true)
+    player.play(effect)
+    release = Task {
+      do { try await Task.sleep(for: .milliseconds(460)) } catch { return }
+      player.setScreen(temporary, active: false)
+    }
+  }
+
   static func screen(_ id: UUID, active: Bool) {
     if active {
       screens.insert(id)

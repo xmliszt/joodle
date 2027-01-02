@@ -1,6 +1,7 @@
 import AVFoundation
 import os
 import QuartzCore
+import UIKit
 
 struct SoundBank {
   private let clips: [SoundEffect: [[Float]]]
@@ -64,6 +65,7 @@ final class SoundPlayer: NSObject {
   override init() {
     super.init()
     let center = NotificationCenter.default
+    center.addObserver(self, selector: #selector(suspend), name: UIApplication.willResignActiveNotification, object: nil)
     center.addObserver(self, selector: #selector(interruption), name: AVAudioSession.interruptionNotification, object: nil)
     center.addObserver(self, selector: #selector(reset), name: AVAudioSession.mediaServicesWereResetNotification, object: nil)
     center.addObserver(self, selector: #selector(route), name: AVAudioSession.routeChangeNotification, object: nil)
@@ -76,14 +78,16 @@ final class SoundPlayer: NSObject {
         screens.insert(id)
         start()
       } else if screens.remove(id) != nil {
-        stop()
         if screens.isEmpty {
+          stop()
           try? AVAudioSession.sharedInstance().setActive(false)
-        } else {
-          start()
         }
       }
     }
+  }
+
+  @objc private func suspend(_ note: Notification) {
+    queue.async { [self] in stop() }
   }
 
   @objc private func interruption(_ note: Notification) {

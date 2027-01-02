@@ -3,7 +3,7 @@ import Foundation
 enum SoundEffect: String, CaseIterable {
   case penDown = "pen-down", shutter, cameraOn = "camera-on", flap, zoom, ring
   case pack, bump, pageSlow = "page-slow", pageFast = "page-fast", peel, place
-  case motor, stop, frame, latch
+  case motor, stop, frame, latch, open, close
   case penSlow = "pen-slow", penFast = "pen-fast", eraser, strip, cut
 
   var takes: Int {

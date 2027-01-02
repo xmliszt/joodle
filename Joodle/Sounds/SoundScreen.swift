@@ -1,22 +1,5 @@
 import SwiftUI
 
-extension Sound {
-  private static let preview = UUID()
-  private static var endPreview: Task<Void, Never>?
-
-  static func setEnabled(_ enabled: Bool) {
-    endPreview?.cancel()
-    screen(preview, active: enabled)
-    if enabled {
-      play(.penDown)
-      endPreview = Task {
-        do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
-        screen(preview, active: false)
-      }
-    }
-  }
-}
-
 private struct SoundScreen: ViewModifier {
   @Environment(\.userPreferences) private var preferences
   @Environment(\.scenePhase) private var phase
