@@ -4,7 +4,7 @@ enum SoundEffect: String, CaseIterable {
   case penDown = "pen-down", shutter, cameraOn = "camera-on", flap, zoom, ring
   case pack, bump, pageSlow = "page-slow", pageFast = "page-fast", peel, place
   case motor, stop, frame, latch
-  case penSlow = "pen-slow", penFast = "pen-fast", eraser, strip, photo, cut
+  case penSlow = "pen-slow", penFast = "pen-fast", eraser, strip, cut
 
   var takes: Int {
     switch self {
@@ -14,15 +14,14 @@ enum SoundEffect: String, CaseIterable {
   }
 }
 
-enum SoundMotion: CaseIterable {
-  case pen, eraser, strip, photo, cut
+enum SoundMotion: Int, CaseIterable {
+  case pen, eraser, strip, cut
 
   var layers: (SoundEffect, SoundEffect) {
     switch self {
     case .pen: (.penSlow, .penFast)
     case .eraser: (.eraser, .eraser)
     case .strip: (.strip, .strip)
-    case .photo: (.photo, .photo)
     case .cut: (.cut, .cut)
     }
   }
