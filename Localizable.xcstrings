@@ -26421,7 +26421,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "左の Joodle と入れ替え"
+            "value" : "左と入れ替え"
           }
         },
         "ko" : {
@@ -26433,7 +26433,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Soldakiyle yer değiştir"
+            "value" : "Soldakiyle değiştir"
           }
         },
         "zh-Hans" : {
@@ -26461,7 +26461,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "右の Joodle と入れ替え"
+            "value" : "右と入れ替え"
           }
         },
         "ko" : {
@@ -26473,7 +26473,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sağdakiyle yer değiştir"
+            "value" : "Sağdakiyle değiştir"
           }
         },
         "zh-Hans" : {
