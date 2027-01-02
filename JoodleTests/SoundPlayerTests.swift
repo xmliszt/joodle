@@ -39,11 +39,43 @@ import UIKit
 
 extension SoundPlayerTests {
   @Test func preloadingReadsTheBankWithoutStartingAnAudioSession() {
-    let player = SoundPlayer(center: NotificationCenter())
+    var reads = 0
+    let player = SoundPlayer(center: NotificationCenter()) {
+      reads += 1
+      #expect(!Thread.isMainThread)
+      return try SoundBank()
+    }
     #expect(!player.hasBank)
     player.preload()
+    player.preload()
     #expect(player.hasBank)
+    #expect(reads == 1)
     #expect(!player.isRunning)
+  }
+
+  @Test func aFailedStartWaitsForASystemEventOrAnotherScreen() {
+    let center = NotificationCenter()
+    var attempts = 0
+    let player = SoundPlayer(center: center) {
+      attempts += 1
+      throw CocoaError(.fileReadCorruptFile)
+    }
+    let screen = UUID()
+    player.setScreen(screen, active: true)
+    player.setScreen(screen, active: true)
+    for _ in 0..<120 {
+      player.move(.pen, speed: 300)
+      player.play(.penDown)
+      player.play(.zoom, tick: true)
+    }
+    #expect(!player.isRunning)
+    #expect(attempts == 1)
+    center.post(name: AVAudioSession.routeChangeNotification, object: nil)
+    #expect(!player.isRunning)
+    #expect(attempts == 2)
+    player.setScreen(UUID(), active: true)
+    #expect(!player.isRunning)
+    #expect(attempts == 3)
   }
 
   @Test func interruptionsAndBackgroundingEachPreventRestartUntilBothEnd() {

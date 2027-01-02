@@ -55,6 +55,7 @@ struct SoundMixer {
 final class SoundPlayer: NSObject {
   private let queue = DispatchQueue(label: "dev.liyuxuan.joodle.sound", qos: .userInteractive)
   private var engine: AVAudioEngine?
+  private let loadBank: () throws -> SoundBank
   private var bank: SoundBank?
   private var mix = OSAllocatedUnfairLock(initialState: SoundMixer())
   private var variation = SoundVariation()
@@ -63,7 +64,8 @@ final class SoundPlayer: NSObject {
   private var interrupted = false
   private let log = Logger(subsystem: "dev.liyuxuan.joodle", category: "Sound")
 
-  init(center: NotificationCenter = .default) {
+  init(center: NotificationCenter = .default, loadBank: @escaping () throws -> SoundBank = { try SoundBank() }) {
+    self.loadBank = loadBank
     super.init()
     center.addObserver(self, selector: #selector(resume), name: UIApplication.didBecomeActiveNotification, object: nil)
     center.addObserver(self, selector: #selector(suspend), name: UIApplication.willResignActiveNotification, object: nil)
@@ -81,7 +83,7 @@ final class SoundPlayer: NSObject {
   func preload() {
     queue.async(qos: .utility, flags: .enforceQoS) { [self] in
       guard bank == nil else { return }
-      guard let loaded = try? SoundBank() else { return }
+      guard let loaded = try? loadBank() else { return }
       bank = loaded
       #if DEBUG
       log.debug("preloaded \(CACurrentMediaTime())")
@@ -92,8 +94,7 @@ final class SoundPlayer: NSObject {
   func setScreen(_ id: UUID, active: Bool) {
     queue.async { [self] in
       if active {
-        screens.insert(id)
-        start()
+        if screens.insert(id).inserted { start() }
       } else if screens.remove(id) != nil {
         if screens.isEmpty {
           stop()
@@ -164,7 +165,7 @@ final class SoundPlayer: NSObject {
   private func start() {
     guard !screens.isEmpty, !suspended, !interrupted, engine == nil else { return }
     do {
-      if bank == nil { bank = try SoundBank() }
+      if bank == nil { bank = try loadBank() }
       let session = AVAudioSession.sharedInstance()
       try session.setCategory(.ambient)
       try session.setActive(true)
@@ -197,7 +198,6 @@ final class SoundPlayer: NSObject {
   func play(_ effect: SoundEffect, tick: Bool = false) {
     let time = CACurrentMediaTime()
     queue.async { [self] in
-      start()
       guard engine != nil, let bank, let level = tick ? variation.tick(at: time) : 1 else { return }
       let take = variation.take(effect)
       let pitch = Double.random(in: 0.97...1.03)
@@ -212,7 +212,6 @@ final class SoundPlayer: NSObject {
 
   func move(_ motion: SoundMotion, speed: CGFloat) {
     queue.async { [self] in
-      if speed > 0 { start() }
       guard engine != nil, let bank else { return }
       mix.withLock { $0.move(motion, speed: speed, bank: bank) }
       #if DEBUG
