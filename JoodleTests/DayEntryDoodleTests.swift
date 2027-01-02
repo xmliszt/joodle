@@ -21,6 +21,14 @@ struct DayEntryDoodleTests {
     DayEntry(body: "", calendarDate: CalendarDate(year: ymd.0, month: ymd.1, day: ymd.2))
   }
 
+  @MainActor @Test func aSwapChangesThePageOnlyWhileItsDayIsDisplayed() {
+    let day: CalendarDate = "2027-01-02"
+    let neighbor = DayEntry.DrawingSlot(date: day, entry: nil, index: 1)
+    #expect(EntryEditingView.pageAfterSwap(neighbor, on: day) == 1)
+    #expect(EntryEditingView.pageAfterSwap(neighbor, on: "2027-01-03") == nil)
+    #expect(EntryEditingView.pageAfterSwap(neighbor, on: nil) == nil)
+  }
+
   // MARK: - Empty state
 
   @Test func emptyDayHasNoDoodles() {

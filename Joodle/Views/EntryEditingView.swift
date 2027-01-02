@@ -85,6 +85,7 @@ struct EntryEditingView: View {
     self.showsSensorBarControls = showsSensorBarControls
     _textContent = State(initialValue: entry?.body ?? "")
     _entry = State(initialValue: entry)
+    _displayedDay = State(initialValue: date.map(CalendarDate.from))
   }
 
   @State private var showDeleteConfirmation = false
@@ -101,6 +102,7 @@ struct EntryEditingView: View {
   /// Rebuild the pager on photo day changes and swaps to avoid showing an intermediate card.
   @State private var pagerVersion = 0
   @State private var swappedDrawing: Data?
+  @State private var displayedDay: CalendarDate?
   @State private var stickerSource: StickerSource?
   @State private var showButtons = true
   @State private var _showReminderSheetInternal = false
@@ -684,6 +686,7 @@ struct EntryEditingView: View {
         startTimerIfNeeded()
       }
       .onChange(of: date) { _, newValue in
+        displayedDay = newValue.map(CalendarDate.from)
         swappedDrawing = nil
         // Close popup if open
         setEditingNotePresented(false)
@@ -1061,22 +1064,27 @@ private var needsRealTimeUpdates: Bool {
   return CountdownHelper.needsRealTimeUpdates(from: Date(), to: date)
 }
 
+static func pageAfterSwap(_ neighbor: DayEntry.DrawingSlot, on displayedDay: CalendarDate?) -> Int? {
+  neighbor.date == displayedDay ? neighbor.index : nil
+}
+
 private func swapDoodle(_ slot: DayEntry.DrawingSlot, with neighbor: DayEntry.DrawingSlot) async {
   do {
     try await slot.swap(with: neighbor, in: modelContext.container)
   } catch {
-    entryChangeFailed = true
+    if Self.pageAfterSwap(neighbor, on: displayedDay) != nil { entryChangeFailed = true }
     return
   }
+  WidgetHelper.shared.scheduleWidgetDataUpdate(in: modelContext)
+  guard let page = Self.pageAfterSwap(neighbor, on: displayedDay) else { return }
   var transaction = Transaction()
   transaction.disablesAnimations = true
   withTransaction(transaction) {
     refreshEntryState(for: slot.date.displayDate, preserveUserInput: isEditingNote)
     swappedDrawing = slot.data
-    carouselIndex = neighbor.index
+    carouselIndex = page
     pagerVersion += 1
   }
-  WidgetHelper.shared.scheduleWidgetDataUpdate(in: modelContext)
   Haptic.play()
 }
 
