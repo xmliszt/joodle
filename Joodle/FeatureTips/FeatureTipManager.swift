@@ -47,6 +47,10 @@ final class FeatureTipManager: ObservableObject {
 
     var bubbleFrame: CGRect = .null
 
+    func removeBubble(at frame: CGRect) {
+        if bubbleFrame == frame { bubbleFrame = .null }
+    }
+
     /// Edge a scoped tip clamps to when `activeFrame` is `nil`.
     @Published private(set) var fallbackEdge: FeatureTipEdge = .bottom
 

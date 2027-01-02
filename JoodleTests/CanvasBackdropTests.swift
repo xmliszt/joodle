@@ -36,6 +36,16 @@ struct CanvasBackdropTests {
     #expect(CanvasBackdrop.acceptsTap(touchCount: count, at: .zero, bubble: .null) == (count == 1))
   }
 
+  @Test func aDepartingBubbleDoesNotClearItsReplacement() {
+    let manager = FeatureTipManager()
+    let frame = CGRect(x: 10, y: 20, width: 100, height: 44)
+    manager.bubbleFrame = frame
+    manager.removeBubble(at: .zero)
+    #expect(manager.bubbleFrame == frame)
+    manager.removeBubble(at: frame)
+    #expect(manager.bubbleFrame.isNull)
+  }
+
   @Test func onlyAVisibleTipReservesSpace() {
     let frame = CGRect(x: 10, y: 20, width: 100, height: 44)
     #expect(FeatureTipOverlayView.visibleFrame(frame, opacity: 0).isNull)

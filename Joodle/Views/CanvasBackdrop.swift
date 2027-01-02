@@ -5,7 +5,7 @@ struct CanvasBackdrop: UIViewRepresentable {
 
   func makeUIView(context: Context) -> BackdropView {
     let view = BackdropView()
-    view.installTap(UITapGestureRecognizer())
+    view.installTap(BackdropTap())
     return view
   }
 
@@ -32,13 +32,19 @@ struct CanvasBackdrop: UIViewRepresentable {
     @objc private func dismiss() {
       onTap?()
     }
+  }
 
-    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive event: UIEvent) -> Bool {
-      // The recognizer sees only the backdrop. The event includes fingers on the canvas and controls.
-      let touches = event.allTouches ?? []
-      return CanvasBackdrop.acceptsTap(
-        touchCount: touches.count, at: touches.first?.location(in: window) ?? .zero,
-        bubble: FeatureTipManager.shared.bubbleFrame)
+  class BackdropTap: UITapGestureRecognizer {
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+      // The event includes fingers on the canvas and controls as well as the tap.
+      guard CanvasBackdrop.acceptsTap(
+        touchCount: event.allTouches?.count ?? 0, at: touches.first?.location(in: nil) ?? .zero,
+        bubble: FeatureTipManager.shared.bubbleFrame
+      ) else {
+        state = .failed
+        return
+      }
+      super.touchesBegan(touches, with: event)
     }
   }
 
