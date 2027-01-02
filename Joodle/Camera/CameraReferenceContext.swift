@@ -370,7 +370,7 @@ final class CameraReferenceContext: ObservableObject {
   /// Display-zoom range the reference-photo zoom slider spans (magnify only — the
   /// photo already fills the square at 1.0, so zooming below would reveal the
   /// white base).
-  static let photoZoomRange: ClosedRange<CGFloat> = 1...4
+  nonisolated static let photoZoomRange: ClosedRange<CGFloat> = 1...4
   /// Key detents the photo-zoom slider marks as major ticks.
   static let photoZoomKeyFactors: [CGFloat] = [1, 2, 3]
 
@@ -389,19 +389,35 @@ final class CameraReferenceContext: ObservableObject {
   /// Clamps and stores the reference-photo zoom (the slider's `onChange` target).
   func setBackdropZoom(_ zoom: CGFloat) {
     backdropZoom = min(max(zoom, Self.photoZoomRange.lowerBound), Self.photoZoomRange.upperBound)
-    clampBackdropOffset()
+    setBackdropOffset(backdropOffset)
   }
 
-  /// Stores the reference-photo rotation (the dial's `onChange` target).
-  func setBackdropRotation(_ rotation: Angle) {
+  func setBackdropPosition(_ position: PhotoPosition) {
+    backdropZoom = position.zoom
+    setBackdropRotation(position.rotation, offset: position.offset)
+  }
+
+  var backdropCreaseCount = 0
+  private var lastCrease: Double?
+  var playBackdropTick: (Bool) -> Void = Haptic.playTick
+
+  /// Apply a turn from the ring or the canvas. Loading a photo sets its rotation directly.
+  func setBackdropRotation(_ rotation: Angle, offset: CGSize? = nil) {
+    if backdropCreaseCount > 0 {
+      let step = 360 / Double(backdropCreaseCount)
+      let current = backdropRotation.degrees
+      let threshold = step / 2 + 0.5
+      let mark = lastCrease.flatMap { abs(current - $0) <= threshold ? $0 : nil }
+        ?? (current / step).rounded() * step
+      if abs(rotation.degrees - mark) > threshold {
+        lastCrease = (rotation.degrees / step).rounded() * step
+        playBackdropTick(false)
+      } else {
+        lastCrease = mark
+      }
+    }
     backdropRotation = rotation
-    clampBackdropOffset()
-  }
-
-  /// Stores the reference-photo offset, clamped into the current translation bound.
-  func setBackdropOffset(_ offset: CGSize) {
-    backdropOffset = offset
-    clampBackdropOffset()
+    setBackdropOffset(offset ?? backdropOffset)
   }
 
   #if DEBUG
@@ -422,14 +438,12 @@ final class CameraReferenceContext: ObservableObject {
     backdropOffset = .zero
   }
 
-  /// Re-clamps the offset into the current translation bound. Zooming out or
-  /// rotating shrinks the bound, so an offset set earlier could otherwise
-  /// leave the photo revealing the white base past its edge.
-  private func clampBackdropOffset() {
+  /// Stores the reference-photo offset, clamped into the current translation bound.
+  func setBackdropOffset(_ offset: CGSize) {
     let range = backdropTranslationRange
     let clamped = CGSize(
-      width: min(max(backdropOffset.width, -range), range),
-      height: min(max(backdropOffset.height, -range), range)
+      width: min(max(offset.width, -range), range),
+      height: min(max(offset.height, -range), range)
     )
     if clamped != backdropOffset {
       backdropOffset = clamped

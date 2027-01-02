@@ -54,6 +54,7 @@ private struct CameraControls: View {
         PhotoRotationDial(
           rotation: camera.backdropRotation,
           onRotationChange: { camera.setBackdropRotation($0) },
+          onCreaseCountChange: { camera.backdropCreaseCount = $0 },
           onReset: { camera.levelAndRecenterBackdrop() },
           innerSize: geometry.size,
           innerCornerRadius: radius, bandWidth: band,

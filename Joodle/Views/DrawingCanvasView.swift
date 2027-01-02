@@ -70,8 +70,6 @@ struct DrawingCanvasView: View {
   @State private var pathMetadata: [PathMetadata] = []
   @State private var currentPathIsDot = false
   @State private var showClearConfirmation = false
-  /// Photo offset when the current two-finger drag began; nil between drags.
-  @State private var backdropPanStartOffset: CGSize?
   @State private var tool = CanvasTool()
   /// Size and resulting path count of the last applied auto-trace, so a re-trace
   /// can replace it instead of stacking a second drawing on top of the first —
@@ -455,21 +453,15 @@ struct DrawingCanvasView: View {
       onEraseBegan: {
         saveStateToUndoStack()
         redoStack.removeAll()
+      },
+      snapshotDrawing: {
+        let before = (paths, pathMetadata, undoStack, redoStack, tool)
+        return {
+          guard undoStack.count == before.2.count + 1, redoStack.isEmpty else { return }
+          (paths, pathMetadata, undoStack, redoStack, tool) = before
+        }
       }
     )
-  }
-
-  /// Move the reference photo by `translation` from where the current
-  /// two-finger drag found it; `nil` ends the drag.
-  private func panBackdrop(by translation: CGSize?) {
-    guard let translation else {
-      backdropPanStartOffset = nil
-      return
-    }
-    let start = backdropPanStartOffset ?? cameraContext.backdropOffset
-    backdropPanStartOffset = start
-    cameraContext.setBackdropOffset(
-      CGSize(width: start.width + translation.width, height: start.height + translation.height))
   }
 
   private var canvasStack: some View {
@@ -505,9 +497,8 @@ struct DrawingCanvasView: View {
           cameraZoomFactor: cameraDisplayZoom,
           cameraZoomRange: cameraZoomRange,
           onSetCameraZoom: { cameraContext.setZoom($0) },
-          // Travel is zero while the photo exactly covers the canvas.
-          onBackdropPan: isCameraFeatureActive && cameraContext.strip.showAdjustments
-            && cameraContext.backdropTranslationRange > 0 ? panBackdrop : nil,
+          onBackdropChange: isCameraFeatureActive && cameraContext.strip.showAdjustments
+            ? { cameraContext.setBackdropPosition($0) } : nil,
           topButtonsVisible: topButtonsVisible,
           showsButtonsRow: !controlsInBar,
           strokeRevealDate: strokeRevealDate,

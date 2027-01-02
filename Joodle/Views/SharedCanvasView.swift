@@ -7,6 +7,7 @@
 
 import AVFoundation
 import SwiftUI
+import UIKit.UIGestureRecognizerSubclass
 
 @MainActor
 func finishInterruptedStroke(
@@ -59,6 +60,8 @@ struct CanvasButtonsConfig {
   /// Called once at the start of an erase drag, before any stroke is removed, so
   /// the parent can snapshot undo state.
   let onEraseBegan: (() -> Void)?
+  /// Return a closure that restores the drawing, undo and redo history, and tool at first contact.
+  let snapshotDrawing: (() -> () -> Void)?
 
   init(
     onClear: @escaping () -> Void,
@@ -75,7 +78,8 @@ struct CanvasButtonsConfig {
     hideStrokeButtons: Bool = false,
     tool: Binding<CanvasTool>? = nil,
     onToggleEraser: (() -> Void)? = nil,
-    onEraseBegan: (() -> Void)? = nil
+    onEraseBegan: (() -> Void)? = nil,
+    snapshotDrawing: (() -> () -> Void)? = nil
   ) {
     self.onClear = onClear
     self.onUndo = onUndo
@@ -92,6 +96,7 @@ struct CanvasButtonsConfig {
     self.tool = tool
     self.onToggleEraser = onToggleEraser
     self.onEraseBegan = onEraseBegan
+    self.snapshotDrawing = snapshotDrawing
   }
 }
 
@@ -258,9 +263,7 @@ struct SharedCanvasView<TrailingHeader: View>: View {
   var cameraZoomRange: ClosedRange<CGFloat> = 1...1
   /// Called with a new display zoom from the pinch gesture.
   var onSetCameraZoom: (CGFloat) -> Void = { _ in }
-  /// Called with the two-finger drag's translation in canvas points since it
-  /// began, then with `nil` when it ends.
-  var onBackdropPan: ((CGSize?) -> Void)? = nil
+  var onBackdropChange: ((PhotoPosition) -> Void)? = nil
 
   /// Gates the top action-buttons row. The parent holds this false until the
   /// floating container has finished expanding, then flips it true so the row
@@ -306,9 +309,9 @@ struct SharedCanvasView<TrailingHeader: View>: View {
   /// Whether the current erase drag has already snapshotted undo state, so the
   /// whole drag is a single undo step.
   @State private var eraseDidSnapshot = false
-  /// Start of the latest one-finger drag, so a two-finger drag can claim it.
+  /// Start of the latest one-finger drag, so a two-finger gesture can claim it.
   @State private var lastDragStart: CGPoint?
-  /// Start of the one-finger drag a two-finger drag took over; its remaining
+  /// Start of the one-finger drag a two-finger gesture took over; its remaining
   /// events neither draw nor erase.
   @State private var claimedDragStart: CGPoint?
   @GestureState private var trackingStroke = false
@@ -370,7 +373,7 @@ struct SharedCanvasView<TrailingHeader: View>: View {
     cameraZoomFactor: CGFloat = 1.0,
     cameraZoomRange: ClosedRange<CGFloat> = 1...1,
     onSetCameraZoom: @escaping (CGFloat) -> Void = { _ in },
-    onBackdropPan: ((CGSize?) -> Void)? = nil,
+    onBackdropChange: ((PhotoPosition) -> Void)? = nil,
     topButtonsVisible: Bool = true,
     showsButtonsRow: Bool = true,
     strokeRevealDate: Date? = nil,
@@ -409,7 +412,7 @@ struct SharedCanvasView<TrailingHeader: View>: View {
     self.cameraZoomFactor = cameraZoomFactor
     self.cameraZoomRange = cameraZoomRange
     self.onSetCameraZoom = onSetCameraZoom
-    self.onBackdropPan = onBackdropPan
+    self.onBackdropChange = onBackdropChange
     self.topButtonsVisible = topButtonsVisible
     self.showsButtonsRow = showsButtonsRow
     self.strokeRevealDate = strokeRevealDate
@@ -419,20 +422,21 @@ struct SharedCanvasView<TrailingHeader: View>: View {
     self.TrailingHeaderView = trailingHeader
   }
 
-  /// `true` if a reference photo is in and the canvas is not showing the live camera.
-  private var adjustsBackdrop: Bool { backdropImage != nil && !isCameraLive }
+  private var adjustsBackdrop: Bool {
+    shownPhoto != nil && onBackdropChange != nil && !isSaving && photoStrip?.saving != true
+  }
+
+  private var canPan: Bool {
+    PhotoBackdropGeometry.translationRange(zoom: backdropZoom, rotation: backdropRotation) > 0
+  }
 
   /// The photo behind the lines, or `nil` while the paper covers it or the camera is live.
   private var shownPhoto: UIImage? { isCameraLive || photoStrip?.settled == .paper ? nil : backdropImage }
 
   /// Discard the first finger's draft stroke when the second finger takes over.
-  private func handleBackdropPan(_ translation: CGSize?) {
-    guard let onBackdropPan else { return }
-    photoStrip?.adjustmentChanged(translation != nil)
-    guard let translation else {
-      onBackdropPan(nil)
-      return
-    }
+  private func handleBackdropChange(_ position: PhotoPosition?) {
+    photoStrip?.adjustmentChanged(position != nil)
+    guard let position else { return }
     if claimedDragStart == nil {
       claimedDragStart = lastDragStart
       currentPath = Path()
@@ -440,9 +444,9 @@ struct SharedCanvasView<TrailingHeader: View>: View {
       isDrawing = false
       maxDistanceFromStart = 0
       endToolTouch()
-      FeatureTipManager.shared.markSeen(anchorID: FeatureTipDefinitions.AnchorID.photoCanvasPan)
+      FeatureTipManager.shared.markSeen(FeatureTipDefinitions.TipID.photoCanvasPan)
     }
-    onBackdropPan(CGSize(width: translation.width / displayScale, height: translation.height / displayScale))
+    onBackdropChange?(position)
   }
 
   /// Whether committed strokes should boil with the experimental wiggle.
@@ -955,12 +959,15 @@ struct SharedCanvasView<TrailingHeader: View>: View {
       // Drawn in canvas points, shown at the display side. SwiftUI maps touch
       // locations back through the scale, so the stroke gesture keeps
       // receiving canvas-space points.
-      .backdropPan(isEnabled: adjustsBackdrop && onBackdropPan != nil, onChange: handleBackdropPan)
+      .backdropGesture(
+        isEnabled: adjustsBackdrop,
+        position: PhotoPosition(zoom: backdropZoom, rotation: backdropRotation, offset: backdropOffset),
+        snapshot: buttonsConfig?.snapshotDrawing, onChange: handleBackdropChange)
       .scaleEffect(displayScale)
       .frame(width: displaySide, height: displaySide)
       .featureTip(
         FeatureTipDefinitions.AnchorID.photoCanvasPan,
-        isEnabled: showsFeatureTips && adjustsBackdrop && onBackdropPan != nil && BackdropPan.isSupported,
+        isEnabled: showsFeatureTips && adjustsBackdrop && canPan && BackdropAdjustment.isSupported,
         resolution: .none)
     }
     .onAppear {
@@ -1530,44 +1537,139 @@ private struct SimulatorCameraPlaceholder: View {
 }
 #endif
 
-// MARK: - Two-finger pan
+// MARK: - Two-finger photo adjustment
 
-/// A pan that needs exactly two fingers, reporting its translation in screen
-/// points and `nil` when it ends.
+private final class BackdropRecognizer: UIGestureRecognizer {
+  // SwiftUI can commit the first stroke as soon as the second finger lands.
+  var snapshot: (() -> () -> Void)?
+  private(set) var restore: (() -> Void)?
+  private var fingers = [UITouch]()
+  private var first: BackdropDrag.FirstFinger?
+
+  private var tracking: Bool {
+    state == .possible || state == .began || state == .changed
+  }
+
+  private func accepts(_ event: UIEvent) -> Bool {
+    guard tracking else { return false }
+    if event.allTouches?.contains(where: {
+      $0.type == .pencil && $0.phase != .ended && $0.phase != .cancelled
+    }) == true {
+      state = state == .possible ? .failed : .cancelled
+      return false
+    }
+    return true
+  }
+
+  private(set) var contact: BackdropDrag.Contact?
+  var drag: BackdropDrag?
+
+  var current: BackdropDrag.Contact {
+    let a = fingers[0].location(in: nil)
+    let b = fingers[1].location(in: nil)
+    return .init(midpoint: location(in: nil), angle: atan2(b.y - a.y, b.x - a.x),
+                 distance: hypot(b.x - a.x, b.y - a.y))
+  }
+
+  override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+    guard accepts(event) else { return }
+    if fingers.isEmpty { restore = snapshot?() }
+    fingers.append(contentsOf: touches)
+    if fingers.count == 1 {
+      first = .init(point: fingers[0].location(in: nil), timestamp: event.timestamp)
+    } else if fingers.count == 2 {
+      if first?.acceptsSecond(at: event.timestamp) == false {
+        state = .failed
+        return
+      }
+      contact = current
+    } else if fingers.count > 2 {
+      state = state == .possible ? .failed : .cancelled
+    }
+  }
+
+  override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+    guard accepts(event) else { return }
+    if let finger = fingers.first { first?.moved(to: finger.location(in: nil)) }
+    guard let contact else { return }
+    if state != .possible {
+      state = .changed
+    } else if contact.begins(at: current) {
+      state = .began
+    }
+  }
+
+  override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+    guard tracking else { return }
+    if state != .possible {
+      state = .ended
+      return
+    }
+    contact = nil
+    let firstLifted = fingers.first.map(touches.contains) == true
+    fingers.removeAll(where: touches.contains)
+    if fingers.isEmpty {
+      state = .failed
+    } else if firstLifted || first == nil {
+      first = .init(point: fingers[0].location(in: nil), timestamp: event.timestamp)
+    }
+  }
+
+  override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+    guard tracking else { return }
+    state = state == .possible ? .failed : .cancelled
+  }
+
+  override func reset() {
+    super.reset()
+    fingers.removeAll()
+    restore = nil
+    first = nil
+    contact = nil
+    drag = nil
+  }
+}
+
 @available(iOS 18.0, *)
-private struct BackdropPanGesture: UIGestureRecognizerRepresentable {
+private struct BackdropGesture: UIGestureRecognizerRepresentable {
   var isEnabled: Bool
-  var onChange: (CGSize?) -> Void
+  var position: PhotoPosition
+  var snapshot: (() -> () -> Void)?
+  var onChange: (PhotoPosition?) -> Void
 
   func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
 
-  func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
-    let recognizer = UIPanGestureRecognizer()
-    recognizer.minimumNumberOfTouches = 2
-    recognizer.maximumNumberOfTouches = 2
-    // Fingers only, so a resting palm finger plus the Pencil never pans.
+  func makeUIGestureRecognizer(context: Context) -> BackdropRecognizer {
+    let recognizer = BackdropRecognizer()
+    // A Pencil and one resting finger must never form a pair.
     recognizer.allowedTouchTypes = [UITouch.TouchType.direct.rawValue as NSNumber]
     recognizer.delegate = context.coordinator
     return recognizer
   }
 
-  func updateUIGestureRecognizer(_ recognizer: UIPanGestureRecognizer, context: Context) {
+  func updateUIGestureRecognizer(_ recognizer: BackdropRecognizer, context: Context) {
+    recognizer.snapshot = snapshot
     recognizer.isEnabled = isEnabled
   }
 
-  func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
+  func handleUIGestureRecognizerAction(_ recognizer: BackdropRecognizer, context: Context) {
     switch recognizer.state {
-    case .began, .changed:
-      let translation = recognizer.translation(in: recognizer.view)
-      onChange(CGSize(width: translation.x, height: translation.y))
-    case .ended, .cancelled, .failed:
+    case .began:
+      guard let contact = recognizer.contact else { return }
+      recognizer.restore?()
+      recognizer.drag = BackdropDrag(
+        start: position, midpoint: context.converter.localLocation, contact: contact, current: recognizer.current)
+      onChange(position)
+    case .changed:
+      onChange(recognizer.drag?.position(midpoint: context.converter.localLocation, current: recognizer.current))
+    case .ended, .cancelled:
       onChange(nil)
     default:
       break
     }
   }
 
-  /// Lets the pan start while the one-finger stroke drag is already tracking.
+  /// Lets the adjustment start while the one-finger stroke drag is already tracking.
   final class Coordinator: NSObject, UIGestureRecognizerDelegate {
     func gestureRecognizer(
       _ gestureRecognizer: UIGestureRecognizer,
@@ -1578,8 +1680,8 @@ private struct BackdropPanGesture: UIGestureRecognizerRepresentable {
   }
 }
 
-private enum BackdropPan {
-  /// `true` if this system can recognize the two-finger pan.
+private enum BackdropAdjustment {
+  /// `true` if this system can recognize the two-finger photo gesture.
   static var isSupported: Bool {
     if #available(iOS 18.0, *) { return true }
     return false
@@ -1587,11 +1689,14 @@ private enum BackdropPan {
 }
 
 private extension View {
-  /// Report two-finger drags while `isEnabled`; earlier systems than iOS 18 have none.
+  /// Report two-finger gestures while `isEnabled`; earlier systems than iOS 18 have none.
   @ViewBuilder
-  func backdropPan(isEnabled: Bool, onChange: @escaping (CGSize?) -> Void) -> some View {
+  func backdropGesture(
+    isEnabled: Bool, position: PhotoPosition, snapshot: (() -> () -> Void)?,
+    onChange: @escaping (PhotoPosition?) -> Void
+  ) -> some View {
     if #available(iOS 18.0, *) {
-      gesture(BackdropPanGesture(isEnabled: isEnabled, onChange: onChange))
+      gesture(BackdropGesture(isEnabled: isEnabled, position: position, snapshot: snapshot, onChange: onChange))
     } else {
       self
     }
