@@ -5,9 +5,7 @@ struct CanvasBackdrop: UIViewRepresentable {
 
   func makeUIView(context: Context) -> BackdropView {
     let view = BackdropView()
-    let tap = UITapGestureRecognizer(target: view, action: #selector(BackdropView.dismiss))
-    tap.delegate = view
-    view.addGestureRecognizer(tap)
+    view.installTap(UITapGestureRecognizer())
     return view
   }
 
@@ -18,7 +16,20 @@ struct CanvasBackdrop: UIViewRepresentable {
   final class BackdropView: UIView, UIGestureRecognizerDelegate {
     var onTap: (() -> Void)?
 
-    @objc func dismiss() {
+    func installTap(_ tap: UITapGestureRecognizer) {
+      tap.addTarget(self, action: #selector(dismiss))
+      tap.delegate = self
+      addGestureRecognizer(tap)
+    }
+
+    func gestureRecognizer(
+      _ gestureRecognizer: UIGestureRecognizer,
+      shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
+    ) -> Bool {
+      other is ImmediateEdgePanRecognizer
+    }
+
+    @objc private func dismiss() {
       onTap?()
     }
 

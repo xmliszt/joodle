@@ -360,6 +360,7 @@ struct ContentView: View {
       // sees touches that hit-test into its host view, so a drag-in above the
       // ruler is ignored.
       ScreenEdgePanCatcher(
+        onTap: requestCanvasSaveAndDismiss,
         edge: tempEdge,
         onChanged: { inward in
           strip?.adjustmentChanged(true, at: tempEdge)

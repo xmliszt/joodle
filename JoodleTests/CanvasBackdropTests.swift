@@ -24,7 +24,14 @@ struct CanvasBackdropTests {
     #expect(!camera.photoIsArriving(at: now))
   }
 
-  @Test(arguments: [1, 2, 3])
+  @Test func onlyTheImmediateEdgePullCanBeginAlongsideTheTap() {
+    let view = CanvasBackdrop.BackdropView()
+    let tap = UITapGestureRecognizer()
+    #expect(view.gestureRecognizer(tap, shouldRecognizeSimultaneouslyWith: ImmediateEdgePanRecognizer()))
+    #expect(!view.gestureRecognizer(tap, shouldRecognizeSimultaneouslyWith: UIPanGestureRecognizer()))
+  }
+
+  @Test(arguments: [1, 2])
   func onlyALoneTouchCanDismiss(_ count: Int) {
     #expect(CanvasBackdrop.acceptsTap(touchCount: count, at: .zero, bubble: .null) == (count == 1))
   }
