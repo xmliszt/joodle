@@ -49,8 +49,8 @@ struct SinglePictureView<Lines: View>: View {
           .opacity(0.55)
           .privacySensitive()
       }
-      if let mask = PhotoDrawing(drawingData)?.lines(
-        pixels: pixels, cornerRadius: 0, lineWidth: PhotoDrawingStyle.lineWidth(side: side)
+      if let mask = PhotoDrawing(drawingData)?.widgetLines(
+        pixels: pixels, lineWidth: PhotoDrawingStyle.lineWidth(side: side)
       ) {
         Image(decorative: mask, scale: 1)
           .renderingMode(.template)
@@ -136,12 +136,11 @@ private struct ToneLinesOnPhoto: View {
 
   var body: some View {
     if #available(iOS 18, *), renderingMode == .accented {
-      // The system fills everything but pictures with white. A mask is a picture in black,
-      // and a quarter of the size of one in color.
+      // The system fills everything but pictures with white.
       LinesOnPhoto(drawing: drawing, color: nil, side: side)
         .overlay {
-          if let mask = PhotoDrawing(drawing)?.lines(
-            pixels: Int(side * displayScale), cornerRadius: 0, lineWidth: PhotoDrawingStyle.lineWidth(side: side)
+          if let mask = PhotoDrawing(drawing)?.widgetLines(
+            pixels: Int(side * displayScale), lineWidth: PhotoDrawingStyle.lineWidth(side: side)
           ) {
             Image(decorative: mask, scale: 1).resizable().widgetAccentedRenderingMode(.fullColor)
           }
