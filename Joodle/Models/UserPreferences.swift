@@ -13,6 +13,7 @@ import SwiftData
 enum Pref {
   // MARK: - Step 1: Register Pref key here.
   static let preferredColorScheme = Key<ColorScheme?>(key: "preferred_color_scheme", default: nil)
+  static let enableSounds = Key(key: "enable_sounds", default: true)
   static let enableHaptic = Key(key: "enable_haptic", default: true)
   static let isCloudSyncEnabled = Key(key: "is_cloud_sync_enabled", default: true)
   static let isCloudSyncPaused = Key(key: "is_cloud_sync_paused", default: false)
@@ -88,6 +89,7 @@ enum Pref {
   // MARK: - Step 2: Add your key here
   static let allKeys = [
     preferredColorScheme.key,
+    enableSounds.key,
     enableHaptic.key,
     isCloudSyncEnabled.key,
     isCloudSyncPaused.key,
@@ -143,6 +145,9 @@ final class UserPreferences {
     didSet {
       _preferredColorSchemeWatcher = preferredColorScheme
     }
+  }
+  var enableSounds: Bool = Pref.enableSounds.defaultValue {
+    didSet { _enableSoundsWatcher = enableSounds }
   }
   var enableHaptic: Bool = Pref.enableHaptic.defaultValue {
     didSet {
@@ -326,6 +331,11 @@ final class UserPreferences {
     }
   }
 
+  private var _enableSoundsWatcher: Bool {
+    get { get(Pref.enableSounds) }
+    set { set(Pref.enableSounds, newValue) }
+  }
+
   private var _enableHapticWatcher: Bool {
     get { get(Pref.enableHaptic) }
     set { set(Pref.enableHaptic, newValue) }
@@ -468,6 +478,7 @@ final class UserPreferences {
 
     // Load initial values from UserDefaults
     preferredColorScheme = _preferredColorSchemeWatcher
+    enableSounds = _enableSoundsWatcher
     enableHaptic = _enableHapticWatcher
     isCloudSyncEnabled = _isCloudSyncEnabledWatcher
     accentColor = _accentColorWatcher
@@ -610,6 +621,7 @@ final class UserPreferences {
     // Reset all the properties
     // MARK: - Step 6: Add your property here to reset
     preferredColorScheme = Pref.preferredColorScheme.defaultValue
+    enableSounds = Pref.enableSounds.defaultValue
     enableHaptic = Pref.enableHaptic.defaultValue
     isCloudSyncEnabled = Pref.isCloudSyncEnabled.defaultValue
     accentColor = Pref.accentColor.defaultValue

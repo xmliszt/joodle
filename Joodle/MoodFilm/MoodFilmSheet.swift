@@ -41,6 +41,7 @@ struct MoodFilmSheet: View {
     }
     .background { FilmTable() }
     .offset(y: max(0, pulled))
+    .interactionSounds()
     .onAppear { reel.onSave = onSave }
     .onDisappear {
       reel.finish()

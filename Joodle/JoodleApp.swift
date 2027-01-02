@@ -670,6 +670,7 @@ struct JoodleApp: App {
       // so brand-new users aren't prompted out of context on launch.
       .onAppear {
         UserPreferences.shared.forceSaveToAlbumOnIfNeeded()
+        Sound.preload()
       }
       .remoteAlertOverlay(service: remoteAlertService)
       .sheet(item: $changelogEntry, onDismiss: {

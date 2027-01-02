@@ -51,7 +51,7 @@ final class FilmReel {
   func finish() {
     guard !travel.seated else { return }
     stop()
-    if travel.finish() { click() }
+    if travel.finish() { impactClick() }
     save()
   }
 
@@ -61,7 +61,7 @@ final class FilmReel {
     if onSave(mood) {
       saved = mood
     } else {
-      wind(to: Mood.frame(of: saved), reduceMotion: true)
+      if travel.wind(to: Mood.frame(of: saved), reduceMotion: true) { impactClick() }
     }
   }
 
@@ -95,6 +95,11 @@ final class FilmReel {
   }
 
   private func click() {
+    Sound.tick(.frame)
+    impactClick()
+  }
+
+  private func impactClick() {
     guard UserPreferences.shared.enableHaptic else { return }
     let impact = impact ?? UIImpactFeedbackGenerator(style: .rigid)
     self.impact = impact

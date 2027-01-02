@@ -36,6 +36,7 @@ struct OnboardingDrawingCanvas: View {
       displaySide: displaySide,
       onCommitStroke: commitCurrentStroke
     )
+    .interactionSounds()
     .confirmationDialog("Clear Drawing", isPresented: $showClearConfirmation) {
       Button("Clear", role: .destructive, action: clearDrawing).circularGlassButton()
       Button("Cancel", role: .cancel, action: {})

@@ -20,10 +20,14 @@ struct MoodViewButton: View {
 
   var body: some View {
     button
+      .interactionSounds(visible: motion.turn.isMoving)
       .accessibilityLabel(stateLabel)
       .onAppear {
         motion.onChange = { userPreferences.showsMoodView = $0 }
-        motion.onSettle = { Haptic.play() }
+        motion.onSettle = {
+          Sound.brief(.latch)
+          Haptic.play()
+        }
       }
       .onDisappear { motion.finish() }
       .onChange(of: userPreferences.showsMoodView) { motion.show(userPreferences.showsMoodView) }

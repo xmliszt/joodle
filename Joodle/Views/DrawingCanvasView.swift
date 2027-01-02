@@ -555,6 +555,7 @@ struct DrawingCanvasView: View {
 
   private var decoratedCanvas: some View {
     canvasStack
+      .interactionSounds(visible: isShowing && !showPaywall && !showTrialClaim)
       .padding(.horizontal, layoutSpec.canvasContainerContentPadding)
       .padding(.top, 24)
       .padding(.bottom, layoutSpec.canvasBottomInset(in: containerMetrics))
@@ -605,6 +606,7 @@ struct DrawingCanvasView: View {
 
       if newValue {
         // Canvas becoming visible — load data and check access
+        Sound.brief(.open)
         didSaveOnDismiss = false
         isSaving = false
         isDismissing = false
@@ -974,7 +976,7 @@ struct DrawingCanvasView: View {
 
   private func enterCamera() {
     Haptic.play(with: .light)
-    Task { await cameraContext.enterLive() }
+    Task { await cameraContext.enterLive { Sound.play(.cameraOn) } }
   }
 
   private func exitCamera() {
@@ -1505,6 +1507,8 @@ struct DrawingCanvasView: View {
   /// Used by both the Save button and the tap-outside trigger.
   private func runSaveFlow() {
     guard !isDismissing else { return }
+    Sound.stop(.pen)
+    Sound.stop(.eraser)
     finishInterruptedStroke(drawing: $isDrawing, path: $currentPath, commit: commitCurrentStroke)
     isDismissing = true
     if isCameraFeatureActive { cameraContext.cancelAutoTrace() }
@@ -1563,9 +1567,11 @@ struct DrawingCanvasView: View {
       if cameraContext.strip.active {
         cameraContext.strip.withdraw {
           guard token == saveFlowGeneration else { return }
+          if !cameraContext.strip.foldedForSave { Sound.brief(.close) }
           onDismiss()
         }
       } else {
+        Sound.brief(.close)
         onDismiss()
       }
 

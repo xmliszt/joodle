@@ -153,6 +153,7 @@ struct StickerBook<Content: View>: UIViewControllerRepresentable {
   final class Coordinator: NSObject, UIPageViewControllerDataSource, UIPageViewControllerDelegate {
     var parent: StickerBook
     var detached = false
+    private var turnStart: CFTimeInterval = 0
     private var turning = false {
       didSet {
         DispatchQueue.main.async { [weak self] in
@@ -210,6 +211,7 @@ struct StickerBook<Content: View>: UIViewControllerRepresentable {
     }
 
     func pageViewController(_ book: UIPageViewController, willTransitionTo pending: [UIViewController]) {
+      turnStart = CACurrentMediaTime()
       parent.turning = true
       turning = true
     }
@@ -217,8 +219,10 @@ struct StickerBook<Content: View>: UIViewControllerRepresentable {
     func pageViewController(_ book: UIPageViewController, didFinishAnimating finished: Bool,
                             previousViewControllers: [UIViewController], transitionCompleted completed: Bool) {
       turning = false
-      if completed, let first = book.viewControllers?.first?.view.tag { parent.page = first / 2 * parent.pages.stride }
-      else { display(book) }
+      if completed, let first = book.viewControllers?.first?.view.tag {
+        Sound.play(CACurrentMediaTime() - turnStart > 0.6 ? .pageSlow : .pageFast)
+        parent.page = first / 2 * parent.pages.stride
+      } else { display(book) }
     }
   }
 }

@@ -5,6 +5,11 @@ import Testing
 
 @MainActor
 struct PhotoStripTests {
+  @Test func stripSoundIgnoresSamplesLessThanFourMillisecondsApart() {
+    #expect(PhotoStrip.soundSpeed(distance: 2, elapsed: 0.0039) == nil)
+    #expect(PhotoStrip.soundSpeed(distance: -2, elapsed: 0.004) == 500)
+  }
+
   private func strip(_ stop: PhotoStop = .tracing, reduced: Bool = false) -> PhotoStrip {
     let strip = PhotoStrip()
     strip.install(stop: stop, layout: .init(), reduced: reduced, animated: false)

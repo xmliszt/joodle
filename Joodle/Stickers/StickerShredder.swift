@@ -176,6 +176,7 @@ final class StickerShredder: UIView {
     guard !busy, remove != nil, !bounds.isEmpty, window != nil, tile.window === window,
       let item = tile.item, let image = tile.frozenImage, !tile.art.bounds.isEmpty else { return }
     let lift = Lift(tile: tile, item: item, image: image, point: point, stage: self)
+    Sound.play(.peel)
     current = lift
     tile.lifted = true
     tile.art.isHidden = true
@@ -250,6 +251,7 @@ final class StickerShredder: UIView {
       settle(lift, returning: true)
       return
     }
+    Sound.play(.motor)
     lift.phase = .shredding
     UIView.animate(withDuration: reduceMotion ? 0.12 : 0.24, delay: 0, options: [.beginFromCurrentState, .curveEaseOut]) {
       lift.machine.transform = .identity
@@ -284,6 +286,7 @@ final class StickerShredder: UIView {
   @objc private func advance() {
     guard let lift = current, let feed else { return }
     let elapsed = CACurrentMediaTime() - feed.start
+    Sound.move(.cut, speed: StickerCut.speed)
     lift.art.center.y = feed.cut.aligned.midY + elapsed * StickerCut.speed
     for (view, strip) in zip(lift.output.subviews, feed.cut.strips) {
       view.transform = feed.cut.offset(lane: strip.lane, elapsed: elapsed)
@@ -295,6 +298,10 @@ final class StickerShredder: UIView {
   }
 
   private func settle(_ lift: Lift, returning: Bool) {
+    if !returning {
+      Sound.stop(.cut)
+      Sound.play(.stop)
+    }
     UIView.animate(withDuration: reduceMotion ? 0.12 : 0.275, delay: 0, options: [.beginFromCurrentState, .curveEaseOut]) {
       lift.highlight.alpha = 0
       lift.machine.transform = .identity
@@ -308,6 +315,7 @@ final class StickerShredder: UIView {
       }
     } completion: { [weak self] _ in
       guard let self, current === lift else { return }
+      if returning { Sound.play(.place) }
       UIView.animate(withDuration: 0.16, delay: 0, options: .curveEaseIn) {
         lift.machine.transform = self.hiddenTransform
         lift.machine.alpha = 0
@@ -320,6 +328,7 @@ final class StickerShredder: UIView {
   private func finish() {
     link?.invalidate()
     link = nil
+    if feed != nil { Sound.stop(.cut) }
     feed = nil
     guard let lift = current else { return }
     current = nil

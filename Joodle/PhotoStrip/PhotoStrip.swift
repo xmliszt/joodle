@@ -37,6 +37,7 @@ final class PhotoStrip {
     didSet { makeRoomForAutoTraceLevels() }
   }
 
+  @ObservationIgnored private var soundTime: TimeInterval?
   private var fade: (time: Double, from: SIMD3<Double>, to: PhotoStop)?
   private var cold = false
   private var landing: Double?
@@ -50,6 +51,7 @@ final class PhotoStrip {
   private var link: CADisplayLink?
   private var completion: (() -> Void)?
   private var saveTarget: PhotoStop?
+  var foldedForSave: Bool { saving && saveTarget == .tracing }
 
   private(set) var band: CGFloat = 24
   private(set) var showAdjustments = true
@@ -96,6 +98,7 @@ final class PhotoStrip {
 
   func reset() {
     let dismiss = closing == nil ? nil : completion
+    stopSound()
     active = false
     moving = false
     held = false
@@ -125,6 +128,7 @@ final class PhotoStrip {
     guard active else { return }
     visible = next != nil
     guard let next else {
+      stopSound()
       interrupted = false
       if held { glide(to: touchedStop) }
       return
@@ -137,6 +141,7 @@ final class PhotoStrip {
       makeRoomForAutoTraceLevels()
       return
     }
+    stopSound()
     let time = CACurrentMediaTime()
     // While the canvas turns or folds the card is hidden. It comes out at the new edge afterwards.
     slip = turns ? 1 : 0
@@ -162,6 +167,7 @@ final class PhotoStrip {
   func slipIn(_ away: Bool) {
     let target: CGFloat = away ? 1 : 0
     guard active, (slipping?.to ?? slip) != target else { return }
+    stopSound()
     if held {
       glide(to: saveStop)
       interrupted = true
@@ -190,7 +196,10 @@ final class PhotoStrip {
     if !hint.used { hint.pause(now: Date(), touched: true) }
     let time = CACurrentMediaTime()
     touchedRim = rim
-    if pull.hold == nil { pull.press(point, rim: rim, time: time) }
+    if pull.hold == nil {
+      soundTime = time
+      pull.press(point, rim: rim, time: time)
+    }
     pull.move(point, rim: rim, time: time)
     sample(time)
   }
@@ -208,11 +217,18 @@ final class PhotoStrip {
   func cancel() {
     interrupted = false
     guard pull.hold != nil else { return }
+    stopSound()
     glide(to: touchedStop)
+  }
+
+  private func stopSound() {
+    if soundTime != nil { Sound.stop(.strip) }
+    soundTime = nil
   }
 
   func settleForDrawing() {
     guard moving, !held, !saving else { return }
+    stopSound()
     link?.invalidate()
     link = nil
     fade = nil
@@ -237,6 +253,7 @@ final class PhotoStrip {
     guard !saving, !drawing else { return }
     hint.pause(now: Date(), touched: true)
     let target = max(0, min(2, pull.stop.rawValue + delta))
+    soundTime = CACurrentMediaTime()
     glide(to: PhotoStop.allCases[target])
   }
 
@@ -248,6 +265,7 @@ final class PhotoStrip {
     let fold = { [weak self] in
       guard let self else { return }
       if target == .tracing {
+        self.soundTime = CACurrentMediaTime()
         self.glide(to: .paper, duration: 0.25, completion: save)
       } else {
         save()
@@ -329,6 +347,11 @@ final class PhotoStrip {
     done?()
   }
 
+  static func soundSpeed(distance: CGFloat, elapsed: TimeInterval) -> CGFloat? {
+    guard elapsed >= 0.004 else { return nil }
+    return abs(distance) / elapsed
+  }
+
   private func sample(_ time: Double) {
     if let landing {
       feed = PhotoPull.smooth((time - landing) / entryDuration)
@@ -340,12 +363,21 @@ final class PhotoStrip {
       if t == 1 { self.slipping = nil }
     }
     pull.finish(at: time)
+    let previous = travel
     travel = pull.travel(rim: rim, time: time)
+    if let soundTime, time > soundTime, visible {
+      if let speed = Self.soundSpeed(distance: travel - previous, elapsed: time - soundTime) {
+        Sound.move(.strip, speed: speed)
+      }
+      self.soundTime = time
+    }
     let next = pull.nearest(travel)
     if selected != next {
+      if soundTime != nil && visible { Sound.play(.flap) }
       for _ in 0..<abs(next.rawValue - selected.rawValue) { Haptic.playTick(major: false) }
       selected = next
     }
+    if !held && pull.flight == nil { stopSound() }
     if held, showAdjustments != (next != .paper) { showAdjustments = next != .paper }
     progress = pull.progress(travel: travel)
     if cold, cache.preparing {

@@ -275,6 +275,7 @@ struct StickerPreview: View {
     })) { actions in
       StandalonePaywallView.stickerLimit(actions: actions)
     }
+    .interactionSounds(visible: visible)
     .onAppear { previewVisible = true }
     .onDisappear { previewVisible = false; cancel() }
     .onChange(of: scenePhase) {
@@ -495,6 +496,7 @@ struct StickerPreview: View {
         track.select(track.target, reduceMotion: true)
         insertion.lift(insertion.selection ?? animation, contents: contents)
         guard insertion.phase == .lifting else { return }
+        Sound.play(.peel)
         hasLifted = true
         Haptic.play()
       }, move: { location in
@@ -549,6 +551,7 @@ struct StickerPreview: View {
     let id = UUID()
     withAnimation(reduceMotion ? nil : .smooth(duration: 0.17), completionCriteria: .removed) {
       insertion.hover(approaching, reduceMotion: reduceMotion, id: id)
+      if approaching { Sound.play(.pack) }
       contents.setOpen(approaching, reduceMotion: reduceMotion)
     } completion: {
       if approaching { insertion.opened(id) }
@@ -611,6 +614,7 @@ struct StickerPreview: View {
       } else {
         withAnimation(.smooth(duration: 0.24), completionCriteria: .removed) {
           insertion = next
+          if !open { Sound.play(.pack) }
           contents.setOpen(true, reduceMotion: reduceMotion)
         } completion: {
           guard insertion.addition?.id == saved.id else { return }
@@ -647,6 +651,7 @@ struct StickerPreview: View {
       return
     }
     let footprint = StickerFootprint(image: image.cgImage, strokeCount: previews.strokeCount)
+    if visible { Sound.play(.place) }
     contents.deposit(StickerPiece(sticker: saved, modified: modified, poster: poster, footprint: footprint), reduceMotion: reduceMotion)
   }
 

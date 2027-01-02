@@ -2000,6 +2000,23 @@ struct InteractionsSettingsView: View {
         Text("Choose which side the camera zoom slider appears on.")
       }
       
+      Section {
+        Toggle(isOn: Binding(
+          get: { userPreferences.enableSounds },
+          set: { enabled in
+            userPreferences.enableSounds = enabled
+            Sound.setEnabled(enabled)
+          }
+        )) {
+          HStack {
+            SettingsIconView(systemName: "speaker.wave.2.fill", backgroundColor: .indigo)
+            Text("Sounds")
+          }
+        }
+      } footer: {
+        Text("In silent mode, Joodle makes no sound.")
+      }
+
       if CHHapticEngine.capabilitiesForHardware().supportsHaptics {
         Section {
           Toggle(isOn: hapticBinding) {
